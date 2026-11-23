@@ -30,10 +30,8 @@ HEAD_VOTE_PAYMENT_TARGET: 8
 # [customized] 2**5 (= 32)
 ROUND_REWARD_FACTOR: 32
 
-# Inactivity leak
+# Inactivity
 # ---------------------------------------------------------------
-# [customized] 2**3 (= 8)
-MIN_ROUNDS_TO_INACTIVITY_LEAK: 8
 # 2**16 (= 65,536)
 EJECTION_INACTIVITY_SCORE: 65536
 
