@@ -35,7 +35,7 @@
   - [Rounds](#rounds)
   - [Head votes](#head-votes)
   - [Rewards](#rewards)
-  - [Inactivity](#inactivity)
+  - [Inactivity leak](#inactivity-leak)
   - [Max operations per block](#max-operations-per-block)
 - [Containers](#containers)
   - [New `HeadVoteDeclaration`](#new-headvotedeclaration)
@@ -80,6 +80,7 @@
     - [New `is_head_vote_payload_status_valid`](#new-is_head_vote_payload_status_valid)
     - [New `has_builder_payment_quorum`](#new-has_builder_payment_quorum)
     - [New `has_quorum`](#new-has_quorum)
+    - [Modified `is_in_inactivity_leak`](#modified-is_in_inactivity_leak)
     - [New `is_valid_aggregation_bits`](#new-is_valid_aggregation_bits)
   - [Beacon state accessors](#beacon-state-accessors)
     - [Modified `get_aggregation_committee`](#modified-get_aggregation_committee)
@@ -100,6 +101,7 @@
     - [New `get_validator_weight`](#new-get_validator_weight)
     - [New `get_total_weight`](#new-get_total_weight)
     - [New `get_participating_weight`](#new-get_participating_weight)
+    - [Modified `get_finality_delay`](#modified-get_finality_delay)
     - [New `get_round_base_reward_per_increment`](#new-get_round_base_reward_per_increment)
     - [New `get_fg_rewards`](#new-get_fg_rewards)
   - [Beacon state mutators](#beacon-state-mutators)
@@ -538,11 +540,12 @@ adversarial votes.
 | --------------------- | --------------------- |
 | `ROUND_REWARD_FACTOR` | `Uint64(2**4)` (= 16) |
 
-### Inactivity
+### Inactivity leak
 
-| Name                        | Value                      |
-| --------------------------- | -------------------------- |
-| `EJECTION_INACTIVITY_SCORE` | `Uint64(2**16)` (= 65,536) |
+| Name                            | Value                      |
+| ------------------------------- | -------------------------- |
+| `MIN_ROUNDS_TO_INACTIVITY_LEAK` | `Round(2**4)` (= 16)       |
+| `EJECTION_INACTIVITY_SCORE`     | `Uint64(2**16)` (= 65,536) |
 
 ### Max operations per block
 
@@ -1314,6 +1317,14 @@ def has_quorum(state: BeaconState, participation: HeightParticipation) -> bool:
     return participating_weight > 0 and participating_weight * 3 >= total_weight * 2
 ```
 
+#### Modified `is_in_inactivity_leak`
+
+```python
+def is_in_inactivity_leak(state: BeaconState) -> bool:
+    # [Modified in EIP8453]
+    return get_finality_delay(state) > MIN_ROUNDS_TO_INACTIVITY_LEAK
+```
+
 #### New `is_valid_aggregation_bits`
 
 ```python
@@ -1720,6 +1731,21 @@ def get_participating_weight(state: BeaconState, participation: HeightParticipat
         if participation[index] and not state.validators[index].slashed:
             participating_indices.add(index)
     return get_total_weight(state, participating_indices)
+```
+
+#### Modified `get_finality_delay`
+
+*Note*: The function `get_finality_delay` is rewritten to measure the delay in
+rounds. The finality gadget can finalize a block of the current round, so the
+delay stops at zero rather than going negative.
+
+```python
+def get_finality_delay(state: BeaconState) -> Round:
+    previous_round = get_previous_round(state)
+    finalized_round = compute_round_at_slot(state.finalized_slot)
+    if finalized_round > previous_round:
+        return Round(0)
+    return previous_round - finalized_round
 ```
 
 #### New `get_round_base_reward_per_increment`
