@@ -19,7 +19,7 @@ def z(i: int) -> bytes:
 
 
 cases = [
-    # limit 0: always zero hash
+    # limit 0: zero hash for empty input
     (0, 0, z(0)),
     (1, 0, None),  # cut-off due to limit
     (2, 0, None),  # cut-off due to limit
@@ -33,6 +33,11 @@ cases = [
     (2, 2, h(e(0), e(1))),
     (3, 2, None),  # cut-off due to limit
     (16, 2, None),  # bigger cut-off due to limit
+    (0, 3, h(z(1), z(1))),
+    (1, 3, h(h(e(0), z(0)), z(1))),
+    (2, 3, h(h(e(0), e(1)), z(1))),
+    (3, 3, h(h(e(0), e(1)), h(e(2), z(0)))),
+    (4, 3, None),  # cut-off due to limit
     (0, 4, h(h(z(0), z(0)), z(1))),
     (1, 4, h(h(e(0), z(0)), z(1))),
     (2, 4, h(h(e(0), e(1)), z(1))),
@@ -76,14 +81,10 @@ cases = [
 def test_merkleize_chunks_and_get_merkle_root(count, limit, value):
     chunks = [e(i) for i in range(count)]
     if value is None:
-        bad = False
-        try:
+        with pytest.raises(AssertionError):
             merkleize_chunks(chunks, limit=limit)
-            bad = True
-        except AssertionError:
-            pass
-        if bad:
-            raise AssertionError("expected merkleization to be invalid")
+        with pytest.raises(AssertionError):
+            get_merkle_root(chunks, pad_to=limit)
     else:
         assert merkleize_chunks(chunks, limit=limit) == value
         assert get_merkle_root(chunks, pad_to=limit) == value

@@ -1,5 +1,4 @@
 from hashlib import sha256
-from math import log2
 
 ZERO_BYTES32 = b"\x00" * 32
 
@@ -27,9 +26,11 @@ def get_merkle_tree(values, pad_to=None):
 
 
 def get_merkle_root(values, pad_to=1):
+    assert len(values) <= pad_to
+
     if pad_to == 0:
         return zerohashes[0]
-    layer_count = int(log2(pad_to))
+    layer_count = (pad_to - 1).bit_length()
     if len(values) == 0:
         return zerohashes[layer_count]
     return calc_merkle_tree_from_leaves(values, layer_count)[-1][0]
