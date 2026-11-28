@@ -154,9 +154,9 @@ class VersionedHashes(List[VersionedHash]):
 
 ### Execution
 
-| Name                             | Value                     | Description                                                                     |
-| -------------------------------- | ------------------------- | ------------------------------------------------------------------------------- |
-| `MAX_BLOB_COMMITMENTS_PER_BLOCK` | `Uint64(2**12)` (= 4,096) | Upgrade independent fixed theoretical limit same as `TARGET_BLOB_GAS_PER_BLOCK` |
+| Name                             | Value                     | Description                                                                    |
+| -------------------------------- | ------------------------- | ------------------------------------------------------------------------------ |
+| `MAX_BLOB_COMMITMENTS_PER_BLOCK` | `Uint64(2**12)` (= 4,096) | Upgrade independent fixed theoretical limit on the blob commitments of a block |
 
 ## Configs
 
