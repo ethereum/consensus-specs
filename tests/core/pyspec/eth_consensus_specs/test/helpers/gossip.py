@@ -255,6 +255,15 @@ def get_seen(spec):
     return spec.Seen(**{name: get_origin(t)() for name, t in get_type_hints(spec.Seen).items()})
 
 
+def get_far_future_slots(spec):
+    """
+    Return slots whose start time does not fit in a ``Uint64``: ``2**63``,
+    whose start time wraps to genesis with any even slot duration, and the
+    maximum slot.
+    """
+    return [spec.Slot(2**63), spec.Slot(2**64 - 1)]
+
+
 def make_progressive_list(list_type, count):
     """A ``list_type`` holding ``count`` default values."""
     return list_type(data=[list_type.ELEMENT_TYPE()] * count)
