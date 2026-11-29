@@ -158,6 +158,10 @@ Not necessarily. `MAX_PAYLOAD_SIZE` (10 MiB) bounds every gossip message and RPC
 chunk. The [EIP-7934](https://eips.ethereum.org/EIPS/eip-7934) block size limit
 does not cover the dependency proof, so EIP-8141 bounds the proof separately by
 `MAX_DEPENDENCY_PROOF_BYTES`, the same 8 MiB. An envelope carrying a block and a
-proof both near their limits therefore exceeds `MAX_PAYLOAD_SIZE`. Whether to
-raise `MAX_PAYLOAD_SIZE` for this fork or to bound the sum of the two is an open
-question.
+proof both near their limits therefore exceeds `MAX_PAYLOAD_SIZE`.
+
+The proposed resolution is for EIP-8141 to count the proof toward the EIP-7934
+limit, requiring `len(rlp(block)) + len(dependency_proof) <= MAX_RLP_BLOCK_SIZE`.
+The witnesses in the proof used to sit inside transactions, so this keeps the
+bound EIP-7934 places on what a block propagates, and `MAX_PAYLOAD_SIZE` stays
+unchanged. Until EIP-8141 adopts it, the question remains open.
