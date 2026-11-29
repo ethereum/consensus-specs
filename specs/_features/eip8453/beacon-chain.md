@@ -1379,9 +1379,7 @@ def get_attesting_indices(state: BeaconState, attestation: Attestation) -> set[V
     and ``committee_bits``.
     """
     # [Modified in EIP8453]
-    return get_aggregate_participants(
-        state, attestation.epoch, attestation
-    )
+    return get_aggregate_participants(state, attestation.epoch, attestation)
 ```
 
 #### Modified `get_indexed_attestation`
