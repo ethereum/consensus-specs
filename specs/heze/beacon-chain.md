@@ -5,9 +5,12 @@
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
 
 - [Introduction](#introduction)
+- [Types](#types)
+  - [New `InclusionListBits`](#new-inclusionlistbits)
+  - [New `InclusionListCommittee`](#new-inclusionlistcommittee)
 - [Constants](#constants)
   - [Domains](#domains)
-- [Preset](#preset)
+- [Presets](#presets)
   - [Inclusion list committee](#inclusion-list-committee)
 - [Containers](#containers)
   - [New containers](#new-containers)
@@ -16,12 +19,21 @@
   - [Modified containers](#modified-containers)
     - [`ExecutionPayloadBid`](#executionpayloadbid)
     - [`SignedExecutionPayloadBid`](#signedexecutionpayloadbid)
+    - [`BeaconBlockBody`](#beaconblockbody)
     - [`BeaconState`](#beaconstate)
 - [Helpers](#helpers)
   - [Predicates](#predicates)
     - [New `is_valid_inclusion_list_signature`](#new-is_valid_inclusion_list_signature)
   - [Beacon state accessors](#beacon-state-accessors)
     - [New `get_inclusion_list_committee`](#new-get_inclusion_list_committee)
+- [Beacon chain state transition function](#beacon-chain-state-transition-function)
+  - [Epoch processing](#epoch-processing)
+    - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
+    - [Modified `process_epoch`](#modified-process_epoch)
+  - [Block processing](#block-processing)
+    - [Modified `process_block`](#modified-process_block)
+    - [Operations](#operations)
+      - [Modified `process_operations`](#modified-process_operations)
 
 <!-- mdformat-toc end -->
 
@@ -29,8 +41,41 @@
 
 Heze is a consensus-layer upgrade containing a number of features. Including:
 
-- [EIP-7805](https://eips.ethereum.org/EIPS/eip-7805): Fork-choice enforced
-  Inclusion Lists (FOCIL)
+- [EIP-7805](https://github.com/ethereum/EIPs/blob/9a345f96c2295a678b0ce33e94d41276ddb3fdef/EIPS/eip-7805.md):
+  Fork-choice enforced Inclusion Lists (FOCIL)
+- [EIP-8015](https://github.com/ethereum/EIPs/blob/0ebff04bf89b696d51ebf2ff9d029940ef3ed693/EIPS/eip-8015.md):
+  Remove `deposit` and `eth1data` fields
+- [EIP-8365](https://github.com/ethereum/EIPs/blob/718595d75a86eafcf6f005c2b79e23ef941381e5/EIPS/eip-8365.md):
+  Disallow new `0x00` validators
+
+*Note*: These EIPs are in draft and may change or be removed. Each link above
+points to the specific version targeted by this specification, which may differ
+from the latest published version of the EIPs.
+
+## Types
+
+### New `InclusionListBits`
+
+```python
+class InclusionListBits(BitVector):
+    """
+    A bitfield over the inclusion list committee, one bit per member in
+    committee order.
+    """
+
+    LENGTH = INCLUSION_LIST_COMMITTEE_SIZE
+```
+
+### New `InclusionListCommittee`
+
+```python
+class InclusionListCommittee(Vector[ValidatorIndex]):
+    """
+    The inclusion list committee of a slot.
+    """
+
+    LENGTH = INCLUSION_LIST_COMMITTEE_SIZE
+```
 
 ## Constants
 
@@ -38,15 +83,15 @@ Heze is a consensus-layer upgrade containing a number of features. Including:
 
 | Name                              | Value                      |
 | --------------------------------- | -------------------------- |
-| `DOMAIN_INCLUSION_LIST_COMMITTEE` | `DomainType('0x0E000000')` |
+| `DOMAIN_INCLUSION_LIST_COMMITTEE` | `DomainType("0x10000000")` |
 
-## Preset
+## Presets
 
 ### Inclusion list committee
 
-| Name                            | Value                |
-| ------------------------------- | -------------------- |
-| `INCLUSION_LIST_COMMITTEE_SIZE` | `uint64(2**4)` (=16) |
+| Name                            | Value                 |
+| ------------------------------- | --------------------- |
+| `INCLUSION_LIST_COMMITTEE_SIZE` | `Uint64(2**4)` (= 16) |
 
 ## Containers
 
@@ -58,8 +103,8 @@ Heze is a consensus-layer upgrade containing a number of features. Including:
 class InclusionList(Container):
     slot: Slot
     validator_index: ValidatorIndex
-    inclusion_list_committee_root: Root
-    transactions: List[Transaction, MAX_TRANSACTIONS_PER_PAYLOAD]
+    dependent_root: Root
+    transactions: Transactions
 ```
 
 #### `SignedInclusionList`
@@ -75,21 +120,23 @@ class SignedInclusionList(Container):
 #### `ExecutionPayloadBid`
 
 ```python
-class ExecutionPayloadBid(Container):
+class ExecutionPayloadBid(ProgressiveContainer):
+    ACTIVE_FIELDS = active_fields(width=13)
+
     parent_block_hash: Hash32
     parent_block_root: Root
     block_hash: Hash32
     prev_randao: Bytes32
     fee_recipient: ExecutionAddress
-    gas_limit: uint64
+    gas_limit: Uint64
     builder_index: BuilderIndex
     slot: Slot
     value: Gwei
     execution_payment: Gwei
-    blob_kzg_commitments: List[KZGCommitment, MAX_BLOB_COMMITMENTS_PER_BLOCK]
+    blob_kzg_commitments: BlobKZGCommitments
     execution_requests_root: Root
     # [New in Heze:EIP7805]
-    inclusion_list_bits: Bitvector[INCLUSION_LIST_COMMITTEE_SIZE]
+    inclusion_list_bits: InclusionListBits
 ```
 
 #### `SignedExecutionPayloadBid`
@@ -101,57 +148,87 @@ class SignedExecutionPayloadBid(Container):
     signature: BLSSignature
 ```
 
+#### `BeaconBlockBody`
+
+```python
+class BeaconBlockBody(ProgressiveContainer):
+    ACTIVE_FIELDS = active_fields(width=13, gaps=(1, 6))
+
+    randao_reveal: BLSSignature
+    # [Modified in Heze:EIP8015]
+    # Removed `eth1_data`
+    graffiti: Bytes32
+    proposer_slashings: ProposerSlashings
+    attester_slashings: AttesterSlashings
+    attestations: Attestations
+    # [Modified in Heze:EIP8015]
+    # Removed `deposits`
+    voluntary_exits: VoluntaryExits
+    sync_aggregate: SyncAggregate
+    bls_to_execution_changes: BLSToExecutionChanges
+    # [Modified in Heze:EIP7805]
+    signed_execution_payload_bid: SignedExecutionPayloadBid
+    payload_attestations: PayloadAttestations
+    parent_execution_requests: ExecutionRequests
+```
+
 #### `BeaconState`
 
 ```python
-class BeaconState(Container):
-    genesis_time: uint64
+class BeaconState(ProgressiveContainer):
+    ACTIVE_FIELDS = active_fields(width=46, gaps=(8, 9, 10, 28))
+
+    genesis_time: Uint64
     genesis_validators_root: Root
     slot: Slot
     fork: Fork
     latest_block_header: BeaconBlockHeader
-    block_roots: Vector[Root, SLOTS_PER_HISTORICAL_ROOT]
-    state_roots: Vector[Root, SLOTS_PER_HISTORICAL_ROOT]
-    historical_roots: List[Root, HISTORICAL_ROOTS_LIMIT]
-    eth1_data: Eth1Data
-    eth1_data_votes: List[Eth1Data, EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH]
-    eth1_deposit_index: uint64
-    validators: List[Validator, VALIDATOR_REGISTRY_LIMIT]
-    balances: List[Gwei, VALIDATOR_REGISTRY_LIMIT]
-    randao_mixes: Vector[Bytes32, EPOCHS_PER_HISTORICAL_VECTOR]
-    slashings: Vector[Gwei, EPOCHS_PER_SLASHINGS_VECTOR]
-    previous_epoch_participation: List[ParticipationFlags, VALIDATOR_REGISTRY_LIMIT]
-    current_epoch_participation: List[ParticipationFlags, VALIDATOR_REGISTRY_LIMIT]
-    justification_bits: Bitvector[JUSTIFICATION_BITS_LENGTH]
+    block_roots: BlockRoots
+    state_roots: StateRoots
+    historical_roots: HistoricalRoots
+    # [Modified in Heze:EIP8015]
+    # Removed `eth1_data`
+    # [Modified in Heze:EIP8015]
+    # Removed `eth1_data_votes`
+    # [Modified in Heze:EIP8015]
+    # Removed `eth1_deposit_index`
+    validators: Validators
+    balances: Balances
+    randao_mixes: RandaoMixes
+    slashings: Slashings
+    previous_epoch_participation: EpochParticipation
+    current_epoch_participation: EpochParticipation
+    justification_bits: JustificationBits
     previous_justified_checkpoint: Checkpoint
     current_justified_checkpoint: Checkpoint
     finalized_checkpoint: Checkpoint
-    inactivity_scores: List[uint64, VALIDATOR_REGISTRY_LIMIT]
+    inactivity_scores: InactivityScores
     current_sync_committee: SyncCommittee
     next_sync_committee: SyncCommittee
     latest_block_hash: Hash32
     next_withdrawal_index: WithdrawalIndex
     next_withdrawal_validator_index: ValidatorIndex
-    historical_summaries: List[HistoricalSummary, HISTORICAL_ROOTS_LIMIT]
-    deposit_requests_start_index: uint64
+    historical_summaries: HistoricalSummaries
+    # [Modified in Heze:EIP8015]
+    # Removed `deposit_requests_start_index`
     deposit_balance_to_consume: Gwei
     exit_balance_to_consume: Gwei
     earliest_exit_epoch: Epoch
     consolidation_balance_to_consume: Gwei
     earliest_consolidation_epoch: Epoch
-    pending_deposits: List[PendingDeposit, PENDING_DEPOSITS_LIMIT]
-    pending_partial_withdrawals: List[PendingPartialWithdrawal, PENDING_PARTIAL_WITHDRAWALS_LIMIT]
-    pending_consolidations: List[PendingConsolidation, PENDING_CONSOLIDATIONS_LIMIT]
-    proposer_lookahead: Vector[ValidatorIndex, (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH]
-    builders: List[Builder, BUILDER_REGISTRY_LIMIT]
+    pending_deposits: PendingDeposits
+    pending_partial_withdrawals: PendingPartialWithdrawals
+    pending_consolidations: PendingConsolidations
+    proposer_lookahead: ProposerLookahead
+    builders: Builders
     next_withdrawal_builder_index: BuilderIndex
-    execution_payload_availability: Bitvector[SLOTS_PER_HISTORICAL_ROOT]
-    builder_pending_payments: Vector[BuilderPendingPayment, 2 * SLOTS_PER_EPOCH]
-    builder_pending_withdrawals: List[BuilderPendingWithdrawal, BUILDER_PENDING_WITHDRAWALS_LIMIT]
+    execution_payload_availability: ExecutionPayloadAvailability
+    builder_pending_payments: BuilderPendingPayments
+    builder_pending_withdrawals: BuilderPendingWithdrawals
     # [Modified in Heze:EIP7805]
     latest_execution_payload_bid: ExecutionPayloadBid
-    payload_expected_withdrawals: List[Withdrawal, MAX_WITHDRAWALS_PER_PAYLOAD]
-    ptc_window: Vector[Vector[ValidatorIndex, PTC_SIZE], (2 + MIN_SEED_LOOKAHEAD) * SLOTS_PER_EPOCH]
+    payload_expected_withdrawals: Withdrawals
+    ptc_window: PayloadTimelinessCommitteeWindow
 ```
 
 ## Helpers
@@ -170,7 +247,11 @@ def is_valid_inclusion_list_signature(
     message = signed_inclusion_list.message
     index = message.validator_index
     pubkey = state.validators[index].pubkey
-    domain = get_domain(state, DOMAIN_INCLUSION_LIST_COMMITTEE, compute_epoch_at_slot(message.slot))
+    domain = compute_domain(
+        DOMAIN_INCLUSION_LIST_COMMITTEE,
+        compute_fork_version(compute_epoch_at_slot(message.slot)),
+        state.genesis_validators_root,
+    )
     signing_root = compute_signing_root(message, domain)
     return bls.Verify(pubkey, signing_root, signed_inclusion_list.signature)
 ```
@@ -180,20 +261,125 @@ def is_valid_inclusion_list_signature(
 #### New `get_inclusion_list_committee`
 
 ```python
-def get_inclusion_list_committee(
-    state: BeaconState, slot: Slot
-) -> Vector[ValidatorIndex, INCLUSION_LIST_COMMITTEE_SIZE]:
+def get_inclusion_list_committee(state: BeaconState, slot: Slot) -> InclusionListCommittee:
     """
     Get the inclusion list committee for the given ``slot``.
     """
     epoch = compute_epoch_at_slot(slot)
-    indices: List[ValidatorIndex] = []
+    indices: list[ValidatorIndex] = []
     # Concatenate all committees for this slot in order
     committees_per_slot = get_committee_count_per_slot(state, epoch)
     for i in range(committees_per_slot):
         committee = get_beacon_committee(state, slot, CommitteeIndex(i))
         indices.extend(committee)
-    return Vector[ValidatorIndex, INCLUSION_LIST_COMMITTEE_SIZE]([
-        indices[i % len(indices)] for i in range(INCLUSION_LIST_COMMITTEE_SIZE)
-    ])
+    return InclusionListCommittee(
+        data=[indices[index % len(indices)] for index in range(INCLUSION_LIST_COMMITTEE_SIZE)]
+    )
+```
+
+## Beacon chain state transition function
+
+### Epoch processing
+
+#### Modified `apply_pending_deposit`
+
+*Note*: Deposits that would create new validators with BLS withdrawal
+credentials are skipped without a refund, including deposits submitted before
+Heze. Top-ups to existing validators are unaffected.
+
+```python
+def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
+    """
+    Applies ``deposit`` to the ``state`` without creating validators with BLS withdrawal credentials.
+    """
+    validator_pubkeys = [validator.pubkey for validator in state.validators]
+    if deposit.pubkey not in validator_pubkeys:
+        # [New in Heze:EIP8365]
+        # Do not create validators with BLS withdrawal credentials
+        if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
+            return
+        # Verify the deposit signature (proof of possession) which is not checked by the deposit contract
+        if is_valid_deposit_signature(
+            deposit.pubkey, deposit.withdrawal_credentials, deposit.amount, deposit.signature
+        ):
+            add_validator_to_registry(
+                state, deposit.pubkey, deposit.withdrawal_credentials, deposit.amount
+            )
+    else:
+        validator_index = ValidatorIndex(validator_pubkeys.index(deposit.pubkey))
+        increase_balance(state, validator_index, deposit.amount)
+```
+
+#### Modified `process_epoch`
+
+*Note*: `process_epoch` removes call to `process_eth1_data_reset`.
+
+```python
+def process_epoch(state: BeaconState) -> None:
+    process_justification_and_finalization(state)
+    process_inactivity_updates(state)
+    process_rewards_and_penalties(state)
+    process_registry_updates(state)
+    process_slashings(state)
+    # [Modified in Heze:EIP8015]
+    # Removed `process_eth1_data_reset`
+    process_pending_deposits(state)
+    process_pending_consolidations(state)
+    process_builder_pending_payments(state)
+    process_effective_balance_updates(state)
+    process_slashings_reset(state)
+    process_randao_mixes_reset(state)
+    process_historical_summaries_update(state)
+    process_participation_flag_updates(state)
+    process_sync_committee_updates(state)
+    process_proposer_lookahead(state)
+    process_ptc_window(state)
+```
+
+### Block processing
+
+#### Modified `process_block`
+
+*Note*: `process_block` removes call to `process_eth1_data`.
+
+```python
+def process_block(state: BeaconState, block: BeaconBlock) -> None:
+    parent_slot = state.latest_block_header.slot
+
+    process_parent_execution_payload(state, block)
+    process_block_header(state, block)
+    process_withdrawals(state)
+    process_execution_payload_bid(state, block.body.signed_execution_payload_bid)
+    process_randao(state, block.body)
+    # [Modified in Heze:EIP8015]
+    # Removed `process_eth1_data`
+    process_operations(state, block.body, parent_slot)
+    process_sync_aggregate(state, block.body.sync_aggregate)
+```
+
+#### Operations
+
+##### Modified `process_operations`
+
+*Note*: `process_operations` removes the check that `body.deposits` is empty.
+
+```python
+def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: Slot) -> None:
+    def for_ops(operations: Sequence[Any], fn: Callable[..., None], *args: Any) -> None:
+        for operation in operations:
+            fn(state, operation, *args)
+
+    assert len(body.proposer_slashings) <= MAX_PROPOSER_SLASHINGS
+    assert len(body.attester_slashings) <= MAX_ATTESTER_SLASHINGS_ELECTRA
+    assert len(body.attestations) <= MAX_ATTESTATIONS_ELECTRA
+    assert len(body.voluntary_exits) <= MAX_VOLUNTARY_EXITS
+    assert len(body.bls_to_execution_changes) <= MAX_BLS_TO_EXECUTION_CHANGES
+    assert len(body.payload_attestations) <= MAX_PAYLOAD_ATTESTATIONS
+
+    for_ops(body.proposer_slashings, process_proposer_slashing)
+    for_ops(body.attester_slashings, process_attester_slashing)
+    for_ops(body.attestations, process_attestation, parent_slot)
+    for_ops(body.voluntary_exits, process_voluntary_exit)
+    for_ops(body.bls_to_execution_changes, process_bls_to_execution_change)
+    for_ops(body.payload_attestations, process_payload_attestation)
 ```

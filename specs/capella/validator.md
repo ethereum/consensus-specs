@@ -44,7 +44,7 @@ specifications before continuing and use them as a reference throughout.
 @dataclass
 class GetPayloadResponse:
     execution_payload: ExecutionPayload
-    block_value: uint256
+    block_value: Uint256
 ```
 
 ## Protocols
@@ -53,7 +53,15 @@ class GetPayloadResponse:
 
 #### Modified `get_payload`
 
-`get_payload` returns the upgraded Capella `ExecutionPayload` type.
+*Note*: The `get_payload` function returns the updated `GetPayloadResponse`
+object.
+
+```python
+def get_payload(self: ExecutionEngine, payload_id: PayloadId) -> GetPayloadResponse:
+    """
+    Return ExecutionPayload and Uint256 objects.
+    """
+```
 
 ## Beacon chain responsibilities
 
@@ -88,14 +96,14 @@ def prepare_execution_payload(
     execution_engine: ExecutionEngine,
     # [Modified in Capella]
     # Removed `pow_chain`
-) -> Optional[PayloadId]:
+) -> PayloadId | None:
     # [Modified in Capella]
     # Removed `is_merge_transition_complete` check
     parent_hash = state.latest_execution_payload_header.block_hash
 
     # Set the forkchoice head and initiate the payload build process
     payload_attributes = PayloadAttributes(
-        timestamp=compute_time_at_slot(state, state.slot),
+        timestamp=compute_time_at_slot(state.genesis_time, state.slot),
         prev_randao=get_randao_mix(state, get_current_epoch(state)),
         suggested_fee_recipient=suggested_fee_recipient,
         # [New in Capella]

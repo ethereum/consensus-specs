@@ -11,7 +11,6 @@ build/
 output/
 dist/
 
-.mypy_cache
 .pytest_cache
 .ruff_cache
 
@@ -42,6 +41,8 @@ tests/core/pyspec/eth_consensus_specs/test_results.xml
 *.tmp
 
 # website
+.cache/
+.zensical.build.toml
 docs/
 site/
 

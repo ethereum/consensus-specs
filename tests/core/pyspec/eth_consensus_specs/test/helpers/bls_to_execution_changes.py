@@ -2,6 +2,10 @@ from eth_consensus_specs.test.helpers.keys import privkeys, pubkey_to_privkey, p
 from eth_consensus_specs.utils import bls
 
 
+def get_max_bls_to_execution_changes(spec):
+    return spec.MAX_BLS_TO_EXECUTION_CHANGES
+
+
 def get_signed_address_change(
     spec,
     state,
@@ -15,7 +19,7 @@ def get_signed_address_change(
         validator_index = 0
 
     if withdrawal_pubkey is None:
-        key_index = -1 - validator_index
+        key_index = ((32 * 256) - 1 - validator_index) % len(pubkeys)
         withdrawal_pubkey = pubkeys[key_index]
         withdrawal_privkey = privkeys[key_index]
     else:

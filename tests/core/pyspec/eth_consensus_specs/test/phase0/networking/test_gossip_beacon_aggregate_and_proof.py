@@ -4,8 +4,9 @@ from eth_consensus_specs.test.context import (
     single_phase,
     spec_state_test,
     spec_test,
+    with_all_phases,
+    with_all_phases_from_to,
     with_custom_state,
-    with_phases,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.attestations import (
@@ -16,20 +17,20 @@ from eth_consensus_specs.test.helpers.block import (
     build_empty_block_for_next_slot,
 )
 from eth_consensus_specs.test.helpers.constants import (
-    ALTAIR,
-    BELLATRIX,
-    CAPELLA,
     DENEB,
-    ELECTRA,
-    FULU,
     MAINNET,
     PHASE0,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
 )
-from eth_consensus_specs.test.helpers.forks import is_post_electra
-from eth_consensus_specs.test.helpers.gossip import get_filename, get_seen, wrap_genesis_block
+from eth_consensus_specs.test.helpers.forks import is_post_electra, is_post_gloas
+from eth_consensus_specs.test.helpers.gossip import (
+    get_filename,
+    get_seen,
+    run_validate_gossip,
+    wrap_genesis_block,
+)
 from eth_consensus_specs.test.helpers.keys import privkeys
 from eth_consensus_specs.test.helpers.state import (
     next_slot,
@@ -77,33 +78,15 @@ def create_signed_aggregate_and_proof(spec, state, attestation, aggregator_index
     )
 
 
-def run_validate_beacon_aggregate_and_proof_gossip(
-    spec, seen, store, state, signed_aggregate_and_proof, current_time_ms
-):
-    """
-    Run validate_beacon_aggregate_and_proof_gossip and return the result.
-    Returns: tuple of (result, reason) where result is "valid", "ignore", or "reject"
-             and reason is the exception message (or None for valid).
-    """
-    try:
-        spec.validate_beacon_aggregate_and_proof_gossip(
-            seen, store, state, signed_aggregate_and_proof, current_time_ms
-        )
-        return "valid", None
-    except spec.GossipIgnore as e:
-        return "ignore", str(e)
-    except spec.GossipReject as e:
-        return "reject", str(e)
-
-
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__valid(spec, state):
     """
     Test that a valid aggregate and proof passes gossip validation.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -120,12 +103,19 @@ def test_gossip_beacon_aggregate_and_proof__valid(spec, state):
 
     yield get_filename(signed_agg), signed_agg
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "valid"
     assert reason is None
@@ -133,18 +123,25 @@ def test_gossip_beacon_aggregate_and_proof__valid(spec, state):
     yield (
         "messages",
         "meta",
-        [{"offset_ms": 500, "message": get_filename(signed_agg), "expected": "valid"}],
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_agg),
+                "expected": "valid",
+            }
+        ],
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__reject_committee_index_out_of_range(spec, state):
     """
     Test that an aggregate with committee index out of range is rejected.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -167,20 +164,27 @@ def test_gossip_beacon_aggregate_and_proof__reject_committee_index_out_of_range(
         # at the smallest position that is both out-of-range and inside the bitvector.
         assert committee_count < spec.MAX_COMMITTEES_PER_SLOT
         oob_index = committee_count
-        signed_agg.message.aggregate.committee_bits = spec.Bitvector[spec.MAX_COMMITTEES_PER_SLOT](
-            *[i == oob_index for i in range(spec.MAX_COMMITTEES_PER_SLOT)]
+        signed_agg.message.aggregate.committee_bits = spec.CommitteeBits(
+            data=[i == oob_index for i in range(spec.MAX_COMMITTEES_PER_SLOT)]
         )
     else:
         signed_agg.message.aggregate.data.index = committee_count + 10
 
     yield get_filename(signed_agg), signed_agg
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "reject"
     assert reason == "committee index out of range"
@@ -190,7 +194,7 @@ def test_gossip_beacon_aggregate_and_proof__reject_committee_index_out_of_range(
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "reject",
                 "reason": reason,
@@ -199,14 +203,15 @@ def test_gossip_beacon_aggregate_and_proof__reject_committee_index_out_of_range(
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA])
+@with_all_phases_from_to(PHASE0, DENEB)
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__ignore_slot_not_within_range(spec, state):
     """
     Test that an aggregate from a slot too far in the future is ignored.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -224,13 +229,19 @@ def test_gossip_beacon_aggregate_and_proof__ignore_slot_not_within_range(spec, s
     yield get_filename(signed_agg), signed_agg
 
     # Set current time to be before the attestation's slot (too far in future)
-    attestation_slot_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
-    current_time_ms = attestation_slot_time_ms - spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY - 1
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
+    current_time_ms -= spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY + 1
 
-    yield "current_time_ms", "meta", int(current_time_ms)
-
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, current_time_ms
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "ignore"
     assert reason == "attestation slot not within propagation range"
@@ -240,7 +251,7 @@ def test_gossip_beacon_aggregate_and_proof__ignore_slot_not_within_range(spec, s
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "ignore",
                 "reason": reason,
@@ -249,14 +260,15 @@ def test_gossip_beacon_aggregate_and_proof__ignore_slot_not_within_range(spec, s
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__valid_within_clock_disparity(spec, state):
     """
     Test that an aggregate at exactly the clock disparity boundary is valid.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -274,13 +286,19 @@ def test_gossip_beacon_aggregate_and_proof__valid_within_clock_disparity(spec, s
     yield get_filename(signed_agg), signed_agg
 
     # Set current time to exactly the boundary (should still be valid)
-    attestation_slot_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
-    current_time_ms = attestation_slot_time_ms - spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
+    current_time_ms -= spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
 
-    yield "current_time_ms", "meta", int(current_time_ms)
-
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, current_time_ms
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "valid"
     assert reason is None
@@ -290,7 +308,7 @@ def test_gossip_beacon_aggregate_and_proof__valid_within_clock_disparity(spec, s
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "valid",
             }
@@ -298,14 +316,15 @@ def test_gossip_beacon_aggregate_and_proof__valid_within_clock_disparity(spec, s
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__reject_epoch_mismatch(spec, state):
     """
     Test that an aggregate whose epoch doesn't match target is rejected.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -325,12 +344,19 @@ def test_gossip_beacon_aggregate_and_proof__reject_epoch_mismatch(spec, state):
 
     yield get_filename(signed_agg), signed_agg
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "reject"
     assert reason == "attestation epoch does not match target epoch"
@@ -340,7 +366,7 @@ def test_gossip_beacon_aggregate_and_proof__reject_epoch_mismatch(spec, state):
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "reject",
                 "reason": reason,
@@ -349,14 +375,15 @@ def test_gossip_beacon_aggregate_and_proof__reject_epoch_mismatch(spec, state):
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__ignore_already_seen_aggregate(spec, state):
     """
     Test that a duplicate aggregate data root is ignored.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     messages = []
     seen = get_seen(spec)
@@ -374,26 +401,48 @@ def test_gossip_beacon_aggregate_and_proof__ignore_already_seen_aggregate(spec, 
 
     yield get_filename(signed_agg), signed_agg
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
     # First validation should pass
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "valid"
-    messages.append({"offset_ms": 500, "message": get_filename(signed_agg), "expected": "valid"})
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "message": get_filename(signed_agg),
+            "expected": "valid",
+        }
+    )
 
     # Second validation should be ignored (already seen aggregate data)
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 600
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 100
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "ignore"
     assert reason == "already seen aggregate for this data"
     messages.append(
         {
-            "offset_ms": 600,
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_agg),
             "expected": "ignore",
             "reason": reason,
@@ -403,15 +452,16 @@ def test_gossip_beacon_aggregate_and_proof__ignore_already_seen_aggregate(spec, 
     yield "messages", "meta", messages
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__ignore_same_data_root_without_superset(spec, state):
     """
     Test that dedup does not trigger for the same aggregate data root unless
     a prior aggregate has a non-strict superset of aggregation bits.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     messages = []
     seen = get_seen(spec)
@@ -429,75 +479,77 @@ def test_gossip_beacon_aggregate_and_proof__ignore_same_data_root_without_supers
         state,
         signed=True,
         beacon_block_root=anchor_root,
-        filter_participant_set=lambda participants: {sorted(participants)[0]},
+        filter_participant_set=lambda participants: {min(participants)},
     )
     signed_agg_1 = create_signed_aggregate_and_proof(spec, state, attestation)
 
     yield get_filename(signed_agg_1), signed_agg_1
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
     # First validation should pass and seed dedup state.
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg_1, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg_1,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "valid"
     assert reason is None
-    messages.append({"offset_ms": 500, "message": get_filename(signed_agg_1), "expected": "valid"})
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "message": get_filename(signed_agg_1),
+            "expected": "valid",
+        }
+    )
 
-    # Build a second aggregate with the same data root but a different bitfield
-    # that is not a subset of the first one.
-    modified_bits = [bool(bit) for bit in signed_agg_1.message.aggregate.aggregation_bits]
-    assert len(modified_bits) > 1, "Need committee size > 1 for this test"
-    for i, bit in enumerate(modified_bits):
-        if not bit:
-            modified_bits[i] = True
-            break
-    else:
-        raise AssertionError("Need at least one additional committee participant for this test")
-
-    if is_post_electra(spec):
-        # Electra ``Attestation`` carries an EIP-7549 aggregation bitlist sized for
-        # ``MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT`` and includes
-        # ``committee_bits``; preserve both from the first aggregate.
-        aggregate_2 = spec.Attestation(
-            aggregation_bits=spec.Bitlist[
-                spec.MAX_VALIDATORS_PER_COMMITTEE * spec.MAX_COMMITTEES_PER_SLOT
-            ](*modified_bits),
-            data=signed_agg_1.message.aggregate.data,
-            committee_bits=signed_agg_1.message.aggregate.committee_bits,
-            signature=signed_agg_1.message.aggregate.signature,
-        )
-    else:
-        aggregate_2 = spec.Attestation(
-            aggregation_bits=spec.Bitlist[spec.MAX_VALIDATORS_PER_COMMITTEE](*modified_bits),
-            data=signed_agg_1.message.aggregate.data,
-            signature=signed_agg_1.message.aggregate.signature,
-        )
-
-    signed_agg_2 = spec.SignedAggregateAndProof(
-        message=spec.AggregateAndProof(
-            aggregator_index=signed_agg_1.message.aggregator_index,
-            aggregate=aggregate_2,
-            selection_proof=signed_agg_1.message.selection_proof,
-        ),
-        signature=signed_agg_1.signature,
+    # Build a second, fully-signed aggregate for the same data whose bits are a
+    # superset of (hence not a subset of) the first, so dedup cannot trigger.
+    # Aggregate it under the same aggregator so only the aggregator-uniqueness
+    # rule can produce the ignore. Building and signing with the final bits keeps
+    # the inner and outer signatures valid, so the result is order-independent.
+    assert len(signed_agg_1.message.aggregate.aggregation_bits) > 1, (
+        "Need committee size > 1 for this test"
+    )
+    attestation_2 = get_valid_attestation(
+        spec,
+        state,
+        signed=True,
+        beacon_block_root=anchor_root,
+        filter_participant_set=lambda participants: set(sorted(participants)[:2]),
+    )
+    signed_agg_2 = create_signed_aggregate_and_proof(
+        spec, state, attestation_2, aggregator_index=signed_agg_1.message.aggregator_index
     )
 
     yield get_filename(signed_agg_2), signed_agg_2
 
     # Dedup should not trigger here; the ignore result is from the aggregator
     # uniqueness rule because aggregator/epoch are unchanged.
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg_2, block_time_ms + 600
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 100
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg_2,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "ignore"
-    assert reason == "already seen aggregate from this aggregator for this epoch"
+    assert reason == "already seen aggregate for this epoch and aggregator"
     messages.append(
         {
-            "offset_ms": 600,
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_agg_2),
             "expected": "ignore",
             "reason": reason,
@@ -507,7 +559,7 @@ def test_gossip_beacon_aggregate_and_proof__ignore_same_data_root_without_supers
     yield "messages", "meta", messages
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__valid_two_aggregators_same_data(spec, state):
     """
@@ -515,8 +567,9 @@ def test_gossip_beacon_aggregate_and_proof__valid_two_aggregators_same_data(spec
     aggregators both pass validation (covering the case where aggregate_data_root
     is already in seen.aggregate_data_roots).
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     messages = []
     seen = get_seen(spec)
@@ -536,7 +589,7 @@ def test_gossip_beacon_aggregate_and_proof__valid_two_aggregators_same_data(spec
         state,
         signed=True,
         beacon_block_root=anchor_root,
-        filter_participant_set=lambda participants: {sorted(participants)[0]},
+        filter_participant_set=lambda participants: {min(participants)},
     )
     att_2 = get_valid_attestation(
         spec,
@@ -568,37 +621,66 @@ def test_gossip_beacon_aggregate_and_proof__valid_two_aggregators_same_data(spec
     yield get_filename(signed_agg_1), signed_agg_1
     yield get_filename(signed_agg_2), signed_agg_2
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, att_1.data.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, att_1.data.slot)
 
     # First aggregate should pass
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg_1, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg_1,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "valid"
     assert reason is None
-    messages.append({"offset_ms": 500, "message": get_filename(signed_agg_1), "expected": "valid"})
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "message": get_filename(signed_agg_1),
+            "expected": "valid",
+        }
+    )
 
     # Second aggregate (different aggregator, same data root) should also pass
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg_2, block_time_ms + 600
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 100
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg_2,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "valid"
     assert reason is None
-    messages.append({"offset_ms": 600, "message": get_filename(signed_agg_2), "expected": "valid"})
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "message": get_filename(signed_agg_2),
+            "expected": "valid",
+        }
+    )
 
     yield "messages", "meta", messages
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__ignore_block_not_seen(spec, state):
     """
     Test that an aggregate for an unseen block is ignored.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -621,12 +703,19 @@ def test_gossip_beacon_aggregate_and_proof__ignore_block_not_seen(spec, state):
 
     yield get_filename(signed_agg), signed_agg
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "ignore"
     assert reason == "block being voted for has not been seen"
@@ -636,7 +725,7 @@ def test_gossip_beacon_aggregate_and_proof__ignore_block_not_seen(spec, state):
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "ignore",
                 "reason": reason,
@@ -645,14 +734,15 @@ def test_gossip_beacon_aggregate_and_proof__ignore_block_not_seen(spec, state):
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__reject_aggregation_bits_size_mismatch(spec, state):
     """
     Test that an aggregate with wrong aggregation bits size is rejected.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -672,18 +762,23 @@ def test_gossip_beacon_aggregate_and_proof__reject_aggregation_bits_size_mismatc
     wrong_size = len(committee) + 5
     wrong_bits = [False] * wrong_size
     wrong_bits[0] = True
-    signed_agg.message.aggregate.aggregation_bits = spec.Bitlist[spec.MAX_VALIDATORS_PER_COMMITTEE](
-        *wrong_bits
-    )
+    signed_agg.message.aggregate.aggregation_bits = spec.AggregationBits(data=wrong_bits)
 
     yield get_filename(signed_agg), signed_agg
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "reject"
     assert reason == "aggregation bits length does not match committee size"
@@ -693,7 +788,7 @@ def test_gossip_beacon_aggregate_and_proof__reject_aggregation_bits_size_mismatc
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "reject",
                 "reason": reason,
@@ -702,14 +797,115 @@ def test_gossip_beacon_aggregate_and_proof__reject_aggregation_bits_size_mismatc
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
+@spec_state_test
+def test_gossip_beacon_aggregate_and_proof__reject_aggregation_bits_size_mismatch_after_seen(
+    spec, state
+):
+    """
+    Test that an aggregate with wrong aggregation bits size is rejected even
+    after a valid aggregate for the same data has already been seen.
+    """
+    anchor_state = state.copy()
+    yield "topic", "meta", "beacon_aggregate_and_proof"
+    yield "state", anchor_state
+
+    messages = []
+    seen = get_seen(spec)
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    anchor_root = anchor_block.hash_tree_root()
+
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    next_slot(spec, state)
+
+    attestation = get_valid_attestation(spec, state, signed=True, beacon_block_root=anchor_root)
+    signed_agg_1 = create_signed_aggregate_and_proof(spec, state, attestation)
+
+    yield get_filename(signed_agg_1), signed_agg_1
+
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
+
+    # First validation should pass and seed dedup state.
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg_1,
+        current_time_ms=current_time_ms,
+        **kwargs,
+    )
+    assert result == "valid"
+    assert reason is None
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "message": get_filename(signed_agg_1),
+            "expected": "valid",
+        }
+    )
+
+    # Build a second aggregate for the same data from a different aggregator so
+    # that only the aggregation bits length rule can produce the verdict, then
+    # modify its aggregation_bits to have wrong length.
+    committee = spec.get_beacon_committee(state, attestation.data.slot, attestation.data.index)
+    assert len(committee) > 1, "Need committee size > 1 for this test"
+    other_aggregator_index = next(
+        index for index in committee if index != signed_agg_1.message.aggregator_index
+    )
+    signed_agg_2 = create_signed_aggregate_and_proof(
+        spec, state, attestation, aggregator_index=other_aggregator_index
+    )
+    wrong_size = len(committee) + 5
+    wrong_bits = [False] * wrong_size
+    wrong_bits[0] = True
+    signed_agg_2.message.aggregate.aggregation_bits = spec.AggregationBits(data=wrong_bits)
+
+    yield get_filename(signed_agg_2), signed_agg_2
+
+    # Dedup must not trigger (or fail) on bitsets of different length; the
+    # aggregate should reach the aggregation bits length rule and be rejected.
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 100
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg_2,
+        current_time_ms=current_time_ms,
+        **kwargs,
+    )
+    assert result == "reject"
+    assert reason == "aggregation bits length does not match committee size"
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "message": get_filename(signed_agg_2),
+            "expected": "reject",
+            "reason": reason,
+        }
+    )
+
+    yield "messages", "meta", messages
+
+
+@with_all_phases
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__reject_no_participants(spec, state):
     """
     Test that an aggregate with no participants is rejected.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -727,18 +923,23 @@ def test_gossip_beacon_aggregate_and_proof__reject_no_participants(spec, state):
     # Set all aggregation bits to False (no participants)
     committee = spec.get_beacon_committee(state, attestation.data.slot, attestation.data.index)
     empty_bits = [False] * len(committee)
-    signed_agg.message.aggregate.aggregation_bits = spec.Bitlist[spec.MAX_VALIDATORS_PER_COMMITTEE](
-        *empty_bits
-    )
+    signed_agg.message.aggregate.aggregation_bits = spec.AggregationBits(data=empty_bits)
 
     yield get_filename(signed_agg), signed_agg
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "reject"
     assert reason == "aggregate has no participants"
@@ -748,7 +949,7 @@ def test_gossip_beacon_aggregate_and_proof__reject_no_participants(spec, state):
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "reject",
                 "reason": reason,
@@ -757,14 +958,15 @@ def test_gossip_beacon_aggregate_and_proof__reject_no_participants(spec, state):
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__ignore_already_seen_aggregator(spec, state):
     """
     Test that a second aggregate from the same aggregator in the same epoch is ignored.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     messages = []
     seen = get_seen(spec)
@@ -782,35 +984,59 @@ def test_gossip_beacon_aggregate_and_proof__ignore_already_seen_aggregator(spec,
 
     yield get_filename(signed_agg1), signed_agg1
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation1.data.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation1.data.slot)
 
     # First validation should pass
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg1, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg1,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "valid"
-    messages.append({"offset_ms": 500, "message": get_filename(signed_agg1), "expected": "valid"})
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "message": get_filename(signed_agg1),
+            "expected": "valid",
+        }
+    )
 
-    # Create a second attestation with different data but same aggregator
-    attestation2 = get_valid_attestation(spec, state, signed=True, beacon_block_root=anchor_root)
-    attestation2.data.beacon_block_root = spec.Root(b"\xab" * 32)
-
+    # Create a second attestation with different data but the same aggregator.
+    # A different committee index changes the attestation data without voting
+    # for an unseen block, so the result is independent of check order.
+    attestation2 = get_valid_attestation(
+        spec, state, signed=True, index=1, beacon_block_root=anchor_root
+    )
     aggregator_index = signed_agg1.message.aggregator_index
     signed_agg2 = create_signed_aggregate_and_proof(spec, state, attestation2, aggregator_index)
 
     yield get_filename(signed_agg2), signed_agg2
 
     # Second validation should be ignored (same aggregator, same epoch)
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg2, block_time_ms + 600
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 100
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg2,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "ignore"
-    assert reason == "already seen aggregate from this aggregator for this epoch"
+    assert reason == "already seen aggregate for this epoch and aggregator"
     messages.append(
         {
-            "offset_ms": 600,
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_agg2),
             "expected": "ignore",
             "reason": reason,
@@ -820,7 +1046,7 @@ def test_gossip_beacon_aggregate_and_proof__ignore_already_seen_aggregator(spec,
     yield "messages", "meta", messages
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @with_presets([MAINNET], reason="minimal preset has committees < 16, so everyone is an aggregator")
 @spec_test
 @with_custom_state(
@@ -833,8 +1059,9 @@ def test_gossip_beacon_aggregate_and_proof__reject_not_aggregator(spec, state):
     """
     Test that an aggregate from a validator not selected as aggregator is rejected.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -885,12 +1112,19 @@ def test_gossip_beacon_aggregate_and_proof__reject_not_aggregator(spec, state):
 
     yield get_filename(signed_agg), signed_agg
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "reject"
     assert reason == "validator is not selected as aggregator"
@@ -900,7 +1134,7 @@ def test_gossip_beacon_aggregate_and_proof__reject_not_aggregator(spec, state):
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "reject",
                 "reason": reason,
@@ -909,14 +1143,15 @@ def test_gossip_beacon_aggregate_and_proof__reject_not_aggregator(spec, state):
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__reject_aggregator_not_in_committee(spec, state):
     """
     Test that an aggregate from a validator not in the committee is rejected.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -944,22 +1179,29 @@ def test_gossip_beacon_aggregate_and_proof__reject_aggregator_not_in_committee(s
 
     yield get_filename(signed_agg), signed_agg
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "reject"
-    assert reason == "aggregator index not in committee"
+    assert reason == "aggregator is not a member of the committee"
 
     yield (
         "messages",
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "reject",
                 "reason": reason,
@@ -968,14 +1210,15 @@ def test_gossip_beacon_aggregate_and_proof__reject_aggregator_not_in_committee(s
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__reject_aggregator_index_out_of_range(spec, state):
     """
     Test that an aggregate with out-of-range aggregator index is rejected.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -994,22 +1237,29 @@ def test_gossip_beacon_aggregate_and_proof__reject_aggregator_index_out_of_range
 
     yield get_filename(signed_agg), signed_agg
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "reject"
-    assert reason == "aggregator index not in committee"
+    assert reason == "aggregator is not a member of the committee"
 
     yield (
         "messages",
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "reject",
                 "reason": reason,
@@ -1018,15 +1268,16 @@ def test_gossip_beacon_aggregate_and_proof__reject_aggregator_index_out_of_range
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 @always_bls
 def test_gossip_beacon_aggregate_and_proof__reject_invalid_selection_proof(spec, state):
     """
     Test that an aggregate with invalid selection proof signature is rejected.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -1046,12 +1297,19 @@ def test_gossip_beacon_aggregate_and_proof__reject_invalid_selection_proof(spec,
 
     yield get_filename(signed_agg), signed_agg
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "reject"
     assert reason == "invalid selection proof signature"
@@ -1061,7 +1319,7 @@ def test_gossip_beacon_aggregate_and_proof__reject_invalid_selection_proof(spec,
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "reject",
                 "reason": reason,
@@ -1070,15 +1328,16 @@ def test_gossip_beacon_aggregate_and_proof__reject_invalid_selection_proof(spec,
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 @always_bls
 def test_gossip_beacon_aggregate_and_proof__reject_invalid_aggregator_signature(spec, state):
     """
     Test that an aggregate with invalid aggregator signature is rejected.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -1098,12 +1357,19 @@ def test_gossip_beacon_aggregate_and_proof__reject_invalid_aggregator_signature(
 
     yield get_filename(signed_agg), signed_agg
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "reject"
     assert reason == "invalid aggregator signature"
@@ -1113,7 +1379,7 @@ def test_gossip_beacon_aggregate_and_proof__reject_invalid_aggregator_signature(
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "reject",
                 "reason": reason,
@@ -1122,15 +1388,16 @@ def test_gossip_beacon_aggregate_and_proof__reject_invalid_aggregator_signature(
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 @always_bls
 def test_gossip_beacon_aggregate_and_proof__reject_invalid_aggregate_signature(spec, state):
     """
     Test that an aggregate with invalid aggregate attestation signature is rejected.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -1150,12 +1417,19 @@ def test_gossip_beacon_aggregate_and_proof__reject_invalid_aggregate_signature(s
 
     yield get_filename(signed_agg), signed_agg
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "reject"
     assert reason == "invalid aggregate signature"
@@ -1165,7 +1439,7 @@ def test_gossip_beacon_aggregate_and_proof__reject_invalid_aggregate_signature(s
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "reject",
                 "reason": reason,
@@ -1174,14 +1448,15 @@ def test_gossip_beacon_aggregate_and_proof__reject_invalid_aggregate_signature(s
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__reject_block_failed_validation(spec, state):
     """
     Test that an aggregate for a block that failed validation is rejected.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -1214,12 +1489,19 @@ def test_gossip_beacon_aggregate_and_proof__reject_block_failed_validation(spec,
 
     yield get_filename(signed_agg), signed_agg
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "reject"
     assert reason == "block being voted for failed validation"
@@ -1229,7 +1511,7 @@ def test_gossip_beacon_aggregate_and_proof__reject_block_failed_validation(spec,
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "reject",
                 "reason": reason,
@@ -1238,14 +1520,15 @@ def test_gossip_beacon_aggregate_and_proof__reject_block_failed_validation(spec,
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__reject_target_not_ancestor(spec, state):
     """
     Test that an aggregate whose target is not an ancestor of the LMD vote block is rejected.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -1266,12 +1549,19 @@ def test_gossip_beacon_aggregate_and_proof__reject_target_not_ancestor(spec, sta
 
     yield get_filename(signed_agg), signed_agg
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "reject"
     assert reason == "target block is not an ancestor of LMD vote block"
@@ -1281,7 +1571,7 @@ def test_gossip_beacon_aggregate_and_proof__reject_target_not_ancestor(spec, sta
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "reject",
                 "reason": reason,
@@ -1290,14 +1580,15 @@ def test_gossip_beacon_aggregate_and_proof__reject_target_not_ancestor(spec, sta
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__ignore_finalized_not_ancestor(spec, state):
     """
     Test that an aggregate for a block not descending from finalized checkpoint is ignored.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -1322,12 +1613,19 @@ def test_gossip_beacon_aggregate_and_proof__ignore_finalized_not_ancestor(spec, 
 
     yield "finalized_checkpoint", "meta", {"epoch": 0, "root": "0x" + "ef" * 32}
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation.data.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "ignore"
     assert reason == "finalized checkpoint is not an ancestor of block"
@@ -1337,7 +1635,7 @@ def test_gossip_beacon_aggregate_and_proof__ignore_finalized_not_ancestor(spec, 
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "ignore",
                 "reason": reason,

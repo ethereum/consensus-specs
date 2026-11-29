@@ -1,7 +1,6 @@
 from collections.abc import Sequence
 
-from remerkleable.basic import uint64
-from remerkleable.byte_arrays import Bytes32
+from ssz.uint import Uint64
 
 from eth_consensus_specs.test.context import expect_assertion_error
 from eth_consensus_specs.test.helpers.block import (
@@ -11,8 +10,7 @@ from eth_consensus_specs.test.helpers.block import (
 )
 from eth_consensus_specs.test.helpers.forks import is_post_altair
 from eth_consensus_specs.test.helpers.voluntary_exits import get_unslashed_exited_validators
-from eth_consensus_specs.utils.hash_function import hash
-from eth_consensus_specs.utils.ssz.ssz_impl import uint_to_bytes
+from eth_consensus_specs.utils.ssz.bytes import Bytes32
 
 
 def get_balance(state, index):
@@ -202,7 +200,7 @@ def simulate_lookahead(spec, state):
     """
     lookahead = []
     simulation_state = state.copy()
-    for _ in range(spec.SLOTS_PER_EPOCH * (spec.MIN_SEED_LOOKAHEAD + 1)):
+    for _ in range(spec.SLOTS_PER_EPOCH * spec.Uint64(spec.MIN_SEED_LOOKAHEAD + 1)):
         proposer_index = spec.get_beacon_proposer_index(simulation_state)
         lookahead.append(proposer_index)
         next_slot(spec, simulation_state)
@@ -210,61 +208,61 @@ def simulate_lookahead(spec, state):
 
 
 def cause_effective_balance_decrease_below_threshold(
-    spec, state, validator_index: uint64, threshold: uint64
+    spec, state, validator_index: Uint64, threshold: Uint64
 ) -> None:
     """
     Cause an effective balance decrease change for the validator at
     `validator_index` below a threshold
     """
-    HYSTERESIS_INCREMENT = uint64(spec.EFFECTIVE_BALANCE_INCREMENT // spec.HYSTERESIS_QUOTIENT)
+    HYSTERESIS_INCREMENT = Uint64(spec.EFFECTIVE_BALANCE_INCREMENT // spec.HYSTERESIS_QUOTIENT)
     DOWNWARD_THRESHOLD = HYSTERESIS_INCREMENT * spec.HYSTERESIS_DOWNWARD_MULTIPLIER
     state.balances[validator_index] = (
         min(threshold, state.validators[validator_index].effective_balance - DOWNWARD_THRESHOLD) - 1
     )
 
 
-def simulate_lookahead_with_thresholds(spec, state) -> Sequence[tuple[uint64, uint64]]:
+def simulate_lookahead_with_thresholds(spec, state) -> Sequence[tuple[Uint64, Uint64]]:
     """
     Simulate the lookahead by advancing the state forward with empty slots and
     calling `get_beacon_proposer_index`. Returns along, the lookaheads.
     """
     lookahead = []
     simulation_state = state.copy()
-    for _ in range(spec.SLOTS_PER_EPOCH * (spec.MIN_SEED_LOOKAHEAD + 1)):
+    for _ in range(spec.SLOTS_PER_EPOCH * spec.Uint64(spec.MIN_SEED_LOOKAHEAD + 1)):
         proposer_index = get_beacon_proposer_index_and_threshold(spec, simulation_state)
         lookahead.append(proposer_index)
         next_slot(spec, simulation_state)
     return lookahead
 
 
-def get_beacon_proposer_index_and_threshold(spec, state) -> tuple[uint64, uint64]:
+def get_beacon_proposer_index_and_threshold(spec, state) -> tuple[Uint64, Uint64]:
     """
     Return the beacon proposer index at the current slot,
     along with the threshold for that index.
     """
     epoch = spec.get_current_epoch(state)
-    seed = hash(
-        spec.get_seed(state, epoch, spec.DOMAIN_BEACON_PROPOSER) + uint_to_bytes(state.slot)
+    seed = spec.sha256(
+        spec.get_seed(state, epoch, spec.DOMAIN_BEACON_PROPOSER) + spec.uint_to_bytes(state.slot)
     )
     indices = spec.get_active_validator_indices(state, epoch)
     return electra_compute_proposer_index_and_threshold(spec, state, indices, seed)
 
 
 def electra_compute_proposer_index_and_threshold(
-    spec, state, indices: Sequence[uint64], seed: Bytes32
-) -> tuple[uint64, uint64]:
+    spec, state, indices: Sequence[Uint64], seed: Bytes32
+) -> tuple[Uint64, Uint64]:
     """
     Return from ``indices`` a random index sampled by effective balance,
     along with the threshold for that index.
     """
     assert len(indices) > 0
     MAX_RANDOM_VALUE = 2**16 - 1  # [Modified in Electra]
-    i = uint64(0)
-    total = uint64(len(indices))
+    i = Uint64(0)
+    total = Uint64(len(indices))
     while True:
         candidate_index = indices[spec.compute_shuffled_index(i % total, total, seed)]
         # [Modified in Electra]
-        random_bytes = hash(seed + uint_to_bytes(i // 16))
+        random_bytes = spec.sha256(seed + spec.uint_to_bytes(i // 16))
         offset = i % 16 * 2
         random_value = spec.bytes_to_uint64(random_bytes[offset : offset + 2])
         effective_balance = state.validators[candidate_index].effective_balance

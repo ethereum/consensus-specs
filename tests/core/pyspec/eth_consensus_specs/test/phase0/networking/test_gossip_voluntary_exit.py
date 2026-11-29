@@ -1,18 +1,14 @@
 from eth_consensus_specs.test.context import (
     always_bls,
     spec_state_test,
-    with_phases,
+    with_all_phases,
 )
-from eth_consensus_specs.test.helpers.constants import (
-    ALTAIR,
-    BELLATRIX,
-    CAPELLA,
-    DENEB,
-    ELECTRA,
-    FULU,
-    PHASE0,
+from eth_consensus_specs.test.helpers.gossip import (
+    get_filename,
+    get_seen,
+    get_store_from_state,
+    run_validate_gossip,
 )
-from eth_consensus_specs.test.helpers.gossip import get_filename, get_seen
 from eth_consensus_specs.test.helpers.keys import privkeys
 from eth_consensus_specs.test.helpers.state import (
     next_epoch_via_block,
@@ -36,22 +32,7 @@ def create_signed_voluntary_exit(spec, state, validator_index, epoch=None):
     return sign_voluntary_exit(spec, state, voluntary_exit, privkeys[validator_index])
 
 
-def run_validate_voluntary_exit_gossip(spec, seen, state, signed_voluntary_exit):
-    """
-    Run validate_voluntary_exit_gossip and return the result.
-    Returns: tuple of (result, reason) where result is "valid", "ignore", or "reject"
-             and reason is the exception message (or None for valid).
-    """
-    try:
-        spec.validate_voluntary_exit_gossip(seen, state, signed_voluntary_exit)
-        return "valid", None
-    except spec.GossipIgnore as e:
-        return "ignore", str(e)
-    except spec.GossipReject as e:
-        return "reject", str(e)
-
-
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_voluntary_exit__valid(spec, state):
     """
@@ -62,8 +43,13 @@ def test_gossip_voluntary_exit__valid(spec, state):
     seen = get_seen(spec)
 
     # Advance state past SHARD_COMMITTEE_PERIOD
-    state.slot += spec.config.SHARD_COMMITTEE_PERIOD * spec.SLOTS_PER_EPOCH
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
     yield "state", state
+
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     # Pick a validator to exit
     validator_index = 0
@@ -73,14 +59,30 @@ def test_gossip_voluntary_exit__valid(spec, state):
 
     yield get_filename(signed_exit), signed_exit
 
-    result, reason = run_validate_voluntary_exit_gossip(spec, seen, state, signed_exit)
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_voluntary_exit=signed_exit,
+        current_time_ms=current_time_ms,
+    )
     assert result == "valid"
     assert reason is None
 
-    yield "messages", "meta", [{"message": get_filename(signed_exit), "expected": "valid"}]
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_exit),
+                "expected": "valid",
+            }
+        ],
+    )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_voluntary_exit__ignore_already_seen(spec, state):
     """
@@ -92,8 +94,13 @@ def test_gossip_voluntary_exit__ignore_already_seen(spec, state):
     seen = get_seen(spec)
 
     # Advance state past SHARD_COMMITTEE_PERIOD
-    state.slot += spec.config.SHARD_COMMITTEE_PERIOD * spec.SLOTS_PER_EPOCH
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
     yield "state", state
+
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     # Pick a validator to exit
     validator_index = 0
@@ -104,21 +111,47 @@ def test_gossip_voluntary_exit__ignore_already_seen(spec, state):
     yield get_filename(signed_exit), signed_exit
 
     # First validation should pass
-    result, reason = run_validate_voluntary_exit_gossip(spec, seen, state, signed_exit)
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_voluntary_exit=signed_exit,
+        current_time_ms=current_time_ms,
+    )
     assert result == "valid"
     assert reason is None
-    messages.append({"message": get_filename(signed_exit), "expected": "valid"})
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "message": get_filename(signed_exit),
+            "expected": "valid",
+        }
+    )
 
     # Second validation should be ignored
-    result, reason = run_validate_voluntary_exit_gossip(spec, seen, state, signed_exit)
+    current_time_ms += 50
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_voluntary_exit=signed_exit,
+        current_time_ms=current_time_ms,
+    )
     assert result == "ignore"
     assert reason == "already seen voluntary exit for this validator"
-    messages.append({"message": get_filename(signed_exit), "expected": "ignore", "reason": reason})
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "message": get_filename(signed_exit),
+            "expected": "ignore",
+            "reason": reason,
+        }
+    )
 
     yield "messages", "meta", messages
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_voluntary_exit__reject_validator_index_out_of_range(spec, state):
     """
@@ -129,8 +162,13 @@ def test_gossip_voluntary_exit__reject_validator_index_out_of_range(spec, state)
     seen = get_seen(spec)
 
     # Advance state past SHARD_COMMITTEE_PERIOD
-    state.slot += spec.config.SHARD_COMMITTEE_PERIOD * spec.SLOTS_PER_EPOCH
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
     yield "state", state
+
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     # Create voluntary exit with invalid validator index
     invalid_index = len(state.validators) + 100
@@ -143,18 +181,31 @@ def test_gossip_voluntary_exit__reject_validator_index_out_of_range(spec, state)
 
     yield get_filename(signed_exit), signed_exit
 
-    result, reason = run_validate_voluntary_exit_gossip(spec, seen, state, signed_exit)
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_voluntary_exit=signed_exit,
+        current_time_ms=current_time_ms,
+    )
     assert result == "reject"
     assert reason == "validator index out of range"
 
     yield (
         "messages",
         "meta",
-        [{"message": get_filename(signed_exit), "expected": "reject", "reason": reason}],
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_exit),
+                "expected": "reject",
+                "reason": reason,
+            }
+        ],
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 def test_gossip_voluntary_exit__reject_validator_not_active(spec, state):
     """
@@ -165,76 +216,117 @@ def test_gossip_voluntary_exit__reject_validator_not_active(spec, state):
     seen = get_seen(spec)
 
     # Advance state past SHARD_COMMITTEE_PERIOD
-    state.slot += spec.config.SHARD_COMMITTEE_PERIOD * spec.SLOTS_PER_EPOCH
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
 
     # Pick a validator and make it inactive by setting activation_epoch to far future
     validator_index = 0
     state.validators[validator_index].activation_epoch = spec.FAR_FUTURE_EPOCH
     yield "state", state
 
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+
     # Create voluntary exit
     signed_exit = create_signed_voluntary_exit(spec, state, validator_index)
 
     yield get_filename(signed_exit), signed_exit
 
-    result, reason = run_validate_voluntary_exit_gossip(spec, seen, state, signed_exit)
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_voluntary_exit=signed_exit,
+        current_time_ms=current_time_ms,
+    )
     assert result == "reject"
     assert reason == "validator is not active"
 
     yield (
         "messages",
         "meta",
-        [{"message": get_filename(signed_exit), "expected": "reject", "reason": reason}],
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_exit),
+                "expected": "reject",
+                "reason": reason,
+            }
+        ],
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
-def test_gossip_voluntary_exit__reject_already_initiated_exit(spec, state):
+def test_gossip_voluntary_exit__ignore_already_initiated_exit(spec, state):
     """
-    Test that a voluntary exit for a validator that has already initiated exit is rejected.
+    Test that a voluntary exit for a validator that has already initiated exit is ignored.
     """
     yield "topic", "meta", "voluntary_exit"
 
     seen = get_seen(spec)
 
     # Advance state past SHARD_COMMITTEE_PERIOD
-    state.slot += spec.config.SHARD_COMMITTEE_PERIOD * spec.SLOTS_PER_EPOCH
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
 
     # Pick a validator and set their exit_epoch (simulating already initiated exit)
     validator_index = 0
     state.validators[validator_index].exit_epoch = spec.get_current_epoch(state) + 10
     yield "state", state
 
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+
     # Create voluntary exit
     signed_exit = create_signed_voluntary_exit(spec, state, validator_index)
 
     yield get_filename(signed_exit), signed_exit
 
-    result, reason = run_validate_voluntary_exit_gossip(spec, seen, state, signed_exit)
-    assert result == "reject"
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_voluntary_exit=signed_exit,
+        current_time_ms=current_time_ms,
+    )
+    assert result == "ignore"
     assert reason == "validator has already initiated exit"
 
     yield (
         "messages",
         "meta",
-        [{"message": get_filename(signed_exit), "expected": "reject", "reason": reason}],
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_exit),
+                "expected": "ignore",
+                "reason": reason,
+            }
+        ],
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
-def test_gossip_voluntary_exit__reject_epoch_in_future(spec, state):
+def test_gossip_voluntary_exit__ignore_epoch_in_future(spec, state):
     """
-    Test that a voluntary exit with epoch in the future is rejected.
+    Test that a voluntary exit with epoch in the future is ignored.
     """
     yield "topic", "meta", "voluntary_exit"
 
     seen = get_seen(spec)
 
     # Advance state past SHARD_COMMITTEE_PERIOD
-    state.slot += spec.config.SHARD_COMMITTEE_PERIOD * spec.SLOTS_PER_EPOCH
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
     yield "state", state
+
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     # Pick a validator
     validator_index = 0
@@ -245,18 +337,226 @@ def test_gossip_voluntary_exit__reject_epoch_in_future(spec, state):
 
     yield get_filename(signed_exit), signed_exit
 
-    result, reason = run_validate_voluntary_exit_gossip(spec, seen, state, signed_exit)
-    assert result == "reject"
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_voluntary_exit=signed_exit,
+        current_time_ms=current_time_ms,
+    )
+    assert result == "ignore"
     assert reason == "voluntary exit epoch is in the future"
 
     yield (
         "messages",
         "meta",
-        [{"message": get_filename(signed_exit), "expected": "reject", "reason": reason}],
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_exit),
+                "expected": "ignore",
+                "reason": reason,
+            }
+        ],
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
+@spec_state_test
+def test_gossip_voluntary_exit__ignore_far_future_epoch(spec, state):
+    """
+    Test that a voluntary exit with the maximum Epoch is ignored without overflowing.
+    """
+    yield "topic", "meta", "voluntary_exit"
+
+    seen = get_seen(spec)
+
+    # Advance state past SHARD_COMMITTEE_PERIOD
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    yield "state", state
+
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+
+    signed_exit = create_signed_voluntary_exit(
+        spec, state, validator_index=0, epoch=spec.FAR_FUTURE_EPOCH
+    )
+    yield get_filename(signed_exit), signed_exit
+
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_voluntary_exit=signed_exit,
+        current_time_ms=current_time_ms,
+    )
+    assert result == "ignore"
+    assert reason == "voluntary exit epoch is in the future"
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_exit),
+                "expected": "ignore",
+                "reason": reason,
+            }
+        ],
+    )
+
+
+@with_all_phases
+@spec_state_test
+def test_gossip_voluntary_exit__ignore_before_clock_disparity(spec, state):
+    """
+    Test that a voluntary exit is ignored immediately before its epoch's
+    clock-disparity window opens.
+    """
+    yield "topic", "meta", "voluntary_exit"
+
+    seen = get_seen(spec)
+
+    # Keep the head state in the prior epoch while the next epoch's acceptance window opens.
+    state.slot = spec.compute_start_slot_at_epoch(spec.Epoch(spec.config.SHARD_COMMITTEE_PERIOD))
+    yield "state", state
+
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    exit_epoch = spec.get_current_epoch(state) + 1
+    signed_exit = create_signed_voluntary_exit(spec, state, validator_index=0, epoch=exit_epoch)
+    yield get_filename(signed_exit), signed_exit
+
+    epoch_start_slot = spec.compute_start_slot_at_epoch(exit_epoch)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, epoch_start_slot)
+    current_time_ms -= spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY + 1
+
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_voluntary_exit=signed_exit,
+        current_time_ms=current_time_ms,
+    )
+    assert result == "ignore"
+    assert reason == "voluntary exit epoch is in the future"
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_exit),
+                "expected": "ignore",
+                "reason": reason,
+            }
+        ],
+    )
+
+
+@with_all_phases
+@spec_state_test
+def test_gossip_voluntary_exit__valid_at_clock_disparity(spec, state):
+    """
+    Test that a voluntary exit is valid when its epoch's clock-disparity window
+    opens while the head state is still in the previous epoch.
+    """
+    yield "topic", "meta", "voluntary_exit"
+
+    seen = get_seen(spec)
+
+    # Keep the head state in the prior epoch while the next epoch's acceptance window opens.
+    state.slot = spec.compute_start_slot_at_epoch(spec.Epoch(spec.config.SHARD_COMMITTEE_PERIOD))
+    yield "state", state
+
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    exit_epoch = spec.get_current_epoch(state) + 1
+    signed_exit = create_signed_voluntary_exit(spec, state, validator_index=0, epoch=exit_epoch)
+    yield get_filename(signed_exit), signed_exit
+
+    epoch_start_slot = spec.compute_start_slot_at_epoch(exit_epoch)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, epoch_start_slot)
+    current_time_ms -= spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
+
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_voluntary_exit=signed_exit,
+        current_time_ms=current_time_ms,
+    )
+    assert result == "valid"
+    assert reason is None
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_exit),
+                "expected": "valid",
+            }
+        ],
+    )
+
+
+@with_all_phases
+@spec_state_test
+def test_gossip_voluntary_exit__valid_previous_epoch(spec, state):
+    """
+    Test that a voluntary exit with an epoch in the past is valid.
+    """
+    yield "topic", "meta", "voluntary_exit"
+
+    seen = get_seen(spec)
+
+    # Advance state past SHARD_COMMITTEE_PERIOD
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    yield "state", state
+
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+
+    exit_epoch = spec.get_current_epoch(state) - 1
+    signed_exit = create_signed_voluntary_exit(spec, state, validator_index=0, epoch=exit_epoch)
+    yield get_filename(signed_exit), signed_exit
+
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_voluntary_exit=signed_exit,
+        current_time_ms=current_time_ms,
+    )
+    assert result == "valid"
+    assert reason is None
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_exit),
+                "expected": "valid",
+            }
+        ],
+    )
+
+
+@with_all_phases
 @spec_state_test
 def test_gossip_voluntary_exit__reject_not_active_long_enough(spec, state):
     """
@@ -272,6 +572,11 @@ def test_gossip_voluntary_exit__reject_not_active_long_enough(spec, state):
     next_epoch_via_block(spec, state)
     yield "state", state
 
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+
     # Pick a validator
     validator_index = 0
 
@@ -280,18 +585,31 @@ def test_gossip_voluntary_exit__reject_not_active_long_enough(spec, state):
 
     yield get_filename(signed_exit), signed_exit
 
-    result, reason = run_validate_voluntary_exit_gossip(spec, seen, state, signed_exit)
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_voluntary_exit=signed_exit,
+        current_time_ms=current_time_ms,
+    )
     assert result == "reject"
     assert reason == "validator has not been active long enough"
 
     yield (
         "messages",
         "meta",
-        [{"message": get_filename(signed_exit), "expected": "reject", "reason": reason}],
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_exit),
+                "expected": "reject",
+                "reason": reason,
+            }
+        ],
     )
 
 
-@with_phases([PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU])
+@with_all_phases
 @spec_state_test
 @always_bls
 def test_gossip_voluntary_exit__reject_invalid_signature(spec, state):
@@ -303,8 +621,13 @@ def test_gossip_voluntary_exit__reject_invalid_signature(spec, state):
     seen = get_seen(spec)
 
     # Advance state past SHARD_COMMITTEE_PERIOD
-    state.slot += spec.config.SHARD_COMMITTEE_PERIOD * spec.SLOTS_PER_EPOCH
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
     yield "state", state
+
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     # Pick a validator
     validator_index = 0
@@ -320,12 +643,25 @@ def test_gossip_voluntary_exit__reject_invalid_signature(spec, state):
 
     yield get_filename(signed_exit), signed_exit
 
-    result, reason = run_validate_voluntary_exit_gossip(spec, seen, state, signed_exit)
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_voluntary_exit=signed_exit,
+        current_time_ms=current_time_ms,
+    )
     assert result == "reject"
     assert reason == "invalid voluntary exit signature"
 
     yield (
         "messages",
         "meta",
-        [{"message": get_filename(signed_exit), "expected": "reject", "reason": reason}],
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_exit),
+                "expected": "reject",
+                "reason": reason,
+            }
+        ],
     )

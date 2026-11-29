@@ -8,22 +8,26 @@ ELECTRA = "electra"
 FULU = "fulu"
 GLOAS = "gloas"
 HEZE = "heze"
+EIP7716 = "eip7716"
 EIP8025 = "eip8025"
 EIP8148 = "eip8148"
+EIP8198 = "eip8198"
+EIP8205 = "eip8205"
+EIP8321 = "eip8321"
 
 
 # The helper functions that are used when defining constants
 CONSTANT_DEP_SUNDRY_CONSTANTS_FUNCTIONS = """
-def ceillog2(x: int) -> uint64:
+def ceillog2(x: int) -> Uint64:
     if x < 1:
         raise ValueError(f"ceillog2 accepts only positive values, x={x}")
-    return uint64((x - 1).bit_length())
+    return Uint64((x - 1).bit_length())
 
 
-def floorlog2(x: int) -> uint64:
+def floorlog2(x: int) -> Uint64:
     if x < 1:
         raise ValueError(f"floorlog2 accepts only positive values, x={x}")
-    return uint64(x.bit_length() - 1)
+    return Uint64(x.bit_length() - 1)
 """
 
 

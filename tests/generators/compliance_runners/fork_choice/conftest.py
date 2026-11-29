@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from eth_consensus_specs.test.helpers.constants import ELECTRA, MINIMAL
+from eth_consensus_specs.utils.kzg import load_trusted_setup
 from tests.generators.compliance_runners.gen_base.pytest_support import (
     add_comptests_pytest_options,
     configure_generator_context,
@@ -16,7 +17,7 @@ from tests.generators.compliance_runners.gen_base.pytest_support import (
 # import time, so set the context before importing the generator module.
 configure_generator_context()
 
-from .instantiators.test_case import enumerate_test_groups, prepare_bls  # noqa: E402
+from .instantiators.test_case import enumerate_test_groups  # noqa: E402
 
 DEFAULT_FORKS = [ELECTRA]
 DEFAULT_PRESETS = [MINIMAL]
@@ -37,8 +38,8 @@ def pytest_generate_tests(metafunc):
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _prepare_bls():
-    prepare_bls()
+def trusted_setup():
+    load_trusted_setup()
 
 
 @pytest.fixture

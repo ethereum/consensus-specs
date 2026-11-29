@@ -10,34 +10,13 @@ class DenebSpecBuilder(BaseSpecBuilder):
     def imports(cls, preset_name: str):
         return f"""
 from eth_consensus_specs.capella import {preset_name} as capella
-"""
-
-    @classmethod
-    def classes(cls):
-        return """
-BLSFieldElement: TypeAlias = bls.Scalar
-
-
-class Polynomial(list):
-    def __init__(self, evals: Optional[Sequence[BLSFieldElement]] = None):
-        if evals is None:
-            evals = [BLSFieldElement(0)] * FIELD_ELEMENTS_PER_BLOB
-        if len(evals) != FIELD_ELEMENTS_PER_BLOB:
-            raise ValueError("expected FIELD_ELEMENTS_PER_BLOB evals")
-        super().__init__(evals)
-"""
-
-    @classmethod
-    def preparations(cls):
-        return """
-T = TypeVar('T')  # For generic function
-TPoint = TypeVar('TPoint')  # For generic function. G1 or G2 point.
+from eth_consensus_specs.utils import kzg
 """
 
     @classmethod
     def sundry_functions(cls) -> str:
         return """
-def retrieve_blobs_and_proofs(beacon_block_root: Root) -> Tuple[Sequence[Blob], Sequence[KZGProof]]:
+def retrieve_blobs_and_proofs(beacon_block_root: Root) -> tuple[Sequence[Blob], Sequence[KZGProof]]:
     return [], []
 """
 
@@ -55,7 +34,7 @@ class NoopExecutionEngine(ExecutionEngine):
                                   head_block_hash: Hash32,
                                   safe_block_hash: Hash32,
                                   finalized_block_hash: Hash32,
-                                  payload_attributes: Optional[PayloadAttributes]) -> Optional[PayloadId]:
+                                  payload_attributes: PayloadAttributes | None) -> PayloadId | None:
         pass
 
     def get_payload(self: ExecutionEngine, payload_id: PayloadId) -> GetPayloadResponse:
@@ -75,6 +54,13 @@ class NoopExecutionEngine(ExecutionEngine):
 
 
 EXECUTION_ENGINE = NoopExecutionEngine()"""
+
+    @classmethod
+    def deprecate_config_vars(cls) -> set[str]:
+        return {
+            "ATTESTATION_PROPAGATION_SLOT_RANGE",
+            "MAX_REQUEST_BLOCKS",
+        }
 
     @classmethod
     def deprecate_functions(cls) -> set[str]:

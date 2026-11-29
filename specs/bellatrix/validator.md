@@ -49,8 +49,8 @@ class GetPayloadResponse:
 
 ```python
 def get_pow_block_at_terminal_total_difficulty(
-    pow_chain: Dict[Hash32, PowBlock],
-) -> Optional[PowBlock]:
+    pow_chain: dict[Hash32, PowBlock],
+) -> PowBlock | None:
     # `pow_chain` abstractly represents all blocks in the PoW chain
     for block in pow_chain.values():
         block_reached_ttd = block.total_difficulty >= TERMINAL_TOTAL_DIFFICULTY
@@ -69,7 +69,7 @@ def get_pow_block_at_terminal_total_difficulty(
 ### `get_terminal_pow_block`
 
 ```python
-def get_terminal_pow_block(pow_chain: Dict[Hash32, PowBlock]) -> Optional[PowBlock]:
+def get_terminal_pow_block(pow_chain: dict[Hash32, PowBlock]) -> PowBlock | None:
     if TERMINAL_BLOCK_HASH != EMPTY_BLOCK_HASH:
         # Terminal block hash override takes precedence over terminal total difficulty
         if TERMINAL_BLOCK_HASH in pow_chain:
@@ -87,22 +87,23 @@ avoid requiring simple serialize hashing capabilities in the execution layer.
 
 ### `ExecutionEngine`
 
-*Note*: `get_payload` function is added to the `ExecutionEngine` protocol for
-use as a validator.
+*Note*: The `get_payload` function is added to the `ExecutionEngine` protocol
+for use as a validator.
 
 The body of this function is implementation dependent. The Engine API may be
 used to implement it with an external execution engine.
 
 #### `get_payload`
 
-Given the `payload_id`, `get_payload` returns `GetPayloadResponse` with the most
-recent version of the execution payload that has been built since the
-corresponding call to `notify_forkchoice_updated` method.
+*Note*: Given the `payload_id`, the `get_payload` function returns
+`GetPayloadResponse` with the most recent version of the execution payload that
+has been built since the corresponding call to `notify_forkchoice_updated`
+method.
 
 ```python
 def get_payload(self: ExecutionEngine, payload_id: PayloadId) -> GetPayloadResponse:
     """
-    Return ``GetPayloadResponse`` object.
+    Return ExecutionPayload object.
     """
 ```
 
@@ -131,12 +132,13 @@ To obtain an execution payload, a block proposer building a block on top of a
    - `state` is the state object after applying `process_slots(state, slot)`
      transition to the resulting state of the parent block processing
    - `safe_block_hash` is the return value of the
-     `get_safe_execution_block_hash(store: Store)` function call
+     `get_safe_execution_block_hash(fcr_store: FastConfirmationStore)` function
+     call
    - `finalized_block_hash` is the block hash of the latest finalized execution
      payload (`Hash32()` if none yet finalized)
    - `suggested_fee_recipient` is the value suggested to be used for the
      `fee_recipient` field of the execution payload
-   - `pow_chain` is a `Dict[Hash32, PowBlock]` dictionary that abstractly
+   - `pow_chain` is a `dict[Hash32, PowBlock]` dictionary that abstractly
      represents all blocks in the PoW chain with block hash as the dictionary
      key
 
@@ -147,8 +149,8 @@ def prepare_execution_payload(
     finalized_block_hash: Hash32,
     suggested_fee_recipient: ExecutionAddress,
     execution_engine: ExecutionEngine,
-    pow_chain: Optional[Dict[Hash32, PowBlock]] = None,
-) -> Optional[PayloadId]:
+    pow_chain: dict[Hash32, PowBlock] | None = None,
+) -> PayloadId | None:
     if not is_merge_transition_complete(state):
         assert pow_chain is not None
         is_terminal_block_hash_set = TERMINAL_BLOCK_HASH != EMPTY_BLOCK_HASH
@@ -171,7 +173,7 @@ def prepare_execution_payload(
 
     # Set the forkchoice head and initiate the payload build process
     payload_attributes = PayloadAttributes(
-        timestamp=compute_time_at_slot(state, state.slot),
+        timestamp=compute_time_at_slot(state.genesis_time, state.slot),
         prev_randao=get_randao_mix(state, get_current_epoch(state)),
         suggested_fee_recipient=suggested_fee_recipient,
     )
@@ -189,11 +191,11 @@ def prepare_execution_payload(
 
 ```python
 def get_execution_payload(
-    payload_id: Optional[PayloadId], execution_engine: ExecutionEngine
+    payload_id: PayloadId | None, execution_engine: ExecutionEngine
 ) -> ExecutionPayload:
     if payload_id is None:
         # Pre-merge, empty payload
-        return ExecutionPayload()
+        return ExecutionPayload.empty()
     else:
         return execution_engine.get_payload(payload_id).execution_payload
 ```

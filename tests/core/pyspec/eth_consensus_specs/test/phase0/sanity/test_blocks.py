@@ -27,7 +27,7 @@ from eth_consensus_specs.test.helpers.block import (
     sign_block,
     transition_unsigned_block,
 )
-from eth_consensus_specs.test.helpers.constants import FULU, MINIMAL, PHASE0
+from eth_consensus_specs.test.helpers.constants import FULU, HEZE, MINIMAL, PHASE0
 from eth_consensus_specs.test.helpers.deposits import prepare_state_and_deposit
 from eth_consensus_specs.test.helpers.execution_payload import (
     build_empty_execution_payload,
@@ -39,10 +39,10 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_altair,
     is_post_bellatrix,
     is_post_capella,
-    is_post_eip8025,
     is_post_electra,
     is_post_fulu,
     is_post_gloas,
+    is_post_heze,
 )
 from eth_consensus_specs.test.helpers.keys import pubkeys
 from eth_consensus_specs.test.helpers.multi_operations import (
@@ -52,6 +52,7 @@ from eth_consensus_specs.test.helpers.multi_operations import (
 from eth_consensus_specs.test.helpers.proposer_slashings import (
     check_proposer_slashing_effect,
     get_valid_proposer_slashing,
+    get_valid_proposer_slashings,
 )
 from eth_consensus_specs.test.helpers.state import (
     get_balance,
@@ -111,7 +112,8 @@ def test_invalid_same_slot_block_transition(spec, state):
 @spec_state_test
 def test_empty_block_transition(spec, state):
     pre_slot = state.slot
-    pre_eth1_votes = len(state.eth1_data_votes)
+    if not is_post_heze(spec):
+        pre_eth1_votes = len(state.eth1_data_votes)
     pre_mix = spec.get_randao_mix(state, spec.get_current_epoch(state))
 
     yield "pre", state
@@ -123,7 +125,8 @@ def test_empty_block_transition(spec, state):
     yield "blocks", [signed_block]
     yield "post", state
 
-    assert len(state.eth1_data_votes) == pre_eth1_votes + 1
+    if not is_post_heze(spec):
+        assert len(state.eth1_data_votes) == pre_eth1_votes + 1
     assert spec.get_block_root_at_slot(state, pre_slot) == signed_block.message.parent_root
     assert spec.get_randao_mix(state, spec.get_current_epoch(state)) != pre_mix
 
@@ -140,7 +143,8 @@ def test_empty_block_transition(spec, state):
 @single_phase
 def test_empty_block_transition_large_validator_set(spec, state):
     pre_slot = state.slot
-    pre_eth1_votes = len(state.eth1_data_votes)
+    if not is_post_heze(spec):
+        pre_eth1_votes = len(state.eth1_data_votes)
     pre_mix = spec.get_randao_mix(state, spec.get_current_epoch(state))
 
     yield "pre", state
@@ -152,7 +156,8 @@ def test_empty_block_transition_large_validator_set(spec, state):
     yield "blocks", [signed_block]
     yield "post", state
 
-    assert len(state.eth1_data_votes) == pre_eth1_votes + 1
+    if not is_post_heze(spec):
+        assert len(state.eth1_data_votes) == pre_eth1_votes + 1
     assert spec.get_block_root_at_slot(state, pre_slot) == signed_block.message.parent_root
     assert spec.get_randao_mix(state, spec.get_current_epoch(state)) != pre_mix
 
@@ -164,6 +169,9 @@ def process_and_sign_block_without_header_validations(spec, state, block):
     WARNING UNSAFE: Only use when generating valid-looking invalid blocks for test vectors
     """
 
+    # Cache the parent slot before overwriting the header, as `process_block` does
+    parent_slot = state.latest_block_header.slot
+
     # Perform single mutation in `process_block_header`
     state.latest_block_header = spec.BeaconBlockHeader(
         slot=block.slot,
@@ -174,17 +182,16 @@ def process_and_sign_block_without_header_validations(spec, state, block):
     )
     if is_post_bellatrix(spec) and not is_post_gloas(spec):
         if is_post_capella(spec) or spec.is_execution_enabled(state, block.body):
-            if is_post_eip8025(spec):
-                spec.process_execution_payload(
-                    state, block.body, spec.EXECUTION_ENGINE, spec.PROOF_ENGINE
-                )
-            else:
-                spec.process_execution_payload(state, block.body, spec.EXECUTION_ENGINE)
+            spec.process_execution_payload(state, block.body, spec.EXECUTION_ENGINE)
 
     # Perform rest of process_block transitions
     spec.process_randao(state, block.body)
-    spec.process_eth1_data(state, block.body)
-    spec.process_operations(state, block.body)
+    if not is_post_heze(spec):
+        spec.process_eth1_data(state, block.body)
+    if is_post_gloas(spec):
+        spec.process_operations(state, block.body, parent_slot)
+    else:
+        spec.process_operations(state, block.body)
     if is_post_altair(spec):
         spec.process_sync_aggregate(state, block.body.sync_aggregate)
 
@@ -504,7 +511,7 @@ def test_invalid_duplicate_proposer_slashings_same_block(spec, state):
     yield "pre", state
 
     block = build_empty_block_for_next_slot(spec, state)
-    block.body.proposer_slashings = [proposer_slashing, proposer_slashing]
+    block.body.proposer_slashings = spec.ProposerSlashings.of(proposer_slashing, proposer_slashing)
     signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=True)
 
     yield "blocks", [signed_block]
@@ -538,7 +545,9 @@ def test_invalid_similar_proposer_slashings_same_block(spec, state):
     yield "pre", state
 
     block = build_empty_block_for_next_slot(spec, state)
-    block.body.proposer_slashings = [proposer_slashing_1, proposer_slashing_2]
+    block.body.proposer_slashings = spec.ProposerSlashings.of(
+        proposer_slashing_1, proposer_slashing_2
+    )
     signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=True)
 
     yield "blocks", [signed_block]
@@ -551,15 +560,7 @@ def test_multiple_different_proposer_slashings_same_block(spec, state):
     pre_state = state.copy()
 
     num_slashings = 3
-    proposer_slashings = []
-    for i in range(num_slashings):
-        slashed_index = spec.get_active_validator_indices(state, spec.get_current_epoch(state))[i]
-        assert not state.validators[slashed_index].slashed
-
-        proposer_slashing = get_valid_proposer_slashing(
-            spec, state, slashed_index=slashed_index, signed_1=True, signed_2=True
-        )
-        proposer_slashings.append(proposer_slashing)
+    proposer_slashings = get_valid_proposer_slashings(spec, state, num_slashings)
 
     yield "pre", state
 
@@ -567,7 +568,7 @@ def test_multiple_different_proposer_slashings_same_block(spec, state):
     # Add to state via block transition
     #
     block = build_empty_block_for_next_slot(spec, state)
-    block.body.proposer_slashings = proposer_slashings
+    block.body.proposer_slashings = spec.ProposerSlashings(data=proposer_slashings)
 
     signed_block = state_transition_and_sign_block(spec, state, block)
 
@@ -640,7 +641,7 @@ def test_invalid_duplicate_attester_slashing_same_block(spec, state):
     # Add to state via block transition
     #
     block = build_empty_block_for_next_slot(spec, state)
-    block.body.attester_slashings = attester_slashings
+    block.body.attester_slashings = spec.AttesterSlashings(data=attester_slashings)
 
     signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=True)
 
@@ -686,7 +687,7 @@ def test_multiple_attester_slashings_no_overlap(spec, state):
     # Add to state via block transition
     #
     block = build_empty_block_for_next_slot(spec, state)
-    block.body.attester_slashings = attester_slashings
+    block.body.attester_slashings = spec.AttesterSlashings(data=attester_slashings)
 
     signed_block = state_transition_and_sign_block(spec, state, block)
 
@@ -734,7 +735,7 @@ def test_multiple_attester_slashings_partial_overlap(spec, state):
     # Add to state via block transition
     #
     block = build_empty_block_for_next_slot(spec, state)
-    block.body.attester_slashings = attester_slashings
+    block.body.attester_slashings = spec.AttesterSlashings(data=attester_slashings)
 
     signed_block = state_transition_and_sign_block(spec, state, block)
 
@@ -742,6 +743,83 @@ def test_multiple_attester_slashings_partial_overlap(spec, state):
     yield "post", state
 
     check_attester_slashing_effect(spec, pre_state, state, full_indices)
+
+
+@with_all_phases
+@spec_state_test
+def test_invalid_proposer_and_attester_slashings_same_validator(spec, state):
+    """
+    Test that a block containing a proposer slashing and an attester slashing
+    of the same validator is invalid. Proposer slashings are processed first,
+    so the validator is already slashed when the attester slashing is
+    processed. The attester slashing then slashes no one, which fails the
+    ``slashed_any`` check in ``process_attester_slashing``.
+    """
+    proposer_slashing = get_valid_proposer_slashing(spec, state, signed_1=True, signed_2=True)
+    slashed_index = proposer_slashing.signed_header_1.message.proposer_index
+    attester_slashing = get_valid_attester_slashing_by_indices(
+        spec, state, [slashed_index], signed_1=True, signed_2=True
+    )
+    assert not state.validators[slashed_index].slashed
+
+    yield "pre", state
+
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.proposer_slashings.append(proposer_slashing)
+    block.body.attester_slashings.append(attester_slashing)
+    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=True)
+
+    yield "blocks", [signed_block]
+    yield "post", None
+
+
+@with_all_phases
+@spec_state_test
+def test_proposer_and_attester_slashings_partial_overlap(spec, state):
+    """
+    Test that a block containing a proposer slashing of one validator and an
+    attester slashing of that validator and another is valid. Proposer
+    slashings are processed first, so the attester slashing only slashes the
+    other validator and the overlapping validator is slashed once. Because the
+    attester slashing still slashes someone, it passes the ``slashed_any``
+    check in ``process_attester_slashing``.
+    """
+    # copy for later balance lookups.
+    pre_state = state.copy()
+
+    block = build_empty_block_for_next_slot(spec, state)
+    active_indices = spec.get_active_validator_indices(state, spec.get_current_epoch(state))
+    indices = [index for index in active_indices if index != block.proposer_index]
+    other_index = indices[0]
+    overlap_index = indices[-1]
+
+    proposer_slashing = get_valid_proposer_slashing(
+        spec, state, slashed_index=overlap_index, signed_1=True, signed_2=True
+    )
+    attester_slashing = get_valid_attester_slashing_by_indices(
+        spec, state, [other_index, overlap_index], signed_1=True, signed_2=True
+    )
+    block.body.proposer_slashings.append(proposer_slashing)
+    block.body.attester_slashings.append(attester_slashing)
+
+    assert not state.validators[other_index].slashed
+    assert not state.validators[overlap_index].slashed
+
+    yield "pre", state
+
+    signed_block = state_transition_and_sign_block(spec, state, block)
+
+    yield "blocks", [signed_block]
+    yield "post", state
+
+    check_proposer_slashing_effect(spec, pre_state, state, overlap_index, block)
+    check_attester_slashing_effect(spec, pre_state, state, [other_index])
+    slashings_index = spec.get_current_epoch(state) % spec.EPOCHS_PER_SLASHINGS_VECTOR
+    assert state.slashings[slashings_index] == (
+        pre_state.slashings[slashings_index]
+        + pre_state.validators[other_index].effective_balance
+        + pre_state.validators[overlap_index].effective_balance
+    )
 
 
 @with_all_phases
@@ -1023,14 +1101,14 @@ def test_voluntary_exit(spec, state):
     validator_index = spec.get_active_validator_indices(state, spec.get_current_epoch(state))[-1]
 
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
-    state.slot += spec.config.SHARD_COMMITTEE_PERIOD * spec.SLOTS_PER_EPOCH
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
 
     signed_exits = prepare_signed_exits(spec, state, [validator_index])
     yield "pre", state
 
     # Add to state via block transition
     initiate_exit_block = build_empty_block_for_next_slot(spec, state)
-    initiate_exit_block.body.voluntary_exits = signed_exits
+    initiate_exit_block.body.voluntary_exits = spec.VoluntaryExits(data=signed_exits)
     signed_initiate_exit_block = state_transition_and_sign_block(spec, state, initiate_exit_block)
 
     assert state.validators[validator_index].exit_epoch < spec.FAR_FUTURE_EPOCH
@@ -1051,7 +1129,7 @@ def test_invalid_duplicate_validator_exit_same_block(spec, state):
     validator_index = spec.get_active_validator_indices(state, spec.get_current_epoch(state))[-1]
 
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
-    state.slot += spec.config.SHARD_COMMITTEE_PERIOD * spec.SLOTS_PER_EPOCH
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
 
     # Same index tries to exit twice, but should only be able to do so once.
     signed_exits = prepare_signed_exits(spec, state, [validator_index, validator_index])
@@ -1059,7 +1137,7 @@ def test_invalid_duplicate_validator_exit_same_block(spec, state):
 
     # Add to state via block transition
     initiate_exit_block = build_empty_block_for_next_slot(spec, state)
-    initiate_exit_block.body.voluntary_exits = signed_exits
+    initiate_exit_block.body.voluntary_exits = spec.VoluntaryExits(data=signed_exits)
     signed_initiate_exit_block = state_transition_and_sign_block(
         spec, state, initiate_exit_block, expect_fail=True
     )
@@ -1075,14 +1153,14 @@ def test_multiple_different_validator_exits_same_block(spec, state):
         spec.get_active_validator_indices(state, spec.get_current_epoch(state))[i] for i in range(3)
     ]
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
-    state.slot += spec.config.SHARD_COMMITTEE_PERIOD * spec.SLOTS_PER_EPOCH
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
 
     signed_exits = prepare_signed_exits(spec, state, validator_indices)
     yield "pre", state
 
     # Add to state via block transition
     initiate_exit_block = build_empty_block_for_next_slot(spec, state)
-    initiate_exit_block.body.voluntary_exits = signed_exits
+    initiate_exit_block.body.voluntary_exits = spec.VoluntaryExits(data=signed_exits)
     signed_initiate_exit_block = state_transition_and_sign_block(spec, state, initiate_exit_block)
 
     for index in validator_indices:
@@ -1158,10 +1236,8 @@ def test_historical_batch(spec, state):
     yield "post", state
 
     assert state.slot == block.slot
-    assert (
-        spec.get_current_epoch(state) % (spec.SLOTS_PER_HISTORICAL_ROOT // spec.SLOTS_PER_EPOCH)
-        == 0
-    )
+    epochs_per_historical_root = spec.Epoch(spec.SLOTS_PER_HISTORICAL_ROOT // spec.SLOTS_PER_EPOCH)
+    assert spec.get_current_epoch(state) % epochs_per_historical_root == 0
 
     # check history update
     if is_post_capella(spec):
@@ -1172,11 +1248,11 @@ def test_historical_batch(spec, state):
         assert len(state.historical_roots) == len(pre_historical_roots) + 1
 
 
-@with_all_phases
+@with_all_phases_from_to(PHASE0, HEZE)
 @with_presets([MINIMAL], reason="suffices to test eth1 data voting without long voting period")
 @spec_state_test
 def test_eth1_data_votes_consensus(spec, state):
-    voting_period_slots = spec.EPOCHS_PER_ETH1_VOTING_PERIOD * spec.SLOTS_PER_EPOCH
+    voting_period_slots = spec.Uint64(spec.EPOCHS_PER_ETH1_VOTING_PERIOD) * spec.SLOTS_PER_EPOCH
 
     offset_block = build_empty_block(spec, state, slot=voting_period_slots - 1)
     state_transition_and_sign_block(spec, state, offset_block)
@@ -1213,11 +1289,11 @@ def test_eth1_data_votes_consensus(spec, state):
     assert state.eth1_data_votes[0].block_hash == c
 
 
-@with_all_phases
+@with_all_phases_from_to(PHASE0, HEZE)
 @with_presets([MINIMAL], reason="suffices to test eth1 data voting without long voting period")
 @spec_state_test
 def test_eth1_data_votes_no_consensus(spec, state):
-    voting_period_slots = spec.EPOCHS_PER_ETH1_VOTING_PERIOD * spec.SLOTS_PER_EPOCH
+    voting_period_slots = spec.Uint64(spec.EPOCHS_PER_ETH1_VOTING_PERIOD) * spec.SLOTS_PER_EPOCH
 
     pre_eth1_hash = state.eth1_data.block_hash
 

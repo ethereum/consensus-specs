@@ -5,8 +5,9 @@
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
 
 - [Introduction](#introduction)
-- [Configuration](#configuration)
+- [Configs](#configs)
 - [Fork to Heze](#fork-to-heze)
+  - [Fork trigger](#fork-trigger)
   - [Upgrading the state](#upgrading-the-state)
 
 <!-- mdformat-toc end -->
@@ -15,16 +16,20 @@
 
 This document describes the process of the Heze upgrade.
 
-## Configuration
+## Configs
 
 Warning: this configuration is not definitive.
 
 | Name                | Value                                 |
 | ------------------- | ------------------------------------- |
-| `HEZE_FORK_VERSION` | `Version('0x08000000')`               |
+| `HEZE_FORK_VERSION` | `Version("0x08000000")`               |
 | `HEZE_FORK_EPOCH`   | `Epoch(18446744073709551615)` **TBD** |
 
 ## Fork to Heze
+
+### Fork trigger
+
+The fork is triggered at epoch `HEZE_FORK_EPOCH`.
 
 ### Upgrading the state
 
@@ -49,7 +54,7 @@ def upgrade_to_heze(pre: gloas.BeaconState) -> BeaconState:
         blob_kzg_commitments=pre.latest_execution_payload_bid.blob_kzg_commitments,
         execution_requests_root=pre.latest_execution_payload_bid.execution_requests_root,
         # [New in Heze:EIP7805]
-        inclusion_list_bits=Bitvector[INCLUSION_LIST_COMMITTEE_SIZE](),
+        inclusion_list_bits=InclusionListBits(),
     )
 
     post = BeaconState(
@@ -58,7 +63,7 @@ def upgrade_to_heze(pre: gloas.BeaconState) -> BeaconState:
         slot=pre.slot,
         fork=Fork(
             previous_version=pre.fork.current_version,
-            # [Modified in Heze:EIP7805]
+            # [Modified in Heze]
             current_version=HEZE_FORK_VERSION,
             epoch=epoch,
         ),
@@ -66,9 +71,12 @@ def upgrade_to_heze(pre: gloas.BeaconState) -> BeaconState:
         block_roots=pre.block_roots,
         state_roots=pre.state_roots,
         historical_roots=pre.historical_roots,
-        eth1_data=pre.eth1_data,
-        eth1_data_votes=pre.eth1_data_votes,
-        eth1_deposit_index=pre.eth1_deposit_index,
+        # [Modified in Heze:EIP8015]
+        # Removed `eth1_data`
+        # [Modified in Heze:EIP8015]
+        # Removed `eth1_data_votes`
+        # [Modified in Heze:EIP8015]
+        # Removed `eth1_deposit_index`
         validators=pre.validators,
         balances=pre.balances,
         randao_mixes=pre.randao_mixes,
@@ -86,7 +94,8 @@ def upgrade_to_heze(pre: gloas.BeaconState) -> BeaconState:
         next_withdrawal_index=pre.next_withdrawal_index,
         next_withdrawal_validator_index=pre.next_withdrawal_validator_index,
         historical_summaries=pre.historical_summaries,
-        deposit_requests_start_index=pre.deposit_requests_start_index,
+        # [Modified in Heze:EIP8015]
+        # Removed `deposit_requests_start_index`
         deposit_balance_to_consume=pre.deposit_balance_to_consume,
         exit_balance_to_consume=pre.exit_balance_to_consume,
         earliest_exit_epoch=pre.earliest_exit_epoch,

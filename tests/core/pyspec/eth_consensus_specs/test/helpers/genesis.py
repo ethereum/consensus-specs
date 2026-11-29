@@ -4,19 +4,21 @@ from eth_consensus_specs.test.helpers.constants import (
     PHASE0,
 )
 from eth_consensus_specs.test.helpers.execution_payload import (
-    compute_el_header_block_hash,
+    compute_el_block_hash_with_new_fields,
+    get_execution_payload_header,
 )
 from eth_consensus_specs.test.helpers.forks import (
     get_fork_version,
     get_previous_fork_version,
     is_post_altair,
     is_post_bellatrix,
-    is_post_capella,
     is_post_deneb,
     is_post_eip8148,
+    is_post_eip8321,
     is_post_electra,
     is_post_fulu,
     is_post_gloas,
+    is_post_heze,
 )
 from eth_consensus_specs.test.helpers.fulu.state import (
     initialize_proposer_lookahead,
@@ -26,11 +28,13 @@ from eth_consensus_specs.test.helpers.gloas.state import (
 )
 from eth_consensus_specs.test.helpers.keys import builder_pubkeys, pubkeys
 
+GENESIS_ETH1_BLOCK_HASH = b"\xda" * 32
+
 
 def build_mock_builder(spec, i: int, balance: int):
     return spec.Builder(
         pubkey=builder_pubkeys[i],
-        execution_address=spec.ExecutionAddress(spec.hash(builder_pubkeys[i])[12:]),
+        execution_address=spec.ExecutionAddress(spec.sha256(builder_pubkeys[i])[12:]),
         balance=balance,
         deposit_epoch=0,
         withdrawable_epoch=spec.FAR_FUTURE_EPOCH,
@@ -39,22 +43,22 @@ def build_mock_builder(spec, i: int, balance: int):
 
 def build_mock_validator(spec, i: int, balance: int):
     active_pubkey = pubkeys[i]
-    withdrawal_pubkey = pubkeys[-1 - i]
+    withdrawal_pubkey = pubkeys[((32 * 256) - 1 - i) % len(pubkeys)]
     if is_post_electra(spec):
         if balance > spec.MIN_ACTIVATION_BALANCE:
             # use compounding withdrawal credentials if the balance is higher than MIN_ACTIVATION_BALANCE
             withdrawal_credentials = (
                 spec.COMPOUNDING_WITHDRAWAL_PREFIX
                 + b"\x00" * 11
-                + spec.hash(withdrawal_pubkey)[12:]
+                + spec.sha256(withdrawal_pubkey)[12:]
             )
         else:
             # insecurely use pubkey as withdrawal key as well
-            withdrawal_credentials = spec.BLS_WITHDRAWAL_PREFIX + spec.hash(withdrawal_pubkey)[1:]
+            withdrawal_credentials = spec.BLS_WITHDRAWAL_PREFIX + spec.sha256(withdrawal_pubkey)[1:]
         max_effective_balance = spec.MAX_EFFECTIVE_BALANCE_ELECTRA
     else:
         # insecurely use pubkey as withdrawal key as well
-        withdrawal_credentials = spec.BLS_WITHDRAWAL_PREFIX + spec.hash(withdrawal_pubkey)[1:]
+        withdrawal_credentials = spec.BLS_WITHDRAWAL_PREFIX + spec.sha256(withdrawal_pubkey)[1:]
         max_effective_balance = spec.MAX_EFFECTIVE_BALANCE
 
     validator = spec.Validator(
@@ -72,10 +76,11 @@ def build_mock_validator(spec, i: int, balance: int):
     return validator
 
 
-def get_sample_genesis_execution_payload_header(spec, slot, eth1_block_hash=None):
+def get_sample_genesis_execution_payload(spec, eth1_block_hash=None):
     if eth1_block_hash is None:
         eth1_block_hash = b"\x55" * 32
-    payload_header = spec.ExecutionPayloadHeader(
+
+    payload = spec.ExecutionPayload(
         parent_hash=b"\x30" * 32,
         fee_recipient=b"\x42" * 20,
         state_root=b"\x20" * 32,
@@ -85,21 +90,11 @@ def get_sample_genesis_execution_payload_header(spec, slot, eth1_block_hash=None
         block_number=0,
         gas_limit=30000000,
         base_fee_per_gas=1000000000,
-        block_hash=eth1_block_hash,
-        transactions_root=spec.Root(b"\x56" * 32),
     )
 
-    transactions_trie_root = bytes.fromhex(
-        "56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421"
-    )
-    withdrawals_trie_root = None
     parent_beacon_block_root = None
     requests_hash = None
 
-    if is_post_capella(spec):
-        withdrawals_trie_root = bytes.fromhex(
-            "56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421"
-        )
     if is_post_deneb(spec):
         parent_beacon_block_root = bytes.fromhex(
             "0000000000000000000000000000000000000000000000000000000000000000"
@@ -107,21 +102,19 @@ def get_sample_genesis_execution_payload_header(spec, slot, eth1_block_hash=None
     if is_post_electra(spec):
         requests_hash = sha256(b"").digest()
 
-    payload_header.block_hash = compute_el_header_block_hash(
+    payload.block_hash = compute_el_block_hash_with_new_fields(
         spec,
-        payload_header,
-        transactions_trie_root,
-        withdrawals_trie_root,
+        payload,
         parent_beacon_block_root,
         requests_hash,
     )
-    return payload_header
+    return payload
 
 
-def create_genesis_state(spec, validator_balances, activation_threshold):
+def create_genesis_state(spec, validator_balances, activation_threshold, builder_count=8):
     deposit_root = b"\x42" * 32
 
-    eth1_block_hash = b"\xda" * 32
+    eth1_block_hash = GENESIS_ETH1_BLOCK_HASH
     previous_version = spec.config.GENESIS_FORK_VERSION
     current_version = spec.config.GENESIS_FORK_VERSION
 
@@ -131,12 +124,6 @@ def create_genesis_state(spec, validator_balances, activation_threshold):
 
     state = spec.BeaconState(
         genesis_time=0,
-        eth1_deposit_index=len(validator_balances),
-        eth1_data=spec.Eth1Data(
-            deposit_root=deposit_root,
-            deposit_count=len(validator_balances),
-            block_hash=eth1_block_hash,
-        ),
         fork=spec.Fork(
             previous_version=previous_version,
             current_version=current_version,
@@ -145,16 +132,26 @@ def create_genesis_state(spec, validator_balances, activation_threshold):
         latest_block_header=spec.BeaconBlockHeader(
             body_root=spec.hash_tree_root(spec.BeaconBlockBody())
         ),
-        randao_mixes=[eth1_block_hash] * spec.EPOCHS_PER_HISTORICAL_VECTOR,
+        randao_mixes=spec.RandaoMixes(data=[eth1_block_hash] * spec.EPOCHS_PER_HISTORICAL_VECTOR),
     )
+
+    if not is_post_heze(spec):
+        state.eth1_deposit_index = len(validator_balances)
+        state.eth1_data = spec.Eth1Data(
+            deposit_root=deposit_root,
+            deposit_count=len(validator_balances),
+            block_hash=eth1_block_hash,
+        )
 
     # We "hack" in the initial validators,
     #  as it is much faster than creating and processing genesis deposits for every single test case.
-    state.balances = validator_balances
+    state.balances = spec.Balances(data=validator_balances)
 
-    state.validators = [
-        build_mock_validator(spec, i, state.balances[i]) for i in range(len(validator_balances))
-    ]
+    state.validators = spec.Validators(
+        data=[
+            build_mock_validator(spec, i, state.balances[i]) for i in range(len(validator_balances))
+        ]
+    )
 
     # Process genesis activations
     for validator in state.validators:
@@ -164,7 +161,7 @@ def create_genesis_state(spec, validator_balances, activation_threshold):
         if is_post_altair(spec):
             state.previous_epoch_participation.append(spec.ParticipationFlags(0b0000_0000))
             state.current_epoch_participation.append(spec.ParticipationFlags(0b0000_0000))
-            state.inactivity_scores.append(spec.uint64(0))
+            state.inactivity_scores.append(spec.Uint64(0))
 
     # Set genesis validators root for domain separation and chain versioning
     state.genesis_validators_root = spec.hash_tree_root(state.validators)
@@ -175,12 +172,22 @@ def create_genesis_state(spec, validator_balances, activation_threshold):
         state.current_sync_committee = spec.get_next_sync_committee(state)
         state.next_sync_committee = spec.get_next_sync_committee(state)
 
+    if is_post_bellatrix(spec):
+        # Initialize the execution payload (with block number and genesis time set to 0)
+        genesis_payload = get_sample_genesis_execution_payload(
+            spec,
+            eth1_block_hash=eth1_block_hash,
+        )
+    else:
+        genesis_payload = None
+
     if is_post_gloas(spec):
-        state.latest_block_hash = spec.Hash32(eth1_block_hash)
+        state.latest_block_hash = genesis_payload.block_hash
         state.latest_execution_payload_bid = spec.ExecutionPayloadBid(
             # The genesis bid's block hash is the empty hash
             block_hash=spec.Hash32(),
-            parent_block_hash=spec.Hash32(eth1_block_hash),
+            parent_block_hash=genesis_payload.block_hash,
+            gas_limit=genesis_payload.gas_limit,
             execution_requests_root=spec.hash_tree_root(spec.ExecutionRequests()),
         )
         # Use realistic body root in the latest block header
@@ -190,17 +197,13 @@ def create_genesis_state(spec, validator_balances, activation_threshold):
             body_root=spec.hash_tree_root(genesis_block_body)
         )
     elif is_post_bellatrix(spec):
-        # Initialize the execution payload header (with block number and genesis time set to 0)
-        state.latest_execution_payload_header = get_sample_genesis_execution_payload_header(
-            spec,
-            spec.compute_start_slot_at_epoch(spec.GENESIS_EPOCH),
-            eth1_block_hash=eth1_block_hash,
-        )
+        state.latest_execution_payload_header = get_execution_payload_header(spec, genesis_payload)
 
-    if is_post_fulu(spec):
-        state.deposit_requests_start_index = state.eth1_data.deposit_count
-    elif is_post_electra(spec):
-        state.deposit_requests_start_index = spec.UNSET_DEPOSIT_REQUESTS_START_INDEX
+    if not is_post_heze(spec):
+        if is_post_fulu(spec):
+            state.deposit_requests_start_index = state.eth1_data.deposit_count
+        elif is_post_electra(spec):
+            state.deposit_requests_start_index = spec.UNSET_DEPOSIT_REQUESTS_START_INDEX
 
     if is_post_electra(spec):
         state.deposit_balance_to_consume = 0
@@ -208,26 +211,34 @@ def create_genesis_state(spec, validator_balances, activation_threshold):
         state.earliest_exit_epoch = spec.GENESIS_EPOCH
         state.consolidation_balance_to_consume = 0
         state.earliest_consolidation_epoch = 0
-        state.pending_deposits = []
-        state.pending_partial_withdrawals = []
-        state.pending_consolidations = []
+        state.pending_deposits = spec.PendingDeposits()
+        state.pending_partial_withdrawals = spec.PendingPartialWithdrawals()
+        state.pending_consolidations = spec.PendingConsolidations()
 
     if is_post_gloas(spec):
-        # TODO(jtraglia): make it so that the builder count is not hardcoded.
         builder_balance = 2 * spec.MIN_DEPOSIT_AMOUNT
-        state.builders = [build_mock_builder(spec, i, builder_balance) for i in range(8)]
-        state.execution_payload_availability = [0b1 for _ in range(spec.SLOTS_PER_HISTORICAL_ROOT)]
-        state.payload_expected_withdrawals = spec.List[
-            spec.Withdrawal, spec.MAX_WITHDRAWALS_PER_PAYLOAD
-        ]()
-        state.builder_pending_payments = [
-            spec.BuilderPendingPayment() for _ in range(2 * spec.SLOTS_PER_EPOCH)
-        ]
-        state.builder_pending_withdrawals = []
+        state.builders = spec.Builders(
+            data=[build_mock_builder(spec, i, builder_balance) for i in range(builder_count)]
+        )
+        state.execution_payload_availability = spec.ExecutionPayloadAvailability(
+            data=[0b1 for _ in range(spec.SLOTS_PER_HISTORICAL_ROOT)]
+        )
+        state.payload_expected_withdrawals = spec.Withdrawals()
+        state.builder_pending_payments = spec.BuilderPendingPayments(
+            data=[spec.BuilderPendingPayment() for _ in range(2 * spec.SLOTS_PER_EPOCH)]
+        )
+        state.builder_pending_withdrawals = spec.BuilderPendingWithdrawals()
         state.ptc_window = initialize_ptc_window(spec, state)
 
     if is_post_eip8148(spec):
-        state.validator_sweep_thresholds = [spec.Gwei(0)] * len(validator_balances)
+        state.validator_sweep_thresholds = spec.SweepThresholds(
+            data=[spec.Gwei(0)] * len(validator_balances)
+        )
+
+    if is_post_eip8321(spec):
+        state.randao_commitments = spec.RandaoCommitments(
+            data=[spec.Bytes32()] * len(validator_balances)
+        )
 
     if is_post_fulu(spec):
         # Initialize proposer lookahead list

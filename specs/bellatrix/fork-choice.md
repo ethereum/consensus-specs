@@ -4,6 +4,7 @@
 
 - [Introduction](#introduction)
 - [Types](#types)
+  - [New `PayloadId`](#new-payloadid)
 - [Protocols](#protocols)
   - [`ExecutionEngine`](#executionengine)
     - [`notify_forkchoice_updated`](#notify_forkchoice_updated)
@@ -32,9 +33,14 @@ first PoS block.
 
 ## Types
 
-| Name        | SSZ equivalent | Description                              |
-| ----------- | -------------- | ---------------------------------------- |
-| `PayloadId` | `Bytes8`       | Identifier of a payload building process |
+### New `PayloadId`
+
+```python
+class PayloadId(Bytes8):
+    """
+    An identifier of a payload build process on the execution engine.
+    """
+```
 
 ## Protocols
 
@@ -68,8 +74,8 @@ def notify_forkchoice_updated(
     head_block_hash: Hash32,
     safe_block_hash: Hash32,
     finalized_block_hash: Hash32,
-    payload_attributes: Optional[PayloadAttributes],
-) -> Optional[PayloadId]: ...
+    payload_attributes: PayloadAttributes | None,
+) -> PayloadId | None: ...
 ```
 
 *Note*: The `(head_block_hash, finalized_block_hash)` values of the
@@ -81,7 +87,7 @@ EIP-3675, before a post-transition block is finalized,
 `finalized_block_hash = Hash32()`.
 
 *Note*: Client software MUST NOT call this function until the transition
-conditions are met on the PoW network, i.e. there exists a block for which
+conditions are met on the PoW network, i.e. there exists a block for which the
 `is_valid_terminal_pow_block` function returns `True`.
 
 *Note*: Client software MUST call this function to initiate the payload build
@@ -91,7 +97,7 @@ MUST be set to the hash of a terminal PoW block in this case.
 ##### `safe_block_hash`
 
 The `safe_block_hash` parameter MUST be set to return value of
-[`get_safe_execution_block_hash(fcr_store)`](./fast-confirmation.md#get_safe_execution_block_hash)
+[`get_safe_execution_block_hash(fcr_store)`](./fast-confirmation.md#new-get_safe_execution_block_hash)
 function.
 
 ## Helpers
@@ -104,7 +110,7 @@ Used to signal to initiate the payload build process via
 ```python
 @dataclass
 class PayloadAttributes:
-    timestamp: uint64
+    timestamp: Uint64
     prev_randao: Bytes32
     suggested_fee_recipient: ExecutionAddress
 ```
@@ -115,14 +121,14 @@ class PayloadAttributes:
 class PowBlock(Container):
     block_hash: Hash32
     parent_hash: Hash32
-    total_difficulty: uint256
+    total_difficulty: Uint256
 ```
 
 ### `get_pow_block`
 
-Let `get_pow_block(block_hash: Hash32) -> Optional[PowBlock]` be the function
-that given the hash of the PoW block returns its data. It may result in `None`
-if the requested block is not yet available.
+Let `get_pow_block(block_hash: Hash32) -> PowBlock | None` be the function that
+given the hash of the PoW block returns its data. It may result in `None` if the
+requested block is not yet available.
 
 *Note*: The `eth_getBlockByHash` JSON-RPC method may be used to pull this
 information from an execution client.
@@ -181,10 +187,16 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
     consider scheduling it for later processing in such case.
     """
     block = signed_block.message
+    block_root = hash_tree_root(block)
+
+    # Return early if the block is already known
+    if block_root in store.blocks:
+        return
+
     # Parent block must be known
     assert block.parent_root in store.block_states
     # Make a copy of the state to avoid mutability issues
-    pre_state = copy(store.block_states[block.parent_root])
+    pre_state = store.block_states[block.parent_root].copy()
     # Blocks cannot be in the future. If they are, their consideration must be delayed until they are in the past.
     assert get_current_slot(store) >= block.slot
 
@@ -201,7 +213,6 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
 
     # Check the block is valid and compute the post-state
     state = pre_state.copy()
-    block_root = hash_tree_root(block)
     state_transition(state, signed_block, validate_result=True)
 
     # [New in Bellatrix]

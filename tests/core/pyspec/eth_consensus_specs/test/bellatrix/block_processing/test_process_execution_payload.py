@@ -18,7 +18,6 @@ from eth_consensus_specs.test.helpers.execution_payload import (
     compute_el_block_hash,
     get_execution_payload_header,
 )
-from eth_consensus_specs.test.helpers.forks import is_post_eip8025
 from eth_consensus_specs.test.helpers.state import next_slot
 
 
@@ -51,10 +50,7 @@ def run_execution_payload_processing(
 
     def call_process_execution_payload():
         engine = TestEngine()
-        if is_post_eip8025(spec):
-            spec.process_execution_payload(state, body, engine, spec.PROOF_ENGINE)
-        else:
-            spec.process_execution_payload(state, body, engine)
+        spec.process_execution_payload(state, body, engine)
 
     if not valid:
         expect_assertion_error(call_process_execution_payload)
@@ -69,7 +65,7 @@ def run_execution_payload_processing(
     yield "post", state
 
     assert state.latest_execution_payload_header == get_execution_payload_header(
-        spec, state, body.execution_payload
+        spec, body.execution_payload
     )
 
 
@@ -265,7 +261,7 @@ def run_non_empty_extra_data_test(spec, state):
     next_slot(spec, state)
 
     execution_payload = build_empty_execution_payload(spec, state)
-    execution_payload.extra_data = b"\x45" * 12
+    execution_payload.extra_data = spec.ExtraData(data=b"\x45" * 12)
     execution_payload.block_hash = compute_el_block_hash(spec, execution_payload, state)
 
     yield from run_execution_payload_processing(spec, state, execution_payload)
@@ -291,9 +287,9 @@ def run_non_empty_transactions_test(spec, state):
 
     execution_payload = build_empty_execution_payload(spec, state)
     num_transactions = 2
-    execution_payload.transactions = [
-        spec.Transaction(b"\x99" * 128) for _ in range(num_transactions)
-    ]
+    execution_payload.transactions = spec.Transactions(
+        data=[spec.Transaction(data=list(b"\x99" * 128)) for _ in range(num_transactions)]
+    )
     execution_payload.block_hash = compute_el_block_hash(spec, execution_payload, state)
 
     yield from run_execution_payload_processing(spec, state, execution_payload)
@@ -322,7 +318,7 @@ def run_zero_length_transaction_test(spec, state):
     next_slot(spec, state)
 
     execution_payload = build_empty_execution_payload(spec, state)
-    execution_payload.transactions = [spec.Transaction(b"")]
+    execution_payload.transactions = spec.Transactions.of(spec.Transaction(data=list(b"")))
     assert len(execution_payload.transactions[0]) == 0
     execution_payload.block_hash = compute_el_block_hash(spec, execution_payload, state)
 

@@ -1,32 +1,32 @@
 [build-system]
-requires = ["setuptools==82.0.1"]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "eth-consensus-specs"
-version = "1.7.0-alpha.10"
+version = "1.7.0-beta.5"
 authors = [{ name = "ethereum" }]
 description = "Ethereum consensus layer specifications package"
 license = "CC0-1.0"
 readme = { file = "README.md", content-type = "text/markdown" }
-requires-python = ">=3.11, <3.15"
+requires-python = ">=3.12, <3.15"
 urls = { homepage = "https://github.com/ethereum/consensus-specs" }
 dependencies = [
-  "eth-remerkleable==0.1.30",
+  "blake3==1.0.11",
+  "eth-ssz-specs==0.1.0",
   "eth-utils==6.0.0",
-  "frozendict==2.4.7",
+  "frozendict==2.5.1",
   "lru-dict==1.4.1",
-  "marko==2.2.3",
-  "milagro_bls_binding==1.9.0",
-  "py_arkworks_bls12381==0.4.1",
-  "py_ecc==8.0.0",
+  "marko==2.2.5",
+  "py_arkworks_bls12381==0.5.0",
   "ruamel.yaml==0.19.1",
-  "setuptools==82.0.1",
+  "setuptools==84.2.1",
 ]
 
 [project.optional-dependencies]
 test = [
-  "ckzg==2.1.7",
-  "deepdiff==9.1.0",
+  "ckzg==2.1.8",
+  "deepdiff==9.2.1",
   "eth-hash[pycryptodome]==0.8.0",
   "minizinc==0.10.0",
   "psutil==7.2.2",
@@ -34,39 +34,55 @@ test = [
   "pytest-html==4.2.0",
   "pytest-sugar==1.1.1",
   "pytest-xdist==3.8.0",
-  "pytest==9.0.3",
+  "pytest==9.2.0",
   "python-snappy==0.7.3",
-  "trie==3.1.0",
+  "trie==4.0.0",
 ]
 lint = [
-  "codespell==2.4.2",
-  "mdformat-frontmatter==2.1.2",
-  "mdformat-gfm-alerts==2.0.0",
+  "codespell==2.4.3",
+  "mdformat-frontmatter==2.2.0",
+  "mdformat-gfm-alerts==2.1.0",
   "mdformat-gfm==1.0.0",
   "mdformat-toc==0.5.0",
   "mdformat==1.0.0",
-  "mypy==2.1.0",
-  "ruff-md==0.15.14",
+  "ruff-md==0.17.3",
+  "ty==0.0.108",
 ]
 docs = [
   "mdx-truly-sane-lists==1.3",
-  "mkdocs-awesome-pages-plugin==2.10.1",
-  "mkdocs-gen-files==0.6.1",
-  "mkdocs-material==9.7.6",
-  "mkdocs==1.6.1",
+  "zensical==0.1.3",
 ]
+
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.package-dir]
+configs = "configs"
+eth_consensus_specs = "tests/core/pyspec/eth_consensus_specs"
+presets = "presets"
+specs = "specs"
+
+[tool.setuptools.packages.find]
+where = ["tests/core/pyspec", "."]
+include = ["eth_consensus_specs*", "configs", "presets", "specs"]
+namespaces = true
+
+[tool.setuptools.package-data]
+configs = ["*.yaml"]
+presets = ["**/*.yaml", "**/*.json"]
+specs = ["**/*.md"]
+
+[tool.uv]
+# Older uv versions trust a root CA with a compromised intermediate:
+# https://github.com/astral-sh/uv/security/advisories/GHSA-hq85-5cpj-mr62
+required-version = ">=0.13.4"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
 
-[tool.mypy]
-disallow_incomplete_defs = true
-disallow_untyped_defs = true
-warn_unused_ignores = true
-warn_unused_configs = true
-warn_redundant_casts = true
-ignore_missing_imports = true
+[tool.codespell]
+skip = "docs,site"
 
 [tool.ruff]
 line-length = 100
@@ -94,6 +110,7 @@ ignore = [
   "BLE",  # https://docs.astral.sh/ruff/rules/#flake8-blind-except-ble
   "C90",  # https://docs.astral.sh/ruff/rules/#mccabe-c90
   "COM",  # https://docs.astral.sh/ruff/rules/#flake8-commas-com
+  "CPY",  # https://docs.astral.sh/ruff/rules/#flake8-copyright-cpy
   "D",    # https://docs.astral.sh/ruff/rules/#pydocstyle-d
   "EM",   # https://docs.astral.sh/ruff/rules/#flake8-errmsg-em
   "ERA",  # https://docs.astral.sh/ruff/rules/#eradicate-era
@@ -117,6 +134,7 @@ ignore = [
   "PLR0912", # https://docs.astral.sh/ruff/rules/too-many-branches/
   "PLR0913", # https://docs.astral.sh/ruff/rules/too-many-arguments/
   "PLR0915", # https://docs.astral.sh/ruff/rules/too-many-statements/
+  "PLR0917", # https://docs.astral.sh/ruff/rules/too-many-positional-arguments/
   "PLR1714", # https://docs.astral.sh/ruff/rules/repeated-equality-comparison/
   "PLR2004", # https://docs.astral.sh/ruff/rules/magic-value-comparison/
   "PLW0128", # https://docs.astral.sh/ruff/rules/redeclared-assigned-name/
@@ -130,10 +148,21 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "**/*.md" = [
-  "F821", # https://docs.astral.sh/ruff/rules/undefined-name/
+  "F821",   # https://docs.astral.sh/ruff/rules/undefined-name/
+  "FBT003", # https://docs.astral.sh/ruff/rules/boolean-positional-value-in-call/
 ]
 "!specs/**" = [
   "ARG", # https://docs.astral.sh/ruff/rules/#flake8-unused-arguments-arg
+]
+"tests/core/pyspec/eth_consensus_specs/*/{mainnet,minimal}.py" = [
+  "F401",   # https://docs.astral.sh/ruff/rules/unused-import/
+  "FBT003", # https://docs.astral.sh/ruff/rules/boolean-positional-value-in-call/
+  "I001",   # https://docs.astral.sh/ruff/rules/unsorted-imports/
+  "RUF100", # https://docs.astral.sh/ruff/rules/unused-noqa/
+  "SIM300", # https://docs.astral.sh/ruff/rules/yoda-conditions/
+  "UP035",  # https://docs.astral.sh/ruff/rules/deprecated-import/
+  "UP040",  # https://docs.astral.sh/ruff/rules/non-pep695-type-alias/
+  "UP047",  # https://docs.astral.sh/ruff/rules/non-pep695-generic-function/
 ]
 
 [tool.ruff.lint.isort]

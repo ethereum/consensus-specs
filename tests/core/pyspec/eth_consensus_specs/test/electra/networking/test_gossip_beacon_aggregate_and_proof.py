@@ -1,16 +1,23 @@
 from eth_consensus_specs.test.context import (
     spec_state_test,
-    with_phases,
+    with_all_phases_from_to,
+    with_electra_and_later,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.attestations import (
     get_valid_attestation,
 )
-from eth_consensus_specs.test.helpers.constants import ELECTRA, FULU, MINIMAL
+from eth_consensus_specs.test.helpers.constants import ELECTRA, GLOAS, MINIMAL
 from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
 )
-from eth_consensus_specs.test.helpers.gossip import get_filename, get_seen, wrap_genesis_block
+from eth_consensus_specs.test.helpers.forks import is_post_gloas
+from eth_consensus_specs.test.helpers.gossip import (
+    get_filename,
+    get_seen,
+    run_validate_gossip,
+    wrap_genesis_block,
+)
 from eth_consensus_specs.test.helpers.keys import privkeys
 from eth_consensus_specs.test.helpers.state import next_slot
 
@@ -39,20 +46,6 @@ def create_signed_aggregate_and_proof(spec, state, attestation):
     return spec.SignedAggregateAndProof(message=aggregate_and_proof, signature=signature)
 
 
-def run_validate_beacon_aggregate_and_proof_gossip(
-    spec, seen, store, state, signed_aggregate_and_proof, current_time_ms
-):
-    try:
-        spec.validate_beacon_aggregate_and_proof_gossip(
-            seen, store, state, signed_aggregate_and_proof, current_time_ms
-        )
-        return "valid", None
-    except spec.GossipIgnore as e:
-        return "ignore", str(e)
-    except spec.GossipReject as e:
-        return "reject", str(e)
-
-
 def prepare_signed_aggregate(spec, state):
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
     signed_anchor = wrap_genesis_block(spec, anchor_block)
@@ -63,7 +56,7 @@ def prepare_signed_aggregate(spec, state):
     return store, signed_anchor, signed_agg
 
 
-@with_phases([ELECTRA, FULU])
+@with_electra_and_later
 @spec_state_test
 @with_presets([MINIMAL], "need multiple committees per slot")
 def test_gossip_beacon_aggregate_and_proof__accept_same_data_for_disjoint_committees(spec, state):
@@ -71,8 +64,9 @@ def test_gossip_beacon_aggregate_and_proof__accept_same_data_for_disjoint_commit
     [New in Electra:EIP7549] Test that two committee-local aggregates with equal
     ``AttestationData`` and disjoint ``committee_bits`` are both accepted.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     messages = []
     seen = get_seen(spec)
@@ -93,7 +87,7 @@ def test_gossip_beacon_aggregate_and_proof__accept_same_data_for_disjoint_commit
         index=0,
         signed=True,
         beacon_block_root=anchor_root,
-        filter_participant_set=lambda participants: {sorted(participants)[0]},
+        filter_participant_set=lambda participants: {min(participants)},
     )
     attestation_2 = get_valid_attestation(
         spec,
@@ -101,7 +95,7 @@ def test_gossip_beacon_aggregate_and_proof__accept_same_data_for_disjoint_commit
         index=1,
         signed=True,
         beacon_block_root=anchor_root,
-        filter_participant_set=lambda participants: {sorted(participants)[0]},
+        filter_participant_set=lambda participants: {min(participants)},
     )
 
     assert attestation_1.data.hash_tree_root() == attestation_2.data.hash_tree_root()
@@ -113,35 +107,65 @@ def test_gossip_beacon_aggregate_and_proof__accept_same_data_for_disjoint_commit
     yield get_filename(signed_agg_1), signed_agg_1
     yield get_filename(signed_agg_2), signed_agg_2
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, attestation_1.data.slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation_1.data.slot)
 
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg_1, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg_1,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "valid"
     assert reason is None
-    messages.append({"offset_ms": 500, "message": get_filename(signed_agg_1), "expected": "valid"})
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "message": get_filename(signed_agg_1),
+            "expected": "valid",
+        }
+    )
 
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg_2, block_time_ms + 600
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 100
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg_2,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "valid"
     assert reason is None
-    messages.append({"offset_ms": 600, "message": get_filename(signed_agg_2), "expected": "valid"})
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "message": get_filename(signed_agg_2),
+            "expected": "valid",
+        }
+    )
 
     yield "messages", "meta", messages
 
 
-@with_phases([ELECTRA, FULU])
+@with_all_phases_from_to(ELECTRA, GLOAS)
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__reject_nonzero_data_index(spec, state):
     """
     [New in Electra:EIP7549] Test that an aggregate with ``aggregate.data.index != 0``
     is rejected.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, signed_anchor, signed_agg = prepare_signed_aggregate(spec, state)
@@ -153,11 +177,21 @@ def test_gossip_beacon_aggregate_and_proof__reject_nonzero_data_index(spec, stat
 
     yield get_filename(signed_agg), signed_agg
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, signed_agg.message.aggregate.data.slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, signed_agg.message.aggregate.data.slot
+    )
 
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "reject"
     assert reason == "aggregate data index is non-zero"
@@ -167,7 +201,7 @@ def test_gossip_beacon_aggregate_and_proof__reject_nonzero_data_index(spec, stat
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "reject",
                 "reason": reason,
@@ -176,15 +210,16 @@ def test_gossip_beacon_aggregate_and_proof__reject_nonzero_data_index(spec, stat
     )
 
 
-@with_phases([ELECTRA, FULU])
+@with_electra_and_later
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__reject_zero_committees(spec, state):
     """
     [New in Electra:EIP7549] Test that an aggregate with no committee bits set
     is rejected.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, signed_anchor, signed_agg = prepare_signed_aggregate(spec, state)
@@ -192,15 +227,25 @@ def test_gossip_beacon_aggregate_and_proof__reject_zero_committees(spec, state):
     yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
 
     # Clear all committee bits.
-    signed_agg.message.aggregate.committee_bits = spec.Bitvector[spec.MAX_COMMITTEES_PER_SLOT]()
+    signed_agg.message.aggregate.committee_bits = spec.CommitteeBits()
 
     yield get_filename(signed_agg), signed_agg
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, signed_agg.message.aggregate.data.slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, signed_agg.message.aggregate.data.slot
+    )
 
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "reject"
     assert reason == "aggregate committee bits must specify exactly one committee"
@@ -210,7 +255,7 @@ def test_gossip_beacon_aggregate_and_proof__reject_zero_committees(spec, state):
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "reject",
                 "reason": reason,
@@ -219,15 +264,16 @@ def test_gossip_beacon_aggregate_and_proof__reject_zero_committees(spec, state):
     )
 
 
-@with_phases([ELECTRA, FULU])
+@with_electra_and_later
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__reject_multiple_committees(spec, state):
     """
     [New in Electra:EIP7549] Test that an aggregate with more than one committee
     bit set is rejected.
     """
+    anchor_state = state.copy()
     yield "topic", "meta", "beacon_aggregate_and_proof"
-    yield "state", state
+    yield "state", anchor_state
 
     seen = get_seen(spec)
     store, signed_anchor, signed_agg = prepare_signed_aggregate(spec, state)
@@ -239,17 +285,25 @@ def test_gossip_beacon_aggregate_and_proof__reject_multiple_committees(spec, sta
     bits = [False] * spec.MAX_COMMITTEES_PER_SLOT
     bits[0] = True
     bits[1] = True
-    signed_agg.message.aggregate.committee_bits = spec.Bitvector[spec.MAX_COMMITTEES_PER_SLOT](
-        *bits
-    )
+    signed_agg.message.aggregate.committee_bits = spec.CommitteeBits(data=bits)
 
     yield get_filename(signed_agg), signed_agg
 
-    block_time_ms = spec.compute_time_at_slot_ms(state, signed_agg.message.aggregate.data.slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, signed_agg.message.aggregate.data.slot
+    )
 
-    result, reason = run_validate_beacon_aggregate_and_proof_gossip(
-        spec, seen, store, state, signed_agg, block_time_ms + 500
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
     )
     assert result == "reject"
     assert reason == "aggregate committee bits must specify exactly one committee"
@@ -259,7 +313,7 @@ def test_gossip_beacon_aggregate_and_proof__reject_multiple_committees(spec, sta
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_agg),
                 "expected": "reject",
                 "reason": reason,

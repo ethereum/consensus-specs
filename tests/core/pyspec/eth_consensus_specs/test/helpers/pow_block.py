@@ -1,6 +1,6 @@
 from random import Random
 
-from eth_consensus_specs.utils.ssz.ssz_typing import uint256
+from ssz.uint import Uint256
 
 
 class PowChain:
@@ -22,9 +22,9 @@ def prepare_random_pow_block(spec, rng=None):
     if rng is None:
         rng = Random(3131)
     return spec.PowBlock(
-        block_hash=spec.Hash32(spec.hash(bytearray(rng.getrandbits(8) for _ in range(32)))),
-        parent_hash=spec.Hash32(spec.hash(bytearray(rng.getrandbits(8) for _ in range(32)))),
-        total_difficulty=uint256(0),
+        block_hash=spec.Hash32(spec.sha256(bytearray(rng.getrandbits(8) for _ in range(32)))),
+        parent_hash=spec.Hash32(spec.sha256(bytearray(rng.getrandbits(8) for _ in range(32)))),
+        total_difficulty=Uint256(0),
     )
 
 

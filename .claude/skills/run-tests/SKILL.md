@@ -21,6 +21,11 @@ directly to pytest with `-k` and therefore supports its features, such as
 boolean operators (`and`, `or`, `not`). For example,
 `make test k="gossip and valid"` is valid.
 
+## Debug mode
+
+`print()` output can be made visible with the `debug=true` flag. These messages
+are not shown when tests run in parallel.
+
 ## Filter by fork
 
 Tests can be limited to a single fork via the `fork=<fork>` flag. It is not
@@ -37,14 +42,6 @@ minimal tests are fast to execute but do not cover the full range of possible
 situations. The mainnet tests are very slow and should only be run in targeted
 commands. Note that there are some tests which are only executed under a single
 preset.
-
-## Filter by component
-
-Tests can be scoped to a component via the `component=<comp>` flag. Three values
-are accepted: `all` (the default), `pyspec`, and `fw` (short for framework). The
-`pyspec` value runs only the spec tests under `./tests/core/pyspec`, while `fw`
-runs only the tests under `./tests/infra`. Some flags (`fork`, `preset`, etc)
-are ignored with `component=fw` since those tests do not depend on the spec.
 
 ## Generate reference tests
 

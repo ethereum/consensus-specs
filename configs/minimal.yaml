@@ -57,6 +57,12 @@ GLOAS_FORK_EPOCH: 18446744073709551615
 # [customized] Heze
 HEZE_FORK_VERSION: 0x08000001
 HEZE_FORK_EPOCH: 18446744073709551615
+# [customized] EIP8321
+EIP8321_FORK_VERSION: 0xe8321001
+EIP8321_FORK_EPOCH: 18446744073709551615
+# EIP8198
+EIP8198_FORK_VERSION: 0xe8198001
+EIP8198_FORK_EPOCH: 18446744073709551615
 
 # Time parameters
 # ---------------------------------------------------------------
@@ -94,14 +100,18 @@ AGGREGATE_DUE_BPS_GLOAS: 5000
 SYNC_MESSAGE_DUE_BPS_GLOAS: 2500
 # 5000 basis points, 50% of SLOT_DURATION_MS
 CONTRIBUTION_DUE_BPS_GLOAS: 5000
-# 7500 basis points, 75% of SLOT_DURATION_MS
-PAYLOAD_DUE_BPS: 7500
+# 5000 basis points, 50% of SLOT_DURATION_MS
+PAYLOAD_DUE_BPS: 5000
 # 7500 basis points, 75% of SLOT_DURATION_MS
 PAYLOAD_ATTESTATION_DUE_BPS: 7500
 
 # Heze
-# 6667 basis points, ~67% of SLOT_DURATION_MS
-INCLUSION_LIST_DUE_BPS: 6667
+# 7500 basis points, 75% of SLOT_DURATION_MS
+INCLUSION_LIST_DUE_BPS: 7500
+
+# EIP8198
+# 5000 milliseconds
+SLOT_DURATION_MS_EIP8198: 5000
 
 # Validator cycle
 # ---------------------------------------------------------------
@@ -209,18 +219,28 @@ MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS: 4096
 # Gloas
 # 2**7 (= 128) payloads
 MAX_REQUEST_PAYLOADS: 128
+# 2**12 (= 4,096) gas
+MIN_TRANSACTION_GAS: 4096
 
 # Heze
 # 2**4 (= 16) inclusion lists
 MAX_REQUEST_INCLUSION_LIST: 16
+# 1 slots
+MIN_SLOTS_FOR_INCLUSION_LISTS_REQUESTS: 1
 # 2**13 (= 8,192) bytes
-MAX_BYTES_PER_INCLUSION_LIST: 8192
+MAX_TRANSACTIONS_BYTES_PER_INCLUSION_LIST: 8192
+
+# EIP8198
+# 2**12 * 8 * 6,000 (= 196,608,000) milliseconds, ~2.3 days
+MIN_BLOB_DATA_RETENTION_MS: 196608000
 
 
-# Blob Scheduling
+# Scheduling
 # ---------------------------------------------------------------
 
 BLOB_SCHEDULE: []
+
+GAS_LIMIT_SCHEDULE: []
 
 # Fast Confirmation Rule
 # ---------------------------------------------------------------

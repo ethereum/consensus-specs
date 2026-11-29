@@ -7,6 +7,7 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_altair,
     is_post_bellatrix,
     is_post_electra,
+    is_post_gloas,
 )
 
 
@@ -56,14 +57,14 @@ def test_hysteresis_quotient(spec, state):
 @spec_state_test
 def test_incentives(spec, state):
     # Ensure no ETH is minted in slash_validator
-    if is_post_bellatrix(spec):
-        assert spec.MIN_SLASHING_PENALTY_QUOTIENT_BELLATRIX <= spec.WHISTLEBLOWER_REWARD_QUOTIENT
-    elif is_post_altair(spec):
-        assert spec.MIN_SLASHING_PENALTY_QUOTIENT_ALTAIR <= spec.WHISTLEBLOWER_REWARD_QUOTIENT
-    elif is_post_electra(spec):
+    if is_post_electra(spec):
         assert (
             spec.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA <= spec.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA
         )
+    elif is_post_bellatrix(spec):
+        assert spec.MIN_SLASHING_PENALTY_QUOTIENT_BELLATRIX <= spec.WHISTLEBLOWER_REWARD_QUOTIENT
+    elif is_post_altair(spec):
+        assert spec.MIN_SLASHING_PENALTY_QUOTIENT_ALTAIR <= spec.WHISTLEBLOWER_REWARD_QUOTIENT
     else:
         assert spec.MIN_SLASHING_PENALTY_QUOTIENT <= spec.WHISTLEBLOWER_REWARD_QUOTIENT
 
@@ -76,15 +77,19 @@ def test_time(spec, state):
     assert spec.SLOTS_PER_HISTORICAL_ROOT % spec.SLOTS_PER_EPOCH == 0
     check_bound(spec.SLOTS_PER_HISTORICAL_ROOT, spec.SLOTS_PER_EPOCH, UINT64_MAX)
     check_bound(spec.MIN_ATTESTATION_INCLUSION_DELAY, 1, spec.SLOTS_PER_EPOCH)
-    assert spec.config.ATTESTATION_DUE_BPS <= spec.BASIS_POINTS
-    assert spec.config.AGGREGATE_DUE_BPS <= spec.BASIS_POINTS
+    if is_post_gloas(spec):
+        assert spec.config.ATTESTATION_DUE_BPS_GLOAS <= spec.BASIS_POINTS
+        assert spec.config.AGGREGATE_DUE_BPS_GLOAS <= spec.BASIS_POINTS
+    else:
+        assert spec.config.ATTESTATION_DUE_BPS <= spec.BASIS_POINTS
+        assert spec.config.AGGREGATE_DUE_BPS <= spec.BASIS_POINTS
 
 
 @with_all_phases
 @spec_state_test
 def test_networking(spec, state):
     assert spec.config.SUBNETS_PER_NODE <= spec.config.ATTESTATION_SUBNET_COUNT
-    node_id_length = spec.NodeID(1).type_byte_length()  # in bytes
+    node_id_length = spec.NodeID(1).get_byte_length()  # in bytes
     assert node_id_length * 8 == spec.NODE_ID_BITS  # in bits
 
 

@@ -6,7 +6,10 @@ from eth_utils import encode_hex
 from eth_consensus_specs.test.helpers.fork_choice import (
     add_block,
 )
-from eth_consensus_specs.utils.ssz.ssz_typing import Bytes32
+from eth_consensus_specs.test.helpers.forks import (
+    is_post_capella,
+)
+from eth_consensus_specs.utils.ssz.bytes import Bytes32
 
 
 class PayloadStatusV1StatusAlias(Enum):
@@ -59,15 +62,13 @@ class MegaStore:
 def get_optimistic_store(spec, anchor_state, anchor_block):
     assert anchor_block.state_root == anchor_state.hash_tree_root()
 
-    opt_store = spec.OptimisticStore(
-        optimistic_roots=set(),
-        head_block_root=anchor_block.hash_tree_root(),
-    )
     anchor_block_root = anchor_block.hash_tree_root()
-    opt_store.blocks[anchor_block_root] = anchor_block.copy()
-    opt_store.block_states[anchor_block_root] = anchor_state.copy()
-
-    return opt_store
+    return spec.OptimisticStore(
+        optimistic_roots=set(),
+        head_block_root=anchor_block_root,
+        blocks={anchor_block_root: anchor_block.copy()},
+        block_states={anchor_block_root: anchor_state.copy()},
+    )
 
 
 def get_valid_flag_value(status: PayloadStatusV1Status) -> bool:
@@ -142,7 +143,7 @@ def add_optimistic_block(
     )
 
     # Update stores
-    is_optimistic_candidate = spec.is_optimistic_candidate_block(
+    is_optimistic_candidate = is_post_capella(spec) or spec.is_optimistic_candidate_block(
         mega_store.opt_store,
         current_slot=spec.get_current_slot(mega_store.fc_store),
         block=signed_block.message,
@@ -175,26 +176,26 @@ def get_opt_head_block_root(spec, mega_store):
     """
     store = mega_store.fc_store
 
-    # Get filtered block tree that only includes viable branches
-    blocks = spec.get_filtered_block_tree(store)
+    # Get filtered node tree that only includes viable branches
+    filtered_node_tree = spec.get_filtered_node_tree(store)
     # Execute the LMD-GHOST fork choice
-    head = store.justified_checkpoint.root
+    head = spec.ForkChoiceNode(root=store.justified_checkpoint.root)
     while True:
         children = [
-            root
-            for root in blocks
+            child
+            for child in spec.get_node_children(store, head)
             if (
-                blocks[root].parent_root == head
-                and not is_invalidated(mega_store, root)  # For optimistic sync
+                child in filtered_node_tree
+                and not is_invalidated(mega_store, child.root)  # For optimistic sync
             )
         ]
         if len(children) == 0:
-            return head
+            return head.root
         # Sort by latest attesting balance with ties broken lexicographically
         # Ties broken by favoring block with lexicographically higher root
         head = max(
             children,
-            key=lambda root: (spec.get_weight(store, spec.ForkChoiceNode(root=root)), root),
+            key=lambda node: (spec.get_weight(store, node), node.root),
         )
 
 

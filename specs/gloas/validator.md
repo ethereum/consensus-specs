@@ -5,7 +5,7 @@
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
 
 - [Introduction](#introduction)
-- [Configuration](#configuration)
+- [Configs](#configs)
   - [Time parameters](#time-parameters)
 - [Validator assignment](#validator-assignment)
   - [Payload timeliness committee](#payload-timeliness-committee)
@@ -19,6 +19,7 @@
       - [Signed execution payload bid](#signed-execution-payload-bid)
       - [Payload attestations](#payload-attestations)
       - [Parent execution requests](#parent-execution-requests)
+      - [Execution requests](#execution-requests)
       - [ExecutionPayload](#executionpayload)
       - [Voluntary exits](#voluntary-exits)
   - [Payload timeliness attestation](#payload-timeliness-attestation)
@@ -33,18 +34,18 @@
 This document represents the changes to be made in the code of an "honest
 validator" to implement Gloas.
 
-## Configuration
+## Configs
 
 ### Time parameters
 
-| Name                          | Value          |     Unit     |         Duration          |
-| ----------------------------- | -------------- | :----------: | :-----------------------: |
-| `ATTESTATION_DUE_BPS_GLOAS`   | `uint64(2500)` | basis points | 25% of `SLOT_DURATION_MS` |
-| `AGGREGATE_DUE_BPS_GLOAS`     | `uint64(5000)` | basis points | 50% of `SLOT_DURATION_MS` |
-| `SYNC_MESSAGE_DUE_BPS_GLOAS`  | `uint64(2500)` | basis points | 25% of `SLOT_DURATION_MS` |
-| `CONTRIBUTION_DUE_BPS_GLOAS`  | `uint64(5000)` | basis points | 50% of `SLOT_DURATION_MS` |
-| `PAYLOAD_DUE_BPS`             | `uint64(7500)` | basis points | 75% of `SLOT_DURATION_MS` |
-| `PAYLOAD_ATTESTATION_DUE_BPS` | `uint64(7500)` | basis points | 75% of `SLOT_DURATION_MS` |
+| Name                          | Value          | Duration                  |
+| ----------------------------- | -------------- | ------------------------- |
+| `ATTESTATION_DUE_BPS_GLOAS`   | `Uint64(2500)` | 25% of `SLOT_DURATION_MS` |
+| `AGGREGATE_DUE_BPS_GLOAS`     | `Uint64(5000)` | 50% of `SLOT_DURATION_MS` |
+| `SYNC_MESSAGE_DUE_BPS_GLOAS`  | `Uint64(2500)` | 25% of `SLOT_DURATION_MS` |
+| `CONTRIBUTION_DUE_BPS_GLOAS`  | `Uint64(5000)` | 50% of `SLOT_DURATION_MS` |
+| `PAYLOAD_DUE_BPS`             | `Uint64(5000)` | 50% of `SLOT_DURATION_MS` |
+| `PAYLOAD_ATTESTATION_DUE_BPS` | `Uint64(7500)` | 75% of `SLOT_DURATION_MS` |
 
 ## Validator assignment
 
@@ -60,13 +61,13 @@ the lookahead.
 ```python
 def get_ptc_assignment(
     state: BeaconState, epoch: Epoch, validator_index: ValidatorIndex
-) -> Optional[Slot]:
+) -> Slot | None:
     """
     Returns the slot during the requested epoch in which the validator with
     index ``validator_index`` is a member of the PTC. Returns None if no
     assignment is found.
     """
-    max_epoch = Epoch(get_current_epoch(state) + MIN_SEED_LOOKAHEAD)
+    max_epoch = get_current_epoch(state) + MIN_SEED_LOOKAHEAD
     assert epoch <= max_epoch
 
     start_slot = compute_start_slot_at_epoch(epoch)
@@ -143,7 +144,7 @@ def get_upcoming_proposal_slots(
     current_epoch_start_slot = compute_start_slot_at_epoch(get_current_epoch(state))
     upcoming_proposal_slots = []
     for offset, proposer_index in enumerate(state.proposer_lookahead):
-        slot = Slot(current_epoch_start_slot + offset)
+        slot = current_epoch_start_slot + offset
         if slot <= state.slot:
             continue
         if validator_index == proposer_index:
@@ -151,39 +152,49 @@ def get_upcoming_proposal_slots(
     return upcoming_proposal_slots
 ```
 
-To construct each `SignedProposerPreferences`:
-
-1. Instantiate a new `ProposerPreferences` object as `preferences`.
-2. Set `preferences.dependent_root` to
-   `get_proposer_dependent_root(state, compute_epoch_at_slot(preferences.proposal_slot))`,
-   where `state` is the proposer's current head state. Use the genesis block
-   root in case of underflow.
-3. Set `preferences.proposal_slot` to `upcoming_proposal_slots[i]`.
-4. Set `preferences.validator_index` to the validator's index.
-5. Set `preferences.fee_recipient` to the execution address where the validator
-   wishes to receive the builder payment.
-6. Set `preferences.target_gas_limit` to the validator's preferred gas limit for
-   this execution payload.
-7. Instantiate a new `SignedProposerPreferences` object as `signed_preferences`.
-8. Set `signed_preferences.message` to `preferences`.
-9. Set `signed_preferences.signature` to the result of
-   `get_proposer_preferences_signature(state, preferences, privkey)`.
+A validator constructs each `SignedProposerPreferences` with
+`get_signed_proposer_preferences` for each `proposal_slot` in
+`get_upcoming_proposal_slots(state, validator_index)`. Let `head_root` be the
+validator's current head root, `fee_recipient` be the execution address where
+the validator wishes to receive the builder payment, and `target_gas_limit` be
+the validator's preferred gas limit for the execution payload.
 
 ```python
-def get_proposer_preferences_signature(
-    state: BeaconState, preferences: ProposerPreferences, privkey: int
-) -> BLSSignature:
-    domain = get_domain(
-        state, DOMAIN_PROPOSER_PREFERENCES, compute_epoch_at_slot(preferences.proposal_slot)
+def get_signed_proposer_preferences(
+    store: Store,
+    state: BeaconState,
+    head_root: Root,
+    proposal_slot: Slot,
+    validator_index: ValidatorIndex,
+    fee_recipient: ExecutionAddress,
+    target_gas_limit: Uint64,
+    privkey: int,
+) -> SignedProposerPreferences:
+    proposal_epoch = compute_epoch_at_slot(proposal_slot)
+    dependent_root = get_shuffling_dependent_root(store, head_root, proposal_epoch)
+    preferences = ProposerPreferences(
+        dependent_root=dependent_root,
+        proposal_slot=proposal_slot,
+        validator_index=validator_index,
+        fee_recipient=fee_recipient,
+        target_gas_limit=target_gas_limit,
+    )
+    domain = compute_domain(
+        DOMAIN_PROPOSER_PREFERENCES,
+        compute_fork_version(proposal_epoch),
+        state.genesis_validators_root,
     )
     signing_root = compute_signing_root(preferences, domain)
-    return bls.Sign(privkey, signing_root)
+    signature = bls.Sign(privkey, signing_root)
+    return SignedProposerPreferences(message=preferences, signature=signature)
 ```
 
 #### Constructing the `BeaconBlockBody`
 
-Let `head = get_head(store)` be the parent block the proposer is building on,
-from which `state` was derived.
+Let `head = get_head(store)`. A proposer may set
+`head = get_proposer_head(store, head, slot)` if proposer re-orgs are
+implemented and enabled. Let `head` be the parent node the proposer builds on,
+from which `state` is derived.
 
 ##### Signed execution payload bid
 
@@ -205,9 +216,11 @@ top of a `state` MUST take the following actions in order to construct the
   - The `bid.slot` is for the proposal block slot.
   - The `bid.parent_block_hash` equals
     `state.latest_execution_payload_bid.block_hash` if
-    `should_build_on_full(store, head)` is true, otherwise
+    `should_build_on_full(store, head, state.slot)` is true, otherwise
     `state.latest_execution_payload_bid.parent_block_hash`.
   - The `bid.parent_block_root` equals the current block's `parent_root`.
+  - The `bid.prev_randao` equals
+    `get_randao_mix(state, get_current_epoch(state))`.
 - Select one bid and set
   `block.body.signed_execution_payload_bid = signed_execution_payload_bid`.
 
@@ -238,20 +251,88 @@ The `parent_execution_requests` field contains the execution requests from the
 parent's execution payload. The proposer constructs this field as follows:
 
 - If the parent block is pre-Gloas (first Gloas block), set
-  `parent_execution_requests` to an empty `ExecutionRequests()`.
-- If `should_build_on_full(store, head)` returns `True` (the proposer is
-  building on the parent's full payload), set `parent_execution_requests` to
-  `store.payloads[head.root].execution_requests`.
+  `parent_execution_requests` to `ExecutionRequests.empty()`.
+- If `should_build_on_full(store, head, state.slot)` returns `True` (the
+  proposer is building on the parent's full payload), set
+  `parent_execution_requests` to `store.payloads[head.root].execution_requests`.
 - Otherwise (the proposer is building on the parent's empty variant), set
-  `parent_execution_requests` to an empty `ExecutionRequests()`.
+  `parent_execution_requests` to `ExecutionRequests.empty()`.
+
+##### Execution requests
+
+*Note*: The function `get_execution_requests` is modified to parse the builder
+deposit requests and builder exit requests.
+
+```python
+def get_execution_requests(execution_requests_list: Sequence[bytes]) -> ExecutionRequests:
+    deposits = DepositRequests()
+    withdrawals = WithdrawalRequests()
+    consolidations = ConsolidationRequests()
+    # [New in Gloas:EIP8282]
+    builder_deposits = BuilderDepositRequests()
+    # [New in Gloas:EIP8282]
+    builder_exits = BuilderExitRequests()
+
+    request_types = [
+        DEPOSIT_REQUEST_TYPE,
+        WITHDRAWAL_REQUEST_TYPE,
+        CONSOLIDATION_REQUEST_TYPE,
+        # [New in Gloas:EIP8282]
+        BUILDER_DEPOSIT_REQUEST_TYPE,
+        # [New in Gloas:EIP8282]
+        BUILDER_EXIT_REQUEST_TYPE,
+    ]
+
+    prev_request_type = None
+    for request in execution_requests_list:
+        request_type, request_data = request[0:1], request[1:]
+
+        # Check that the request type is valid
+        assert request_type in request_types
+        # Check that the request data is not empty
+        assert len(request_data) != 0
+        # Check that requests are in strictly ascending order
+        # Each successive type must be greater than the last with no duplicates
+        assert prev_request_type is None or prev_request_type < request_type
+        prev_request_type = request_type
+
+        if request_type == DEPOSIT_REQUEST_TYPE:
+            deposits = ssz_deserialize(DepositRequests, request_data)
+        elif request_type == WITHDRAWAL_REQUEST_TYPE:
+            withdrawals = ssz_deserialize(WithdrawalRequests, request_data)
+        elif request_type == CONSOLIDATION_REQUEST_TYPE:
+            consolidations = ssz_deserialize(ConsolidationRequests, request_data)
+        # [New in Gloas:EIP8282]
+        elif request_type == BUILDER_DEPOSIT_REQUEST_TYPE:
+            builder_deposits = ssz_deserialize(BuilderDepositRequests, request_data)
+        # [New in Gloas:EIP8282]
+        elif request_type == BUILDER_EXIT_REQUEST_TYPE:
+            builder_exits = ssz_deserialize(BuilderExitRequests, request_data)
+
+    return ExecutionRequests(
+        deposits=deposits,
+        withdrawals=withdrawals,
+        consolidations=consolidations,
+        # [New in Gloas:EIP8282]
+        builder_deposits=builder_deposits,
+        # [New in Gloas:EIP8282]
+        builder_exits=builder_exits,
+    )
+```
 
 ##### ExecutionPayload
 
 *Note*: `prepare_execution_payload` is modified to build on the parent's full
-payload or its empty variant, as decided by `should_build_on_full(store, head)`,
-which determines the withdrawals source and the execution head for the new
-payload. When building on a full parent, `apply_parent_execution_payload` is
-called so that withdrawals are computed against the post-processing state.
+payload or its empty variant, as decided by
+`should_build_on_full(store, head, state.slot)`, which determines the
+withdrawals source and the execution head for the new payload. The decision is
+made for the proposal slot `state.slot` rather than the wall-clock slot, so that
+a payload prepared during the previous slot agrees with the
+`signed_execution_payload_bid` constructed at the proposal slot. Since the PTC
+view of the parent can change until the proposal slot, the proposer SHOULD call
+`prepare_execution_payload` again once the parent's payload attestations are in.
+When building on a full parent, `apply_parent_execution_payload` is called so
+that withdrawals are computed against the post-processing state.
 
 ```python
 def prepare_execution_payload(
@@ -264,15 +345,15 @@ def prepare_execution_payload(
     finalized_block_hash: Hash32,
     suggested_fee_recipient: ExecutionAddress,
     # [New in Gloas]
-    target_gas_limit: uint64,
+    target_gas_limit: Uint64,
     execution_engine: ExecutionEngine,
-) -> Optional[PayloadId]:
+) -> PayloadId | None:
     # [New in Gloas:EIP7732]
     parent_bid = state.latest_execution_payload_bid
-    if should_build_on_full(store, head):
+    if should_build_on_full(store, head, state.slot):
         envelope = store.payloads[head.root]
         # Make a copy of the state to avoid mutability issues
-        state = copy(state)
+        state = state.copy()
         # Apply parent payload before computing withdrawals
         apply_parent_execution_payload(state, envelope.execution_requests)
         withdrawals = get_expected_withdrawals(state).withdrawals
@@ -283,7 +364,7 @@ def prepare_execution_payload(
 
     # Set the forkchoice head and initiate the payload build process
     payload_attributes = PayloadAttributes(
-        timestamp=compute_time_at_slot(state, state.slot),
+        timestamp=compute_time_at_slot(state.genesis_time, state.slot),
         prev_randao=get_randao_mix(state, get_current_epoch(state)),
         suggested_fee_recipient=suggested_fee_recipient,
         # [Modified in Gloas:EIP7732]
@@ -300,6 +381,8 @@ def prepare_execution_payload(
         safe_block_hash=safe_block_hash,
         finalized_block_hash=finalized_block_hash,
         payload_attributes=payload_attributes,
+        # [New in Gloas:EIP8070]
+        custody_columns=None,
     )
 ```
 
@@ -317,18 +400,16 @@ Some validators are selected to submit payload timeliness attestations.
 Validators should call `get_ptc_assignment` at the beginning of an epoch to be
 prepared to submit their PTC attestations during the next epoch.
 
-A validator should create and broadcast the `payload_attestation_message` to the
-global execution attestation subnet within the first
-`get_payload_attestation_due_ms()` milliseconds of the slot.
+A validator should create and broadcast the `payload_attestation_message` as
+soon as it has seen the execution payload envelope and blob data for the block,
+and no later than `get_payload_attestation_due_ms()` milliseconds into the slot.
 
 #### Constructing the `PayloadAttestationMessage`
 
 If a validator is in the payload attestation committee for the current slot (as
 obtained from `get_ptc_assignment` above) then the validator should prepare a
-`PayloadAttestationMessage` for the current slot. Follow the logic below to
-create the `payload_attestation_message` and broadcast to the global
-`payload_attestation_message` pubsub topic within the first
-`get_payload_attestation_due_ms()` milliseconds of the slot.
+`PayloadAttestationMessage` for the current slot and broadcast it to the global
+`payload_attestation_message` pubsub topic.
 
 The validator creates `payload_attestation_message` as follows:
 
@@ -342,6 +423,8 @@ The validator creates `payload_attestation_message` as follows:
   `get_payload_due_ms()` milliseconds into the slot, set `data.payload_present`
   to `True`; otherwise, set `data.payload_present` to `False`.
 - Set `data.blob_data_available` to `is_data_available(data.beacon_block_root)`.
+  Only set it to `False` once `get_payload_attestation_due_ms()` milliseconds
+  have elapsed, as the blob data may still arrive before then.
 - Set `payload_attestation_message.validator_index = validator_index` where
   `validator_index` is the validator chosen to submit. The private key mapping
   to `state.validators[validator_index].pubkey` is used to sign the payload
@@ -374,9 +457,7 @@ def get_payload_attestation_message_signature(
 ```python
 def get_data_column_sidecars_from_column_sidecar(
     sidecar: DataColumnSidecar,
-    cells_and_kzg_proofs: Sequence[
-        Tuple[Vector[Cell, CELLS_PER_EXT_BLOB], Vector[KZGProof, CELLS_PER_EXT_BLOB]]
-    ],
+    cells_and_kzg_proofs: Sequence[tuple[Cells, Proofs]],
 ) -> Sequence[DataColumnSidecar]:
     """
     Given a data column sidecar and the cells/proofs associated with each blob

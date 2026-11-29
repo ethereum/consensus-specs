@@ -1,6 +1,6 @@
 from eth_consensus_specs.test.context import (
     spec_state_test,
-    with_phases,
+    with_gloas_and_later,
 )
 from eth_consensus_specs.test.helpers.block import (
     build_empty_block_for_next_slot,
@@ -8,9 +8,9 @@ from eth_consensus_specs.test.helpers.block import (
 from eth_consensus_specs.test.helpers.consolidations import (
     prepare_switch_to_compounding_request,
 )
-from eth_consensus_specs.test.helpers.constants import GLOAS
 from eth_consensus_specs.test.helpers.execution_payload import (
     build_signed_execution_payload_envelope,
+    commit_bid_to_execution_payload,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
@@ -30,7 +30,12 @@ class CaptureEngine:
         self.payload_attributes = None
 
     def notify_forkchoice_updated(
-        self, head_block_hash, safe_block_hash, finalized_block_hash, payload_attributes
+        self,
+        head_block_hash,
+        safe_block_hash,
+        finalized_block_hash,
+        payload_attributes,
+        custody_columns,
     ):
         self.head_block_hash = head_block_hash
         self.payload_attributes = payload_attributes
@@ -45,8 +50,8 @@ def _add_block_to_store(spec, state, execution_requests=None):
     """
     store, _ = get_genesis_forkchoice_store_and_block(spec, state)
 
-    current_time = state.slot * (spec.config.SLOT_DURATION_MS // 1000) + store.genesis_time
-    spec.on_tick(store, current_time)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+    spec.on_tick(store, current_time_ms)
 
     block = build_empty_block_for_next_slot(spec, state)
 
@@ -58,12 +63,11 @@ def _add_block_to_store(spec, state, execution_requests=None):
                 message=bid,
                 signature=spec.G2_POINT_AT_INFINITY,
             )
+    commit_bid_to_execution_payload(spec, state, block, execution_requests)
 
     signed_block = state_transition_and_sign_block(spec, state, block)
-    block_time = (
-        store.genesis_time + signed_block.message.slot * spec.config.SLOT_DURATION_MS // 1000
-    )
-    spec.on_tick(store, block_time)
+    block_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, signed_block.message.slot)
+    spec.on_tick(store, block_time_ms)
     run_on_block(spec, store, signed_block)
     block_root = signed_block.message.hash_tree_root()
 
@@ -85,13 +89,13 @@ def _advance_to_proposal_slot(spec, state, store):
     proposal_state = state.copy()
     spec.process_slots(proposal_state, proposal_state.slot + 1)
 
-    proposal_time = store.genesis_time + proposal_state.slot * spec.config.SLOT_DURATION_MS // 1000
-    spec.on_tick(store, proposal_time)
+    proposal_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, proposal_state.slot)
+    spec.on_tick(store, proposal_time_ms)
 
     return proposal_state
 
 
-@with_phases([GLOAS])
+@with_gloas_and_later
 @spec_state_test
 def test_prepare_execution_payload__extend_payload(spec, state):
     # Give validator[0] 0x01 credentials so the envelope can carry a valid
@@ -100,7 +104,9 @@ def test_prepare_execution_payload__extend_payload(spec, state):
     # not touch it.
     validator_index = 0
     consolidation_request = prepare_switch_to_compounding_request(spec, state, validator_index)
-    execution_requests = spec.ExecutionRequests(consolidations=[consolidation_request])
+    execution_requests = spec.ExecutionRequests(
+        consolidations=spec.ConsolidationRequests.of(consolidation_request)
+    )
 
     # Build block_1 with a bid that commits to the requests we will deliver
     # in the envelope. The bid's execution_requests_root must match
@@ -120,7 +126,6 @@ def test_prepare_execution_payload__extend_payload(spec, state):
     run_on_execution_payload_envelope(spec, store, envelope)
 
     assert spec.is_payload_verified(store, block_root)
-    assert spec.should_extend_payload(store, block_root)
 
     # Advance to the proposal slot before modifying balances. process_slots
     # fills latest_block_header.state_root using the current state hash, so
@@ -149,7 +154,7 @@ def test_prepare_execution_payload__extend_payload(spec, state):
         safe_block_hash=spec.Hash32(),
         finalized_block_hash=spec.Hash32(),
         suggested_fee_recipient=spec.ExecutionAddress(),
-        target_gas_limit=spec.uint64(60_000_000),
+        target_gas_limit=spec.Uint64(60_000_000),
         execution_engine=engine,
     )
 
@@ -168,16 +173,24 @@ def test_prepare_execution_payload__extend_payload(spec, state):
     assert list(skip_apply_withdrawals) != list(expected_withdrawals)
 
 
-@with_phases([GLOAS])
+@with_gloas_and_later
 @spec_state_test
 def test_prepare_execution_payload__no_payload_verified(spec, state):
-    # Build and process block without execution requests.
+    carried_withdrawal = spec.Withdrawal(
+        index=0, validator_index=0, address=b"\x22" * 20, amount=spec.Gwei(1)
+    )
+    state.payload_expected_withdrawals = spec.Withdrawals(data=[carried_withdrawal])
+
     store, _, block_root = _add_block_to_store(spec, state)
 
     assert not spec.is_payload_verified(store, block_root)
-    assert not spec.should_extend_payload(store, block_root)
 
     proposal_state = _advance_to_proposal_slot(spec, state, store)
+    carried_withdrawals = proposal_state.payload_expected_withdrawals
+    fresh_withdrawals = spec.get_expected_withdrawals(proposal_state).withdrawals
+
+    assert len(carried_withdrawals) > 0
+    assert list(carried_withdrawals) != list(fresh_withdrawals)
 
     engine = CaptureEngine()
     parent_bid = proposal_state.latest_execution_payload_bid
@@ -188,16 +201,55 @@ def test_prepare_execution_payload__no_payload_verified(spec, state):
         safe_block_hash=spec.Hash32(),
         finalized_block_hash=spec.Hash32(),
         suggested_fee_recipient=spec.ExecutionAddress(),
-        target_gas_limit=spec.uint64(60_000_000),
+        target_gas_limit=spec.Uint64(60_000_000),
         execution_engine=engine,
     )
 
     assert payload_id == SAMPLE_PAYLOAD_ID
     assert engine.head_block_hash == parent_bid.parent_block_hash
-    assert engine.payload_attributes.withdrawals == proposal_state.payload_expected_withdrawals
+    assert engine.payload_attributes.withdrawals == carried_withdrawals
 
 
-@with_phases([GLOAS])
+@with_gloas_and_later
+@spec_state_test
+def test_prepare_execution_payload__ptc_votes_data_unavailable(spec, state):
+    store, block_root, _ = _setup_full_parent(spec, state)
+
+    # Model a PTC majority that observed the payload but not its blob data.
+    # The locally verified payload remains in the store.
+    store.payload_timeliness_vote[block_root] = [True] * spec.PTC_SIZE
+    unavailable_votes = spec.DATA_AVAILABILITY_TIMELY_THRESHOLD + 1
+    store.payload_data_availability_vote[block_root] = [False] * unavailable_votes + [None] * (
+        spec.PTC_SIZE - unavailable_votes
+    )
+
+    proposal_state = _advance_to_proposal_slot(spec, state, store)
+    head = spec.get_head(store)
+    assert head.root == block_root
+    assert head.payload_status == spec.PAYLOAD_STATUS_FULL
+    assert spec.payload_data_availability(store, block_root, available=False)
+    assert not spec.should_build_on_full(store, head, proposal_state.slot)
+
+    engine = CaptureEngine()
+    parent_bid = proposal_state.latest_execution_payload_bid
+    assert parent_bid.block_hash != parent_bid.parent_block_hash
+
+    payload_id = spec.prepare_execution_payload(
+        store=store,
+        head=head,
+        state=proposal_state,
+        safe_block_hash=spec.Hash32(),
+        finalized_block_hash=spec.Hash32(),
+        suggested_fee_recipient=spec.ExecutionAddress(),
+        target_gas_limit=spec.Uint64(60_000_000),
+        execution_engine=engine,
+    )
+
+    assert payload_id == SAMPLE_PAYLOAD_ID
+    assert engine.head_block_hash == parent_bid.parent_block_hash
+
+
+@with_gloas_and_later
 @spec_state_test
 def test_prepare_execution_payload__extend_payload_does_not_mutate_state(spec, state):
     store, _, _ = _setup_full_parent(spec, state)
@@ -213,14 +265,14 @@ def test_prepare_execution_payload__extend_payload_does_not_mutate_state(spec, s
         safe_block_hash=spec.Hash32(),
         finalized_block_hash=spec.Hash32(),
         suggested_fee_recipient=spec.ExecutionAddress(),
-        target_gas_limit=spec.uint64(60_000_000),
+        target_gas_limit=spec.Uint64(60_000_000),
         execution_engine=engine,
     )
 
     assert proposal_state.hash_tree_root() == state_root_before
 
 
-@with_phases([GLOAS])
+@with_gloas_and_later
 @spec_state_test
 def test_prepare_execution_payload__payload_attributes(spec, state):
     store, _, _ = _setup_full_parent(spec, state)
@@ -234,28 +286,30 @@ def test_prepare_execution_payload__payload_attributes(spec, state):
         safe_block_hash=spec.Hash32(),
         finalized_block_hash=spec.Hash32(),
         suggested_fee_recipient=spec.ExecutionAddress(),
-        target_gas_limit=spec.uint64(60_000_000),
+        target_gas_limit=spec.Uint64(60_000_000),
         execution_engine=engine,
     )
 
     attrs = engine.payload_attributes
-    assert attrs.timestamp == spec.compute_time_at_slot(proposal_state, proposal_state.slot)
+    assert attrs.timestamp == spec.compute_time_at_slot(
+        proposal_state.genesis_time, proposal_state.slot
+    )
     assert attrs.prev_randao == spec.get_randao_mix(
         proposal_state, spec.get_current_epoch(proposal_state)
     )
     assert attrs.parent_beacon_block_root == proposal_state.latest_block_header.hash_tree_root()
     assert attrs.slot_number == proposal_state.slot
     assert attrs.suggested_fee_recipient == spec.ExecutionAddress()
-    assert attrs.target_gas_limit == spec.uint64(60_000_000)
+    assert attrs.target_gas_limit == spec.Uint64(60_000_000)
 
 
-@with_phases([GLOAS])
+@with_gloas_and_later
 @spec_state_test
 def test_prepare_execution_payload__block_passes_state_transition(spec, state):
     store, _ = get_genesis_forkchoice_store_and_block(spec, state)
 
-    current_time = state.slot * (spec.config.SLOT_DURATION_MS // 1000) + store.genesis_time
-    spec.on_tick(store, current_time)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+    spec.on_tick(store, current_time_ms)
 
     proposal_state = _advance_to_proposal_slot(spec, state, store)
 
@@ -267,7 +321,7 @@ def test_prepare_execution_payload__block_passes_state_transition(spec, state):
         safe_block_hash=spec.Hash32(),
         finalized_block_hash=spec.Hash32(),
         suggested_fee_recipient=spec.ExecutionAddress(),
-        target_gas_limit=spec.uint64(60_000_000),
+        target_gas_limit=spec.Uint64(60_000_000),
         execution_engine=engine,
     )
     prepared_withdrawals = list(engine.payload_attributes.withdrawals)
@@ -276,4 +330,4 @@ def test_prepare_execution_payload__block_passes_state_transition(spec, state):
     assert block.slot == proposal_state.slot
     state_transition_and_sign_block(spec, state, block)
 
-    assert list(state.payload_expected_withdrawals) == prepared_withdrawals
+    assert list(state.payload_expected_withdrawals) == list(prepared_withdrawals)

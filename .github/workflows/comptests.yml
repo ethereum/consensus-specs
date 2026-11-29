@@ -1,5 +1,15 @@
 name: Compliance Tests
 
+run-name: >-
+  ${{
+    inputs.release
+    && format('Compliance Tests for {0}', inputs.release)
+    || 'Compliance Tests'
+  }}
+
+permissions:
+  contents: read
+
 on:
   workflow_dispatch:
     inputs:
@@ -9,21 +19,25 @@ on:
       ref:
         description: Commit, branch, or tag
         type: string
+      release:
+        description: Release (leave empty)
+        default: ""
+        type: string
       altair:
         description: Generate altair fork
-        default: false
+        default: true
         type: boolean
       bellatrix:
         description: Generate bellatrix fork
-        default: false
+        default: true
         type: boolean
       capella:
         description: Generate capella fork
-        default: false
+        default: true
         type: boolean
       deneb:
         description: Generate deneb fork
-        default: false
+        default: true
         type: boolean
       electra:
         description: Generate electra fork
@@ -31,19 +45,19 @@ on:
         type: boolean
       fulu:
         description: Generate fulu fork
-        default: false
+        default: true
         type: boolean
       gloas:
         description: Generate gloas fork
-        default: false
+        default: true
         type: boolean
       tiny:
         description: Generate tiny config
-        default: true
+        default: false
         type: boolean
       small:
         description: Generate small config
-        default: false
+        default: true
         type: boolean
       standard:
         description: Generate standard config
@@ -64,6 +78,7 @@ jobs:
     outputs:
       repo: ${{ steps.config.outputs.repo }}
       ref: ${{ steps.config.outputs.ref }}
+      release: ${{ steps.config.outputs.release }}
       configs: ${{ steps.config.outputs.configs }}
       seed: ${{ steps.config.outputs.seed }}
       matrix: ${{ steps.config.outputs.matrix }}
@@ -79,6 +94,20 @@ jobs:
           ref="${{ inputs.ref }}"
           if [[ -n "$ref" ]]; then
             echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          fi
+
+          # Release tag
+          release="${{ inputs.release }}"
+          if [[ -n "$release" ]]; then
+            if [[ "$repo" != "${{ github.repository }}" ]]; then
+              echo "Release-tagged compliance runs must use ${{ github.repository }} as the repository." >&2
+              exit 1
+            fi
+            if [[ "$ref" != "$release" ]]; then
+              echo "Release-tagged compliance runs must use the release tag as the ref." >&2
+              exit 1
+            fi
+            echo "release=$release" >> "$GITHUB_OUTPUT"
           fi
 
           # Presets
@@ -173,6 +202,7 @@ jobs:
           echo "Configuration:"
           echo "  repo:    $repo"
           echo "  ref:     ${ref:-<default>}"
+          echo "  release: ${release:-<none>}"
           echo "  presets: $presets"
           echo "  forks:   $forks"
           echo "  configs: $configs"
@@ -184,24 +214,27 @@ jobs:
     needs: config
     name: generate (${{ matrix.fork }}, ${{ matrix.config }}, ${{ matrix.slice_index }})
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJson(needs.config.outputs.matrix) }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ needs.config.outputs.repo }}
           ref: ${{ needs.config.outputs.ref }}
+          persist-credentials: false
 
       - name: Setup python
-        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: "pyproject.toml"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
 
@@ -224,7 +257,7 @@ jobs:
             "${extra_args[@]}"
 
       - name: Upload compliance tests
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: comptests-${{ matrix.config }}-${{ matrix.preset }}-${{ matrix.fork }}-${{ matrix.slice_index }}
           path: compliance-spec-tests/${{ matrix.config }}
@@ -235,23 +268,35 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: write
+      contents: write
     strategy:
       matrix:
         config: ${{ fromJson(needs.config.outputs.configs) }}
+    env:
+      TARBALL: ${{ needs.config.outputs.release != '' && 'comptests' || matrix.config }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download previously packaged tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ env.TARBALL }}.tar.gz
+          merge-multiple: true
 
       - name: Package compliance tests
+        if: ${{ hashFiles(format('{0}.tar.gz', env.TARBALL)) == '' }}
         uses: ./.github/actions/package
         with:
           name: ${{ matrix.config }}
+          tarball: ${{ env.TARBALL }}
           artifact-prefix: comptests
           source-path: tests
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Upload ${{ matrix.config }}.tar.gz
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          path: ${{ matrix.config }}.tar.gz
-          archive: false
+      - name: Upload to release
+        if: ${{ needs.config.outputs.release != '' }}
+        run: gh release upload "${{ needs.config.outputs.release }}" ${{ env.TARBALL }}.tar.gz
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}

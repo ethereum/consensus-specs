@@ -5,6 +5,7 @@ from eth_consensus_specs.test.helpers.attestations import (
     get_valid_attestation,
 )
 from eth_consensus_specs.test.helpers.attester_slashings import (
+    get_max_attester_slashings,
     get_valid_attester_slashing_by_indices,
 )
 from eth_consensus_specs.test.helpers.block import (
@@ -12,7 +13,12 @@ from eth_consensus_specs.test.helpers.block import (
 )
 from eth_consensus_specs.test.helpers.bls_to_execution_changes import get_signed_address_change
 from eth_consensus_specs.test.helpers.deposits import build_deposit, deposit_from_context
-from eth_consensus_specs.test.helpers.forks import is_post_electra, is_post_fulu
+from eth_consensus_specs.test.helpers.forks import (
+    is_post_electra,
+    is_post_fulu,
+    is_post_gloas,
+    is_post_heze,
+)
 from eth_consensus_specs.test.helpers.keys import privkeys, pubkeys
 from eth_consensus_specs.test.helpers.proposer_slashings import get_valid_proposer_slashing
 from eth_consensus_specs.test.helpers.state import (
@@ -30,7 +36,7 @@ def run_slash_and_exit(spec, state, slash_index, exit_index, valid=True):
     Helper function to run a test that slashes and exits two validators
     """
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
-    state.slot += spec.config.SHARD_COMMITTEE_PERIOD * spec.SLOTS_PER_EPOCH
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
 
     yield "pre", state
 
@@ -78,11 +84,9 @@ def get_random_attester_slashings(spec, state, rng, slashed_indices=None):
     that will be slashed by other operations in the same block as the one that
     contains the output of this function.
     """
-    # ensure at least one attester slashing, the max count
-    # is small so not much room for random inclusion
     if slashed_indices is None:
         slashed_indices = []
-    num_slashings = rng.randrange(1, spec.MAX_ATTESTER_SLASHINGS)
+    num_slashings = rng.randint(0, get_max_attester_slashings(spec))
     active_indices = spec.get_active_validator_indices(state, spec.get_current_epoch(state)).copy()
     indices = [
         index
@@ -114,8 +118,9 @@ def get_random_attester_slashings(spec, state, rng, slashed_indices=None):
     return slashings
 
 
-def get_random_attestations(spec, state, rng):
-    num_attestations = rng.randrange(1, get_max_attestations(spec))
+def get_random_attestations(spec, state, rng, num_attestations=None):
+    if num_attestations is None:
+        num_attestations = rng.randrange(1, get_max_attestations(spec))
 
     attestations = [
         get_valid_attestation(
@@ -142,8 +147,8 @@ def get_random_deposits(spec, state, rng, num_deposits=None):
     # First build deposit data leaves
     for i in range(num_deposits):
         index = len(state.validators) + i
-        withdrawal_pubkey = pubkeys[-1 - index]
-        withdrawal_credentials = spec.BLS_WITHDRAWAL_PREFIX + spec.hash(withdrawal_pubkey)[1:]
+        withdrawal_pubkey = pubkeys[((32 * 256) - 1 - index) % len(pubkeys)]
+        withdrawal_credentials = spec.BLS_WITHDRAWAL_PREFIX + spec.sha256(withdrawal_pubkey)[1:]
         _, root, deposit_data_leaves = build_deposit(
             spec,
             deposit_data_leaves,
@@ -164,6 +169,7 @@ def get_random_deposits(spec, state, rng, num_deposits=None):
 
 
 def prepare_state_and_get_random_deposits(spec, state, rng, num_deposits=None):
+    assert not is_post_heze(spec)
     deposits, root = get_random_deposits(spec, state, rng, num_deposits=num_deposits)
     state.eth1_data.deposit_root = root
     state.eth1_data.deposit_count += len(deposits)
@@ -217,9 +223,9 @@ def get_random_sync_aggregate(
         block_root=block_root,
     )
     return spec.SyncAggregate(
-        sync_committee_bits=[
-            index in participant_indices for index in range(len(committee_indices))
-        ],
+        sync_committee_bits=spec.SyncCommitteeBits(
+            data=[index in participant_indices for index in range(len(committee_indices))]
+        ),
         sync_committee_signature=signature,
     )
 
@@ -245,14 +251,16 @@ def build_random_block_from_state_for_next_slot(spec, state, rng=None, deposits=
         rng = Random(2188)
     block = build_empty_block_for_next_slot(spec, state)
     proposer_slashings = get_random_proposer_slashings(spec, state, rng)
-    block.body.proposer_slashings = proposer_slashings
+    block.body.proposer_slashings = spec.ProposerSlashings(data=proposer_slashings)
     slashed_indices = [
         slashing.signed_header_1.message.proposer_index for slashing in proposer_slashings
     ]
-    block.body.attester_slashings = get_random_attester_slashings(spec, state, rng, slashed_indices)
-    block.body.attestations = get_random_attestations(spec, state, rng)
+    block.body.attester_slashings = spec.AttesterSlashings(
+        data=get_random_attester_slashings(spec, state, rng, slashed_indices)
+    )
+    block.body.attestations = spec.Attestations(data=get_random_attestations(spec, state, rng))
     if deposits:
-        block.body.deposits = deposits
+        block.body.deposits = spec.Deposits(data=deposits)
 
     # cannot include to be slashed indices as exits
     slashed_indices = {
@@ -262,7 +270,9 @@ def build_random_block_from_state_for_next_slot(spec, state, rng=None, deposits=
     for attester_slashing in block.body.attester_slashings:
         slashed_indices = slashed_indices.union(attester_slashing.attestation_1.attesting_indices)
         slashed_indices = slashed_indices.union(attester_slashing.attestation_2.attesting_indices)
-    block.body.voluntary_exits = get_random_voluntary_exits(spec, state, slashed_indices, rng)
+    block.body.voluntary_exits = spec.VoluntaryExits(
+        data=get_random_voluntary_exits(spec, state, slashed_indices, rng)
+    )
 
     return block
 
@@ -271,14 +281,18 @@ def run_test_full_random_operations(spec, state, rng=None):
     if rng is None:
         rng = Random(2080)
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
-    state.slot += spec.config.SHARD_COMMITTEE_PERIOD * spec.SLOTS_PER_EPOCH
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
 
     num_deposits = None
     if is_post_fulu(spec):
         num_deposits = 0
 
     # prepare state for deposits before building block
-    deposits = prepare_state_and_get_random_deposits(spec, state, rng, num_deposits=num_deposits)
+    deposits = []
+    if not is_post_heze(spec):
+        deposits = prepare_state_and_get_random_deposits(
+            spec, state, rng, num_deposits=num_deposits
+        )
     block = build_random_block_from_state_for_next_slot(spec, state, rng, deposits=deposits)
 
     yield "pre", state
@@ -295,7 +309,9 @@ def get_random_execution_requests(spec, state, rng):
     consolidations = get_random_consolidation_requests(spec, state, rng)
 
     execution_requests = spec.ExecutionRequests(
-        deposits=deposits, withdrawals=withdrawals, consolidations=consolidations
+        deposits=spec.DepositRequests(data=deposits),
+        withdrawals=spec.WithdrawalRequests(data=withdrawals),
+        consolidations=spec.ConsolidationRequests(data=consolidations),
     )
 
     return execution_requests
@@ -303,7 +319,13 @@ def get_random_execution_requests(spec, state, rng):
 
 def get_random_deposit_requests(spec, state, rng, num_deposits=None):
     if num_deposits is None:
-        num_deposits = rng.randint(0, spec.MAX_DEPOSIT_REQUESTS_PER_PAYLOAD)
+        if is_post_gloas(spec):
+            # Starting in Gloas, this limitation is removed in the consensus layer
+            # and is now controlled by the gas limit on the execution layer.
+            # Set this to reasonably high arbitrary limit.
+            num_deposits = rng.randint(0, 40_000)
+        else:
+            num_deposits = rng.randint(0, spec.MAX_DEPOSIT_REQUESTS_PER_PAYLOAD)
 
     deposit_data_leaves = [spec.DepositData() for _ in range(len(state.validators))]
 
@@ -311,7 +333,7 @@ def get_random_deposit_requests(spec, state, rng, num_deposits=None):
     for _ in range(num_deposits):
         index = rng.randrange(0, num_deposits)
         withdrawal_pubkey = pubkeys[index]
-        withdrawal_credentials = spec.BLS_WITHDRAWAL_PREFIX + spec.hash(withdrawal_pubkey)[1:]
+        withdrawal_credentials = spec.BLS_WITHDRAWAL_PREFIX + spec.sha256(withdrawal_pubkey)[1:]
         deposit, _, _ = build_deposit(
             spec,
             deposit_data_leaves,

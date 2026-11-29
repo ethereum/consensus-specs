@@ -3,42 +3,45 @@
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
 
 - [Introduction](#introduction)
-- [Modifications in Fulu](#modifications-in-fulu)
-  - [Preset](#preset)
-  - [Configuration](#configuration)
-  - [Containers](#containers)
-    - [`DataColumnsByRootIdentifier`](#datacolumnsbyrootidentifier)
-  - [Helpers](#helpers)
-    - [Modified `Seen`](#modified-seen)
-    - [Modified `compute_fork_version`](#modified-compute_fork_version)
-    - [New `compute_max_request_data_column_sidecars`](#new-compute_max_request_data_column_sidecars)
-    - [`verify_data_column_sidecar`](#verify_data_column_sidecar)
-    - [`verify_data_column_sidecar_kzg_proofs`](#verify_data_column_sidecar_kzg_proofs)
-    - [`verify_data_column_sidecar_inclusion_proof`](#verify_data_column_sidecar_inclusion_proof)
-    - [`compute_subnet_for_data_column_sidecar`](#compute_subnet_for_data_column_sidecar)
-  - [MetaData](#metadata)
-  - [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
-    - [Topics and messages](#topics-and-messages)
-      - [Global topics](#global-topics)
-        - [`beacon_block`](#beacon_block)
-      - [Blob subnets](#blob-subnets)
-        - [Deprecated `blob_sidecar_{subnet_id}`](#deprecated-blob_sidecar_subnet_id)
-        - [`data_column_sidecar_{subnet_id}`](#data_column_sidecar_subnet_id)
-        - [Distributed blob publishing using blobs retrieved from local execution-layer client](#distributed-blob-publishing-using-blobs-retrieved-from-local-execution-layer-client)
-  - [The Req/Resp domain](#the-reqresp-domain)
-    - [Messages](#messages)
-      - [Status v2](#status-v2)
-      - [BlobSidecarsByRange v1](#blobsidecarsbyrange-v1)
-      - [BlobSidecarsByRoot v1](#blobsidecarsbyroot-v1)
-      - [DataColumnSidecarsByRange v1](#datacolumnsidecarsbyrange-v1)
-      - [DataColumnSidecarsByRoot v1](#datacolumnsidecarsbyroot-v1)
-      - [GetMetaData v3](#getmetadata-v3)
-      - [BeaconBlocksByHead v1](#beaconblocksbyhead-v1)
-  - [The discovery domain: discv5](#the-discovery-domain-discv5)
-    - [ENR structure](#enr-structure)
-      - [`eth2` field](#eth2-field)
-      - [Custody group count](#custody-group-count)
-      - [Next fork digest](#next-fork-digest)
+- [Presets](#presets)
+- [Configs](#configs)
+- [Types](#types)
+  - [New `DataColumnIndices`](#new-datacolumnindices)
+  - [New `DataColumnsByRootIdentifiers`](#new-datacolumnsbyrootidentifiers)
+  - [New `DataColumnSidecars`](#new-datacolumnsidecars)
+- [Containers](#containers)
+  - [New `DataColumnsByRootIdentifier`](#new-datacolumnsbyrootidentifier)
+- [Helpers](#helpers)
+  - [Modified `Seen`](#modified-seen)
+  - [Modified `compute_fork_version`](#modified-compute_fork_version)
+  - [New `compute_max_request_data_column_sidecars`](#new-compute_max_request_data_column_sidecars)
+  - [New `verify_data_column_sidecar`](#new-verify_data_column_sidecar)
+  - [New `verify_data_column_sidecar_kzg_proofs`](#new-verify_data_column_sidecar_kzg_proofs)
+  - [New `verify_data_column_sidecar_inclusion_proof`](#new-verify_data_column_sidecar_inclusion_proof)
+  - [New `compute_subnet_for_data_column_sidecar`](#new-compute_subnet_for_data_column_sidecar)
+- [MetaData](#metadata)
+- [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
+  - [Topics and messages](#topics-and-messages)
+    - [Global topics](#global-topics)
+      - [Modified `beacon_block`](#modified-beacon_block)
+    - [Blob subnets](#blob-subnets)
+      - [Deprecated `blob_sidecar_{subnet_id}`](#deprecated-blob_sidecar_subnet_id)
+      - [New `data_column_sidecar_{subnet_id}`](#new-data_column_sidecar_subnet_id)
+      - [Distributed blob publishing using blobs retrieved from local execution-layer client](#distributed-blob-publishing-using-blobs-retrieved-from-local-execution-layer-client)
+- [The Req/Resp domain](#the-reqresp-domain)
+  - [Messages](#messages)
+    - [Status v2](#status-v2)
+    - [BlobSidecarsByRange v1](#blobsidecarsbyrange-v1)
+    - [BlobSidecarsByRoot v1](#blobsidecarsbyroot-v1)
+    - [DataColumnSidecarsByRange v1](#datacolumnsidecarsbyrange-v1)
+    - [DataColumnSidecarsByRoot v1](#datacolumnsidecarsbyroot-v1)
+    - [GetMetaData v3](#getmetadata-v3)
+    - [BeaconBlocksByHead v1](#beaconblocksbyhead-v1)
+- [The discovery domain: discv5](#the-discovery-domain-discv5)
+  - [ENR structure](#enr-structure)
+    - [`eth2` field](#eth2-field)
+    - [Custody group count](#custody-group-count)
+    - [Next fork digest](#next-fork-digest)
 - [Peer scoring](#peer-scoring)
 - [Supernodes](#supernodes)
 
@@ -51,60 +54,95 @@ This document contains the consensus-layer networking specifications for Fulu.
 The specification of these changes continues in the same format as the network
 specifications of previous upgrades, and assumes them as pre-requisite.
 
-## Modifications in Fulu
-
-### Preset
+## Presets
 
 | Name                                    | Value                                                                                     | Description                                                       |
 | --------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH` | `uint64(floorlog2(get_generalized_index(BeaconBlockBody, 'blob_kzg_commitments')))` (= 4) | <!-- predefined --> Merkle proof index for `blob_kzg_commitments` |
+| `KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH` | `Uint64(floorlog2(get_generalized_index(BeaconBlockBody, "blob_kzg_commitments")))` (= 4) | <!-- predefined --> Merkle proof index for `blob_kzg_commitments` |
 
-### Configuration
+## Configs
 
 *[New in Fulu:EIP7594]*
 
-| Name                                           | Value                    | Description                                                               |
-| ---------------------------------------------- | ------------------------ | ------------------------------------------------------------------------- |
-| `DATA_COLUMN_SIDECAR_SUBNET_COUNT`             | `128`                    | The number of data column sidecar subnets used in the gossipsub protocol  |
-| `MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS` | `2**12` (= 4,096 epochs) | The minimum epoch range over which a node must serve data column sidecars |
+| Name                                           | Value                    | Description                                                           |
+| ---------------------------------------------- | ------------------------ | --------------------------------------------------------------------- |
+| `DATA_COLUMN_SIDECAR_SUBNET_COUNT`             | `Uint64(2**7)` (= 128)   | Number of data column sidecar subnets used in the gossipsub protocol  |
+| `MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS` | `Epoch(2**12)` (= 4,096) | Minimum epoch range over which a node must serve data column sidecars |
 
-### Containers
+## Types
 
-#### `DataColumnsByRootIdentifier`
+### New `DataColumnIndices`
+
+```python
+class DataColumnIndices(List[ColumnIndex]):
+    """
+    The indices of the data columns being requested.
+    """
+
+    LIMIT = NUMBER_OF_COLUMNS
+```
+
+### New `DataColumnsByRootIdentifiers`
+
+```python
+class DataColumnsByRootIdentifiers(List[DataColumnsByRootIdentifier]):
+    """
+    The identifiers of the data column sidecars requested in a
+    ``DataColumnSidecarsByRoot`` request.
+    """
+
+    LIMIT = MAX_REQUEST_BLOCKS_DENEB
+```
+
+### New `DataColumnSidecars`
+
+```python
+class DataColumnSidecars(List[DataColumnSidecar]):
+    """
+    Data column sidecars returned in a ``DataColumnSidecarsByRange`` or
+    ``DataColumnSidecarsByRoot`` response.
+    """
+
+    LIMIT = compute_max_request_data_column_sidecars()
+```
+
+## Containers
+
+### New `DataColumnsByRootIdentifier`
 
 ```python
 class DataColumnsByRootIdentifier(Container):
     block_root: Root
-    columns: List[ColumnIndex, NUMBER_OF_COLUMNS]
+    columns: DataColumnIndices
 ```
 
-### Helpers
+## Helpers
 
-#### Modified `Seen`
+### Modified `Seen`
 
 ```python
 @dataclass
 class Seen:
-    proposer_slots: Set[Tuple[ValidatorIndex, Slot]]
-    aggregator_epochs: Set[Tuple[ValidatorIndex, Epoch]]
-    aggregate_data_roots: Dict[Tuple[Root, CommitteeIndex], Set[Tuple[boolean, ...]]]
-    voluntary_exit_indices: Set[ValidatorIndex]
-    proposer_slashing_indices: Set[ValidatorIndex]
-    attester_slashing_indices: Set[ValidatorIndex]
-    attestation_validator_epochs: Set[Tuple[ValidatorIndex, Epoch]]
-    sync_contribution_aggregator_slots: Set[Tuple[ValidatorIndex, Slot, uint64]]
-    sync_contribution_data: Dict[Tuple[Slot, Root, uint64], Set[Tuple[boolean, ...]]]
-    sync_message_validator_slots: Dict[Tuple[Slot, ValidatorIndex, uint64], Root]
-    bls_to_execution_change_indices: Set[ValidatorIndex]
+    proposer_slots: set[tuple[Slot, ValidatorIndex]]
+    aggregator_epochs: set[tuple[Epoch, ValidatorIndex]]
+    aggregate_data_roots: dict[tuple[Root, CommitteeIndex], set[tuple[bool, ...]]]
+    voluntary_exit_indices: set[ValidatorIndex]
+    proposer_slashing_indices: set[ValidatorIndex]
+    attester_slashing_indices: set[ValidatorIndex]
+    attestation_validator_epochs: set[tuple[Epoch, ValidatorIndex]]
+    sync_contribution_aggregator_slots: set[tuple[Slot, ValidatorIndex, Uint64]]
+    sync_contribution_data: dict[tuple[Slot, Root, Uint64], set[tuple[bool, ...]]]
+    sync_message_validator_slots: dict[tuple[Slot, ValidatorIndex, Uint64], Root]
+    bls_to_execution_change_indices: set[ValidatorIndex]
     # [Modified in Fulu:EIP7594]
     # Removed `blob_sidecar_tuples`
     # [New in Fulu:EIP7594]
-    data_column_sidecar_tuples: Set[Tuple[Slot, ValidatorIndex, ColumnIndex]]
+    data_column_sidecar_tuples: set[tuple[Slot, ValidatorIndex, ColumnIndex]]
     # [New in Fulu]
-    partial_data_column_headers: Dict[Root, PartialDataColumnHeader]
+    partial_data_column_headers: dict[Root, PartialDataColumnHeader]
 ```
 
-#### Modified `compute_fork_version`
+### Modified `compute_fork_version`
 
 ```python
 def compute_fork_version(epoch: Epoch) -> Version:
@@ -126,17 +164,17 @@ def compute_fork_version(epoch: Epoch) -> Version:
     return GENESIS_FORK_VERSION
 ```
 
-#### New `compute_max_request_data_column_sidecars`
+### New `compute_max_request_data_column_sidecars`
 
 ```python
-def compute_max_request_data_column_sidecars() -> uint64:
+def compute_max_request_data_column_sidecars() -> Uint64:
     """
     Return the maximum number of data column sidecars in a single request.
     """
-    return uint64(MAX_REQUEST_BLOCKS_DENEB * NUMBER_OF_COLUMNS)
+    return MAX_REQUEST_BLOCKS_DENEB * NUMBER_OF_COLUMNS
 ```
 
-#### `verify_data_column_sidecar`
+### New `verify_data_column_sidecar`
 
 ```python
 def verify_data_column_sidecar(sidecar: DataColumnSidecar) -> bool:
@@ -156,16 +194,18 @@ def verify_data_column_sidecar(sidecar: DataColumnSidecar) -> bool:
     if len(sidecar.kzg_commitments) > get_blob_parameters(epoch).max_blobs_per_block:
         return False
 
-    # The column length must be equal to the number of commitments/proofs
-    if len(sidecar.column) != len(sidecar.kzg_commitments) or len(sidecar.column) != len(
-        sidecar.kzg_proofs
-    ):
+    # The column length must be equal to the number of commitments
+    if len(sidecar.column) != len(sidecar.kzg_commitments):
+        return False
+
+    # The column length must be equal to the number of proofs
+    if len(sidecar.column) != len(sidecar.kzg_proofs):
         return False
 
     return True
 ```
 
-#### `verify_data_column_sidecar_kzg_proofs`
+### New `verify_data_column_sidecar_kzg_proofs`
 
 ```python
 def verify_data_column_sidecar_kzg_proofs(sidecar: DataColumnSidecar) -> bool:
@@ -176,7 +216,7 @@ def verify_data_column_sidecar_kzg_proofs(sidecar: DataColumnSidecar) -> bool:
     cell_indices = [CellIndex(sidecar.index)] * len(sidecar.column)
 
     # Batch verify that the cells match the corresponding commitments and proofs
-    return verify_cell_kzg_proof_batch(
+    return kzg.verify_cell_kzg_proof_batch(
         commitments_bytes=sidecar.kzg_commitments,
         cell_indices=cell_indices,
         cells=sidecar.column,
@@ -184,7 +224,26 @@ def verify_data_column_sidecar_kzg_proofs(sidecar: DataColumnSidecar) -> bool:
     )
 ```
 
-#### `verify_data_column_sidecar_inclusion_proof`
+*Note*: The function `kzg.verify_cell_kzg_proof_batch` is defined in
+[cryptography-specs](https://github.com/ethereum/cryptography-specs) with the
+following signature:
+
+<!-- eth_consensus_specs: skip -->
+
+```python
+def verify_cell_kzg_proof_batch(
+    commitments_bytes: Sequence[Bytes48],
+    cell_indices: Sequence[CellIndex],
+    cells: Sequence[Cell],
+    proofs_bytes: Sequence[Bytes48],
+) -> bool:
+    """
+    Return ``True`` if and only if all cells and their proofs match the
+    commitments.
+    """
+```
+
+### New `verify_data_column_sidecar_inclusion_proof`
 
 ```python
 def verify_data_column_sidecar_inclusion_proof(sidecar: DataColumnSidecar) -> bool:
@@ -200,24 +259,24 @@ def verify_data_column_sidecar_inclusion_proof(sidecar: DataColumnSidecar) -> bo
     )
 ```
 
-#### `compute_subnet_for_data_column_sidecar`
+### New `compute_subnet_for_data_column_sidecar`
 
 ```python
 def compute_subnet_for_data_column_sidecar(column_index: ColumnIndex) -> SubnetID:
     return SubnetID(column_index % DATA_COLUMN_SIDECAR_SUBNET_COUNT)
 ```
 
-### MetaData
+## MetaData
 
 The `MetaData` stored locally by clients is updated with an additional field to
 communicate the custody group count.
 
 ```
 (
-  seq_number: uint64
-  attnets: Bitvector[ATTESTATION_SUBNET_COUNT]
-  syncnets: Bitvector[SYNC_COMMITTEE_SUBNET_COUNT]
-  custody_group_count: uint64 # cgc
+  seq_number: Uint64
+  attnets: Attnets
+  syncnets: Syncnets
+  custody_group_count: Uint64 # cgc
 )
 ```
 
@@ -228,41 +287,43 @@ Where
 - `custody_group_count` represents the node's custody group count. Clients MAY
   reject peers with a value less than `CUSTODY_REQUIREMENT`.
 
-### The gossip domain: gossipsub
+## The gossip domain: gossipsub
 
 Some gossip meshes are upgraded in Fulu to support upgraded types.
 
-#### Topics and messages
+### Topics and messages
 
-##### Global topics
+#### Global topics
 
-###### `beacon_block`
+##### Modified `beacon_block`
 
 *Note*: This function is modified per EIP-7892. The block's KZG commitment count
 is bounded by
-`get_blob_parameters(get_current_epoch(state)).max_blobs_per_block`.
+`get_blob_parameters(compute_epoch_at_slot(block.slot)).max_blobs_per_block`.
 
 ```python
 def validate_beacon_block_gossip(
     seen: Seen,
     store: Store,
-    state: BeaconState,
     signed_beacon_block: SignedBeaconBlock,
-    current_time_ms: uint64,
-    block_payload_statuses: Optional[Dict[Root, PayloadValidationStatus]] = None,
+    current_time_ms: Uint64,
+    block_payload_statuses: dict[Root, PayloadValidationStatus],
 ) -> None:
     """
     Validate a SignedBeaconBlock for gossip propagation.
     Raises GossipIgnore or GossipReject on validation failure.
     """
-    if block_payload_statuses is None:
-        block_payload_statuses = {}
     block = signed_beacon_block.message
     execution_payload = block.body.execution_payload
 
+    # [IGNORE] The block is the first block with valid signature received for the slot and proposer
+    proposer_slot_key = (block.slot, block.proposer_index)
+    if proposer_slot_key in seen.proposer_slots:
+        raise GossipIgnore("block is not the first valid block for this slot and proposer")
+
     # [IGNORE] The block is not from a future slot
     # (MAY be queued for processing at the appropriate slot)
-    if not is_not_from_future_slot(state, block.slot, current_time_ms):
+    if is_future_slot(store, block.slot, current_time_ms):
         raise GossipIgnore("block is from a future slot")
 
     # [IGNORE] The block is from a slot greater than the latest finalized slot
@@ -272,9 +333,28 @@ def validate_beacon_block_gossip(
     if block.slot <= finalized_slot:
         raise GossipIgnore("block is not from a slot greater than the latest finalized slot")
 
-    # [IGNORE] The block is the first block with valid signature received for the proposer for the slot
-    if (block.proposer_index, block.slot) in seen.proposer_slots:
-        raise GossipIgnore("block is not the first valid block for this proposer and slot")
+    # [IGNORE] The block's parent has been seen (via gossip or non-gossip sources)
+    # (MAY be queued until parent is retrieved)
+    if block.parent_root not in store.blocks:
+        raise GossipIgnore("block's parent has not been seen")
+
+    parent_payload_status = PAYLOAD_STATUS_NOT_VALIDATED
+    if block.parent_root in block_payload_statuses:
+        parent_payload_status = block_payload_statuses[block.parent_root]
+
+    if block.parent_root not in store.block_states:
+        if parent_payload_status == PAYLOAD_STATUS_NOT_VALIDATED:
+            # [REJECT] The block's parent failed validation and its execution payload is optimistic
+            raise GossipReject("block's parent is invalid and its payload is optimistic")
+
+        # [IGNORE] The block's parent failed validation and its execution payload is processed
+        raise GossipIgnore("block's parent is invalid and its payload is processed")
+
+    # [IGNORE] The block's parent passed validation but its execution payload is invalid
+    if parent_payload_status == PAYLOAD_STATUS_INVALIDATED:
+        raise GossipIgnore("block's parent is valid and its payload is invalid")
+
+    state = store.block_states[get_head(store).root]
 
     # [REJECT] The proposer index is a valid validator index
     if block.proposer_index >= len(state.validators):
@@ -287,45 +367,23 @@ def validate_beacon_block_gossip(
     if not bls.Verify(proposer.pubkey, signing_root, signed_beacon_block.signature):
         raise GossipReject("invalid proposer signature")
 
-    # [IGNORE] The block's parent has been seen (via gossip or non-gossip sources)
-    # (MAY be queued until parent is retrieved)
-    if block.parent_root not in store.blocks:
-        raise GossipIgnore("block's parent has not been seen")
-
     # [REJECT] The block's execution payload timestamp is correct with respect to the slot
-    if execution_payload.timestamp != compute_time_at_slot(state, block.slot):
+    if execution_payload.timestamp != compute_time_at_slot(state.genesis_time, block.slot):
         raise GossipReject("incorrect execution payload timestamp")
-
-    parent_payload_status = PAYLOAD_STATUS_NOT_VALIDATED
-    if block.parent_root in block_payload_statuses:
-        parent_payload_status = block_payload_statuses[block.parent_root]
-
-    if block.parent_root not in store.block_states:
-        if parent_payload_status == PAYLOAD_STATUS_NOT_VALIDATED:
-            # [REJECT] The block's parent passes validation
-            raise GossipReject("block's parent is invalid and EL result is unknown")
-
-        # [IGNORE] The block's parent passes validation
-        raise GossipIgnore("block's parent is invalid and EL result is known")
-
-    # [IGNORE] The block's parent's execution payload passes validation
-    if parent_payload_status == PAYLOAD_STATUS_INVALIDATED:
-        raise GossipIgnore("block's parent is valid and EL result is invalid")
 
     # [REJECT] The block is from a higher slot than its parent
     if block.slot <= store.blocks[block.parent_root].slot:
         raise GossipReject("block is not from a higher slot than its parent")
 
     # [REJECT] The current finalized checkpoint is an ancestor of the block
-    checkpoint_block = get_checkpoint_block(
-        store, block.parent_root, store.finalized_checkpoint.epoch
-    )
-    if checkpoint_block != store.finalized_checkpoint.root:
+    finalized_epoch = store.finalized_checkpoint.epoch
+    finalized_checkpoint_block = get_checkpoint_block(store, block.parent_root, finalized_epoch)
+    if finalized_checkpoint_block != store.finalized_checkpoint.root:
         raise GossipReject("finalized checkpoint is not an ancestor of block")
 
     # [Modified in Fulu:EIP7892]
     # [REJECT] The length of KZG commitments is less than or equal to the limit
-    max_blobs = get_blob_parameters(get_current_epoch(state)).max_blobs_per_block
+    max_blobs = get_blob_parameters(compute_epoch_at_slot(block.slot)).max_blobs_per_block
     if len(block.body.blob_kzg_commitments) > max_blobs:
         raise GossipReject("too many blob kzg commitments")
 
@@ -338,16 +396,16 @@ def validate_beacon_block_gossip(
         raise GossipReject("block proposer_index does not match expected proposer")
 
     # Mark this block as seen
-    seen.proposer_slots.add((block.proposer_index, block.slot))
+    seen.proposer_slots.add(proposer_slot_key)
 ```
 
-##### Blob subnets
+#### Blob subnets
 
-###### Deprecated `blob_sidecar_{subnet_id}`
+##### Deprecated `blob_sidecar_{subnet_id}`
 
 `blob_sidecar_{subnet_id}` is deprecated.
 
-###### `data_column_sidecar_{subnet_id}`
+##### New `data_column_sidecar_{subnet_id}`
 
 The `data_column_sidecar_{subnet_id}` topics, where each column index maps to
 some `subnet_id`, are used to propagate new data column sidecars to nodes on the
@@ -357,9 +415,8 @@ network. Sidecars are sent in their entirety.
 def validate_data_column_sidecar_gossip(
     seen: Seen,
     store: Store,
-    state: BeaconState,
     sidecar: DataColumnSidecar,
-    current_time_ms: uint64,
+    current_time_ms: Uint64,
     subnet_id: SubnetID,
 ) -> None:
     """
@@ -370,8 +427,8 @@ def validate_data_column_sidecar_gossip(
 
     # [IGNORE] The sidecar is the first sidecar for the tuple
     # (block_header.slot, block_header.proposer_index, sidecar.index)
-    sidecar_tuple = (block_header.slot, block_header.proposer_index, sidecar.index)
-    if sidecar_tuple in seen.data_column_sidecar_tuples:
+    sidecar_key = (block_header.slot, block_header.proposer_index, sidecar.index)
+    if sidecar_key in seen.data_column_sidecar_tuples:
         raise GossipIgnore("already seen sidecar from this proposer for this slot and index")
 
     # [REJECT] The sidecar is valid as verified by verify_data_column_sidecar
@@ -384,13 +441,25 @@ def validate_data_column_sidecar_gossip(
 
     # [IGNORE] The sidecar is not from a future slot
     # (MAY be queued for processing at the appropriate slot)
-    if not is_not_from_future_slot(state, block_header.slot, current_time_ms):
+    if is_future_slot(store, block_header.slot, current_time_ms):
         raise GossipIgnore("sidecar is from a future slot")
 
     # [IGNORE] The sidecar is from a slot greater than the latest finalized slot
     finalized_slot = compute_start_slot_at_epoch(store.finalized_checkpoint.epoch)
     if block_header.slot <= finalized_slot:
         raise GossipIgnore("sidecar is not from a slot greater than the latest finalized slot")
+
+    # [IGNORE] The sidecar's block's parent has been seen
+    # (MAY be queued for processing once the parent block is retrieved)
+    parent_root = block_header.parent_root
+    if parent_root not in store.blocks:
+        raise GossipIgnore("sidecar's parent has not been seen")
+
+    # [REJECT] The sidecar's block's parent passes validation
+    if parent_root not in store.block_states:
+        raise GossipReject("sidecar's parent failed validation")
+
+    state = store.block_states[get_head(store).root]
 
     # [REJECT] The proposer index is a valid validator index
     if block_header.proposer_index >= len(state.validators):
@@ -403,24 +472,14 @@ def validate_data_column_sidecar_gossip(
     if not bls.Verify(proposer.pubkey, signing_root, sidecar.signed_block_header.signature):
         raise GossipReject("invalid proposer signature on sidecar block header")
 
-    # [IGNORE] The sidecar's block's parent has been seen
-    # (MAY be queued for processing once the parent block is retrieved)
-    if block_header.parent_root not in store.blocks:
-        raise GossipIgnore("sidecar's parent has not been seen")
-
-    # [REJECT] The sidecar's block's parent passes validation
-    if block_header.parent_root not in store.block_states:
-        raise GossipReject("sidecar's parent failed validation")
-
     # [REJECT] The sidecar is from a higher slot than the sidecar's block's parent
-    if block_header.slot <= store.blocks[block_header.parent_root].slot:
+    if block_header.slot <= store.blocks[parent_root].slot:
         raise GossipReject("sidecar is not from a higher slot than its parent")
 
     # [REJECT] The current finalized_checkpoint is an ancestor of the sidecar's block
-    checkpoint_block = get_checkpoint_block(
-        store, block_header.parent_root, store.finalized_checkpoint.epoch
-    )
-    if checkpoint_block != store.finalized_checkpoint.root:
+    finalized_epoch = store.finalized_checkpoint.epoch
+    finalized_checkpoint_block = get_checkpoint_block(store, parent_root, finalized_epoch)
+    if finalized_checkpoint_block != store.finalized_checkpoint.root:
         raise GossipReject("finalized checkpoint is not an ancestor of sidecar's block")
 
     # [REJECT] The sidecar is valid as verified by verify_data_column_sidecar_inclusion_proof
@@ -433,14 +492,14 @@ def validate_data_column_sidecar_gossip(
 
     # [REJECT] The sidecar is proposed by the expected proposer_index
     # (if shuffling is not available, IGNORE instead and MAY be queued for later)
-    parent_state = store.block_states[block_header.parent_root].copy()
+    parent_state = store.block_states[parent_root].copy()
     process_slots(parent_state, block_header.slot)
     expected_proposer = get_beacon_proposer_index(parent_state)
     if block_header.proposer_index != expected_proposer:
         raise GossipReject("sidecar proposer_index does not match expected proposer")
 
     # Mark this data column sidecar as seen
-    seen.data_column_sidecar_tuples.add(sidecar_tuple)
+    seen.data_column_sidecar_tuples.add(sidecar_key)
 ```
 
 *Note*: In the `verify_data_column_sidecar_inclusion_proof(sidecar)` check, for
@@ -449,7 +508,7 @@ all the sidecars of the same block, it verifies against the same set of
 result of the arguments tuple
 `(sidecar.kzg_commitments, sidecar.kzg_commitments_inclusion_proof, sidecar.signed_block_header)`.
 
-###### Distributed blob publishing using blobs retrieved from local execution-layer client
+##### Distributed blob publishing using blobs retrieved from local execution-layer client
 
 Honest nodes SHOULD query `engine_getBlobsV2` as soon as they receive a valid
 `beacon_block` or `data_column_sidecar` from gossip. If ALL blobs matching
@@ -472,11 +531,11 @@ gossip. In particular, clients MUST:
 - Update gossip rule related data structures (i.e. update the anti-equivocation
   cache).
 
-### The Req/Resp domain
+## The Req/Resp domain
 
-#### Messages
+### Messages
 
-##### Status v2
+#### Status v2
 
 **Protocol ID:** `/eth2/beacon_chain/req/status/2/`
 
@@ -511,7 +570,7 @@ As seen by the client at the time of sending the message:
   and `MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS`), it should advertise the
   earliest slot from which it can serve all blocks.
 
-##### BlobSidecarsByRange v1
+#### BlobSidecarsByRange v1
 
 **Protocol ID:** `/eth2/beacon_chain/req/blob_sidecars_by_range/1/`
 
@@ -527,7 +586,7 @@ During the deprecation transition period:
 - Clients SHOULD NOT penalize peers for requesting blob sidecars from
   `FULU_FORK_EPOCH`.
 
-##### BlobSidecarsByRoot v1
+#### BlobSidecarsByRoot v1
 
 **Protocol ID:** `/eth2/beacon_chain/req/blob_sidecars_by_root/1/`
 
@@ -544,7 +603,7 @@ During the deprecation transition period:
 - Clients SHOULD NOT penalize peers for requesting blob sidecars from
   `FULU_FORK_EPOCH`.
 
-##### DataColumnSidecarsByRange v1
+#### DataColumnSidecarsByRange v1
 
 **Protocol ID:** `/eth2/beacon_chain/req/data_column_sidecars_by_range/1/`
 
@@ -553,8 +612,8 @@ Request Content:
 ```
 (
   start_slot: Slot
-  count: uint64
-  columns: List[ColumnIndex, NUMBER_OF_COLUMNS]
+  count: Uint64
+  columns: DataColumnIndices
 )
 ```
 
@@ -562,7 +621,7 @@ Response Content:
 
 ```
 (
-  List[DataColumnSidecar, compute_max_request_data_column_sidecars()]
+  DataColumnSidecars
 )
 ```
 
@@ -650,7 +709,7 @@ Per `fork_version = compute_fork_version(epoch)`:
 | --------------------------- | ------------------------ |
 | `FULU_FORK_EPOCH` and later | `fulu.DataColumnSidecar` |
 
-##### DataColumnSidecarsByRoot v1
+#### DataColumnSidecarsByRoot v1
 
 **Protocol ID:** `/eth2/beacon_chain/req/data_column_sidecars_by_root/1/`
 
@@ -660,7 +719,7 @@ Request Content:
 
 ```
 (
-  List[DataColumnsByRootIdentifier, MAX_REQUEST_BLOCKS_DENEB]
+  DataColumnsByRootIdentifiers
 )
 ```
 
@@ -668,7 +727,7 @@ Response Content:
 
 ```
 (
-  List[DataColumnSidecar, compute_max_request_data_column_sidecars()]
+  DataColumnSidecars
 )
 ```
 
@@ -716,7 +775,7 @@ Per `fork_version = compute_fork_version(epoch)`:
 | --------------------------- | ------------------------ |
 | `FULU_FORK_EPOCH` and later | `fulu.DataColumnSidecar` |
 
-##### GetMetaData v3
+#### GetMetaData v3
 
 **Protocol ID:** `/eth2/beacon_chain/req/metadata/3/`
 
@@ -734,7 +793,7 @@ Requests the MetaData of a peer, using the new `MetaData` definition given above
 that is extended from Altair. Other conditions for the `GetMetaData` protocol
 are unchanged from the Altair p2p networking document.
 
-##### BeaconBlocksByHead v1
+#### BeaconBlocksByHead v1
 
 **Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_head/1/`
 
@@ -745,7 +804,7 @@ Request Content:
 ```
 (
   beacon_root: Root
-  count: uint64
+  count: Uint64
 )
 ```
 
@@ -753,7 +812,7 @@ Response Content:
 
 ```
 (
-  List[SignedBeaconBlock, MAX_REQUEST_BLOCKS_DENEB]
+  SignedBeaconBlocks
 )
 ```
 
@@ -803,11 +862,11 @@ Per `fork_version = compute_fork_version(epoch)`:
 | `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
 | `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
 
-### The discovery domain: discv5
+## The discovery domain: discv5
 
-#### ENR structure
+### ENR structure
 
-##### `eth2` field
+#### `eth2` field
 
 *[Modified in Fulu:EIP7892]*
 
@@ -820,9 +879,9 @@ ENRs MUST carry a generic `eth2` key with an 16-byte value of the node's current
 fork digest, next fork version, and next fork epoch to ensure connections are
 made with peers on the intended Ethereum network.
 
-| Key    | Value           |
-| :----- | :-------------- |
-| `eth2` | SSZ `ENRForkID` |
+| Key    | Value       |
+| ------ | ----------- |
+| `eth2` | `ENRForkID` |
 
 Specifically, the value of the `eth2` key MUST be the following SSZ encoded
 object (`ENRForkID`):
@@ -837,22 +896,26 @@ object (`ENRForkID`):
 
 The fields of `ENRForkID` are defined as:
 
-- `fork_digest` is `compute_fork_digest(genesis_validators_root, epoch)` where:
-  - `genesis_validators_root` is the static `Root` found in
-    `state.genesis_validators_root`.
-  - `epoch` is the node's current epoch defined by the wall-clock time (not
-    necessarily the epoch to which the node is sync).
-- `next_fork_version` is the fork version corresponding to the next planned fork
-  at a future epoch. The fork version will only change for regular forks, _not
-  BPO forks_. Note that it is possible for the blob schedule to define a change
-  at the same epoch as a regular fork; this situation would be considered a
-  regular fork. If no future fork is planned, set
-  `next_fork_version = current_fork_version` to signal this fact.
+- `fork_digest` is
+  `compute_fork_digest(genesis_validators_root, current_epoch)`.
+- `next_fork_version` is the fork version that will be in effect at
+  `next_fork_epoch`: `compute_fork_version(current_epoch)` if
+  `next_fork_epoch == FAR_FUTURE_EPOCH`, otherwise
+  `compute_fork_version(next_fork_epoch)`.
 - `next_fork_epoch` is the epoch at which the next fork (whether a regular fork
   _or a BPO fork_) is planned. If no future fork is planned, set
   `next_fork_epoch = FAR_FUTURE_EPOCH` to signal this fact.
 
-##### Custody group count
+*Note*: In the definitions above, `genesis_validators_root` is the static `Root`
+found in `state.genesis_validators_root` and `current_epoch` is the node's
+current epoch defined by the wall-clock time (not necessarily the epoch to which
+the node is sync).
+
+*Note*: Because `next_fork_epoch` accounts for BPO forks, it is possible for
+`next_fork_version` to equal the current fork version even when a future fork is
+planned.
+
+#### Custody group count
 
 A new field is added to the ENR under the key `cgc` to facilitate custody data
 column discovery. This new field MUST be added once `FULU_FORK_EPOCH` is
@@ -860,9 +923,9 @@ assigned any value other than `FAR_FUTURE_EPOCH`.
 
 | Key   | Value                                                                                                             |
 | ----- | ----------------------------------------------------------------------------------------------------------------- |
-| `cgc` | Custody group count, `uint64` big endian integer with no leading zero bytes (`0` is encoded as empty byte string) |
+| `cgc` | Custody group count, `Uint64` big endian integer with no leading zero bytes (`0` is encoded as empty byte string) |
 
-##### Next fork digest
+#### Next fork digest
 
 A new entry is added to the ENR under the key `nfd`, short for _next fork
 digest_. This entry communicates the digest of the next scheduled fork,
@@ -875,9 +938,9 @@ cause disconnects.
 If no next fork is scheduled, the `nfd` entry contains the default value for the
 type (i.e., the SSZ representation of a zero-filled array).
 
-| Key   | Value                   |
-| :---- | :---------------------- |
-| `nfd` | SSZ Bytes4 `ForkDigest` |
+| Key   | Value        |
+| ----- | ------------ |
+| `nfd` | `ForkDigest` |
 
 When discovering and interfacing with peers, nodes MUST evaluate `nfd` alongside
 their existing consideration of the `ENRForkID::next_*` fields under the `eth2`

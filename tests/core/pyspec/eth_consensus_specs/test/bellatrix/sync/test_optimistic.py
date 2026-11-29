@@ -46,10 +46,10 @@ def test_from_syncing_to_invalid(spec, state):
 
     next_epoch(spec, state)
 
-    current_time = (
-        spec.SAFE_SLOTS_TO_IMPORT_OPTIMISTICALLY * 10 + state.slot
-    ) * spec.config.SLOT_DURATION_MS // 1000 + fc_store.genesis_time
-    on_tick_and_append_step(spec, fc_store, current_time, test_steps)
+    current_time_ms = spec.compute_time_at_slot_ms(
+        fc_store.genesis_time_ms, spec.SAFE_SLOTS_TO_IMPORT_OPTIMISTICALLY * 10 + state.slot
+    )
+    on_tick_and_append_step(spec, fc_store, current_time_ms, test_steps)
 
     # Block 0
     block_0 = build_empty_block_for_next_slot(spec, state)
@@ -69,7 +69,9 @@ def test_from_syncing_to_invalid(spec, state):
         block.body.execution_payload.parent_hash = (
             block_hashes[f"chain_a_{i - 1}"] if i != 0 else block_hashes["block_0"]
         )
-        block.body.execution_payload.extra_data = spec.hash(bytes(f"chain_a_{i}", "UTF-8"))
+        block.body.execution_payload.extra_data = spec.ExtraData(
+            data=spec.sha256(bytes(f"chain_a_{i}", "UTF-8"))
+        )
         block.body.execution_payload.block_hash = compute_el_block_hash(
             spec, block.body.execution_payload, state
         )
@@ -90,7 +92,9 @@ def test_from_syncing_to_invalid(spec, state):
         block.body.execution_payload.parent_hash = (
             block_hashes[f"chain_b_{i - 1}"] if i != 0 else block_hashes["block_0"]
         )
-        block.body.execution_payload.extra_data = spec.hash(bytes(f"chain_b_{i}", "UTF-8"))
+        block.body.execution_payload.extra_data = spec.ExtraData(
+            data=spec.sha256(bytes(f"chain_b_{i}", "UTF-8"))
+        )
         block.body.execution_payload.block_hash = compute_el_block_hash(
             spec, block.body.execution_payload, state
         )
@@ -110,7 +114,9 @@ def test_from_syncing_to_invalid(spec, state):
     block.body.execution_payload.parent_hash = signed_blocks_b[
         -1
     ].message.body.execution_payload.block_hash
-    block.body.execution_payload.extra_data = spec.hash(bytes(f"chain_b_{i}", "UTF-8"))
+    block.body.execution_payload.extra_data = spec.ExtraData(
+        data=spec.sha256(bytes(f"chain_b_{i}", "UTF-8"))
+    )
     block.body.execution_payload.block_hash = compute_el_block_hash(
         spec, block.body.execution_payload, state
     )

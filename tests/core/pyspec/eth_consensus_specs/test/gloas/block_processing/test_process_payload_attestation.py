@@ -4,17 +4,17 @@ from eth_consensus_specs.test.context import (
     expect_assertion_error,
     large_validator_set,
     single_phase,
-    spec_state_test,
+    spec_state_test_with_matching_config,
     spec_test,
     with_custom_state,
     with_gloas_and_later,
+    with_matching_spec_config,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.constants import MINIMAL
 from eth_consensus_specs.test.helpers.gloas.state import initialize_ptc_window
 from eth_consensus_specs.test.helpers.keys import privkeys
 from eth_consensus_specs.test.helpers.state import next_epoch
-from eth_consensus_specs.utils.ssz.ssz_typing import Bitvector
 
 
 def run_payload_attestation_processing(spec, state, payload_attestation, valid=True):
@@ -42,6 +42,7 @@ def prepare_signed_payload_attestation(
     slot=None,
     beacon_block_root=None,
     payload_present=True,
+    blob_data_available=False,
     attesting_indices=None,
     valid_signature=True,
     domain_epoch=None,
@@ -71,7 +72,7 @@ def prepare_signed_payload_attestation(
     # to deal with duplicates indices in the PTC.
     unset_indices = list(attesting_indices)
 
-    aggregation_bits = Bitvector[spec.PTC_SIZE]()
+    aggregation_bits = spec.PayloadTimelinessCommitteeBits()
     for i, validator_index in enumerate(ptc):
         if validator_index in unset_indices:
             aggregation_bits[i] = True
@@ -82,11 +83,12 @@ def prepare_signed_payload_attestation(
         beacon_block_root=beacon_block_root,
         slot=slot,
         payload_present=payload_present,
+        blob_data_available=blob_data_available,
     )
 
     # Create payload attestation
     payload_attestation = spec.PayloadAttestation(
-        aggregation_bits=aggregation_bits,
+        aggregation_bits=spec.PayloadTimelinessCommitteeBits(data=aggregation_bits),
         data=data,
         signature=spec.BLSSignature(),
     )
@@ -112,7 +114,7 @@ def prepare_signed_payload_attestation(
 def _get_ptc_from_indices(spec, state, slot, indices):
     slot = spec.Slot(slot)
     epoch = spec.compute_epoch_at_slot(slot)
-    seed = spec.hash(
+    seed = spec.sha256(
         spec.get_seed(state, epoch, spec.DOMAIN_PTC_ATTESTER) + spec.uint_to_bytes(slot)
     )
     return spec.compute_balance_weighted_selection(
@@ -129,7 +131,7 @@ def _compute_selection_with_acceptance_iterations(spec, state, indices, seed, si
     while len(selected) < size:
         offset = i % 16 * 2
         if offset == 0:
-            random_bytes = spec.hash(seed + spec.uint_to_bytes(spec.uint64(i // 16)))
+            random_bytes = spec.sha256(seed + spec.uint_to_bytes(spec.Uint64(i // 16)))
         candidate_index = indices[i % total]
         effective_balance = state.validators[candidate_index].effective_balance
         random_value = spec.bytes_to_uint64(random_bytes[offset : offset + 2])
@@ -148,7 +150,7 @@ def _compute_selection_with_acceptance_iterations(spec, state, indices, seed, si
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 @always_bls
 def test_process_payload_attestation_payload_present(spec, state):
     """
@@ -162,7 +164,7 @@ def test_process_payload_attestation_payload_present(spec, state):
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 @always_bls
 def test_process_payload_attestation_payload_not_present(spec, state):
     """
@@ -176,7 +178,7 @@ def test_process_payload_attestation_payload_not_present(spec, state):
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 @always_bls
 def test_process_payload_attestation_partial_participation(spec, state):
     """
@@ -201,7 +203,7 @@ def test_process_payload_attestation_partial_participation(spec, state):
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 def test_process_payload_attestation_invalid_beacon_block_root(spec, state):
     """
     Test payload attestation with wrong beacon block root fails
@@ -222,7 +224,7 @@ def test_process_payload_attestation_invalid_beacon_block_root(spec, state):
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 def test_process_payload_attestation_future_slot(spec, state):
     """
     Test payload attestation for future slot fails
@@ -236,7 +238,7 @@ def test_process_payload_attestation_future_slot(spec, state):
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 def test_process_payload_attestation_too_old_slot(spec, state):
     """
     Test payload attestation for slot too far in the past fails
@@ -251,7 +253,7 @@ def test_process_payload_attestation_too_old_slot(spec, state):
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 def test_process_payload_attestation_invalid_signature(spec, state):
     """
     Test payload attestation with invalid signature fails
@@ -265,7 +267,7 @@ def test_process_payload_attestation_invalid_signature(spec, state):
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 def test_process_payload_attestation_no_attesting_indices(spec, state):
     """
     Test payload attestation with no attesting indices fails
@@ -279,7 +281,7 @@ def test_process_payload_attestation_no_attesting_indices(spec, state):
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 @always_bls
 def test_process_payload_attestation_cross_epoch_wrong_domain(spec, state):
     """
@@ -319,6 +321,7 @@ def test_process_payload_attestation_cross_epoch_wrong_domain(spec, state):
 @spec_test
 @always_bls
 @single_phase
+@with_matching_spec_config()
 def test_process_payload_attestation_uses_multiple_committees(spec, state):
     """
     Ensure get_ptc includes all committees for the slot (not just committee 0).
@@ -369,6 +372,7 @@ def test_process_payload_attestation_uses_multiple_committees(spec, state):
 @spec_test
 @always_bls
 @single_phase
+@with_matching_spec_config()
 def test_process_payload_attestation_sampling_not_capped(spec, state):
     """
     Ensure get_ptc does not stop sampling after active_validator_count // 32
@@ -378,7 +382,7 @@ def test_process_payload_attestation_sampling_not_capped(spec, state):
     """
     epoch = spec.get_current_epoch(state)
     active_validator_count = len(spec.get_active_validator_indices(state, epoch))
-    limit = active_validator_count // spec.SLOTS_PER_EPOCH
+    limit = active_validator_count // spec.Uint64(spec.SLOTS_PER_EPOCH)
     assert limit > 0
 
     low_balance = spec.EFFECTIVE_BALANCE_INCREMENT
@@ -399,7 +403,7 @@ def test_process_payload_attestation_sampling_not_capped(spec, state):
         for i in range(committees_per_slot):
             indices.extend(spec.get_beacon_committee(state, slot, spec.CommitteeIndex(i)))
 
-        seed = spec.hash(
+        seed = spec.sha256(
             spec.get_seed(state, epoch, spec.DOMAIN_PTC_ATTESTER) + spec.uint_to_bytes(slot)
         )
 

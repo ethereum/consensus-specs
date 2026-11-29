@@ -12,6 +12,7 @@ from eth_consensus_specs.test.helpers.deposits import (
 )
 from eth_consensus_specs.test.helpers.execution_payload import (
     build_signed_execution_payload_envelope,
+    commit_bid_to_execution_payload,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
     add_execution_payload,
@@ -19,6 +20,7 @@ from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
     tick_and_add_block,
 )
+from eth_consensus_specs.test.helpers.forks import is_post_heze
 from eth_consensus_specs.test.helpers.state import (
     next_slot,
     state_transition_and_sign_block,
@@ -33,7 +35,8 @@ def test_new_validator_deposit_with_multiple_epoch_transitions(spec, state):
     Test deposit processing across epochs.
     """
     # signify the eth1 bridge deprecation
-    state.deposit_requests_start_index = state.eth1_deposit_index
+    if not is_post_heze(spec):
+        state.deposit_requests_start_index = state.eth1_deposit_index
 
     # yield anchor state and block
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -47,16 +50,14 @@ def test_new_validator_deposit_with_multiple_epoch_transitions(spec, state):
         spec, len(state.validators), spec.MIN_ACTIVATION_BALANCE, signed=True
     )
     execution_requests = spec.ExecutionRequests(
-        deposits=spec.List[spec.DepositRequest, spec.MAX_DEPOSIT_REQUESTS_PER_PAYLOAD](
-            [deposit_request]
-        ),
+        deposits=spec.DepositRequests.of(deposit_request),
     )
 
     # Build the deposit block
     deposit_block = build_empty_block_for_next_slot(spec, state)
     deposit_bid = deposit_block.body.signed_execution_payload_bid.message
     deposit_bid.execution_requests_root = spec.hash_tree_root(execution_requests)
-    deposit_bid.block_hash = state.latest_block_hash
+    commit_bid_to_execution_payload(spec, state, deposit_block, execution_requests)
     signed_deposit_block = state_transition_and_sign_block(spec, state, deposit_block)
     deposit_block_root = signed_deposit_block.message.hash_tree_root()
 
@@ -73,10 +74,11 @@ def test_new_validator_deposit_with_multiple_epoch_transitions(spec, state):
     yield from add_execution_payload(spec, store, deposit_envelope, test_steps, valid=True)
 
     # Pre-check that the deposit is not yet in state.pending_deposits
-    assert state.pending_deposits == []
+    assert state.pending_deposits == spec.PendingDeposits()
 
     # Build the child block that carries parent_execution_requests
     child_block = build_empty_block_for_next_slot(spec, state)
+    child_block.body.signed_execution_payload_bid.message.parent_block_hash = deposit_bid.block_hash
     child_block.body.parent_execution_requests = execution_requests
     signed_child_block = state_transition_and_sign_block(spec, state, child_block)
 
@@ -90,7 +92,7 @@ def test_new_validator_deposit_with_multiple_epoch_transitions(spec, state):
         signature=deposit_request.signature,
         slot=child_block.slot,
     )
-    assert state.pending_deposits == [pending_deposit]
+    assert list(state.pending_deposits) == [pending_deposit]
 
     # (2) finalize and process pending deposit on one fork
     slots = 4 * spec.SLOTS_PER_EPOCH - state.slot
@@ -99,7 +101,7 @@ def test_new_validator_deposit_with_multiple_epoch_transitions(spec, state):
     )
 
     # check new validator has been created
-    assert post_state.pending_deposits == []
+    assert post_state.pending_deposits == spec.PendingDeposits()
     new_validator = post_state.validators[len(post_state.validators) - 1]
     assert new_validator.pubkey == pending_deposit.pubkey
     assert new_validator.withdrawal_credentials == pending_deposit.withdrawal_credentials
@@ -111,7 +113,7 @@ def test_new_validator_deposit_with_multiple_epoch_transitions(spec, state):
     prev_epoch_ancestor = store.blocks[prev_epoch_ancestor.parent_root]
     another_fork_state = store.block_states[prev_epoch_ancestor.hash_tree_root()].copy()
 
-    assert another_fork_state.pending_deposits == [pending_deposit]
+    assert list(another_fork_state.pending_deposits) == [pending_deposit]
 
     # skip a slot to create and process a fork block
     next_slot(spec, another_fork_state)
@@ -126,7 +128,7 @@ def test_new_validator_deposit_with_multiple_epoch_transitions(spec, state):
     )
 
     # check new validator has been created on another fork
-    assert post_state.pending_deposits == []
+    assert post_state.pending_deposits == spec.PendingDeposits()
     new_validator = post_state.validators[len(post_state.validators) - 1]
     assert new_validator.pubkey == pending_deposit.pubkey
     assert new_validator.withdrawal_credentials == pending_deposit.withdrawal_credentials

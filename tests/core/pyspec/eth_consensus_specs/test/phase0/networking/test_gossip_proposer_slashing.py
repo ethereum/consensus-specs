@@ -3,25 +3,15 @@ from eth_consensus_specs.test.context import (
     spec_state_test,
     with_all_phases,
 )
-from eth_consensus_specs.test.helpers.gossip import get_filename, get_seen
+from eth_consensus_specs.test.helpers.gossip import (
+    get_filename,
+    get_seen,
+    get_store_from_state,
+    run_validate_gossip,
+)
 from eth_consensus_specs.test.helpers.proposer_slashings import (
     get_valid_proposer_slashing,
 )
-
-
-def run_validate_proposer_slashing_gossip(spec, seen, state, proposer_slashing):
-    """
-    Run validate_proposer_slashing_gossip and return the result.
-    Returns: tuple of (result, reason) where result is "valid", "ignore", or "reject"
-             and reason is the exception message (or None for valid).
-    """
-    try:
-        spec.validate_proposer_slashing_gossip(seen, state, proposer_slashing)
-        return "valid", None
-    except spec.GossipIgnore as e:
-        return "ignore", str(e)
-    except spec.GossipReject as e:
-        return "reject", str(e)
 
 
 @with_all_phases
@@ -33,6 +23,10 @@ def test_gossip_proposer_slashing__valid(spec, state):
     yield "topic", "meta", "proposer_slashing"
     yield "state", state
 
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
     seen = get_seen(spec)
 
     # Create a valid proposer slashing
@@ -40,7 +34,9 @@ def test_gossip_proposer_slashing__valid(spec, state):
 
     yield get_filename(proposer_slashing), proposer_slashing
 
-    result, reason = run_validate_proposer_slashing_gossip(spec, seen, state, proposer_slashing)
+    result, reason = run_validate_gossip(
+        spec, seen=seen, store=store, proposer_slashing=proposer_slashing
+    )
     assert result == "valid"
     assert reason is None
 
@@ -60,6 +56,10 @@ def test_gossip_proposer_slashing__ignore_already_seen(spec, state):
     yield "topic", "meta", "proposer_slashing"
     yield "state", state
 
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
     messages = []
     seen = get_seen(spec)
 
@@ -69,13 +69,17 @@ def test_gossip_proposer_slashing__ignore_already_seen(spec, state):
     yield get_filename(proposer_slashing), proposer_slashing
 
     # First validation should pass
-    result, reason = run_validate_proposer_slashing_gossip(spec, seen, state, proposer_slashing)
+    result, reason = run_validate_gossip(
+        spec, seen=seen, store=store, proposer_slashing=proposer_slashing
+    )
     assert result == "valid"
     assert reason is None
     messages.append({"message": get_filename(proposer_slashing), "expected": "valid"})
 
     # Second validation should be ignored
-    result, reason = run_validate_proposer_slashing_gossip(spec, seen, state, proposer_slashing)
+    result, reason = run_validate_gossip(
+        spec, seen=seen, store=store, proposer_slashing=proposer_slashing
+    )
     assert result == "ignore"
     assert reason == "already seen proposer slashing for this proposer"
     messages.append(
@@ -98,6 +102,10 @@ def test_gossip_proposer_slashing__reject_slots_not_matching(spec, state):
     yield "topic", "meta", "proposer_slashing"
     yield "state", state
 
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
     seen = get_seen(spec)
 
     # Create a valid proposer slashing
@@ -110,7 +118,9 @@ def test_gossip_proposer_slashing__reject_slots_not_matching(spec, state):
 
     yield get_filename(proposer_slashing), proposer_slashing
 
-    result, reason = run_validate_proposer_slashing_gossip(spec, seen, state, proposer_slashing)
+    result, reason = run_validate_gossip(
+        spec, seen=seen, store=store, proposer_slashing=proposer_slashing
+    )
     assert result == "reject"
     assert reason == "header slots do not match"
 
@@ -136,6 +146,10 @@ def test_gossip_proposer_slashing__reject_proposer_indices_not_matching(spec, st
     yield "topic", "meta", "proposer_slashing"
     yield "state", state
 
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
     seen = get_seen(spec)
 
     # Create a valid proposer slashing
@@ -148,7 +162,9 @@ def test_gossip_proposer_slashing__reject_proposer_indices_not_matching(spec, st
 
     yield get_filename(proposer_slashing), proposer_slashing
 
-    result, reason = run_validate_proposer_slashing_gossip(spec, seen, state, proposer_slashing)
+    result, reason = run_validate_gossip(
+        spec, seen=seen, store=store, proposer_slashing=proposer_slashing
+    )
     assert result == "reject"
     assert reason == "header proposer indices do not match"
 
@@ -174,6 +190,10 @@ def test_gossip_proposer_slashing__reject_headers_identical(spec, state):
     yield "topic", "meta", "proposer_slashing"
     yield "state", state
 
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
     seen = get_seen(spec)
 
     # Create a valid proposer slashing
@@ -184,7 +204,9 @@ def test_gossip_proposer_slashing__reject_headers_identical(spec, state):
 
     yield get_filename(proposer_slashing), proposer_slashing
 
-    result, reason = run_validate_proposer_slashing_gossip(spec, seen, state, proposer_slashing)
+    result, reason = run_validate_gossip(
+        spec, seen=seen, store=store, proposer_slashing=proposer_slashing
+    )
     assert result == "reject"
     assert reason == "headers are not different"
 
@@ -210,6 +232,10 @@ def test_gossip_proposer_slashing__reject_proposer_index_out_of_range(spec, stat
     yield "topic", "meta", "proposer_slashing"
     yield "state", state
 
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
     seen = get_seen(spec)
 
     # Create a valid proposer slashing
@@ -222,7 +248,9 @@ def test_gossip_proposer_slashing__reject_proposer_index_out_of_range(spec, stat
 
     yield get_filename(proposer_slashing), proposer_slashing
 
-    result, reason = run_validate_proposer_slashing_gossip(spec, seen, state, proposer_slashing)
+    result, reason = run_validate_gossip(
+        spec, seen=seen, store=store, proposer_slashing=proposer_slashing
+    )
     assert result == "reject"
     assert reason == "proposer index out of range"
 
@@ -257,9 +285,15 @@ def test_gossip_proposer_slashing__reject_proposer_not_slashable(spec, state):
     state.validators[proposer_index].slashed = True
 
     yield "state", state
+
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
     yield get_filename(proposer_slashing), proposer_slashing
 
-    result, reason = run_validate_proposer_slashing_gossip(spec, seen, state, proposer_slashing)
+    result, reason = run_validate_gossip(
+        spec, seen=seen, store=store, proposer_slashing=proposer_slashing
+    )
     assert result == "reject"
     assert reason == "proposer is not slashable"
 
@@ -286,6 +320,10 @@ def test_gossip_proposer_slashing__reject_invalid_signature_1(spec, state):
     yield "topic", "meta", "proposer_slashing"
     yield "state", state
 
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
     seen = get_seen(spec)
 
     # Create a proposer slashing with only second header signed
@@ -293,7 +331,9 @@ def test_gossip_proposer_slashing__reject_invalid_signature_1(spec, state):
 
     yield get_filename(proposer_slashing), proposer_slashing
 
-    result, reason = run_validate_proposer_slashing_gossip(spec, seen, state, proposer_slashing)
+    result, reason = run_validate_gossip(
+        spec, seen=seen, store=store, proposer_slashing=proposer_slashing
+    )
     assert result == "reject"
     assert reason == "invalid proposer slashing signature"
 
@@ -320,6 +360,10 @@ def test_gossip_proposer_slashing__reject_invalid_signature_2(spec, state):
     yield "topic", "meta", "proposer_slashing"
     yield "state", state
 
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
     seen = get_seen(spec)
 
     # Create a proposer slashing with only first header signed
@@ -327,7 +371,9 @@ def test_gossip_proposer_slashing__reject_invalid_signature_2(spec, state):
 
     yield get_filename(proposer_slashing), proposer_slashing
 
-    result, reason = run_validate_proposer_slashing_gossip(spec, seen, state, proposer_slashing)
+    result, reason = run_validate_gossip(
+        spec, seen=seen, store=store, proposer_slashing=proposer_slashing
+    )
     assert result == "reject"
     assert reason == "invalid proposer slashing signature"
 

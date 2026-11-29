@@ -10,7 +10,10 @@ GLOAS_FORK_TEST_META_TAGS = {
 def run_fork_test(post_spec, pre_state):
     yield "pre", pre_state
 
-    post_state = post_spec.upgrade_to_gloas(pre_state)
+    # The upgrade keeps the collections it is handed rather than copying
+    # them, so it is given a copy: the pre-state is the test's own, and is
+    # still yielded above as what the fork started from.
+    post_state = post_spec.upgrade_to_gloas(pre_state.copy())
 
     # Stable fields
     stable_fields = [
@@ -24,17 +27,12 @@ def run_fork_test(post_spec, pre_state):
         "eth1_data",
         "eth1_data_votes",
         "eth1_deposit_index",
-        "validators",
-        "balances",
         "randao_mixes",
         "slashings",
-        "previous_epoch_participation",
-        "current_epoch_participation",
         "justification_bits",
         "previous_justified_checkpoint",
         "current_justified_checkpoint",
         "finalized_checkpoint",
-        "inactivity_scores",
         "current_sync_committee",
         "next_sync_committee",
         "next_withdrawal_index",
@@ -46,15 +44,23 @@ def run_fork_test(post_spec, pre_state):
         "earliest_exit_epoch",
         "consolidation_balance_to_consume",
         "earliest_consolidation_epoch",
-        "pending_partial_withdrawals",
-        "pending_consolidations",
         "proposer_lookahead",
     ]
     for field in stable_fields:
         assert getattr(pre_state, field) == getattr(post_state, field)
 
     # Modified fields
-    modified_fields = ["fork"]
+    modified_fields = [
+        "fork",
+        "validators",
+        "balances",
+        "previous_epoch_participation",
+        "current_epoch_participation",
+        "inactivity_scores",
+        "pending_deposits",
+        "pending_partial_withdrawals",
+        "pending_consolidations",
+    ]
     for field in modified_fields:
         assert getattr(pre_state, field) != getattr(post_state, field)
 
@@ -81,6 +87,17 @@ def run_fork_test(post_spec, pre_state):
     assert pre_state.fork.current_version == post_state.fork.previous_version
     assert post_state.fork.current_version == post_spec.config.GLOAS_FORK_VERSION
     assert post_state.fork.epoch == post_spec.get_current_epoch(post_state)
+
+    # `process_execution_payload_bid` returns this slot as the `parent_slot` of
+    # the first Gloas block, which is where `process_attestation` looks up the
+    # availability of the attested payload.
+    assert post_state.latest_execution_payload_bid.slot == pre_state.latest_block_header.slot
+
+    # Pre-fork payloads count as available, but the payload of the fork slot
+    # is not available until it is revealed.
+    fork_slot_index = post_state.slot % post_spec.SLOTS_PER_HISTORICAL_ROOT
+    for slot_index, available in enumerate(post_state.execution_payload_availability):
+        assert bool(available) == (slot_index != fork_slot_index)
 
     yield "post", post_state
 

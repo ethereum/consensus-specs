@@ -2,13 +2,22 @@ import contextlib
 import random
 from dataclasses import dataclass, field
 
+from ssz.ssz_base import SSZType
+
 from eth_consensus_specs.test.context import spec_test
 from eth_consensus_specs.test.helpers.attestations import (
+    get_max_attestations,
     get_valid_attestation,
+)
+from eth_consensus_specs.test.helpers.attester_slashings import (
+    get_max_attester_slashings,
 )
 from eth_consensus_specs.test.helpers.block import (
     build_empty_block,
     sign_block,
+)
+from eth_consensus_specs.test.helpers.execution_payload import (
+    commit_bid_to_execution_payload,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
     add_attestation,
@@ -39,7 +48,6 @@ from eth_consensus_specs.test.helpers.keys import (
 from eth_consensus_specs.test.helpers.state import (
     next_slot,
 )
-from eth_consensus_specs.utils.ssz.ssz_typing import View
 
 from .debug_helpers import print_epoch, print_head
 
@@ -204,13 +212,13 @@ def messages_to_payload_attestations(spec, state, messages):
     for data, attesting_indices in groups.values():
         ptc = spec.get_ptc(state, data.slot)
         index_set = set(attesting_indices)
-        aggregation_bits = spec.Bitvector[spec.PTC_SIZE]()
+        aggregation_bits = spec.PayloadTimelinessCommitteeBits()
         for i, validator_index in enumerate(ptc):
             if validator_index in index_set:
                 aggregation_bits[i] = True
         result.append(
             spec.PayloadAttestation(
-                aggregation_bits=aggregation_bits,
+                aggregation_bits=spec.PayloadTimelinessCommitteeBits(data=aggregation_bits),
                 data=data,
                 signature=spec.BLSSignature(),
             )
@@ -230,16 +238,8 @@ def is_attestation_eligible_for_block(spec, state, attestation) -> bool:
 
 def get_dependent_root(spec, state, slot):
     epoch = spec.compute_epoch_at_slot(slot)
-    if epoch <= spec.MIN_SEED_LOOKAHEAD:
-        dependent_slot = spec.GENESIS_SLOT
-    else:
-        dependent_slot = spec.compute_start_slot_at_epoch(epoch - spec.MIN_SEED_LOOKAHEAD) - 1
-
-    if dependent_slot > spec.GENESIS_SLOT:
-        return spec.get_block_root_at_slot(state, dependent_slot)
-    else:
-        # Default genesis block value
-        return spec.Root()
+    dependent_slot = spec.compute_shuffling_dependent_slot(epoch)
+    return spec.get_block_root_at_slot(state, dependent_slot)
 
 
 def get_voting_source(spec, state, target):
@@ -250,7 +250,7 @@ def get_voting_source(spec, state, target):
 
 
 def _compute_pseudo_randao_reveal(spec, proposer_index, epoch):
-    pseudo_vrn = spec.uint64((proposer_index + 1) * (epoch + 1))
+    pseudo_vrn = spec.Uint64(proposer_index + 1) * spec.Uint64(epoch + 1)
     pseudo_vrn_bytes = spec.uint_to_bytes(pseudo_vrn)
     randao_reveal_bytes = bytes(96 - len(pseudo_vrn_bytes)) + pseudo_vrn_bytes
     return spec.BLSSignature(randao_reveal_bytes)
@@ -282,7 +282,7 @@ def produce_block(
     )
 
     # Prepare attestations
-    limit = type(block.body.attestations).limit()
+    limit = get_max_attestations(spec)
     attestation_in_block = [
         a
         for a in attestations
@@ -298,7 +298,7 @@ def produce_block(
         block.body.attestations.append(a)
 
     # Add attester slashings
-    limit = type(block.body.attester_slashings).limit()
+    limit = get_max_attester_slashings(spec)
     attester_slashings_in_block = attester_slashings[:limit]
     for s in attester_slashings_in_block:
         block.body.attester_slashings.append(s)
@@ -318,6 +318,8 @@ def produce_block(
 
     valid = True
     try:
+        if is_post_gloas(spec):
+            commit_bid_to_execution_payload(spec, state, block)
         spec.process_block(post_state, block)
     except AssertionError:
         valid = False
@@ -428,7 +430,7 @@ def advance_branch_to_next_epoch(spec, branch_tip, enable_attesting=True):
     target_slot = spec.compute_start_slot_at_epoch(current_epoch + 1)
 
     while state.slot < target_slot:
-        # Produce block if the proposer is among participanting validators
+        # Produce block if the proposer is among participating validators
         proposer = spec.get_beacon_proposer_index(state)
         if state.slot > spec.GENESIS_SLOT and proposer in branch_tip.participants:
             signed_block, state, attestations, _, _ = produce_block(spec, state, attestations)
@@ -513,17 +515,14 @@ def make_events(spec, test_data: FCTestData) -> list[tuple[int, object, bool]]:
     genesis_time = test_data.anchor_state.genesis_time
     test_events = []
 
-    def slot_to_time(slot):
-        return slot * spec.config.SLOT_DURATION_MS // 1000 + genesis_time
-
     def add_tick_step(time):
         test_events.append(("tick", time, None))
 
     def add_message_step(kind, message):
         test_events.append((kind, message.payload, message.valid))
 
-    add_tick_step(slot_to_time(test_data.anchor_state.slot))
     slot = test_data.anchor_state.slot
+    add_tick_step(spec.compute_time_at_slot(genesis_time, slot))
 
     def get_seffective_slot(message):
         event_kind, data, _ = message
@@ -532,7 +531,7 @@ def make_events(spec, test_data: FCTestData) -> list[tuple[int, object, bool]]:
         elif event_kind == "attestation":
             return data.data.slot + 1
         elif event_kind == "attester_slashing":
-            return max(data.attestation_1.data.slot, data.attestation_1.data.slot) + 1
+            return max(data.attestation_1.data.slot, data.attestation_2.data.slot) + 1
         elif event_kind == "execution_payload":
             return data.message.payload.slot_number
         elif event_kind == "payload_attestation":
@@ -553,10 +552,10 @@ def make_events(spec, test_data: FCTestData) -> list[tuple[int, object, bool]]:
         event_slot = get_seffective_slot(event)
         while slot < event_slot:
             slot += 1
-            add_tick_step(slot_to_time(slot))
+            add_tick_step(spec.compute_time_at_slot(genesis_time, slot))
         add_message_step(event_kind, ProtocolMessage(message, valid))
 
-    if slot is None or slot_to_time(slot) < test_data.store_final_time:
+    if slot is None or spec.compute_time_at_slot(genesis_time, slot) < test_data.store_final_time:
         add_tick_step(test_data.store_final_time)
 
     return test_events
@@ -570,7 +569,7 @@ def filter_out_duplicate_messages(fn):
                 yield data
             else:
                 (key, value) = data
-                if value is not None and isinstance(value, bytes | View):
+                if value is not None and isinstance(value, bytes | SSZType):
                     # skip already processed ssz parts
                     if key not in processed_keys:
                         processed_keys.add(key)
@@ -652,7 +651,7 @@ def yield_fork_choice_test_events(spec, test_data: FCTestData, test_events: list
 
     test_steps = []
 
-    def try_add_mesage(runner, message):
+    def try_add_message(runner, message):
         try:
             runner(spec, store, message, valid=True)
             return True
@@ -660,15 +659,16 @@ def yield_fork_choice_test_events(spec, test_data: FCTestData, test_events: list
             return False
 
     # record initial tick
-    on_tick_and_append_step(spec, store, store.time, test_steps)
+    on_tick_and_append_step(spec, store, store.time_ms, test_steps)
 
     for event in test_events:
         event_kind = event[0]
         if event_kind == "tick":
             _, time, _ = event
-            if time > store.time:
-                on_tick_and_append_step(spec, store, time, test_steps)
-                assert store.time == time
+            time_ms = spec.seconds_to_milliseconds(time)
+            if time_ms > store.time_ms:
+                on_tick_and_append_step(spec, store, time_ms, test_steps)
+                assert store.time_ms == time_ms
         elif event_kind == "block":
             _, signed_block, valid = event
             if valid is None:
@@ -685,13 +685,13 @@ def yield_fork_choice_test_events(spec, test_data: FCTestData, test_events: list
         elif event_kind == "attestation":
             _, attestation, valid = event
             if valid is None:
-                valid = try_add_mesage(run_on_attestation, attestation)
+                valid = try_add_message(run_on_attestation, attestation)
             yield from add_attestation(spec, store, attestation, test_steps, valid=valid)
             output_store_checks(spec, store, test_steps)
         elif event_kind == "attester_slashing":
             _, attester_slashing, valid = event
             if valid is None:
-                valid = try_add_mesage(run_on_attester_slashing, attester_slashing)
+                valid = try_add_message(run_on_attester_slashing, attester_slashing)
             yield from add_attester_slashing(
                 spec, store, attester_slashing, test_steps, valid=valid
             )
@@ -699,13 +699,13 @@ def yield_fork_choice_test_events(spec, test_data: FCTestData, test_events: list
         elif event_kind == "execution_payload":
             _, signed_envelope, valid = event
             if valid is None:
-                valid = try_add_mesage(run_on_execution_payload_envelope, signed_envelope)
+                valid = try_add_message(run_on_execution_payload_envelope, signed_envelope)
             yield from add_execution_payload(spec, store, signed_envelope, test_steps, valid=valid)
             output_store_checks(spec, store, test_steps)
         elif event_kind == "payload_attestation":
             _, ptc_message, valid = event
             if valid is None:
-                valid = try_add_mesage(run_on_payload_attestation_message, ptc_message)
+                valid = try_add_message(run_on_payload_attestation_message, ptc_message)
             yield from add_payload_attestation_message(
                 spec, store, ptc_message, test_steps, valid=valid
             )
