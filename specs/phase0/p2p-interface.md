@@ -443,6 +443,9 @@ def is_non_strict_superset(
     superset of ``new_bits`` (every bit set in new is also set in that prior).
     """
     for prior_bits in seen_bits_set:
+        # A bitset of a different length cannot be a superset
+        if len(prior_bits) != len(new_bits):
+            continue
         is_superset = True
         for prior_bit, new_bit in zip(prior_bits, new_bits, strict=True):
             if new_bit and not prior_bit:
@@ -1292,8 +1295,8 @@ unsigned byte:
   The response payload adheres to the schema (described below). *Note*: This
   response code is only valid as a response where specified.
 
-Clients MAY use response codes above `128` to indicate alternative, erroneous
-request-specific responses.
+Clients MAY use response codes of `128` or more to indicate alternative,
+erroneous request-specific responses.
 
 The range `[4, 127]` is RESERVED for future usages, and should be treated as
 error if not recognized expressly.
@@ -1473,7 +1476,7 @@ of the following values:
 - 2: Irrelevant network.
 - 3: Fault/error.
 
-Clients MAY use reason codes above `128` to indicate alternative, erroneous
+Clients MAY use reason codes of `128` or more to indicate alternative, erroneous
 request-specific responses.
 
 The range `[4, 127]` is RESERVED for future usage.
@@ -1767,19 +1770,21 @@ object (`ENRForkID`)
 )
 ```
 
-The fields of `ENRForkID` are defined as
+The fields of `ENRForkID` are defined as:
 
-- `fork_digest` is `compute_fork_digest(genesis_validators_root, epoch)` where:
-  - `genesis_validators_root` is the static `Root` found in
-    `state.genesis_validators_root`.
-  - `epoch` is the node's current epoch defined by the wall-clock time (not
-    necessarily the epoch to which the node is sync).
-- `next_fork_version` is the fork version corresponding to the next planned hard
-  fork at a future epoch. If no future fork is planned, set
-  `next_fork_version = current_fork_version` to signal this fact
-- `next_fork_epoch` is the epoch at which the next fork is planned and the
-  `current_fork_version` will be updated. If no future fork is planned, set
-  `next_fork_epoch = FAR_FUTURE_EPOCH` to signal this fact
+- `fork_digest` is
+  `compute_fork_digest(genesis_validators_root, current_epoch)`.
+- `next_fork_version` is the fork version that will be in effect at
+  `next_fork_epoch`: `compute_fork_version(current_epoch)` if
+  `next_fork_epoch == FAR_FUTURE_EPOCH`, otherwise
+  `compute_fork_version(next_fork_epoch)`.
+- `next_fork_epoch` is the epoch at which the next fork is planned. If no future
+  fork is planned, set `next_fork_epoch = FAR_FUTURE_EPOCH` to signal this fact.
+
+*Note*: In the definitions above, `genesis_validators_root` is the static `Root`
+found in `state.genesis_validators_root` and `current_epoch` is the node's
+current epoch defined by the wall-clock time (not necessarily the epoch to which
+the node is sync).
 
 *Note*: `fork_digest` is composed of values that are not known until the genesis
 block/state are available. Due to this, clients SHOULD NOT form ENRs and begin
