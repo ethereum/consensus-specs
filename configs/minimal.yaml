@@ -69,6 +69,9 @@ EIP8483_FORK_EPOCH: 18446744073709551615
 # [customized] PQ
 PQ_FORK_VERSION: 0xe0000001
 PQ_FORK_EPOCH: 18446744073709551615
+# EIP8453
+EIP8453_FORK_VERSION: 0xe1000001
+EIP8453_FORK_EPOCH: 18446744073709551615
 
 # Time parameters
 # ---------------------------------------------------------------
@@ -128,6 +131,13 @@ AGGREGATION_CUTOFF_BPS: 4000
 AGGREGATE_DUE_BPS_PQ: 6000
 # 500 basis points, 5% of SLOT_DURATION_MS
 AGGREGATOR_DELAY_BPS: 500
+# EIP8453
+# 2500 basis points, 25% of SLOT_DURATION_MS
+HEAD_VOTE_DUE_BPS: 2500
+# 5000 basis points, 50% of SLOT_DURATION_MS
+SUPPORT_CUTOFF_BPS: 5000
+# 7500 basis points, 75% of SLOT_DURATION_MS
+VIEW_FREEZE_BPS: 7500
 
 # Validator cycle
 # ---------------------------------------------------------------

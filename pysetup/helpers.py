@@ -30,6 +30,18 @@ def make_function_abstract(protocol_def: ProtocolDefinition, key: str):
     protocol_def.functions[key] = function[0] + "..."
 
 
+def deprecate_sundry_functions(sundry_functions: str, deprecated_functions: set[str]) -> str:
+    """Remove the cache wrappers of deprecated functions."""
+    for name in deprecated_functions:
+        sundry_functions = re.sub(
+            rf"_{name} = {name}\n{name} = cache_this\(.*?lru_size=[^\n]*\)(\n|$)",
+            "",
+            sundry_functions,
+            flags=re.DOTALL,
+        )
+    return sundry_functions
+
+
 def objects_to_spec(
     preset_name: str,
     spec_object: SpecObject,
@@ -193,6 +205,7 @@ def objects_to_spec(
     sundry_functions = reduce(
         lambda txt, builder: (txt + "\n\n" + builder.sundry_functions()).strip("\n"), builders, ""
     )
+    sundry_functions = deprecate_sundry_functions(sundry_functions, deprecate_functions)
     # Keep engine from the most recent fork
     execution_engine_cls = reduce(
         lambda txt, builder: builder.execution_engine_cls() or txt, builders, ""

@@ -16,6 +16,7 @@ EIP8205 = "eip8205"
 EIP8321 = "eip8321"
 EIP8483 = "eip8483"
 PQ = "pq"
+EIP8453 = "eip8453"
 
 
 # The helper functions that are used when defining constants
