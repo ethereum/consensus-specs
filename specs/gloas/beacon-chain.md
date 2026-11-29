@@ -2046,8 +2046,8 @@ deterministic given the beacon state, any execution payload that has the
 corresponding block as parent beacon block is required to honor these
 withdrawals in the execution layer. `process_withdrawals` must be called after
 `process_parent_execution_payload` (which updates `state.latest_block_hash`) and
-before `process_execution_payload_bid` as the latter function affects validator
-balances.
+before `process_execution_payload_bid` as the latter function overwrites
+`state.latest_execution_payload_bid`, which `process_withdrawals` reads.
 
 *Note*: Unlike deposits (which are applied at the child's slot via
 `apply_parent_execution_payload`), withdrawal balance deductions are applied
