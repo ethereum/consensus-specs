@@ -101,9 +101,7 @@ def prepare_signed_execution_payload_bid(
     if is_post_heze(spec):
         if inclusion_list_bits is not None:
             bid_kwargs["inclusion_list_bits"] = inclusion_list_bits
-        bid_kwargs["inclusion_list_exemptions_root"] = spec.hash_tree_root(
-            spec.InclusionListExemptions()
-        )
+        bid_kwargs["omission_claims_root"] = spec.hash_tree_root(spec.OmissionClaims())
 
     bid = spec.ExecutionPayloadBid(**bid_kwargs)
 

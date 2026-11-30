@@ -55,7 +55,7 @@ class GetPayloadResponse:
     blobs_bundle: BlobsBundle
     execution_requests: Sequence[bytes]
     # [New in Heze:EIP7805]
-    inclusion_list_exemptions: InclusionListExemptions
+    omission_claims: OmissionClaims
 ```
 
 ## Protocols
@@ -90,7 +90,7 @@ object.
 def get_payload(self: ExecutionEngine, payload_id: PayloadId) -> GetPayloadResponse:
     """
     Return ExecutionPayload, Uint256, BlobsBundle, execution requests (as Sequence[bytes])
-    and InclusionListExemptions objects.
+    and OmissionClaims objects.
     """
 ```
 

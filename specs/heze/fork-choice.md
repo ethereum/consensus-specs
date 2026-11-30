@@ -56,11 +56,11 @@ def is_inclusion_list_satisfied(
     self: ExecutionEngine,
     execution_payload: ExecutionPayload,
     inclusion_lists: Sequence[Sequence[Transaction]],
-    inclusion_list_exemptions: InclusionListExemptions,
+    omission_claims: OmissionClaims,
 ) -> bool:
     """
     Return ``True`` if and only if ``execution_payload`` satisfies the inclusion list
-    constraints with respect to ``inclusion_lists`` and ``inclusion_list_exemptions``.
+    constraints with respect to ``inclusion_lists`` and ``omission_claims``.
     """
 ```
 
@@ -73,7 +73,7 @@ all prior functionality.
 *Note*: If the `inclusion_lists` field of `payload_attributes` is not empty, the
 payload build process MUST produce an execution payload that satisfies the
 inclusion list constraints with respect to `inclusion_lists` and return any
-inclusion list exemptions.
+omission claims.
 
 ```python
 def notify_forkchoice_updated(
@@ -191,11 +191,11 @@ def record_payload_inclusion_list_satisfaction(
     root: Root,
     payload: ExecutionPayload,
     inclusion_lists: Sequence[Sequence[Transaction]],
-    inclusion_list_exemptions: InclusionListExemptions,
+    omission_claims: OmissionClaims,
     execution_engine: ExecutionEngine,
 ) -> None:
     is_inclusion_list_satisfied = execution_engine.is_inclusion_list_satisfied(
-        payload, inclusion_lists, inclusion_list_exemptions
+        payload, inclusion_lists, omission_claims
     )
     store.payload_inclusion_list_satisfaction[root] = is_inclusion_list_satisfied
 ```
@@ -271,7 +271,7 @@ def verify_execution_payload_envelope(
     assert payload.block_hash == bid.block_hash
     assert hash_tree_root(envelope.execution_requests) == bid.execution_requests_root
     # [New in Heze:EIP7805]
-    assert hash_tree_root(envelope.inclusion_list_exemptions) == bid.inclusion_list_exemptions_root
+    assert hash_tree_root(envelope.omission_claims) == bid.omission_claims_root
 
     # Verify the execution payload is valid
     assert payload.slot_number == state.slot
@@ -409,7 +409,7 @@ def on_execution_payload_envelope(
         envelope.beacon_block_root,
         envelope.payload,
         inclusion_lists,
-        envelope.inclusion_list_exemptions,
+        envelope.omission_claims,
         EXECUTION_ENGINE,
     )
 

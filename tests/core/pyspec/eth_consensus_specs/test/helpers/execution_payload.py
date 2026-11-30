@@ -270,7 +270,7 @@ def build_empty_post_gloas_execution_payload_bid(spec, state):
         execution_requests_root=spec.hash_tree_root(spec.ExecutionRequests()),
     )
     if is_post_heze(spec):
-        bid.inclusion_list_exemptions_root = spec.hash_tree_root(spec.InclusionListExemptions())
+        bid.omission_claims_root = spec.hash_tree_root(spec.OmissionClaims())
     return bid
 
 
@@ -547,7 +547,7 @@ def compute_execution_payload_bid(spec, state, payload, execution_requests=None)
         execution_requests_root=spec.hash_tree_root(execution_requests),
     )
     if is_post_heze(spec):
-        bid.inclusion_list_exemptions_root = spec.hash_tree_root(spec.InclusionListExemptions())
+        bid.omission_claims_root = spec.hash_tree_root(spec.OmissionClaims())
     return bid
 
 

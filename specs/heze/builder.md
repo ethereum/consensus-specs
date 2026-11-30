@@ -22,8 +22,8 @@ builder" to implement Heze.
 
 Builders should set `bid.inclusion_list_bits` based on their inclusion list
 view, which comprises all valid and non-equivocating inclusion lists they have
-observed, and set `bid.inclusion_list_exemptions_root` to the `hash_tree_root`
-of the inclusion list exemptions returned by `get_payload`.
+observed, and set `bid.omission_claims_root` to the `hash_tree_root` of the
+omission claims returned by `get_payload`.
 
 1. Set `bid.inclusion_list_bits` to
    `get_inclusion_list_bits(get_inclusion_list_store(), inclusion_list_committee, slot, dependent_root, only_timely=False)`,
@@ -31,12 +31,11 @@ of the inclusion list exemptions returned by `get_payload`.
    `get_inclusion_list_committee(state, slot)`, `dependent_root` is
    `get_shuffling_dependent_root(store, bid.parent_block_root, compute_epoch_at_slot(slot))`,
    `slot` is `bid.slot - 1`, and `store` is the fork choice store.
-2. Set `inclusion_list_exemptions_root` to
-   `hash_tree_root(inclusion_list_exemptions)`, where
-   `inclusion_list_exemptions` is the `InclusionListExemptions` field returned
-   by `engine_getPayloadV7`.
+2. Set `omission_claims_root` to `hash_tree_root(omission_claims)`, where
+   `omission_claims` is the `omissionClaims` field returned by
+   `engine_getPayloadV7` decoded as `OmissionClaims`.
 
 ### Constructing the `SignedExecutionPayloadEnvelope`
 
-1. Set `envelope.inclusion_list_exemptions` to be the `InclusionListExemptions`
-   associated with `payload`.
+1. Set `envelope.omission_claims` to be the `OmissionClaims` associated with
+   `payload`.

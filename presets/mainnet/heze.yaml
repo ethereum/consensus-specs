@@ -5,10 +5,10 @@
 # 2**4 (= 16) validators
 INCLUSION_LIST_COMMITTEE_SIZE: 16
 
-# Inclusion list exemptions
+# Omission claims
 # ---------------------------------------------------------------
-# 2**12 (= 4,096) inclusion list exemptions
-MAX_INCLUSION_LIST_EXEMPTIONS: 4096
+# 2**12 (= 4,096) omission claims
+MAX_OMISSION_CLAIMS: 4096
 
 # Type-specific SSZ bounds
 # ---------------------------------------------------------------

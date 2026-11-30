@@ -8,7 +8,7 @@
 - [Types](#types)
   - [New `InclusionListBits`](#new-inclusionlistbits)
   - [New `InclusionListCommittee`](#new-inclusionlistcommittee)
-  - [New `InclusionListExemptions`](#new-inclusionlistexemptions)
+  - [New `OmissionClaims`](#new-omissionclaims)
 - [Constants](#constants)
   - [Domains](#domains)
 - [Presets](#presets)
@@ -17,7 +17,7 @@
   - [New containers](#new-containers)
     - [`InclusionList`](#inclusionlist)
     - [`SignedInclusionList`](#signedinclusionlist)
-    - [`InclusionListExemption`](#inclusionlistexemption)
+    - [`OmissionClaim`](#omissionclaim)
   - [Modified containers](#modified-containers)
     - [`ExecutionPayloadBid`](#executionpayloadbid)
     - [`SignedExecutionPayloadBid`](#signedexecutionpayloadbid)
@@ -81,15 +81,15 @@ class InclusionListCommittee(Vector[ValidatorIndex]):
     LENGTH = INCLUSION_LIST_COMMITTEE_SIZE
 ```
 
-### New `InclusionListExemptions`
+### New `OmissionClaims`
 
 ```python
-class InclusionListExemptions(List[InclusionListExemption]):
+class OmissionClaims(List[OmissionClaim]):
     """
-    Ordered exemptions for inclusion list transactions not included in an execution payload.
+    Ordered omission claims for inclusion list transactions not included in an execution payload.
     """
 
-    LIMIT = MAX_INCLUSION_LIST_EXEMPTIONS
+    LIMIT = MAX_OMISSION_CLAIMS
 ```
 
 ## Constants
@@ -107,7 +107,7 @@ class InclusionListExemptions(List[InclusionListExemption]):
 | Name                            | Value                     |
 | ------------------------------- | ------------------------- |
 | `INCLUSION_LIST_COMMITTEE_SIZE` | `Uint64(2**4)` (= 16)     |
-| `MAX_INCLUSION_LIST_EXEMPTIONS` | `Uint64(2**12)` (= 4,096) |
+| `MAX_OMISSION_CLAIMS`           | `Uint64(2**12)` (= 4,096) |
 
 ## Containers
 
@@ -131,12 +131,12 @@ class SignedInclusionList(Container):
     signature: BLSSignature
 ```
 
-#### `InclusionListExemption`
+#### `OmissionClaim`
 
 ```python
-class InclusionListExemption(Container):
+class OmissionClaim(Container):
     transaction_hash: Bytes32
-    transaction_index: Uint64
+    evaluation_index: Uint64
 ```
 
 ### Modified containers
@@ -162,7 +162,7 @@ class ExecutionPayloadBid(ProgressiveContainer):
     # [New in Heze:EIP7805]
     inclusion_list_bits: InclusionListBits
     # [New in Heze:EIP7805]
-    inclusion_list_exemptions_root: Root
+    omission_claims_root: Root
 ```
 
 #### `SignedExecutionPayloadBid`
@@ -186,7 +186,7 @@ class ExecutionPayloadEnvelope(ProgressiveContainer):
     beacon_block_root: Root
     parent_beacon_block_root: Root
     # [New in Heze:EIP7805]
-    inclusion_list_exemptions: InclusionListExemptions
+    omission_claims: OmissionClaims
 ```
 
 #### `SignedExecutionPayloadEnvelope`

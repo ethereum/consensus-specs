@@ -56,7 +56,7 @@ def upgrade_to_heze(pre: gloas.BeaconState) -> BeaconState:
         # [New in Heze:EIP7805]
         inclusion_list_bits=InclusionListBits(),
         # [New in Heze:EIP7805]
-        inclusion_list_exemptions_root=hash_tree_root(InclusionListExemptions()),
+        omission_claims_root=hash_tree_root(OmissionClaims()),
     )
 
     post = BeaconState(

@@ -399,9 +399,9 @@ def validate_execution_payload_envelope_gossip(
         raise GossipReject("envelope's execution requests root does not match the bid's")
 
     # [New in Heze:EIP7805]
-    # [REJECT] The envelope's inclusion list exemptions match the bid's inclusion list exemptions root
-    if hash_tree_root(envelope.inclusion_list_exemptions) != bid.inclusion_list_exemptions_root:
-        raise GossipReject("envelope's inclusion list exemptions root does not match the bid's")
+    # [REJECT] The envelope's omission claims root matches the bid's omission claims root
+    if hash_tree_root(envelope.omission_claims) != bid.omission_claims_root:
+        raise GossipReject("envelope's omission claims root does not match the bid's")
 
     # [REJECT] The execution request counts are within their limits
     verify_execution_requests_limits(envelope.execution_requests)

@@ -63,7 +63,7 @@ class NoopExecutionEngine(ExecutionEngine):
     def is_inclusion_list_satisfied(self: ExecutionEngine,
                                     execution_payload: ExecutionPayload,
                                     inclusion_lists: Sequence[Sequence[Transaction]],
-                                    inclusion_list_exemptions: InclusionListExemptions) -> bool:
+                                    omission_claims: OmissionClaims) -> bool:
         return True
 
 
