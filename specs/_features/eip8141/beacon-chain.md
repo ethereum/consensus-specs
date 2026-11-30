@@ -19,13 +19,13 @@
 
 ## Introduction
 
-[EIP-8141](https://eips.ethereum.org/EIPS/eip-8141) frame transactions declare
-claims whose witnesses are segregated from the transaction body. A block carries
-the witnesses of all its claims in a single *dependency proof*, which is in
-neither the execution block header nor the execution block body. The execution
-layer hands it to the consensus layer in the execution payload, and the
-execution block header commits to it through `dependency_proof_hash`. This
-document appends the proof to the `ExecutionPayload` container.
+[EIP-8141](https://eips.ethereum.org/EIPS/eip-8141) frame transactions carry
+proof frames. A block moves the proofs of its non-readable proof frames out of
+the transactions into a single *dependency proof*, which is in neither the
+execution block header nor the execution block body. The execution layer hands
+it to the consensus layer in the execution payload, and the execution block
+header commits to it through `dependency_proof_hash`. This document appends the
+proof to the `ExecutionPayload` container.
 
 *Note*: This specification is built upon [Heze](../../heze/beacon-chain.md).
 

@@ -162,6 +162,6 @@ proof both near their limits therefore exceeds `MAX_PAYLOAD_SIZE`.
 
 The proposed resolution is for EIP-8141 to count the proof toward the EIP-7934
 limit, requiring `len(rlp(block)) + len(dependency_proof) <= MAX_RLP_BLOCK_SIZE`.
-The witnesses in the proof used to sit inside transactions, so this keeps the
+The proofs in it would otherwise sit inside transactions, so this keeps the
 bound EIP-7934 places on what a block propagates, and `MAX_PAYLOAD_SIZE` stays
 unchanged. Until EIP-8141 adopts it, the question remains open.
