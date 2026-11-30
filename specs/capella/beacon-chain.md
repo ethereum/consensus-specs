@@ -133,9 +133,9 @@ class Withdrawals(List[Withdrawal]):
 
 ### Execution
 
-| Name                          | Value                 | Description                                           |
-| ----------------------------- | --------------------- | ----------------------------------------------------- |
-| `MAX_WITHDRAWALS_PER_PAYLOAD` | `Uint64(2**4)` (= 16) | Maximum amount of withdrawals allowed in each payload |
+| Name                          | Value                 |
+| ----------------------------- | --------------------- |
+| `MAX_WITHDRAWALS_PER_PAYLOAD` | `Uint64(2**4)` (= 16) |
 
 ### Withdrawals processing
 
