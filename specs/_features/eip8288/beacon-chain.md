@@ -21,13 +21,14 @@
 
 ## Introduction
 
-[EIP-8288](https://eips.ethereum.org/EIPS/eip-8288) lets frame transactions
-declare dependencies that one recursive STARK per block, the *dependency proof*,
-proves. The proof is in neither the execution block header nor the execution
-block body. The execution layer hands it to the consensus layer in the execution
-payload, and the execution block header commits to it through
-`dependency_proof_hash`, next to `block_deps_hash`. This document appends the
-proof to the `ExecutionPayload` container.
+[EIP-8288](https://eips.ethereum.org/EIPS/eip-8288) lets a block strip the
+proofs of its [EIP-8141](https://eips.ethereum.org/EIPS/eip-8141) leanSPHINCS
+proof frames and replace them with one recursive STARK, the *dependency proof*.
+The proof is in neither the execution block header nor the execution block body.
+The execution layer hands it to the consensus layer in the execution payload,
+and the execution block header commits to it through `dependency_proof_hash`,
+next to `block_deps_hash`. This document appends the proof to the
+`ExecutionPayload` container.
 
 *Note*: This specification is built upon [Heze](../../heze/beacon-chain.md).
 
@@ -38,9 +39,9 @@ proof to the `ExecutionPayload` container.
 ```python
 class DependencyProof(ByteList):
     """
-    A serialized EIP-8288 dependency proof: the recursive STARK proving every
-    dependency the payload's transactions declare, empty when they declare
-    none.
+    A serialized EIP-8288 dependency proof: the recursive STARK covering the
+    proof frames the payload's transactions have stripped, empty when none are
+    stripped.
     """
 
     LIMIT = MAX_DEPENDENCY_PROOF_BYTES
