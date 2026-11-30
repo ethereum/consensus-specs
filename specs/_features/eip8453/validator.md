@@ -550,9 +550,7 @@ so a validator MUST NOT sign two different attestations in the same round (see
 `FinalitySigningRecord.rounds`).
 
 *Note*: `source_state.target_slot` is the slot of the target block, so every
-validator signing for the same target uses the same epoch. The target is current
-in the state of every chain that can include the attestation, and that state has
-the same target slot.
+validator signing for the same target uses the same epoch.
 
 #### Broadcast attestation
 
