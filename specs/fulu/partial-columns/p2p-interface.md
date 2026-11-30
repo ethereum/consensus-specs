@@ -174,12 +174,15 @@ def verify_partial_data_column_sidecar_kzg_proofs(
     cell_indices = [CellIndex(column_index)] * len(blob_indices)
 
     # Batch verify that the cells match the corresponding commitments and proofs
-    return kzg.verify_cell_kzg_proof_batch(
-        commitments_bytes=[all_commitments[index] for index in blob_indices],
-        cell_indices=cell_indices,
-        cells=sidecar.partial_column,
-        proofs_bytes=sidecar.kzg_proofs,
-    )
+    try:
+        return kzg.verify_cell_kzg_proof_batch(
+            commitments_bytes=[all_commitments[index] for index in blob_indices],
+            cell_indices=cell_indices,
+            cells=sidecar.partial_column,
+            proofs_bytes=sidecar.kzg_proofs,
+        )
+    except Exception:
+        return False
 ```
 
 *Note*: The function `kzg.verify_cell_kzg_proof_batch` is defined in
