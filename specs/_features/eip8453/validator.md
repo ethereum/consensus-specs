@@ -262,24 +262,28 @@ dynasty and lotteries. A vote with positive weight on its voted head can have
 zero weight for inclusion when the two chains have different duty-slot
 dynasties.
 
+Each distinct timely voter earns the proposer an inclusion reward per winning
+ticket, regardless of the declaration support bits.
+
 ##### Attestations
 
 Set `block.body.attestations` to aggregates selected from the FG attestation
 pool, up to `MAX_ATTESTATIONS_PQ`. Each aggregate must satisfy the verification
 conditions in
 [`process_attestation`](./beacon-chain.md#modified-process_attestation),
-including its round and committee encoding. Only attestations for the current
-target of `state`, and for its previous target with a finality pair that names a
-pending justification of `state`, are valid. An attestation for the previous
-target adds only pending-finality participation and pays the proposer nothing; a
-proposer should include such aggregates when places are left after the
-aggregates that add target, progress or pending-finality participation for the
-current target. Attestations with the same data signed in different rounds are
-in different aggregates, since an aggregate holds the signatures of one round.
-`compute_on_chain_aggregate` is deprecated.
+including its round and committee encoding. Attestations with the same data
+signed in different rounds are in different aggregates, since an aggregate holds
+the signatures of one round. `compute_on_chain_aggregate` is deprecated.
 
 A proposer should prefer aggregates that add target, progress or
 pending-finality participation.
+
+Use remaining capacity for valid aggregates that pay an outstanding reward or
+record activity for an assigned target. This applies even after the height
+advances or the checkpoint finalizes. Keep signed votes while the duty is
+pending or its inclusion window is open. A vote included before its first
+assigned opportunity can be included again once it becomes payable. Check the
+duties against the state at the proposed inclusion slot.
 
 ##### Attester slashings
 
@@ -668,6 +672,7 @@ def get_aggregate_attestation(
         aggregation_bits=aggregation_bits,
         data=data,
         committee_bits=committee_bits,
+        epoch=epoch,
         round=round,
     )
 ```
@@ -724,14 +729,9 @@ The validator broadcasts the aggregate and its proof for block inclusion.
 *TODO*: Specify aggregate gossip messages, their proof wrappers and broadcast
 deadlines. Gossip deduplication must use the data, round and signers.
 
-*Note*: A block can include an FG aggregate only while its target is the current
-or the previous target of the inclusion state, and only if its round is no later
-than `get_current_round(state)`. An aggregate for the previous target also needs
-a finality pair that names a pending justification of the inclusion state, so it
-can stop being includable when that justification is finalized or dropped (see
-[Attestations](#attestations) above). Its committee encoding stays valid while
-its target remains the current or the previous target, since the committees
-depend only on the epoch of the target.
+*Note*: See
+[`process_attestation`](./beacon-chain.md#modified-process_attestation) for the
+inclusion rules for live votes and recent duties.
 
 ## Protection best practices
 

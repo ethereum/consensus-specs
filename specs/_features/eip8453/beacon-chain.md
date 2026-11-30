@@ -8,6 +8,8 @@
 - [Types](#types)
   - [New `AttestationCommittee`](#new-attestationcommittee)
   - [New `AttestationCommitteeBits`](#new-attestationcommitteebits)
+  - [New `EffectiveBalanceIncrements`](#new-effectivebalanceincrements)
+  - [New `FinalityRewardHistory`](#new-finalityrewardhistory)
   - [New `Dynasty`](#new-dynasty)
   - [New `ACWeights`](#new-acweights)
   - [New `ACSnapshots`](#new-acsnapshots)
@@ -46,6 +48,7 @@
     - [`SingleAttestation`](#singleattestation)
   - [New containers](#new-containers)
     - [`HeightCheckpoint`](#heightcheckpoint)
+    - [`FinalityRewardSlot`](#finalityrewardslot)
     - [`PendingFinality`](#pendingfinality)
     - [`ACSnapshot`](#acsnapshot)
     - [`HeadVoteCredential`](#headvotecredential)
@@ -89,29 +92,28 @@
     - [New `get_previous_round`](#new-get_previous_round)
     - [New `get_attestation_committee`](#new-get_attestation_committee)
     - [New `get_attestation_epoch`](#new-get_attestation_epoch)
+    - [New `get_fg_duty_positions`](#new-get_fg_duty_positions)
     - [New `get_aggregate_participants`](#new-get_aggregate_participants)
     - [New `is_last_ac_snapshot_dynasty`](#new-is_last_ac_snapshot_dynasty)
     - [New `compute_ac_seat_indices`](#new-compute_ac_seat_indices)
     - [New `compute_ac_ticket_weight`](#new-compute_ac_ticket_weight)
     - [New `get_head_vote_weight`](#new-get_head_vote_weight)
-    - [Modified `get_unslashed_participating_indices`](#modified-get_unslashed_participating_indices)
     - [New `get_validator_weight`](#new-get_validator_weight)
     - [New `get_total_weight`](#new-get_total_weight)
     - [New `get_participating_weight`](#new-get_participating_weight)
     - [Modified `get_finality_delay`](#modified-get_finality_delay)
-    - [New `get_round_base_reward`](#new-get_round_base_reward)
-    - [New `get_flag_index_rewards`](#new-get_flag_index_rewards)
+    - [New `get_round_base_reward_per_increment`](#new-get_round_base_reward_per_increment)
+    - [New `get_fg_rewards`](#new-get_fg_rewards)
   - [Beacon state mutators](#beacon-state-mutators)
-    - [New `add_participation_flag`](#new-add_participation_flag)
+    - [New `process_fg_rewards`](#new-process_fg_rewards)
 - [Beacon chain state transition function](#beacon-chain-state-transition-function)
   - [Modified `state_transition`](#modified-state_transition)
   - [Modified `process_slots`](#modified-process_slots)
   - [Modified `process_slot`](#modified-process_slot)
-  - [Round processing](#round-processing)
-    - [New `process_round`](#new-process_round)
+  - [Slot incentive processing](#slot-incentive-processing)
+    - [New `settle_fg_slot`](#new-settle_fg_slot)
+    - [New `open_fg_duties`](#new-open_fg_duties)
     - [Modified `process_inactivity_updates`](#modified-process_inactivity_updates)
-    - [New `process_rewards`](#new-process_rewards)
-    - [Modified `process_participation_flag_updates`](#modified-process_participation_flag_updates)
   - [Epoch processing](#epoch-processing)
     - [Modified `process_epoch`](#modified-process_epoch)
     - [Modified `process_builder_pending_payments`](#modified-process_builder_pending_payments)
@@ -127,6 +129,7 @@
         - [Modified `process_attestation`](#modified-process_attestation)
       - [Head votes](#head-votes-1)
         - [New `process_head_vote`](#new-process_head_vote)
+        - [New `process_head_vote_rewards`](#new-process_head_vote_rewards)
       - [Deposit requests](#deposit-requests)
         - [Modified `add_validator_to_registry`](#modified-add_validator_to_registry)
     - [Height events](#height-events)
@@ -177,19 +180,42 @@ block includes attestations for the chain's current target, and for its previous
 target whose finality pair names a pending justification, which count only
 toward that justification. Their bits are laid out in the committees of the
 target's epoch, so an aggregate keeps one encoding for as long as it can be
-included. Rewards and inactivity are settled at the end of each round, in
-`process_round`.
+included.
 
-A validator earns the progress flag for a target vote or a timeout at the
-current height, and the finality flag for a finality pair of a pending
-justification. There are no penalties. Inactivity instead lowers a validator's
-weight in FG quorums, and a validator whose weight reaches zero is exited and
-keeps its stake.
+For head votes from the previous slot, an unslashed attester earns a reward for
+the correct head and payload status unless the block includes conflicting votes
+from that attester. The proposer earns one inclusion reward per committee seat
+represented by a valid vote, including when the votes conflict.
+
+An attester can earn up to `FG_ATTESTER_WEIGHT / WEIGHT_DENOMINATOR` of its base
+reward per duty when its attestation is included promptly, in the slot after its
+voting slot. That slot's proposer can earn
+`FG_PROPOSER_WEIGHT / WEIGHT_DENOMINATOR` of the same base reward. A target vote
+earns these net rewards before rounding. If the same attestation also carries a
+finality pair for the latest justification pending at the start of the voting
+slot, the same reward weights apply separately to that pair.
+
+The payments to the attester and the including proposer decay with each slot of
+delay and reach zero after `FG_REWARD_WINDOW` slots. At the end of the first
+inclusion slot, the attester and the proposer assigned to that slot each pay a
+fixed penalty per duty. A prompt target vote or finality pair pays each party
+twice its penalty, so a missed duty costs as much as a prompt one earns. Before
+deductions, a timeout pays each party half as much as a target vote included at
+the same delay. A prompt timeout therefore covers each party's height vote
+penalty. A later proposer can still include the vote for payment even if the
+height advances or the checkpoint finalizes.
+
+The chain updates the validator's inactivity score once per assigned height
+vote, when its 16-slot window ends. A target vote or timeout for the assigned
+target reduces the score. Missing the vote increases it. Voting weight in FG
+quorums falls with the square of the score. A short absence costs almost no
+voting weight, a long one costs a lot, and a validator whose weight reaches zero
+is exited and keeps its remaining stake. When finality is delayed, this lets the
+participating validators regain a quorum. Attesters continue earning progress
+and finality rewards throughout the delay.
 
 *Note*: A quorum is two thirds of the total weight of the active validators.
 Slashed validators count toward the total but not toward a quorum.
-
-*Note*: This upgrade does not yet specify rewards for head votes.
 
 An FG attestation uses the XMSS leaf for its round. A head vote uses the leaf
 for its slot with offset `LEAF_OFFSET_HEAD_VOTE`. The block's `proof` covers
@@ -227,6 +253,22 @@ class AttestationCommitteeBits(BitVector):
     """
 
     LENGTH = ATTESTATION_COMMITTEES_PER_ROUND
+```
+
+### New `EffectiveBalanceIncrements`
+
+```python
+class EffectiveBalanceIncrements(ProgressiveList[Uint16]):
+    """Effective balances in increments, in committee order."""
+```
+
+### New `FinalityRewardHistory`
+
+```python
+class FinalityRewardHistory(Vector[FinalityRewardSlot]):
+    """The current voting slot and the preceding 16 voting slots."""
+
+    LENGTH = FG_REWARD_WINDOW + 1
 ```
 
 ### New `Dynasty`
@@ -346,8 +388,7 @@ class PendingFinalities(List[PendingFinality]):
 class Round(Uint64):
     """
     A round number. A round spans ``SLOTS_PER_ROUND`` slots, in which each
-    active validator casts one FG attestation and after which the FG settles
-    rewards and inactivity.
+    active validator has one assigned FG voting slot.
     """
 ```
 
@@ -356,7 +397,7 @@ class Round(Uint64):
 ```python
 class RoundParticipation(ProgressiveList[ParticipationFlags]):
     """
-    The participation flags of each validator for a round.
+    Participation flags in registry order, or in committee order for one voting slot.
     """
 ```
 
@@ -364,21 +405,32 @@ class RoundParticipation(ProgressiveList[ParticipationFlags]):
 
 ### Participation flag indices
 
-| Name                  | Value       |
-| --------------------- | ----------- |
-| `PROGRESS_FLAG_INDEX` | `Uint64(0)` |
-| `FINALITY_FLAG_INDEX` | `Uint64(1)` |
+| Name                        | Value       |
+| --------------------------- | ----------- |
+| `PROGRESS_FLAG_INDEX`       | `Uint64(0)` |
+| `FINALITY_FLAG_INDEX`       | `Uint64(1)` |
+| `TIMEOUT_REWARD_FLAG_INDEX` | `Uint64(2)` |
+| `ACTIVITY_FLAG_INDEX`       | `Uint64(3)` |
+
+In the reward records, a progress flag accompanied by the timeout reward flag
+means the attester earned the progress reward for a timeout. The activity flag
+records a target vote or timeout for the assigned target, including when its
+reward rounds to zero.
 
 ### Incentivization weights
 
-| Name              | Value        |
-| ----------------- | ------------ |
-| `PROGRESS_WEIGHT` | `Uint64(40)` |
-| `FINALITY_WEIGHT` | `Uint64(14)` |
+| Name                 | Value        |
+| -------------------- | ------------ |
+| `HEAD_VOTE_WEIGHT`   | `Uint64(4)`  |
+| `FG_ATTESTER_WEIGHT` | `Uint64(24)` |
+| `FG_PROPOSER_WEIGHT` | `Uint64(3)`  |
 
-*Note*: The progress flag takes the Altair weights of the source and target
-flags, and the finality flag takes the weight of the head flag, so the sum of
-the weights still equals `WEIGHT_DENOMINATOR`.
+For each head vote, the attester and proposer have equal reward weights. For the
+finality gadget, the table gives the net reward for a target vote or finality
+pair included at the first opportunity and the penalty for a missed duty, before
+rounding. A timeout included at the first opportunity earns zero net. With
+target votes and both duties filled, the head, progress and finality weights sum
+to `4 + 4 + 2 * (24 + 3) = 62`. PQ has no sync committee duties.
 
 ### Domains
 
@@ -390,11 +442,11 @@ the weights still equals `WEIGHT_DENOMINATOR`.
 
 ### Misc
 
-| Name                            | Value                                |
-| ------------------------------- | ------------------------------------ |
-| `GENESIS_ROUND`                 | `Round(0)`                           |
-| `TIMEOUT_DELAY_SLOTS`           | `SLOTS_PER_ROUND`                    |
-| `PARTICIPATION_FLAG_WEIGHTS_PQ` | `[PROGRESS_WEIGHT, FINALITY_WEIGHT]` |
+| Name                  | Value             |
+| --------------------- | ----------------- |
+| `GENESIS_ROUND`       | `Round(0)`        |
+| `TIMEOUT_DELAY_SLOTS` | `SLOTS_PER_ROUND` |
+| `FG_REWARD_WINDOW`    | `Slot(16)`        |
 
 ### XMSS leaf offsets
 
@@ -522,14 +574,14 @@ class HeadVoteDeclaration(Container):
 #### `Attestation`
 
 *Note*: The committees and signature domain of an attestation are those of the
-epoch of the target slot of the state that includes it (see
-`get_attestation_epoch`). `round` is not signed. It only selects the XMSS leaf
-at which the attesters signed, so an attestation holds the signatures of one
-round.
+epoch of the target slot. The aggregate carries this epoch so its proof can be
+checked after the height advances. `round` is not signed. It only selects the
+XMSS leaf at which the attesters signed, so an attestation holds the signatures
+of one round.
 
 ```python
 class Attestation(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=5, gaps=(2,))
+    ACTIVE_FIELDS = active_fields(width=6, gaps=(2,))
 
     aggregation_bits: AggregationBits
     data: AttestationData
@@ -537,6 +589,8 @@ class Attestation(ProgressiveContainer):
     committee_bits: AttestationCommitteeBits
     # [New in EIP8453]
     round: Round
+    # [New in EIP8453]
+    epoch: Epoch
 ```
 
 #### `AttestationData`
@@ -594,7 +648,7 @@ keeps its name but moves to a new position.
 
 ```python
 class BeaconState(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=67, gaps=(15, 16, 17, 18, 19, 20, 22, 23, 46, 47))
+    ACTIVE_FIELDS = active_fields(width=69, gaps=(15, 16, 17, 18, 19, 20, 22, 23, 46, 47, 60))
 
     genesis_time: Uint64
     genesis_validators_root: Root
@@ -668,8 +722,6 @@ class BeaconState(ProgressiveContainer):
     # [New in EIP8453]
     progress_participation: HeightParticipation
     # [New in EIP8453]
-    round_participation: RoundParticipation
-    # [New in EIP8453]
     pending_finality: PendingFinalities
     # [New in EIP8453]
     head_vote_participation: HeadVoteParticipation
@@ -678,6 +730,10 @@ class BeaconState(ProgressiveContainer):
     dynasty_start_slot: Slot
     previous_dynasty_start_slot: Slot
     ac_snapshots: ACSnapshots
+    # [New in EIP8453]
+    reward_history: FinalityRewardHistory
+    # [New in EIP8453]
+    rewarded_flags: RoundParticipation
 ```
 
 #### `IndexedAttestation`
@@ -722,6 +778,18 @@ finality pair.
 class HeightCheckpoint(Container):
     height: Height
     root: Root
+```
+
+#### `FinalityRewardSlot`
+
+```python
+class FinalityRewardSlot(Container):
+    target: HeightCheckpoint
+    finality: HeightCheckpoint
+    finalized_epoch: Epoch
+    reward_per_increment: Gwei
+    increments: EffectiveBalanceIncrements
+    flags: RoundParticipation
 ```
 
 #### `PendingFinality`
@@ -1311,9 +1379,7 @@ def get_attesting_indices(state: BeaconState, attestation: Attestation) -> set[V
     and ``committee_bits``.
     """
     # [Modified in EIP8453]
-    return get_aggregate_participants(
-        state, get_attestation_epoch(state, attestation.data), attestation
-    )
+    return get_aggregate_participants(state, attestation.epoch, attestation)
 ```
 
 #### Modified `get_indexed_attestation`
@@ -1335,7 +1401,7 @@ def get_indexed_attestation(
         data=attestation.data,
         proof=proof,
         # [New in EIP8453]
-        epoch=get_attestation_epoch(state, attestation.data),
+        epoch=attestation.epoch,
         # [New in EIP8453]
         round=attestation.round,
     )
@@ -1358,7 +1424,7 @@ def get_attestation_statements(
     signatures of its attesters in that committee prove.
     """
     # [Modified in EIP8453]
-    epoch = get_attestation_epoch(state, attestation.data)
+    epoch = attestation.epoch
     domain = get_domain(state, DOMAIN_FINALITY_ATTESTER, epoch)
     message = compute_signing_root(attestation.data, domain)
     leaf_index = compute_xmss_attestation_leaf_index(attestation.round)
@@ -1460,13 +1526,11 @@ def get_attestation_committee(
 
 #### New `get_attestation_epoch`
 
-*Note*: Attestations are included only while their target is the current or the
-previous target of the chain, and every chain on which that holds contains the
-target block. So the committees of the target's epoch, and the signature domain,
-are the same on every chain that can include an attestation, and an aggregate
-has one encoding on all of them. The committees of an earlier epoch read from a
-later state are the same, since eligibility and exit epochs are only ever set to
-later epochs.
+*Note*: For a live attestation, the chain contains the target block. So the
+committees of the target's epoch, and the signature domain, are the same on
+every chain that can include an attestation, and an aggregate has one encoding
+on all of them. The committees of an earlier epoch read from a later state are
+the same, since eligibility and exit epochs are only ever set to later epochs.
 
 ```python
 def get_attestation_epoch(state: BeaconState, data: AttestationData) -> Epoch:
@@ -1477,6 +1541,26 @@ def get_attestation_epoch(state: BeaconState, data: AttestationData) -> Epoch:
     if is_previous_target_attestation_data(state, data):
         return compute_epoch_at_slot(state.previous_target_slot)
     return compute_epoch_at_slot(state.target_slot)
+```
+
+#### New `get_fg_duty_positions`
+
+Return the position of each validator assigned to vote in `slot`, as used in
+that slot's reward record. Implementations can cache the positions within an
+epoch.
+
+```python
+def get_fg_duty_positions(state: BeaconState, slot: Slot) -> dict[ValidatorIndex, int]:
+    epoch = compute_epoch_at_slot(slot)
+    round = compute_round_at_slot(slot)
+    positions = {}
+    for committee in range(ATTESTATION_COMMITTEES_PER_ROUND):
+        if compute_attestation_committee_slot(round, CommitteeIndex(committee)) != slot:
+            continue
+        for index in get_attestation_committee(state, epoch, CommitteeIndex(committee)):
+            if is_active_validator(state.validators[index], epoch):
+                positions[index] = len(positions)
+    return positions
 ```
 
 #### New `get_aggregate_participants`
@@ -1600,25 +1684,6 @@ def get_head_vote_weight(
     return compute_ac_ticket_weight(state.ac_snapshots, dynasty, slot, validator_index, proof[0])
 ```
 
-#### Modified `get_unslashed_participating_indices`
-
-*Note*: The function `get_unslashed_participating_indices` is rewritten to use
-round participation.
-
-```python
-def get_unslashed_participating_indices(state: BeaconState, flag_index: int) -> set[ValidatorIndex]:
-    """
-    Return the set of validator indices that are both active and unslashed for
-    the given ``flag_index`` in the current round.
-    """
-    participating_indices: set[ValidatorIndex] = set()
-    for index in get_active_validator_indices(state, get_current_epoch(state)):
-        flags = state.round_participation[index]
-        if has_flag(flags, flag_index) and not state.validators[index].slashed:
-            participating_indices.add(index)
-    return participating_indices
-```
-
 #### New `get_validator_weight`
 
 *Note*: A validator's weight is its current effective balance in increments,
@@ -1681,61 +1746,119 @@ def get_finality_delay(state: BeaconState) -> Round:
     return previous_round - finalized_round
 ```
 
-#### New `get_round_base_reward`
+#### New `get_round_base_reward_per_increment`
 
 ```python
-def get_round_base_reward(state: BeaconState, index: ValidatorIndex) -> Gwei:
-    """
-    Return the base reward for one round of the validator at ``index``.
-    """
-    increments = state.validators[index].effective_balance // EFFECTIVE_BALANCE_INCREMENT
+def get_round_base_reward_per_increment(state: BeaconState) -> Gwei:
     total_balance_root = integer_squareroot(get_total_active_balance(state))
-    reward_per_increment = EFFECTIVE_BALANCE_INCREMENT * ROUND_REWARD_FACTOR // total_balance_root
-    return increments * reward_per_increment
+    return EFFECTIVE_BALANCE_INCREMENT * ROUND_REWARD_FACTOR // total_balance_root
 ```
 
-#### New `get_flag_index_rewards`
+#### New `get_fg_rewards`
 
-*Note*: This replaces `get_flag_index_deltas`. A validator without the flag
-forfeits the reward and is not penalized, and no rewards are paid during an
-inactivity leak. Rewards are settled at the end of each round.
+Return the attester's and the including proposer's rewards before the fixed
+penalty. For a vote included `d >= 1` slots after its first inclusion slot, let
+`r = (7/8) * (23/24)**(d - 1)` and `x = (d - 1) / (FG_REWARD_WINDOW - 1)`. The
+attester retains `r` of its reward and the proposer `2**(-d) + x * r / 4`, both
+multiplied by the taper `(1 - x**3)**3`. A vote whose attester reward rounds to
+zero earns neither payment.
 
 ```python
-def get_flag_index_rewards(state: BeaconState, flag_index: int) -> Sequence[Gwei]:
-    """
-    Return the rewards for a given ``flag_index`` by scanning through the
-    participation flags.
-    """
-    rewards = [Gwei(0)] * len(state.validators)
-    if is_in_inactivity_leak(state):
-        return rewards
-
-    unslashed_participating_indices = get_unslashed_participating_indices(state, flag_index)
-    weight = PARTICIPATION_FLAG_WEIGHTS_PQ[flag_index]
-    unslashed_participating_balance = get_total_balance(state, unslashed_participating_indices)
-    unslashed_participating_increments = (
-        unslashed_participating_balance // EFFECTIVE_BALANCE_INCREMENT
-    )
-    active_increments = get_total_active_balance(state) // EFFECTIVE_BALANCE_INCREMENT
-    for index in unslashed_participating_indices:
-        base_reward = get_round_base_reward(state, index)
-        reward_numerator = base_reward * weight * unslashed_participating_increments
-        reward_denominator = active_increments * WEIGHT_DENOMINATOR
-        rewards[index] += reward_numerator // reward_denominator
-    return rewards
+def get_fg_rewards(base_reward: Gwei, delay: Slot, timeout: bool = False) -> tuple[Gwei, Gwei]:
+    if delay >= FG_REWARD_WINDOW:
+        return Gwei(0), Gwei(0)
+    gross = Uint256(base_reward) * (1 if timeout else 2)
+    attester = gross * Uint256(FG_ATTESTER_WEIGHT)
+    proposer = gross * Uint256(FG_PROPOSER_WEIGHT)
+    denominator = Uint256(WEIGHT_DENOMINATOR)
+    if delay > 0:
+        elapsed = Uint256(delay - 1)
+        span = Uint256(FG_REWARD_WINDOW - 1)
+        taper = (span**3 - elapsed**3) ** 3
+        retention_num = 7 * 23**elapsed
+        retention_den = 8 * 24**elapsed
+        halvings = 2 ** Uint256(delay)
+        scale = 4 * span * halvings
+        attester *= taper * retention_num * scale
+        proposer *= taper * (4 * span * retention_den + elapsed * retention_num * halvings)
+        denominator *= span**9 * retention_den * scale
+    attester_reward = Gwei(attester // denominator)
+    if attester_reward == 0:
+        return Gwei(0), Gwei(0)
+    return attester_reward, Gwei((proposer + denominator - 1) // denominator)
 ```
 
 ### Beacon state mutators
 
-#### New `add_participation_flag`
+#### New `process_fg_rewards`
+
+Return whether `data` earned a reward or recorded activity for an earlier voting
+slot. A vote included in its own voting slot only records activity for that
+slot. A reward first earned during the validator's next voting slot also carries
+into that slot's duties: the progress reward if the target is the same, and the
+finality reward if the same pair is still pending.
 
 ```python
-def add_participation_flag(state: BeaconState, index: ValidatorIndex, flag_index: int) -> None:
-    """
-    Add the flag at ``flag_index`` to the participation of the validator at
-    ``index`` in the current round.
-    """
-    state.round_participation[index] = add_flag(state.round_participation[index], flag_index)
+def process_fg_rewards(
+    state: BeaconState, data: AttestationData, indices: Sequence[ValidatorIndex], epoch: Epoch
+) -> bool:
+    current = state.reward_history[state.slot % len(state.reward_history)]
+    current_positions = get_fg_duty_positions(state, state.slot)
+    recorded = False
+    proposer_reward = Gwei(0)
+    for age in range(min(FG_REWARD_WINDOW, state.slot) + 1):
+        voting_slot = state.slot - age
+        row = state.reward_history[voting_slot % len(state.reward_history)]
+        if len(row.flags) == 0 or epoch < row.finalized_epoch:
+            continue
+        components = []
+        if data.target == row.target:
+            components.append(PROGRESS_FLAG_INDEX)
+        if row.finality != HeightCheckpoint.empty() and data.finality == row.finality:
+            components.append(FINALITY_FLAG_INDEX)
+        if not components:
+            continue
+        positions = current_positions if age == 0 else get_fg_duty_positions(state, voting_slot)
+        for index in indices:
+            pos = positions.get(index)
+            if pos is None or state.validators[index].slashed:
+                continue
+            flags = row.flags[pos]
+            if data.target == row.target and not (
+                has_flag(flags, ACTIVITY_FLAG_INDEX) or has_flag(flags, PROGRESS_FLAG_INDEX)
+            ):
+                row.flags[pos] = add_flag(row.flags[pos], ACTIVITY_FLAG_INDEX)
+                recorded |= age > 0
+            if age == 0:
+                continue
+            delay = Slot(age - 1)
+            base = Gwei(row.increments[pos]) * row.reward_per_increment
+            for component in components:
+                if has_flag(row.flags[pos], component):
+                    continue
+                timeout = component == PROGRESS_FLAG_INDEX and bool(data.timeout)
+                attester, proposer = get_fg_rewards(base, delay, timeout)
+                if attester == 0:
+                    continue
+                flags = add_flag(ParticipationFlags(0), component)
+                if timeout:
+                    flags = add_flag(flags, TIMEOUT_REWARD_FLAG_INDEX)
+                row.flags[pos] |= flags
+                recorded = True
+                if delay > 0:
+                    increase_balance(state, index, attester)
+                    proposer_reward += proposer
+                if not has_flag(state.rewarded_flags[index], component) and (
+                    (component == PROGRESS_FLAG_INDEX and data.target == current.target)
+                    or (component == FINALITY_FLAG_INDEX and data.finality == current.finality)
+                ):
+                    state.rewarded_flags[index] |= flags
+                    current_pos = current_positions.get(index)
+                    if current_pos is not None:
+                        current.flags[current_pos] |= flags
+    if proposer_reward > 0:
+        increase_balance(state, get_beacon_proposer_index(state), proposer_reward)
+    return recorded
 ```
 
 ## Beacon chain state transition function
@@ -1767,21 +1890,17 @@ def state_transition(
 
 ### Modified `process_slots`
 
-*Note*: At an epoch boundary, the round is processed before the epoch.
-
 ```python
 def process_slots(state: BeaconState, slot: Slot) -> None:
     assert state.slot < slot
     while state.slot < slot:
         process_slot(state)
-        # [New in EIP8453]
-        # Process round on the start slot of the next round
-        if (state.slot + 1) % SLOTS_PER_ROUND == 0:
-            process_round(state)
         # Process epoch on the start slot of the next epoch
         if (state.slot + 1) % SLOTS_PER_EPOCH == 0:
             process_epoch(state)
         state.slot = state.slot + 1
+        # [New in EIP8453]
+        open_fg_duties(state)
 ```
 
 ### Modified `process_slot`
@@ -1808,33 +1927,112 @@ def process_slot(state: BeaconState) -> None:
     # Cache target checkpoint root
     if state.target_checkpoint.root == Root():
         state.target_checkpoint.root = previous_block_root
+    # [New in EIP8453]
+    settle_fg_slot(state)
+    # [New in EIP8453]
+    process_inactivity_updates(state)
     # Unset the next payload availability
     next_slot_index = (state.slot + 1) % SLOTS_PER_HISTORICAL_ROOT
     state.execution_payload_availability[next_slot_index] = Boolean(False)
 ```
 
-### Round processing
+### Slot incentive processing
 
-#### New `process_round`
+#### New `settle_fg_slot`
+
+A missed block still charges the slot's proposer and pays the attesters whose
+votes carried forward.
 
 ```python
-def process_round(state: BeaconState) -> None:
-    process_inactivity_updates(state)
-    process_rewards(state)
-    process_participation_flag_updates(state)
+def settle_fg_slot(state: BeaconState) -> None:
+    if state.slot == 0:
+        return
+    voting_slot = state.slot - 1
+    slot_index = voting_slot % len(state.reward_history)
+    row = state.reward_history[slot_index]
+    if len(row.flags) == 0:
+        return
+    component_count = 1 + int(row.finality != HeightCheckpoint.empty())
+    produced = state.latest_block_header.slot == state.slot
+    proposer = get_beacon_proposer_index(state)
+    proposer_earned, proposer_penalty = Gwei(0), Gwei(0)
+    for index, pos in get_fg_duty_positions(state, voting_slot).items():
+        if state.validators[index].slashed:
+            continue
+        base = Gwei(row.increments[pos]) * row.reward_per_increment
+        attester_gross, proposer_gross = get_fg_rewards(base, Slot(0))
+        if attester_gross == 0:
+            continue
+        # A prompt timeout covers each party's penalty.
+        attester_half, proposer_half = get_fg_rewards(base, Slot(0), timeout=True)
+        flags = row.flags[pos]
+        paid = int(has_flag(flags, PROGRESS_FLAG_INDEX)) + int(has_flag(flags, FINALITY_FLAG_INDEX))
+        timeouts = int(has_flag(flags, TIMEOUT_REWARD_FLAG_INDEX))
+        full = paid - timeouts
+        earned = attester_gross * full + attester_half * timeouts
+        penalty = attester_half * component_count
+        if index == proposer:
+            proposer_earned += earned
+            proposer_penalty += penalty
+        else:
+            increase_balance(state, index, earned)
+            decrease_balance(state, index, penalty)
+        if produced:
+            proposer_earned += proposer_gross * full + proposer_half * timeouts
+        proposer_penalty += proposer_half * component_count
+    increase_balance(state, proposer, proposer_earned)
+    decrease_balance(state, proposer, proposer_penalty)
+```
+
+#### New `open_fg_duties`
+
+A vote already rewarded for the same target or finality pair carries forward and
+earns the first-slot reward again each round. A timeout carries forward at the
+timeout rate.
+
+```python
+def open_fg_duties(state: BeaconState) -> None:
+    finality = state.justified_checkpoint
+    if finality.height <= state.finalized_checkpoint.height:
+        finality = HeightCheckpoint.empty()
+    row = FinalityRewardSlot(
+        target=state.target_checkpoint.copy(),
+        finality=finality.copy(),
+        finalized_epoch=compute_epoch_at_slot(state.finalized_slot),
+        reward_per_increment=get_round_base_reward_per_increment(state),
+        increments=EffectiveBalanceIncrements(),
+        flags=RoundParticipation(),
+    )
+    for index in get_fg_duty_positions(state, state.slot):
+        validator = state.validators[index]
+        increments = validator.effective_balance // EFFECTIVE_BALANCE_INCREMENT
+        row.increments.append(Uint16(increments))
+        flags = state.rewarded_flags[index]
+        if state.progress_participation[index]:
+            flags = add_flag(flags, ACTIVITY_FLAG_INDEX)
+        if finality == HeightCheckpoint.empty():
+            flags &= ~add_flag(ParticipationFlags(0), FINALITY_FLAG_INDEX)
+        row.flags.append(flags)
+    state.reward_history[state.slot % len(state.reward_history)] = row
 ```
 
 #### Modified `process_inactivity_updates`
 
-*Note*: The function `process_inactivity_updates` is rewritten to use a virtual
-penalty system. Inactivity scores are updated in every round, not only during an
-inactivity leak.
+Update each assigned validator once its inclusion window has closed. This keeps
+score changes in assignment order when several rounds have outstanding duties.
 
 ```python
 def process_inactivity_updates(state: BeaconState) -> None:
-    participating_indices = get_unslashed_participating_indices(state, PROGRESS_FLAG_INDEX)
-    for index in get_active_validator_indices(state, get_current_epoch(state)):
-        if index in participating_indices:
+    if state.slot < FG_REWARD_WINDOW:
+        return
+    voting_slot = state.slot - FG_REWARD_WINDOW
+    row = state.reward_history[voting_slot % len(state.reward_history)]
+    if len(row.flags) == 0:
+        return
+    for index, pos in get_fg_duty_positions(state, voting_slot).items():
+        flags = row.flags[pos]
+        participated = has_flag(flags, PROGRESS_FLAG_INDEX) or has_flag(flags, ACTIVITY_FLAG_INDEX)
+        if participated and not state.validators[index].slashed:
             state.inactivity_scores[index] = saturating_sub(
                 state.inactivity_scores[index], INACTIVITY_SCORE_RECOVERY_RATE
             )
@@ -1844,12 +2042,13 @@ def process_inactivity_updates(state: BeaconState) -> None:
                 initiate_validator_exit(state, index)
 ```
 
-*Note*: A validator gains `INACTIVITY_SCORE_BIAS` points for each round it is
-offline, and its weight falls with the square of its score. The table below
-shows the weight of a validator that was fully active and then stays offline.
-Weights are shown as a percentage of full weight. Inactivity does not reduce a
-validator's balance. When the weight reaches zero, the validator is force-exited
-and keeps its stake.
+*Note*: A validator gains `INACTIVITY_SCORE_BIAS` points for each missed height
+vote once its inclusion window closes. Its weight falls with the square of its
+score. The table below shows the weight of a validator that was fully active and
+then stays offline. Weights are shown as a percentage of full weight. The
+inactivity score itself affects voting weight. Ordinary missed-duty deductions
+also apply. When the weight reaches zero, the validator is force-exited and
+keeps its stake.
 
 | Rounds offline | Inactivity score | Voting weight |
 | -------------: | ---------------: | ------------: |
@@ -1871,44 +2070,9 @@ and keeps its stake.
 |         15,360 |           61,440 |        12.11% |
 |         16,384 |           65,536 |         0.00% |
 
-#### New `process_rewards`
-
-*Note*: This replaces `process_rewards_and_penalties`, since inactivity is no
-longer penalized.
-
-```python
-def process_rewards(state: BeaconState) -> None:
-    for flag_index in range(len(PARTICIPATION_FLAG_WEIGHTS_PQ)):
-        rewards = get_flag_index_rewards(state, flag_index)
-        for index in range(len(state.validators)):
-            increase_balance(state, ValidatorIndex(index), rewards[index])
-```
-
-#### Modified `process_participation_flag_updates`
-
-*Note*: A validator sends at most one target vote per height and names each
-entry at most once, so it cannot vote again while a height lasts across rounds.
-Progress already made at the current height therefore carries into the new
-round.
-
-```python
-def process_participation_flag_updates(state: BeaconState) -> None:
-    # [Modified in EIP8453]
-    state.round_participation = RoundParticipation(
-        data=[ParticipationFlags(0b0000_0000)] * len(state.validators)
-    )
-    # [New in EIP8453]
-    for index in range(len(state.validators)):
-        if state.progress_participation[index]:
-            add_participation_flag(state, ValidatorIndex(index), PROGRESS_FLAG_INDEX)
-```
-
 ### Epoch processing
 
 #### Modified `process_epoch`
-
-*Note*: Inactivity updates, rewards, and participation flag updates run in
-`process_round` instead.
 
 ```python
 def process_epoch(state: BeaconState) -> None:
@@ -2069,6 +2233,7 @@ attestations.
 
 ```python
 def process_block(state: BeaconState, block: BeaconBlock) -> None:
+    parent_slot = state.latest_block_header.slot
     process_parent_execution_payload(state, block)
     process_block_header(state, block)
     process_withdrawals(state)
@@ -2076,7 +2241,7 @@ def process_block(state: BeaconState, block: BeaconBlock) -> None:
     process_randao(state, block.body)
     process_eth1_data(state, block.body)
     # [Modified in EIP8453]
-    process_operations(state, block.body)
+    process_operations(state, block.body, parent_slot)
     # [New in EIP8453]
     process_height_events(state)
 ```
@@ -2089,8 +2254,7 @@ def process_block(state: BeaconState, block: BeaconBlock) -> None:
 def process_operations(
     state: BeaconState,
     body: BeaconBlockBody,
-    # [Modified in EIP8453]
-    # Removed `parent_slot`
+    parent_slot: Slot,
 ) -> None:
     assert len(body.deposits) == 0
 
@@ -2114,6 +2278,7 @@ def process_operations(
     # [New in EIP8453]
     for_ops(body.head_votes, process_head_vote)
     process_stark(state, body)
+    process_head_vote_rewards(state, body.head_votes, parent_slot)
 ```
 
 ##### Modified `process_stark`
@@ -2137,61 +2302,47 @@ def process_stark(state: BeaconState, body: BeaconBlockBody) -> None:
 
 ###### Modified `process_attestation`
 
-*Note*: The function `process_attestation` is rewritten for the finality gadget.
-The progress flag is credited the first time a validator's progress is recorded
-at the height, and the finality flag whenever a finality pair counts for a
-pending justification and the validator does not yet have it in the round. Both
-count toward the round in which the attestation is included. Only attestations
-for the current or the previous target are included, and only signers that are
-active are counted. An attestation for the previous target is included only if
-its finality pair names a pending justification, counts only toward that
-justification's participation, and credits no flag or reward. The attestation's
-`round` selects the XMSS signing leaf and must be at most the current round.
+A live attestation names the current target, or the previous target with a
+pending finality pair. Its committee epoch must match the epoch of that target.
+Any other attestation is valid only if it earns a reward or records activity for
+a duty in the reward window. A duty accepts committee epochs from the finalized
+epoch recorded at its assignment. Clients can check for a matching duty before
+looking up the committees.
+
+A timeout earns the lower progress reward. A finality pair in the same
+attestation still earns its full reward at that delay.
 
 ```python
 def process_attestation(state: BeaconState, attestation: Attestation) -> None:
     data = attestation.data
-
+    epoch = attestation.epoch
     assert is_well_formed_attestation_data(data)
-    assert is_valid_attestation_data(state, data)
-    # [New in EIP8453]
-    # The XMSS leaf is not of a future round
     assert attestation.round <= get_current_round(state)
-    assert is_valid_aggregation_bits(state, get_attestation_epoch(state, data), attestation)
-
-    proposer_reward_numerator = 0
-    for index in get_attesting_indices(state, attestation):
-        # Signers that are not active are verified but not counted
+    assert epoch <= get_current_epoch(state)
+    live = is_valid_attestation_data(state, data)
+    if live:
+        assert epoch == get_attestation_epoch(state, data)
+    if not live:
+        assert (
+            data.target == state.target_checkpoint
+            or data.target.height < state.target_checkpoint.height
+        )
+    assert is_valid_aggregation_bits(state, epoch, attestation)
+    indices = sorted(get_attesting_indices(state, attestation))
+    recorded = process_fg_rewards(state, data, indices, epoch)
+    assert live or recorded
+    if not live:
+        return
+    for index in indices:
         if not is_active_validator(state.validators[index], get_current_epoch(state)):
             continue
-        # A vote for the previous target counts only for a pending
-        # justification, without flags or rewards. It writes the participation
-        # unconditionally because it carries no reward; a reward for it would
-        # need its own once-only check
-        if is_previous_target_attestation_data(state, data):
-            for pending in state.pending_finality:
-                if pending.checkpoint == data.finality:
-                    pending.participation[index] = Boolean(True)
-            continue
-        base_reward = get_round_base_reward(state, index)
         for pending in state.pending_finality:
             if pending.checkpoint == data.finality:
                 pending.participation[index] = Boolean(True)
-                # The flag does not depend on whether a vote for the previous
-                # target already counted the pair
-                if not has_flag(state.round_participation[index], FINALITY_FLAG_INDEX):
-                    add_participation_flag(state, index, FINALITY_FLAG_INDEX)
-                    proposer_reward_numerator += base_reward * FINALITY_WEIGHT
-        if not state.progress_participation[index]:
+        if data.target == state.target_checkpoint:
             state.progress_participation[index] = Boolean(True)
-            add_participation_flag(state, index, PROGRESS_FLAG_INDEX)
-            proposer_reward_numerator += base_reward * PROGRESS_WEIGHT
-        if not data.timeout:
-            state.target_participation[index] = Boolean(True)
-
-    reward_divisor = (WEIGHT_DENOMINATOR - PROPOSER_WEIGHT) * WEIGHT_DENOMINATOR // PROPOSER_WEIGHT
-    proposer_reward = Gwei(proposer_reward_numerator // reward_divisor)
-    increase_balance(state, get_beacon_proposer_index(state), proposer_reward)
+            if not data.timeout:
+                state.target_participation[index] = Boolean(True)
 ```
 
 ##### Head votes
@@ -2238,6 +2389,59 @@ def process_head_vote(state: BeaconState, vote: HeadVote) -> None:
                 participation.append(index)
 ```
 
+###### New `process_head_vote_rewards`
+
+Only head votes from the previous slot earn rewards. An attester whose votes in
+the block disagree on the head or payload status earns nothing, while the
+proposer still earns one inclusion reward for each seat that attester holds. A
+validator with several committee seats earns once per seat.
+
+```python
+def process_head_vote_rewards(state: BeaconState, head_votes: HeadVotes, parent_slot: Slot) -> None:
+    timely_votes = [vote for vote in head_votes if vote.data.slot + 1 == state.slot]
+    if len(timely_votes) == 0:
+        return
+
+    vote_slot = state.slot - 1
+    correct_root = get_block_root_at_slot(state, vote_slot)
+    if parent_slot == vote_slot:
+        correct_status = PAYLOAD_STATUS_PENDING
+    elif state.execution_payload_availability[parent_slot % SLOTS_PER_HISTORICAL_ROOT]:
+        correct_status = PAYLOAD_STATUS_FULL
+    else:
+        correct_status = PAYLOAD_STATUS_EMPTY
+    correct_indices: set[ValidatorIndex] = set()
+    other_indices: set[ValidatorIndex] = set()
+    weights = {}
+    for vote in timely_votes:
+        indices = []
+        for credential in vote.credentials:
+            index = credential.validator_index
+            indices.append(index)
+            if index not in weights:
+                weights[index] = get_head_vote_weight(state, vote_slot, index, credential.proof)
+        if (
+            vote.data.beacon_block_root == correct_root
+            and vote.data.payload_status == correct_status
+        ):
+            correct_indices.update(indices)
+        else:
+            other_indices.update(indices)
+    included_indices = correct_indices | other_indices
+    rewarded_indices = correct_indices - other_indices
+
+    active_increments = get_total_active_balance(state) // EFFECTIVE_BALANCE_INCREMENT
+    total_base_rewards = get_round_base_reward_per_increment(state) * active_increments
+    divisor = WEIGHT_DENOMINATOR * Uint64(SLOTS_PER_ROUND) * HEAD_VOTE_COMMITTEE_SIZE
+    reward = total_base_rewards * HEAD_VOTE_WEIGHT // divisor
+
+    for index in rewarded_indices:
+        if not state.validators[index].slashed:
+            increase_balance(state, index, reward * weights[index])
+    included_seats = sum(weights[index] for index in included_indices)
+    increase_balance(state, get_beacon_proposer_index(state), reward * included_seats)
+```
+
 ##### Deposit requests
 
 ###### Modified `add_validator_to_registry`
@@ -2256,7 +2460,7 @@ def add_validator_to_registry(
     set_or_append_list(state.balances, index, amount)
     set_or_append_list(state.inactivity_scores, index, Uint64(0))
     # [New in EIP8453]
-    set_or_append_list(state.round_participation, index, ParticipationFlags(0b0000_0000))
+    set_or_append_list(state.rewarded_flags, index, ParticipationFlags(0b0000_0000))
     # [New in EIP8453]
     set_or_append_list(state.target_participation, index, Boolean(False))
     # [New in EIP8453]
@@ -2386,6 +2590,15 @@ def is_dynasty_ready_to_advance(state: BeaconState) -> bool:
 def advance_height(state: BeaconState) -> None:
     state.previous_target_checkpoint = state.target_checkpoint
     state.previous_target_slot = state.target_slot
+    if state.target_checkpoint == state.justified_checkpoint:
+        state.rewarded_flags = RoundParticipation(
+            data=[ParticipationFlags(0)] * len(state.validators)
+        )
+    else:
+        finality_flag = add_flag(ParticipationFlags(0), FINALITY_FLAG_INDEX)
+        state.rewarded_flags = RoundParticipation(
+            data=[flags & finality_flag for flags in state.rewarded_flags]
+        )
     state.target_checkpoint = HeightCheckpoint(
         height=state.target_checkpoint.height + 1,
         # Filled in by the next ``process_slot``
