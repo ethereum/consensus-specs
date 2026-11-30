@@ -590,6 +590,28 @@ def test_gossip_sync_committee_message__allow_second_for_head(spec, state):
         }
     )
 
+    # The stale message should still be ignored, as it is not for the head
+    current_time_ms += 100
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        sync_committee_message=stale_message,
+        current_time_ms=current_time_ms,
+        subnet_id=subnet_id,
+    )
+    assert result == "ignore"
+    assert reason == "already seen message from this validator for this slot and subnet"
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "subnet_id": int(subnet_id),
+            "message": get_filename(stale_message),
+            "expected": "ignore",
+            "reason": reason,
+        }
+    )
+
     yield "messages", "meta", messages
 
 
