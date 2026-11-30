@@ -8,12 +8,12 @@ import subprocess
 def get_files():
     """Get tracked files + untracked non-ignored files."""
     result = subprocess.run(
-        ['git', 'ls-files', '--cached', '--others', '--exclude-standard'],
+        ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
         capture_output=True,
         text=True,
         check=True,
     )
-    return [f for f in result.stdout.strip().split('\n') if f]
+    return [f for f in result.stdout.split('\0') if f]
 
 
 def fix_file(filepath):
