@@ -55,10 +55,10 @@ def build_pq_validator_preregistration_request(spec, index, withdrawal_credentia
     )
 
 
-def build_pq_validator_preregistration(spec, index, expiry_slot, withdrawal_credentials=None):
+def build_pq_validator_preregistration(spec, index, expiry_epoch, withdrawal_credentials=None):
     """
     Build a ``ValidatorPreregistration`` for the XMSS key at ``index`` that
-    expires at ``expiry_slot``.
+    expires at ``expiry_epoch``.
     """
     if withdrawal_credentials is None:
         withdrawal_credentials = preregistration_withdrawal_credentials(spec)
@@ -66,7 +66,7 @@ def build_pq_validator_preregistration(spec, index, expiry_slot, withdrawal_cred
         pubkey=xmss_pubkeys[index],
         withdrawal_credentials=withdrawal_credentials,
         vrf_root=get_vrf_root(index),
-        expiry_slot=expiry_slot,
+        expiry_epoch=expiry_epoch,
     )
 
 
@@ -81,15 +81,15 @@ def build_pq_builder_preregistration_request(spec, index, withdrawal_credentials
     )
 
 
-def build_pq_builder_preregistration(spec, index, expiry_slot, withdrawal_credentials=None):
+def build_pq_builder_preregistration(spec, index, expiry_epoch, withdrawal_credentials=None):
     """
     Build a ``BuilderPreregistration`` for the builder XMSS key at ``index``
-    that expires at ``expiry_slot``.
+    that expires at ``expiry_epoch``.
     """
     if withdrawal_credentials is None:
         withdrawal_credentials = builder_preregistration_withdrawal_credentials(spec)
     return spec.BuilderPreregistration(
         pubkey=xmss_builder_pubkeys[index],
         withdrawal_credentials=withdrawal_credentials,
-        expiry_slot=expiry_slot,
+        expiry_epoch=expiry_epoch,
     )

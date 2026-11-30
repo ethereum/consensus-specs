@@ -24,10 +24,10 @@ def prepare_fresh_deposit_request(spec, state, withdrawal_credentials, index=FRE
     )
 
 
-def add_active_preregistration(spec, state, index=FRESH_INDEX):
+def add_preregistration(spec, state, index=FRESH_INDEX):
     state.validator_preregistrations.append(
         build_pq_validator_preregistration(
-            spec, index, state.slot + spec.PREREGISTRATION_EXPIRY_SLOTS
+            spec, index, spec.get_current_epoch(state) + spec.PREREGISTRATION_EXPIRY_EPOCHS
         )
     )
 
@@ -44,7 +44,7 @@ def run_deposit_request_processing(spec, state, deposit_request):
 @with_phases([PQ])
 @spec_state_test
 def test_deposit_request_matching_preregistration(spec, state):
-    add_active_preregistration(spec, state)
+    add_preregistration(spec, state)
     deposit_request = prepare_fresh_deposit_request(
         spec, state, preregistration_withdrawal_credentials(spec)
     )
@@ -60,7 +60,7 @@ def test_deposit_request_matching_preregistration(spec, state):
 @with_phases([PQ])
 @spec_state_test
 def test_deposit_request_preregistration_mismatched_credentials_discarded(spec, state):
-    add_active_preregistration(spec, state)
+    add_preregistration(spec, state)
     deposit_request = prepare_fresh_deposit_request(
         spec, state, preregistration_withdrawal_credentials(spec, b"\x77")
     )
@@ -75,7 +75,7 @@ def test_deposit_request_preregistration_mismatched_credentials_discarded(spec, 
 @with_phases([PQ])
 @spec_state_test
 def test_deposit_request_preregistration_mismatched_vrf_root_discarded(spec, state):
-    add_active_preregistration(spec, state)
+    add_preregistration(spec, state)
     deposit_request = prepare_fresh_deposit_request(
         spec, state, preregistration_withdrawal_credentials(spec)
     )
@@ -90,11 +90,9 @@ def test_deposit_request_preregistration_mismatched_vrf_root_discarded(spec, sta
 
 @with_phases([PQ])
 @spec_state_test
-def test_deposit_request_expired_preregistration_not_enforced(spec, state):
+def test_deposit_request_expired_preregistration_enforced(spec, state):
     state.validator_preregistrations.append(
-        build_pq_validator_preregistration(
-            spec, FRESH_INDEX, state.latest_execution_payload_bid.slot
-        )
+        build_pq_validator_preregistration(spec, FRESH_INDEX, spec.get_current_epoch(state))
     )
     deposit_request = prepare_fresh_deposit_request(
         spec, state, preregistration_withdrawal_credentials(spec, b"\x77")
@@ -103,14 +101,14 @@ def test_deposit_request_expired_preregistration_not_enforced(spec, state):
 
     yield from run_deposit_request_processing(spec, state, deposit_request)
 
-    assert len(state.pending_deposits) == pre_pending_deposits + 1
+    assert len(state.pending_deposits) == pre_pending_deposits
     assert len(state.validator_preregistrations) == 1
 
 
 @with_phases([PQ])
 @spec_state_test
 def test_deposit_request_after_preregistration_consumed(spec, state):
-    add_active_preregistration(spec, state)
+    add_preregistration(spec, state)
     spec.process_deposit_request(
         state,
         prepare_fresh_deposit_request(spec, state, preregistration_withdrawal_credentials(spec)),
@@ -129,9 +127,9 @@ def test_deposit_request_after_preregistration_consumed(spec, state):
 @with_phases([PQ])
 @spec_state_test
 def test_deposit_request_consumes_preregistration_preserving_order(spec, state):
-    add_active_preregistration(spec, state, FRESH_INDEX - 1)
-    add_active_preregistration(spec, state)
-    add_active_preregistration(spec, state, FRESH_INDEX - 2)
+    add_preregistration(spec, state, FRESH_INDEX - 1)
+    add_preregistration(spec, state)
+    add_preregistration(spec, state, FRESH_INDEX - 2)
     others = [state.validator_preregistrations[0], state.validator_preregistrations[2]]
     deposit_request = prepare_fresh_deposit_request(
         spec, state, preregistration_withdrawal_credentials(spec)

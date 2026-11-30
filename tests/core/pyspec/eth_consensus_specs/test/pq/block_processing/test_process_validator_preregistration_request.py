@@ -20,10 +20,10 @@ def run_validator_preregistration_request_processing(spec, state, request):
     yield "post", state
 
 
-def fill_preregistrations(spec, state, count, expiry_slot):
+def fill_preregistrations(spec, state, count, expiry_epoch):
     for index in range(count):
         state.validator_preregistrations.append(
-            build_pq_validator_preregistration(spec, FRESH_INDEX - 1 - index, expiry_slot)
+            build_pq_validator_preregistration(spec, FRESH_INDEX - 1 - index, expiry_epoch)
         )
 
 
@@ -40,7 +40,7 @@ def test_preregistration_stored(spec, state):
     assert stored.pubkey == request.pubkey
     assert stored.withdrawal_credentials == withdrawal_credentials
     assert stored.vrf_root == get_vrf_root(FRESH_INDEX)
-    assert stored.expiry_slot == state.slot + spec.PREREGISTRATION_EXPIRY_SLOTS
+    assert stored.expiry_epoch == spec.get_current_epoch(state) + spec.PREREGISTRATION_EXPIRY_EPOCHS
 
 
 @with_phases([PQ])
@@ -79,9 +79,9 @@ def test_preregistration_pending_deposit_ignored(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_preregistration_active_binding_ignored(spec, state):
+def test_preregistration_existing_binding_ignored(spec, state):
     stored = build_pq_validator_preregistration(
-        spec, FRESH_INDEX, state.slot + spec.PREREGISTRATION_EXPIRY_SLOTS
+        spec, FRESH_INDEX, spec.get_current_epoch(state) + spec.PREREGISTRATION_EXPIRY_EPOCHS
     )
     state.validator_preregistrations.append(stored)
     request = build_pq_validator_preregistration_request(
@@ -95,21 +95,16 @@ def test_preregistration_active_binding_ignored(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_preregistration_replaces_expired_binding(spec, state):
-    state.validator_preregistrations.append(
-        build_pq_validator_preregistration(
-            spec, FRESH_INDEX, state.latest_execution_payload_bid.slot
-        )
+def test_preregistration_expired_binding_ignored(spec, state):
+    stored = build_pq_validator_preregistration(spec, FRESH_INDEX, spec.get_current_epoch(state))
+    state.validator_preregistrations.append(stored)
+    request = build_pq_validator_preregistration_request(
+        spec, FRESH_INDEX, preregistration_withdrawal_credentials(spec, b"\x77")
     )
-    withdrawal_credentials = preregistration_withdrawal_credentials(spec, b"\x77")
-    request = build_pq_validator_preregistration_request(spec, FRESH_INDEX, withdrawal_credentials)
 
     yield from run_validator_preregistration_request_processing(spec, state, request)
 
-    assert len(state.validator_preregistrations) == 1
-    stored = state.validator_preregistrations[0]
-    assert stored.withdrawal_credentials == withdrawal_credentials
-    assert stored.expiry_slot == state.slot + spec.PREREGISTRATION_EXPIRY_SLOTS
+    assert list(state.validator_preregistrations) == [stored]
 
 
 @with_phases([PQ])
@@ -120,7 +115,7 @@ def test_preregistration_state_full_ignored(spec, state):
         spec,
         state,
         spec.PREREGISTRATIONS_LIMIT,
-        state.slot + spec.PREREGISTRATION_EXPIRY_SLOTS,
+        spec.get_current_epoch(state) + spec.PREREGISTRATION_EXPIRY_EPOCHS,
     )
     request = build_pq_validator_preregistration_request(
         spec, FRESH_INDEX, preregistration_withdrawal_credentials(spec)
@@ -130,44 +125,3 @@ def test_preregistration_state_full_ignored(spec, state):
 
     assert len(state.validator_preregistrations) == spec.PREREGISTRATIONS_LIMIT
     assert request.pubkey not in [record.pubkey for record in state.validator_preregistrations]
-
-
-@with_phases([PQ])
-@with_presets([MINIMAL], reason="mainnet preregistration limit is too large to fill")
-@spec_state_test
-def test_preregistration_admitted_when_full_of_expired_records(spec, state):
-    fill_preregistrations(
-        spec, state, spec.PREREGISTRATIONS_LIMIT, state.latest_execution_payload_bid.slot
-    )
-    request = build_pq_validator_preregistration_request(
-        spec, FRESH_INDEX, preregistration_withdrawal_credentials(spec)
-    )
-
-    yield from run_validator_preregistration_request_processing(spec, state, request)
-
-    assert len(state.validator_preregistrations) == spec.PREREGISTRATIONS_LIMIT + 1
-    assert state.validator_preregistrations[-1].pubkey == request.pubkey
-
-
-@with_phases([PQ])
-@with_presets([MINIMAL], reason="mainnet preregistration limit is too large to fill")
-@spec_state_test
-def test_preregistration_replacement_respects_active_limit(spec, state):
-    expired = build_pq_validator_preregistration(
-        spec, FRESH_INDEX, state.latest_execution_payload_bid.slot
-    )
-    state.validator_preregistrations.append(expired)
-    fill_preregistrations(
-        spec,
-        state,
-        spec.PREREGISTRATIONS_LIMIT,
-        state.slot + spec.PREREGISTRATION_EXPIRY_SLOTS,
-    )
-    request = build_pq_validator_preregistration_request(
-        spec, FRESH_INDEX, preregistration_withdrawal_credentials(spec, b"\x77")
-    )
-
-    yield from run_validator_preregistration_request_processing(spec, state, request)
-
-    assert len(state.validator_preregistrations) == spec.PREREGISTRATIONS_LIMIT + 1
-    assert state.validator_preregistrations[0] == expired

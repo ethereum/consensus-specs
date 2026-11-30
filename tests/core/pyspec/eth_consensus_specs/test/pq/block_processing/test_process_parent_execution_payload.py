@@ -57,8 +57,8 @@ def test_parent_payload_validator_preregistration_stored(spec, state):
     assert len(state.validator_preregistrations) == 1
     assert state.validator_preregistrations[0].pubkey == request.pubkey
     assert (
-        state.validator_preregistrations[0].expiry_slot
-        == state.slot + spec.PREREGISTRATION_EXPIRY_SLOTS
+        state.validator_preregistrations[0].expiry_epoch
+        == spec.get_current_epoch(state) + spec.PREREGISTRATION_EXPIRY_EPOCHS
     )
 
 
@@ -131,8 +131,8 @@ def test_parent_payload_builder_preregistration_stored(spec, state):
     assert len(state.builder_preregistrations) == 1
     assert state.builder_preregistrations[0].pubkey == request.pubkey
     assert (
-        state.builder_preregistrations[0].expiry_slot
-        == state.slot + spec.PREREGISTRATION_EXPIRY_SLOTS
+        state.builder_preregistrations[0].expiry_epoch
+        == spec.get_current_epoch(state) + spec.PREREGISTRATION_EXPIRY_EPOCHS
     )
 
 
