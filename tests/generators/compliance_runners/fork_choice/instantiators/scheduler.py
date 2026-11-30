@@ -176,8 +176,10 @@ class MessageScheduler:
                 self.enqueue_message(item)
             valid = False
         if valid:
-            applied_events.extend(self.purge_queue())
+            # The test format applies the attestations of a block right after its
+            # `on_block` step. Apply them before queued child blocks import.
             self.process_block_messages(signed_block)
+            applied_events.extend(self.purge_queue())
         return valid, applied_events
 
     def process_payload(self, signed_payload) -> bool:
