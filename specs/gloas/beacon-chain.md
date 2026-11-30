@@ -821,8 +821,9 @@ class IndexedAttestation(ProgressiveContainer):
 
 #### `BeaconBlockBody`
 
-*Note*: The removed fields (`execution_payload`, `blob_kzg_commitments`, and
-`execution_requests`) now exist in `ExecutionPayloadEnvelope`.
+*Note*: The removed fields `execution_payload` and `execution_requests` now
+exist in `ExecutionPayloadEnvelope`, and `blob_kzg_commitments` is in
+`ExecutionPayloadBid`.
 
 ```python
 # [Modified in Gloas:EIP7688]
@@ -2046,8 +2047,8 @@ deterministic given the beacon state, any execution payload that has the
 corresponding block as parent beacon block is required to honor these
 withdrawals in the execution layer. `process_withdrawals` must be called after
 `process_parent_execution_payload` (which updates `state.latest_block_hash`) and
-before `process_execution_payload_bid` as the latter function affects validator
-balances.
+before `process_execution_payload_bid` (which updates
+`state.latest_execution_payload_bid`).
 
 *Note*: Unlike deposits (which are applied at the child's slot via
 `apply_parent_execution_payload`), withdrawal balance deductions are applied
