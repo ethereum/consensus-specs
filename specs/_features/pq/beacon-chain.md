@@ -1667,25 +1667,26 @@ def process_aggregation_committee_window(state: BeaconState) -> None:
 
 #### New `process_preregistration_expiry`
 
-*Note*: A preregistration is removed at the end of its `expiry_epoch`, not the
-start. The requests of a payload from the preceding epoch can be applied in
-`expiry_epoch`, so they are still checked against it.
+*Note*: Expiry is evaluated against the epoch of the latest payload, since its
+execution requests are not applied until the next block. This keeps a
+preregistration until every payload before its `expiry_epoch` has had its
+requests checked against it, even across empty epochs.
 
 ```python
 def process_preregistration_expiry(state: BeaconState) -> None:
-    current_epoch = get_current_epoch(state)
+    latest_payload_epoch = compute_epoch_at_slot(state.latest_execution_payload_bid.slot)
     state.validator_preregistrations = ValidatorPreregistrations(
         data=[
             preregistration
             for preregistration in state.validator_preregistrations
-            if current_epoch < preregistration.expiry_epoch
+            if latest_payload_epoch < preregistration.expiry_epoch
         ]
     )
     state.builder_preregistrations = BuilderPreregistrations(
         data=[
             preregistration
             for preregistration in state.builder_preregistrations
-            if current_epoch < preregistration.expiry_epoch
+            if latest_payload_epoch < preregistration.expiry_epoch
         ]
     )
 ```

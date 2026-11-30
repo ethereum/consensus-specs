@@ -15,11 +15,19 @@ def set_slot_to_end_of_epoch(spec, state, epoch):
     state.slot = spec.compute_start_slot_at_epoch(epoch + 1) - 1
 
 
+def set_latest_payload_epoch(spec, state, epoch):
+    """
+    Move to the end of ``epoch``, with the latest payload at its last slot.
+    """
+    set_slot_to_end_of_epoch(spec, state, epoch)
+    state.latest_execution_payload_bid.slot = state.slot
+
+
 @with_phases([PQ])
 @spec_state_test
 def test_expiry_sweep(spec, state):
     epoch = spec.PREREGISTRATION_EXPIRY_EPOCHS
-    set_slot_to_end_of_epoch(spec, state, epoch)
+    set_latest_payload_epoch(spec, state, epoch)
     state.validator_preregistrations.append(
         build_pq_validator_preregistration(spec, FRESH_INDEX, epoch)
     )
@@ -36,7 +44,7 @@ def test_expiry_sweep(spec, state):
 @with_phases([PQ])
 @spec_state_test
 def test_expiry_sweep_no_expired_records(spec, state):
-    set_slot_to_end_of_epoch(spec, state, spec.GENESIS_EPOCH)
+    set_latest_payload_epoch(spec, state, spec.GENESIS_EPOCH)
     state.validator_preregistrations.append(
         build_pq_validator_preregistration(spec, FRESH_INDEX, spec.PREREGISTRATION_EXPIRY_EPOCHS)
     )
@@ -48,9 +56,11 @@ def test_expiry_sweep_no_expired_records(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_expiry_sweep_keeps_binding_until_end_of_expiry_epoch(spec, state):
+def test_expiry_sweep_keeps_binding_through_empty_expiry_epoch(spec, state):
     epoch = spec.PREREGISTRATION_EXPIRY_EPOCHS
-    set_slot_to_end_of_epoch(spec, state, epoch - 1)
+    set_latest_payload_epoch(spec, state, epoch - 1)
+    # No block in ``epoch``, so the latest payload's requests are still to be applied
+    set_slot_to_end_of_epoch(spec, state, epoch)
     state.validator_preregistrations.append(
         build_pq_validator_preregistration(spec, FRESH_INDEX, epoch)
     )
@@ -64,7 +74,7 @@ def test_expiry_sweep_keeps_binding_until_end_of_expiry_epoch(spec, state):
 @spec_state_test
 def test_expiry_sweep_multiple_expired(spec, state):
     epoch = spec.PREREGISTRATION_EXPIRY_EPOCHS
-    set_slot_to_end_of_epoch(spec, state, epoch)
+    set_latest_payload_epoch(spec, state, epoch)
     for index in [FRESH_INDEX, FRESH_INDEX - 1, FRESH_INDEX - 2]:
         state.validator_preregistrations.append(
             build_pq_validator_preregistration(spec, index, epoch)
@@ -83,7 +93,7 @@ def test_expiry_sweep_multiple_expired(spec, state):
 @spec_state_test
 def test_expiry_sweep_builder_preregistrations(spec, state):
     epoch = spec.PREREGISTRATION_EXPIRY_EPOCHS
-    set_slot_to_end_of_epoch(spec, state, epoch)
+    set_latest_payload_epoch(spec, state, epoch)
     state.builder_preregistrations.append(
         build_pq_builder_preregistration(spec, FRESH_BUILDER_INDEX, epoch)
     )
@@ -101,7 +111,7 @@ def test_expiry_sweep_builder_preregistrations(spec, state):
 @spec_state_test
 def test_expiry_sweep_validator_and_builder_preregistrations(spec, state):
     epoch = spec.PREREGISTRATION_EXPIRY_EPOCHS
-    set_slot_to_end_of_epoch(spec, state, epoch)
+    set_latest_payload_epoch(spec, state, epoch)
     state.validator_preregistrations.append(
         build_pq_validator_preregistration(spec, FRESH_INDEX, epoch)
     )
