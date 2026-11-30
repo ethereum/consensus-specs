@@ -525,8 +525,7 @@ if one validator maps to multiple indices within the subcommittee.
 If the validator is selected to aggregate (`is_sync_committee_aggregator()`),
 then they broadcast their best aggregate as a `SignedContributionAndProof` to
 the global aggregate channel (`sync_committee_contribution_and_proof` topic)
-`get_slot_component_duration_ms(CONTRIBUTION_DUE_BPS)` milliseconds into the
-slot.
+`get_contribution_due_ms()` milliseconds into the slot.
 
 Selection proofs are provided in `ContributionAndProof` to prove to the gossip
 channel that the validator has been selected as an aggregator.

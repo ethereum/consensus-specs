@@ -113,7 +113,8 @@ alias `data = attestation.data`, the validator should set this field as follows:
 ### Sync Committee participations
 
 Sync committee duties are not changed for validators, however the submission
-deadline is changed with `SYNC_MESSAGE_DUE_BPS_GLOAS`.
+deadlines are changed with `SYNC_MESSAGE_DUE_BPS_GLOAS` for sync committee
+messages and `CONTRIBUTION_DUE_BPS_GLOAS` for contributions.
 
 ### Block and sidecar proposal
 
