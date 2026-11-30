@@ -98,8 +98,12 @@ def prepare_signed_execution_payload_bid(
     }
     if execution_requests_root is not None:
         bid_kwargs["execution_requests_root"] = execution_requests_root
-    if is_post_heze(spec) and inclusion_list_bits is not None:
-        bid_kwargs["inclusion_list_bits"] = inclusion_list_bits
+    if is_post_heze(spec):
+        if inclusion_list_bits is not None:
+            bid_kwargs["inclusion_list_bits"] = inclusion_list_bits
+        bid_kwargs["inclusion_list_exemptions_root"] = spec.hash_tree_root(
+            spec.InclusionListExemptions()
+        )
 
     bid = spec.ExecutionPayloadBid(**bid_kwargs)
 

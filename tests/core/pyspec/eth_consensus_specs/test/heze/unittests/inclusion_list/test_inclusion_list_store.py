@@ -21,6 +21,14 @@ from eth_consensus_specs.test.helpers.inclusion_list import (
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
 
+def expected_inclusion_lists(committee, *signed_inclusion_lists):
+    transactions_by_validator = {
+        signed_list.message.validator_index: list(signed_list.message.transactions)
+        for signed_list in signed_inclusion_lists
+    }
+    return [transactions_by_validator.get(validator_index, []) for validator_index in committee]
+
+
 def advance_to_epoch_with_known_dependent_root(spec, state, forkchoice_store):
     """
     Advance ``state`` and the ``forkchoice_store`` clock past the genesis epochs,
@@ -127,15 +135,13 @@ def test_inclusion_list_store_transaction_uniqueness(spec, state):
             spec.on_inclusion_list(forkchoice_store, signed_inclusion_list)
 
         dependent_root = signed_inclusion_lists[0].message.dependent_root
-        inclusion_list_transactions = spec.get_inclusion_list_transactions(
-            inclusion_list_store, state.slot, dependent_root
+        inclusion_lists = spec.get_inclusion_lists(
+            inclusion_list_store, inclusion_list_committee, state.slot, dependent_root
         )
 
-        assert set(inclusion_list_transactions) == {
-            transaction
-            for signed_inclusion_list in signed_inclusion_lists
-            for transaction in signed_inclusion_list.message.transactions
-        }
+        assert inclusion_lists == expected_inclusion_lists(
+            inclusion_list_committee, *signed_inclusion_lists
+        )
 
     run_with_inclusion_list_store(spec, run_func)
 
@@ -147,6 +153,7 @@ def test_inclusion_list_store_by_slot_and_dependent_root__empty_slot(spec, state
         forkchoice_store = get_genesis_forkchoice_store(spec, state)
         advance_to_epoch_with_known_dependent_root(spec, state, forkchoice_store)
         inclusion_list_store = spec.get_inclusion_list_store()
+        inclusion_list_committee = spec.get_inclusion_list_committee(state, state.slot)
 
         signed_inclusion_list_slot_0 = get_sample_signed_inclusion_list(
             spec, forkchoice_store, state
@@ -154,28 +161,29 @@ def test_inclusion_list_store_by_slot_and_dependent_root__empty_slot(spec, state
 
         spec.on_inclusion_list(forkchoice_store, signed_inclusion_list_slot_0)
 
-        inclusion_list_transactions_slot_0 = spec.get_inclusion_list_transactions(
+        inclusion_lists_slot_0 = spec.get_inclusion_lists(
             inclusion_list_store,
+            inclusion_list_committee,
             state.slot,
             signed_inclusion_list_slot_0.message.dependent_root,
         )
-        inclusion_list_transactions_slot_1 = spec.get_inclusion_list_transactions(
+        inclusion_lists_slot_1 = spec.get_inclusion_lists(
             inclusion_list_store,
+            inclusion_list_committee,
             state.slot + 1,
             signed_inclusion_list_slot_0.message.dependent_root,
         )
 
-        assert set(inclusion_list_transactions_slot_0) == set(
-            signed_inclusion_list_slot_0.message.transactions
+        assert inclusion_lists_slot_0 == expected_inclusion_lists(
+            inclusion_list_committee, signed_inclusion_list_slot_0
         )
-        assert inclusion_list_transactions_slot_1 == []
+        assert inclusion_lists_slot_1 == [[] for _ in inclusion_list_committee]
 
         # A lookup for a slot with no inclusion lists must not populate the store
         missing_key = (state.slot + 1, signed_inclusion_list_slot_0.message.dependent_root)
-        assert missing_key not in inclusion_list_store.inclusion_lists
+        assert missing_key not in inclusion_list_store.inclusion_list_entries
         assert missing_key not in inclusion_list_store.equivocators
 
-        inclusion_list_committee = spec.get_inclusion_list_committee(state, state.slot)
         inclusion_list_bits_slot_1 = spec.get_inclusion_list_bits(
             inclusion_list_store,
             inclusion_list_committee,
@@ -186,7 +194,7 @@ def test_inclusion_list_store_by_slot_and_dependent_root__empty_slot(spec, state
         assert inclusion_list_bits_slot_1 == spec.InclusionListBits(
             data=[False] * len(inclusion_list_committee)
         )
-        assert missing_key not in inclusion_list_store.inclusion_lists
+        assert missing_key not in inclusion_list_store.inclusion_list_entries
         assert missing_key not in inclusion_list_store.equivocators
 
     run_with_inclusion_list_store(spec, run_func)
@@ -242,16 +250,24 @@ def test_inclusion_list_store_by_slot_and_dependent_root__different_dependent_ro
         spec.on_inclusion_list(forkchoice_store, signed_inclusion_list_1)
 
         # Only the inclusion list stored under the given dependent root is returned.
-        inclusion_list_transactions = spec.get_inclusion_list_transactions(
-            inclusion_list_store, state.slot, inclusion_list_0.dependent_root
+        inclusion_lists = spec.get_inclusion_lists(
+            inclusion_list_store,
+            inclusion_list_committee,
+            state.slot,
+            inclusion_list_0.dependent_root,
         )
-        assert set(inclusion_list_transactions) == set(signed_inclusion_list_0.message.transactions)
+        assert inclusion_lists == expected_inclusion_lists(
+            inclusion_list_committee, signed_inclusion_list_0
+        )
 
-        fork_inclusion_list_transactions = spec.get_inclusion_list_transactions(
-            inclusion_list_store, fork_state.slot, inclusion_list_1.dependent_root
+        fork_inclusion_lists = spec.get_inclusion_lists(
+            inclusion_list_store,
+            fork_inclusion_list_committee,
+            fork_state.slot,
+            inclusion_list_1.dependent_root,
         )
-        assert set(fork_inclusion_list_transactions) == set(
-            signed_inclusion_list_1.message.transactions
+        assert fork_inclusion_lists == expected_inclusion_lists(
+            fork_inclusion_list_committee, signed_inclusion_list_1
         )
 
     run_with_inclusion_list_store(spec, run_func)
@@ -283,38 +299,44 @@ def test_inclusion_list_store_equivocation(spec, state):
         # The first IL from an IL committee member should be stored successfully.
         spec.on_inclusion_list(forkchoice_store, signed_inclusion_list_1)
 
-        inclusion_list_transactions = spec.get_inclusion_list_transactions(
-            inclusion_list_store, state.slot, dependent_root
+        inclusion_lists = spec.get_inclusion_lists(
+            inclusion_list_store, inclusion_list_committee, state.slot, dependent_root
         )
 
-        assert set(inclusion_list_transactions) == set(signed_inclusion_list_1.message.transactions)
+        assert inclusion_lists == expected_inclusion_lists(
+            inclusion_list_committee, signed_inclusion_list_1
+        )
 
         # The IL committee member equivocates. This will empty all ILs from that equivocator.
         spec.on_inclusion_list(forkchoice_store, signed_inclusion_list_2)
 
-        inclusion_list_transactions = spec.get_inclusion_list_transactions(
-            inclusion_list_store, state.slot, dependent_root
+        inclusion_lists = spec.get_inclusion_lists(
+            inclusion_list_store, inclusion_list_committee, state.slot, dependent_root
         )
 
-        assert inclusion_list_transactions == []
+        assert inclusion_lists == [[] for _ in inclusion_list_committee]
 
         # An IL from another IL committee member should be stored successfully.
         spec.on_inclusion_list(forkchoice_store, signed_inclusion_list_4)
 
-        inclusion_list_transactions = spec.get_inclusion_list_transactions(
-            inclusion_list_store, state.slot, dependent_root
+        inclusion_lists = spec.get_inclusion_lists(
+            inclusion_list_store, inclusion_list_committee, state.slot, dependent_root
         )
 
-        assert set(inclusion_list_transactions) == set(signed_inclusion_list_4.message.transactions)
+        assert inclusion_lists == expected_inclusion_lists(
+            inclusion_list_committee, signed_inclusion_list_4
+        )
 
         # The equivocator equivocates again. This should not affect other ILs.
         spec.on_inclusion_list(forkchoice_store, signed_inclusion_list_3)
 
-        inclusion_list_transactions = spec.get_inclusion_list_transactions(
-            inclusion_list_store, state.slot, dependent_root
+        inclusion_lists = spec.get_inclusion_lists(
+            inclusion_list_store, inclusion_list_committee, state.slot, dependent_root
         )
 
-        assert set(inclusion_list_transactions) == set(signed_inclusion_list_4.message.transactions)
+        assert inclusion_lists == expected_inclusion_lists(
+            inclusion_list_committee, signed_inclusion_list_4
+        )
 
     run_with_inclusion_list_store(spec, run_func)
 
@@ -346,18 +368,18 @@ def test_inclusion_list_store_equivocation_scope(spec, state):
         spec.on_inclusion_list(forkchoice_store, signed_inclusion_list_1)
         spec.on_inclusion_list(forkchoice_store, signed_inclusion_list_2)
 
-        inclusion_list_transactions = spec.get_inclusion_list_transactions(
-            inclusion_list_store, state.slot, dependent_root
+        inclusion_lists = spec.get_inclusion_lists(
+            inclusion_list_store, inclusion_list_committee, state.slot, dependent_root
         )
 
-        assert inclusion_list_transactions == []
+        assert inclusion_lists == [[] for _ in inclusion_list_committee]
 
         # Find a later slot where the equivocator becomes an IL committee member again.
         found_later_assignment = False
         for _ in range(spec.SLOTS_PER_EPOCH * 2):
             spec.process_slots(state, state.slot + 1)
-            committee = spec.get_inclusion_list_committee(state, state.slot)
-            if validator_index in committee:
+            inclusion_list_committee = spec.get_inclusion_list_committee(state, state.slot)
+            if validator_index in inclusion_list_committee:
                 found_later_assignment = True
                 break
         assert found_later_assignment
@@ -374,11 +396,13 @@ def test_inclusion_list_store_equivocation_scope(spec, state):
 
         spec.on_inclusion_list(forkchoice_store, signed_inclusion_list_3)
 
-        inclusion_list_transactions = spec.get_inclusion_list_transactions(
-            inclusion_list_store, state.slot, dependent_root
+        inclusion_lists = spec.get_inclusion_lists(
+            inclusion_list_store, inclusion_list_committee, state.slot, dependent_root
         )
 
-        assert set(inclusion_list_transactions) == set(signed_inclusion_list_3.message.transactions)
+        assert inclusion_lists == expected_inclusion_lists(
+            inclusion_list_committee, signed_inclusion_list_3
+        )
 
     run_with_inclusion_list_store(spec, run_func)
 
@@ -406,11 +430,13 @@ def test_inclusion_list_store_inclusion_list_due(spec, state):
         # An IL received before the inclusion list due should be stored successfully.
         spec.on_inclusion_list(forkchoice_store, signed_inclusion_list_1)
 
-        inclusion_list_transactions = spec.get_inclusion_list_transactions(
-            inclusion_list_store, state.slot, dependent_root
+        inclusion_lists = spec.get_inclusion_lists(
+            inclusion_list_store, inclusion_list_committee, state.slot, dependent_root
         )
 
-        assert set(inclusion_list_transactions) == set(signed_inclusion_list_1.message.transactions)
+        assert inclusion_lists == expected_inclusion_lists(
+            inclusion_list_committee, signed_inclusion_list_1
+        )
 
         # Advance time to after the inclusion list due
         inclusion_list_due_ceiling = (
@@ -425,19 +451,20 @@ def test_inclusion_list_store_inclusion_list_due(spec, state):
         # An IL received after the inclusion list due should be ignored.
         spec.on_inclusion_list(forkchoice_store, signed_inclusion_list_3)
 
-        inclusion_list_transactions = spec.get_inclusion_list_transactions(
-            inclusion_list_store, state.slot, dependent_root
+        inclusion_lists = spec.get_inclusion_lists(
+            inclusion_list_store, inclusion_list_committee, state.slot, dependent_root
         )
-
-        assert set(inclusion_list_transactions) == set(signed_inclusion_list_1.message.transactions)
+        assert inclusion_lists == expected_inclusion_lists(
+            inclusion_list_committee, signed_inclusion_list_1
+        )
 
         # Any equivocation after the inclusion list due should still be handled.
         spec.on_inclusion_list(forkchoice_store, signed_inclusion_list_2)
 
-        inclusion_list_transactions = spec.get_inclusion_list_transactions(
-            inclusion_list_store, state.slot, dependent_root
+        inclusion_lists = spec.get_inclusion_lists(
+            inclusion_list_store, inclusion_list_committee, state.slot, dependent_root
         )
 
-        assert inclusion_list_transactions == []
+        assert inclusion_lists == [[] for _ in inclusion_list_committee]
 
     run_with_inclusion_list_store(spec, run_func)
