@@ -315,9 +315,9 @@ def kzg_commitment_to_versioned_hash(kzg_commitment: KZGCommitment) -> Versioned
 #### Modified `get_attestation_participation_flag_indices`
 
 *Note*: The function `get_attestation_participation_flag_indices` is modified to
-set the `TIMELY_TARGET_FLAG` for any correct target attestation, regardless of
-`inclusion_delay` as a baseline reward for any speed of inclusion of an
-attestation that contributes to justification of the contained chain for
+set the `TIMELY_TARGET_FLAG_INDEX` flag for any correct target attestation,
+regardless of `inclusion_delay` as a baseline reward for any speed of inclusion
+of an attestation that contributes to justification of the contained chain for
 EIP-7045.
 
 ```python
