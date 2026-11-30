@@ -148,15 +148,15 @@ class VersionedHashes(List[VersionedHash]):
 
 ### Blob
 
-| Name                      | Value          | Description                        |
-| ------------------------- | -------------- | ---------------------------------- |
-| `FIELD_ELEMENTS_PER_BLOB` | `Uint64(4096)` | Number of field elements in a blob |
+| Name                      | Value          |
+| ------------------------- | -------------- |
+| `FIELD_ELEMENTS_PER_BLOB` | `Uint64(4096)` |
 
 ### Execution
 
-| Name                             | Value                     | Description                                                                     |
-| -------------------------------- | ------------------------- | ------------------------------------------------------------------------------- |
-| `MAX_BLOB_COMMITMENTS_PER_BLOCK` | `Uint64(2**12)` (= 4,096) | Upgrade independent fixed theoretical limit same as `TARGET_BLOB_GAS_PER_BLOCK` |
+| Name                             | Value                     |
+| -------------------------------- | ------------------------- |
+| `MAX_BLOB_COMMITMENTS_PER_BLOCK` | `Uint64(2**12)` (= 4,096) |
 
 ## Configs
 
