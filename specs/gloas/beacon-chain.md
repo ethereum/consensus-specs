@@ -822,7 +822,7 @@ class IndexedAttestation(ProgressiveContainer):
 #### `BeaconBlockBody`
 
 *Note*: The removed fields `execution_payload` and `execution_requests` now
-exist in `ExecutionPayloadEnvelope`, and `blob_kzg_commitments` now exists in
+exist in `ExecutionPayloadEnvelope`, and `blob_kzg_commitments` is in
 `ExecutionPayloadBid`.
 
 ```python
