@@ -2535,19 +2535,13 @@ def process_validator_preregistration_request(
 ) -> None:
     pubkey = request.pubkey
 
-    # An existing binding for this pubkey makes the new request a no-op
+    if len(state.validator_preregistrations) >= PREREGISTRATIONS_LIMIT:
+        return
     if get_validator_preregistration(state, pubkey) is not None:
         return
-
-    # A pubkey with an existing validator cannot be preregistered
     if pubkey in [validator.pubkey for validator in state.validators]:
         return
-
-    # A pubkey with a pending deposit cannot be preregistered
     if is_pending_validator(state.pending_deposits, pubkey):
-        return
-
-    if len(state.validator_preregistrations) >= PREREGISTRATIONS_LIMIT:
         return
 
     state.validator_preregistrations.append(
@@ -2571,15 +2565,11 @@ def process_builder_preregistration_request(
 ) -> None:
     pubkey = request.pubkey
 
-    # An existing binding for this pubkey makes the new request a no-op
+    if len(state.builder_preregistrations) >= PREREGISTRATIONS_LIMIT:
+        return
     if get_builder_preregistration(state, pubkey) is not None:
         return
-
-    # A pubkey with an existing builder cannot be preregistered
     if pubkey in [builder.pubkey for builder in state.builders]:
-        return
-
-    if len(state.builder_preregistrations) >= PREREGISTRATIONS_LIMIT:
         return
 
     state.builder_preregistrations.append(
