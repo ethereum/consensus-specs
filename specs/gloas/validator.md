@@ -212,12 +212,16 @@ top of a `state` MUST take the following actions in order to construct the
   - For self-builds, set `bid.builder_index` to `BUILDER_INDEX_SELF_BUILD`.
   - For self-builds, the signature MUST be `bls.G2_POINT_AT_INFINITY` and the
     `bid.value` MUST be zero.
+  - For external builders, the builder is active and is a payload builder.
   - The builder balance can cover the `bid.value`.
+  - The number of `bid.blob_kzg_commitments` is within the blob limit of the
+    current epoch.
   - The `bid.slot` is for the proposal block slot.
   - The `bid.parent_block_hash` equals
     `state.latest_execution_payload_bid.block_hash` if
     `should_build_on_full(store, head, state.slot)` is true, otherwise
     `state.latest_execution_payload_bid.parent_block_hash`.
+  - The `bid.block_hash` differs from `bid.parent_block_hash`.
   - The `bid.parent_block_root` equals the current block's `parent_root`.
   - The `bid.prev_randao` equals
     `get_randao_mix(state, get_current_epoch(state))`.
