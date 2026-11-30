@@ -184,7 +184,7 @@ included.
 
 For head votes from the previous slot, an unslashed attester earns a reward for
 the correct head and payload status unless the block includes conflicting votes
-from that attester. The proposer earns one inclusion reward per committee seat
+from that attester. The proposer earns one inclusion reward per winning ticket
 represented by a valid vote, including when the votes conflict.
 
 An attester can earn up to `FG_ATTESTER_WEIGHT / WEIGHT_DENOMINATOR` of its base
@@ -397,7 +397,8 @@ class Round(Uint64):
 ```python
 class RoundParticipation(ProgressiveList[ParticipationFlags]):
     """
-    Participation flags in registry order, or in committee order for one voting slot.
+    Participation flags in registry order, or in committee order for one voting
+    slot.
     """
 ```
 
@@ -419,18 +420,18 @@ reward rounds to zero.
 
 ### Incentivization weights
 
-| Name                 | Value        |
-| -------------------- | ------------ |
-| `HEAD_VOTE_WEIGHT`   | `Uint64(4)`  |
-| `FG_ATTESTER_WEIGHT` | `Uint64(24)` |
-| `FG_PROPOSER_WEIGHT` | `Uint64(3)`  |
+| Name                        | Value        |
+| --------------------------- | ------------ |
+| `HEAD_VOTE_ATTESTER_WEIGHT` | `Uint64(6)`  |
+| `HEAD_VOTE_PROPOSER_WEIGHT` | `Uint64(4)`  |
+| `FG_ATTESTER_WEIGHT`        | `Uint64(24)` |
+| `FG_PROPOSER_WEIGHT`        | `Uint64(3)`  |
 
-For each head vote, the attester and proposer have equal reward weights. For the
-finality gadget, the table gives the net reward for a target vote or finality
-pair included at the first opportunity and the penalty for a missed duty, before
-rounding. A timeout included at the first opportunity earns zero net. With
-target votes and both duties filled, the head, progress and finality weights sum
-to `4 + 4 + 2 * (24 + 3) = 62`. PQ has no sync committee duties.
+For the finality gadget, the table gives the net reward for a target vote or
+finality pair included at the first opportunity and the penalty for a missed
+duty, before rounding. A timeout included at the first opportunity earns zero
+net. With target votes and both duties filled, the head, progress and finality
+weights sum to `6 + 4 + 2 * (24 + 3) = 64`. PQ has no sync committee duties.
 
 ### Domains
 
@@ -648,7 +649,7 @@ keeps its name but moves to a new position.
 
 ```python
 class BeaconState(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=69, gaps=(15, 16, 17, 18, 19, 20, 22, 23, 46, 47, 60))
+    ACTIVE_FIELDS = active_fields(width=68, gaps=(15, 16, 17, 18, 19, 20, 22, 23, 46, 47))
 
     genesis_time: Uint64
     genesis_validators_root: Root
@@ -2240,7 +2241,6 @@ def process_block(state: BeaconState, block: BeaconBlock) -> None:
     process_execution_payload_bid(state, block.body.signed_execution_payload_bid)
     process_randao(state, block.body)
     process_eth1_data(state, block.body)
-    # [Modified in EIP8453]
     process_operations(state, block.body, parent_slot)
     # [New in EIP8453]
     process_height_events(state)
@@ -2278,6 +2278,7 @@ def process_operations(
     # [New in EIP8453]
     for_ops(body.head_votes, process_head_vote)
     process_stark(state, body)
+    # [New in EIP8453]
     process_head_vote_rewards(state, body.head_votes, parent_slot)
 ```
 
@@ -2322,11 +2323,8 @@ def process_attestation(state: BeaconState, attestation: Attestation) -> None:
     live = is_valid_attestation_data(state, data)
     if live:
         assert epoch == get_attestation_epoch(state, data)
-    if not live:
-        assert (
-            data.target == state.target_checkpoint
-            or data.target.height < state.target_checkpoint.height
-        )
+    else:
+        assert data.target.height < state.target_checkpoint.height
     assert is_valid_aggregation_bits(state, epoch, attestation)
     indices = sorted(get_attesting_indices(state, attestation))
     recorded = process_fg_rewards(state, data, indices, epoch)
@@ -2393,8 +2391,8 @@ def process_head_vote(state: BeaconState, vote: HeadVote) -> None:
 
 Only head votes from the previous slot earn rewards. An attester whose votes in
 the block disagree on the head or payload status earns nothing, while the
-proposer still earns one inclusion reward for each seat that attester holds. A
-validator with several committee seats earns once per seat.
+proposer still earns one inclusion reward for each of that attester's winning
+tickets. A validator with several winning tickets earns once per ticket.
 
 ```python
 def process_head_vote_rewards(state: BeaconState, head_votes: HeadVotes, parent_slot: Slot) -> None:
@@ -2433,13 +2431,14 @@ def process_head_vote_rewards(state: BeaconState, head_votes: HeadVotes, parent_
     active_increments = get_total_active_balance(state) // EFFECTIVE_BALANCE_INCREMENT
     total_base_rewards = get_round_base_reward_per_increment(state) * active_increments
     divisor = WEIGHT_DENOMINATOR * Uint64(SLOTS_PER_ROUND) * HEAD_VOTE_COMMITTEE_SIZE
-    reward = total_base_rewards * HEAD_VOTE_WEIGHT // divisor
+    attester_reward = total_base_rewards * HEAD_VOTE_ATTESTER_WEIGHT // divisor
+    proposer_reward = total_base_rewards * HEAD_VOTE_PROPOSER_WEIGHT // divisor
 
     for index in rewarded_indices:
         if not state.validators[index].slashed:
-            increase_balance(state, index, reward * weights[index])
-    included_seats = sum(weights[index] for index in included_indices)
-    increase_balance(state, get_beacon_proposer_index(state), reward * included_seats)
+            increase_balance(state, index, attester_reward * weights[index])
+    included_tickets = sum(weights[index] for index in included_indices)
+    increase_balance(state, get_beacon_proposer_index(state), proposer_reward * included_tickets)
 ```
 
 ##### Deposit requests
