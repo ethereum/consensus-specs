@@ -2533,20 +2533,18 @@ def process_validator_preregistration_request(
     state: BeaconState,
     request: ValidatorPreregistrationRequest,
 ) -> None:
-    pubkey = request.pubkey
-
     if len(state.validator_preregistrations) >= PREREGISTRATIONS_LIMIT:
         return
-    if get_validator_preregistration(state, pubkey) is not None:
+    if get_validator_preregistration(state, request.pubkey) is not None:
         return
-    if pubkey in [validator.pubkey for validator in state.validators]:
+    if request.pubkey in [validator.pubkey for validator in state.validators]:
         return
-    if is_pending_validator(state.pending_deposits, pubkey):
+    if is_pending_validator(state.pending_deposits, request.pubkey):
         return
 
     state.validator_preregistrations.append(
         ValidatorPreregistration(
-            pubkey=pubkey,
+            pubkey=request.pubkey,
             withdrawal_credentials=request.withdrawal_credentials,
             vrf_root=request.vrf_root,
             expiry_epoch=get_current_epoch(state) + PREREGISTRATION_EXPIRY_EPOCHS,
@@ -2563,18 +2561,16 @@ def process_builder_preregistration_request(
     state: BeaconState,
     request: BuilderPreregistrationRequest,
 ) -> None:
-    pubkey = request.pubkey
-
     if len(state.builder_preregistrations) >= PREREGISTRATIONS_LIMIT:
         return
-    if get_builder_preregistration(state, pubkey) is not None:
+    if get_builder_preregistration(state, request.pubkey) is not None:
         return
-    if pubkey in [builder.pubkey for builder in state.builders]:
+    if request.pubkey in [builder.pubkey for builder in state.builders]:
         return
 
     state.builder_preregistrations.append(
         BuilderPreregistration(
-            pubkey=pubkey,
+            pubkey=request.pubkey,
             withdrawal_credentials=request.withdrawal_credentials,
             expiry_epoch=get_current_epoch(state) + PREREGISTRATION_EXPIRY_EPOCHS,
         )
