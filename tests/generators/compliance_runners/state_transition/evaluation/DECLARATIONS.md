@@ -53,7 +53,9 @@ def observe_attributes(ctx):
 TARGET = d.bind(
     coverage,
     observe_attributes=observe_attributes,
-    constants={"epochs_per_eth1_voting_period": lambda spec: int(spec.EPOCHS_PER_ETH1_VOTING_PERIOD)},
+    constants={
+        "epochs_per_eth1_voting_period": lambda spec: int(spec.EPOCHS_PER_ETH1_VOTING_PERIOD)
+    },
 )
 ```
 
