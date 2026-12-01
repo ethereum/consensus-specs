@@ -35,6 +35,7 @@
   - [Execution](#execution)
 - [Configs](#configs)
   - [Misc](#misc-2)
+  - [Experimental committee rotation](#experimental-committee-rotation)
   - [Time parameters](#time-parameters-1)
 - [Containers](#containers)
   - [Modified containers](#modified-containers)
@@ -480,10 +481,10 @@ The reference concatenation fits at most
 
 ### Misc
 
-| Name                             | Value                 |
-| -------------------------------- | --------------------- |
-| `X_MAX_COMMITTEE_COUNT_PER_SLOT` | `Uint64(2**4)` (= 16) |
-| `X_COMMITTEE_COUNTS` | `tuple[Uint64, ...](())` |
+| Name                             | Value                    |
+| -------------------------------- | ------------------------ |
+| `X_MAX_COMMITTEE_COUNT_PER_SLOT` | `Uint64(2**4)` (= 16)    |
+| `X_COMMITTEE_COUNTS`             | `tuple[Uint64, ...](())` |
 
 *Note*: `X_MAX_COMMITTEE_COUNT_PER_SLOT` is temporary and only for testing. A
 devnet may lower it to put its validators into fewer, larger committees, to test
@@ -505,12 +506,12 @@ follows:
 
 ### Experimental committee rotation
 
-`X_COMMITTEE_COUNTS` is an ordered list of actual committee counts per slot.
-It defaults to an empty list, which preserves the static cap rule. A nonempty
-list enables an experimental rotation from genesis, holding each entry for
-exactly eight epochs and then wrapping to the first entry. It is supported only
-on a fresh PQ-from-genesis devnet with immutable configuration. It is not a
-runtime node setting or a change to other forks.
+`X_COMMITTEE_COUNTS` is an ordered list of actual committee counts per slot. It
+defaults to an empty list, which preserves the static cap rule. A nonempty list
+enables an experimental rotation from genesis, holding each entry for exactly
+eight epochs and then wrapping to the first entry. It is supported only on a
+fresh PQ-from-genesis devnet with immutable configuration. It is not a runtime
+node setting or a change to other forks.
 
 For example, a devnet with 65,536 active validators may use:
 
@@ -519,10 +520,10 @@ X_MAX_COMMITTEE_COUNT_PER_SLOT: 16
 X_COMMITTEE_COUNTS: [16, 8, 4, 2, 1]
 ```
 
-On the mainnet preset this gives 16 x 128, 8 x 256, 4 x 512, 2 x 1,024 and
-1 x 2,048 validators per committee, for epochs 0-7, 8-15, 16-23, 24-31 and
-32-39 respectively. Epoch 40 repeats the first stage. With 8,192 active
-validators, `[2, 1]` gives 2 x 128 then 1 x 256. A one-element list is valid.
+On the mainnet preset this gives 16 x 128, 8 x 256, 4 x 512, 2 x 1,024 and 1 x
+2,048 validators per committee, for epochs 0-7, 8-15, 16-23, 24-31 and 32-39
+respectively. Epoch 40 repeats the first stage. With 8,192 active validators,
+`[2, 1]` gives 2 x 128 then 1 x 256. A one-element list is valid.
 
 The canonical deployment YAML encoding is an inline list of integers, as above.
 The config API JSON encoding is an array of decimal strings:
@@ -553,11 +554,10 @@ Before generating or accepting an enabled experiment genesis, validate:
 
 - `PQ_FORK_EPOCH == GENESIS_EPOCH`.
 - `1 <= X_MAX_COMMITTEE_COUNT_PER_SLOT <= MAX_COMMITTEES_PER_SLOT_PQ`.
-- Entries are distinct positive uint64 powers of two (`C & (C - 1) == 0`),
-  each no greater than
-  `max(1, min(X_MAX_COMMITTEE_COUNT_PER_SLOT,
-  N // SLOTS_PER_EPOCH // TARGET_COMMITTEE_SIZE))`, where `N` is the genesis
-  active validator count.
+- Entries are distinct positive uint64 powers of two (`C & (C - 1) == 0`), each
+  no greater than
+  `max(1, min(X_MAX_COMMITTEE_COUNT_PER_SLOT, N // SLOTS_PER_EPOCH // TARGET_COMMITTEE_SIZE))`,
+  where `N` is the genesis active validator count.
 - `N >= SLOTS_PER_EPOCH * max(X_COMMITTEE_COUNTS)`.
 - For each entry `C`, `ceil(N / (SLOTS_PER_EPOCH * C))` is at most
   `MAX_VALIDATORS_PER_COMMITTEE`.
@@ -565,11 +565,11 @@ Before generating or accepting an enabled experiment genesis, validate:
 Validate scalar/list types, positivity, powers of two, uniqueness and preset/cap
 bounds when reading configuration. Validate PQ-from-genesis and active-set size
 constraints once when generating or accepting experiment genesis. These are
-setup checks, not new per-block assertions. Implementations MUST
-reject invalid explicit configurations rather than repair them. Use checked
-integer arithmetic. The committee-size limit is an experimental eligibility
-limit (2,048 for the mainnet preset), not a PQ progressive-bitlist encoding
-limit. No SSZ container or proof validity bound changes.
+setup checks, not new per-block assertions. Implementations MUST reject invalid
+explicit configurations rather than repair them. Use checked integer arithmetic.
+The committee-size limit is an experimental eligibility limit (2,048 for the
+mainnet preset), not a PQ progressive-bitlist encoding limit. No SSZ container
+or proof validity bound changes.
 
 The study assumes a fixed active validator count. If it changes, the configured
 list and cycle phase remain unchanged; flag the affected measurements as outside
@@ -582,14 +582,14 @@ aggregation-committee windows, duty APIs, subnet assignments, and validation of
 older attestations. The same slot's shuffled validator range is partitioned into
 more or fewer committees; each validator still receives one attestation duty per
 epoch. Existing previous-epoch inclusion rules and proof merging apply across
-geometry boundaries. No new gossip topics, stagger rules or inclusion delays
-are introduced. Use a distinct agreed network/fork identity and never reuse a
+geometry boundaries. No new gossip topics, stagger rules or inclusion delays are
+introduced. Use a distinct agreed network/fork identity and never reuse a
 database under different rotation configuration.
 
 Before deployment, participating clients MUST compare shared boundary fixtures:
 committee counts and exact assignments, genesis aggregation-window roots,
-lookahead from epoch 7 into epoch 8, cycle wrap, next-epoch duties/subnets, and a
-block containing eligible votes from both geometries. Prepared boundary states
+lookahead from epoch 7 into epoch 8, cycle wrap, next-epoch duties/subnets, and
+a block containing eligible votes from both geometries. Prepared boundary states
 can exercise these cases without running an entire proving-network cycle.
 
 Geometry-dependent gossip-scoring assumptions are a client integration concern,
