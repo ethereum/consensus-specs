@@ -116,7 +116,7 @@ def test_new_builder_deposit_matching_preregistration(spec, state):
     index = len(state.builders)
     state.builder_preregistrations.append(
         build_pq_builder_preregistration(
-            spec, index, state.slot + spec.PREREGISTRATION_EXPIRY_SLOTS
+            spec, index, spec.get_current_epoch(state) + spec.PREREGISTRATION_EXPIRY_EPOCHS
         )
     )
     pubkey = xmss_builder_pubkeys[index]
@@ -137,7 +137,7 @@ def test_new_builder_deposit_preregistration_mismatched_credentials_discarded(sp
     index = len(state.builders)
     state.builder_preregistrations.append(
         build_pq_builder_preregistration(
-            spec, index, state.slot + spec.PREREGISTRATION_EXPIRY_SLOTS
+            spec, index, spec.get_current_epoch(state) + spec.PREREGISTRATION_EXPIRY_EPOCHS
         )
     )
     pubkey = xmss_builder_pubkeys[index]
@@ -158,25 +158,24 @@ def test_new_builder_deposit_preregistration_mismatched_credentials_discarded(sp
 
 @with_phases([PQ])
 @spec_state_test
-def test_new_builder_deposit_expired_preregistration_not_enforced(spec, state):
+def test_new_builder_deposit_expired_preregistration_enforced(spec, state):
     index = len(state.builders)
     state.builder_preregistrations.append(
-        build_pq_builder_preregistration(spec, index, state.latest_execution_payload_bid.slot)
+        build_pq_builder_preregistration(spec, index, spec.get_current_epoch(state))
     )
     pubkey = xmss_builder_pubkeys[index]
-    amount = spec.MIN_DEPOSIT_AMOUNT
     request = prepare_builder_deposit_request(
         spec,
         pubkey,
-        amount,
+        spec.MIN_DEPOSIT_AMOUNT,
         withdrawal_credentials=builder_preregistration_withdrawal_credentials(spec, b"\x77"),
     )
+    pre_builder_count = len(state.builders)
 
     yield from run_builder_deposit_request_processing(spec, state, request)
 
-    builder = state.builders[get_builder_index(state, pubkey)]
-    assert builder.balance == amount
-    assert builder.execution_address == request.withdrawal_credentials[12:]
+    assert len(state.builders) == pre_builder_count
+    assert pubkey not in [builder.pubkey for builder in state.builders]
     assert len(state.builder_preregistrations) == 1
 
 
@@ -185,7 +184,7 @@ def test_new_builder_deposit_expired_preregistration_not_enforced(spec, state):
 def test_new_builder_deposit_ignores_validator_preregistration(spec, state):
     pubkey = xmss_builder_pubkeys[len(state.builders)]
     validator_preregistration = build_pq_validator_preregistration(
-        spec, 0, state.slot + spec.PREREGISTRATION_EXPIRY_SLOTS
+        spec, 0, spec.get_current_epoch(state) + spec.PREREGISTRATION_EXPIRY_EPOCHS
     )
     validator_preregistration.pubkey = pubkey
     state.validator_preregistrations.append(validator_preregistration)
@@ -205,7 +204,7 @@ def test_builder_deposit_after_preregistration_consumed(spec, state):
     index = len(state.builders)
     state.builder_preregistrations.append(
         build_pq_builder_preregistration(
-            spec, index, state.slot + spec.PREREGISTRATION_EXPIRY_SLOTS
+            spec, index, spec.get_current_epoch(state) + spec.PREREGISTRATION_EXPIRY_EPOCHS
         )
     )
     pubkey = xmss_builder_pubkeys[index]

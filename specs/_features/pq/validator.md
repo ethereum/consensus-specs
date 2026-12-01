@@ -211,13 +211,13 @@ to the system contract, which verifies the signature and emits a
 `ValidatorPreregistrationRequest` without it.
 
 The validator waits until its binding is in `state.validator_preregistrations`,
-then submits its deposit before the binding's `expiry_slot`. If the binding is
+then submits its deposit before the binding's `expiry_epoch`. If the binding is
 not stored, a deposit for the key may already be pending, so the validator
 generates a new key and preregisters that one instead.
 
-To renew an expired binding, the validator resubmits the same request. To change
-its binding, it generates a new key, since anyone can resubmit the old binding
-once it expires.
+To renew an expired binding, the validator resubmits the same request after the
+binding's `expiry_epoch`. To change its binding, it generates a new key, since
+anyone can resubmit the old binding once it expires.
 
 ### Submit deposit
 
@@ -225,9 +225,8 @@ After the upgrade, a deposit carries no signature. Its `pubkey` is
 `XMSS_DEPOSIT_PREFIX`, 16 zero bytes, followed by the validator's XMSS public
 key, and its `signature` holds the validator's VRF root followed by 64 zero
 bytes. A deposit whose XMSS public key is already in `state.validators` tops up
-that validator. While the key has an active validator preregistration, a deposit
-for it is discarded unless its withdrawal credentials and VRF root match the
-binding.
+that validator. While the key has a validator preregistration, a deposit for it
+is discarded unless its withdrawal credentials and VRF root match the binding.
 
 *Note*: A deposit whose `pubkey` does not start with 16 zero bytes is treated as
 a legacy deposit, so the validator it creates is exited at once.

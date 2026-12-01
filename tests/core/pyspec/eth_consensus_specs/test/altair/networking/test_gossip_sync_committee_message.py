@@ -10,6 +10,7 @@ from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
 )
 from eth_consensus_specs.test.helpers.gossip import (
+    get_far_future_slots,
     get_filename,
     get_seen,
     run_validate_gossip,
@@ -230,6 +231,50 @@ def test_gossip_sync_committee_message__ignore_future_slot(spec, state):
             }
         ],
     )
+
+
+@with_all_phases_from_except(ALTAIR, [PQ])
+@spec_state_test
+def test_gossip_sync_committee_message__ignore_far_future_slot(spec, state):
+    """Test that messages at slots whose start time overflows are ignored."""
+    yield "topic", "meta", "sync_committee"
+    yield "state", state
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    seen = get_seen(spec)
+    validator_index, subnet_id = get_sync_committee_member(spec, state)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+
+    messages = []
+    for slot in get_far_future_slots(spec):
+        message = create_valid_sync_committee_message(spec, state, validator_index, slot=slot)
+
+        yield get_filename(message), message
+
+        result, reason = run_validate_gossip(
+            spec,
+            seen=seen,
+            store=store,
+            sync_committee_message=message,
+            current_time_ms=current_time_ms,
+            subnet_id=subnet_id,
+        )
+        assert result == "ignore"
+        assert reason == "message is not for the current slot"
+        messages.append(
+            {
+                "current_time_ms": int(current_time_ms),
+                "subnet_id": int(subnet_id),
+                "message": get_filename(message),
+                "expected": "ignore",
+                "reason": reason,
+            }
+        )
+
+    yield "messages", "meta", messages
 
 
 @with_all_phases_from_except(ALTAIR, [PQ])

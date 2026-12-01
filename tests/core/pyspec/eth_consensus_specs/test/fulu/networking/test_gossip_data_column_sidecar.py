@@ -1018,6 +1018,149 @@ def test_gossip_data_column_sidecar__reject_invalid_kzg_proofs(spec, state):
     )
 
 
+@with_fulu_and_later
+@spec_state_test
+def test_gossip_data_column_sidecar__reject_malformed_kzg_proof(spec, state):
+    """Test that a data column sidecar with a malformed KZG cell proof is rejected."""
+    yield "topic", "meta", "data_column_sidecar"
+
+    if not is_post_gloas(spec):
+        state = build_state_with_complete_transition(spec, state)
+    anchor_state = state.copy()
+    yield "state", anchor_state
+
+    seen = get_seen(spec)
+    store, anchor_block = setup_store_with_anchor(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    yield get_filename(signed_anchor), signed_anchor
+
+    block, blobs, _, _ = build_block_with_blobs_for_next_slot(spec, state)
+
+    blocks_meta = [{"block": get_filename(signed_anchor)}]
+    if is_post_gloas(spec):
+        signed_block = state_transition_and_sign_block(spec, state, block)
+        # gloas's validator requires the sidecar's referenced block to be in store.
+        block_root = signed_block.message.hash_tree_root()
+        store.blocks[block_root] = signed_block.message
+        store.block_states[block_root] = state.copy()
+        yield get_filename(signed_block), signed_block
+        blocks_meta.append({"block": get_filename(signed_block)})
+    else:
+        signed_block = sign_block(spec, state, block)
+    yield "blocks", "meta", blocks_meta
+
+    sidecars = get_data_column_sidecars(spec, signed_block, blobs)
+    sidecar = sidecars[0]
+    # Corrupt the first KZG proof to bytes that are not a valid G1 point, so
+    # that verification raises rather than returning False.
+    sidecar.kzg_proofs[0] = spec.KZGProof(b"\xff" * 48)
+
+    yield get_filename(sidecar), sidecar
+
+    sidecar_slot = sidecar.slot if is_post_gloas(spec) else sidecar.signed_block_header.message.slot
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, sidecar_slot)
+
+    subnet_id = correct_subnet(spec, sidecar)
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        sidecar=sidecar,
+        current_time_ms=current_time_ms,
+        subnet_id=subnet_id,
+    )
+    assert result == "reject"
+    assert reason == "invalid sidecar kzg proofs"
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "subnet_id": int(subnet_id),
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(sidecar),
+                "expected": "reject",
+                "reason": reason,
+            }
+        ],
+    )
+
+
+@with_fulu_and_later
+@spec_state_test
+def test_gossip_data_column_sidecar__reject_malformed_cell(spec, state):
+    """Test that a data column sidecar with a non-canonical cell is rejected."""
+    yield "topic", "meta", "data_column_sidecar"
+
+    if not is_post_gloas(spec):
+        state = build_state_with_complete_transition(spec, state)
+    anchor_state = state.copy()
+    yield "state", anchor_state
+
+    seen = get_seen(spec)
+    store, anchor_block = setup_store_with_anchor(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    yield get_filename(signed_anchor), signed_anchor
+
+    block, blobs, _, _ = build_block_with_blobs_for_next_slot(spec, state)
+
+    blocks_meta = [{"block": get_filename(signed_anchor)}]
+    if is_post_gloas(spec):
+        signed_block = state_transition_and_sign_block(spec, state, block)
+        # gloas's validator requires the sidecar's referenced block to be in store.
+        block_root = signed_block.message.hash_tree_root()
+        store.blocks[block_root] = signed_block.message
+        store.block_states[block_root] = state.copy()
+        yield get_filename(signed_block), signed_block
+        blocks_meta.append({"block": get_filename(signed_block)})
+    else:
+        signed_block = sign_block(spec, state, block)
+    yield "blocks", "meta", blocks_meta
+
+    sidecars = get_data_column_sidecars(spec, signed_block, blobs)
+    sidecar = sidecars[0]
+    # Corrupt the first field element of the first cell to a value that is not
+    # less than the BLS modulus, so that verification raises rather than
+    # returning False.
+    cell = bytes(sidecar.column[0])
+    bad_field_element = b"\xff" * spec.BYTES_PER_FIELD_ELEMENT
+    sidecar.column[0] = spec.Cell(bad_field_element + cell[spec.BYTES_PER_FIELD_ELEMENT :])
+
+    yield get_filename(sidecar), sidecar
+
+    sidecar_slot = sidecar.slot if is_post_gloas(spec) else sidecar.signed_block_header.message.slot
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, sidecar_slot)
+
+    subnet_id = correct_subnet(spec, sidecar)
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        sidecar=sidecar,
+        current_time_ms=current_time_ms,
+        subnet_id=subnet_id,
+    )
+    assert result == "reject"
+    assert reason == "invalid sidecar kzg proofs"
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "subnet_id": int(subnet_id),
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(sidecar),
+                "expected": "reject",
+                "reason": reason,
+            }
+        ],
+    )
+
+
 @with_all_phases_from_to(FULU, GLOAS)
 @spec_state_test
 def test_gossip_data_column_sidecar__ignore_already_seen(spec, state):

@@ -1807,3 +1807,152 @@ def test_gossip_partial_data_column_sidecar__reject_invalid_kzg_proofs(spec, sta
     if not is_post_gloas(spec):
         message["current_time_ms"] = int(current_time_ms)
     yield "messages", "meta", [message]
+
+
+@with_fulu_and_later
+@spec_state_test
+def test_gossip_partial_data_column_sidecar__reject_malformed_kzg_proof(spec, state):
+    """A partial sidecar with a malformed KZG proof is rejected."""
+    yield "topic", "meta", "partial_data_column_sidecar"
+
+    if not is_post_gloas(spec):
+        state = build_state_with_complete_transition(spec, state)
+    anchor_state = state.copy()
+    yield "state", anchor_state
+
+    store, anchor_block = setup_store_with_anchor(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    yield get_filename(signed_anchor), signed_anchor
+
+    block, blobs, _, _ = build_block_with_blobs_for_next_slot(spec, state, blob_count=2)
+
+    blocks_meta = [{"block": get_filename(signed_anchor)}]
+    if is_post_gloas(spec):
+        signed_block = state_transition_and_sign_block(spec, state, block)
+        block_root = signed_block.message.hash_tree_root()
+        store.blocks[block_root] = signed_block.message
+        store.block_states[block_root] = state.copy()
+        yield get_filename(signed_block), signed_block
+        blocks_meta.append({"block": get_filename(signed_block)})
+    else:
+        signed_block = sign_block(spec, state, block, proposer_index=block.proposer_index)
+    yield "blocks", "meta", blocks_meta
+
+    sidecars = get_data_column_sidecars(spec, signed_block, blobs)
+    sidecar = sidecars[0]
+    column_index = sidecar.index
+
+    group_id = make_partial_data_column_group_id(spec, sidecar)
+    yield get_filename(group_id), group_id
+
+    # Corrupt the first proof to bytes that are not a valid G1 point, so that
+    # verification raises rather than returning False.
+    partial = make_partial_sidecar(spec, sidecar)
+    partial.kzg_proofs[0] = spec.KZGProof(b"\xff" * 48)
+    yield get_filename(partial), partial
+
+    kwargs = {}
+    if not is_post_gloas(spec):
+        current_time_ms = spec.compute_time_at_slot_ms(
+            store.genesis_time_ms, signed_block.message.slot
+        )
+        current_time_ms += 500
+        kwargs["seen"] = get_seen(spec)
+        kwargs["current_time_ms"] = current_time_ms
+    result, reason = run_validate_gossip(
+        spec,
+        store=store,
+        sidecar=partial,
+        group_id=group_id,
+        column_index=column_index,
+        **kwargs,
+    )
+    assert result == "reject"
+    assert reason == "invalid sidecar kzg proofs"
+
+    message = {
+        "group_id": get_filename(group_id),
+        "column_index": int(column_index),
+        "message": get_filename(partial),
+        "expected": result,
+        "reason": reason,
+    }
+    if not is_post_gloas(spec):
+        message["current_time_ms"] = int(current_time_ms)
+    yield "messages", "meta", [message]
+
+
+@with_fulu_and_later
+@spec_state_test
+def test_gossip_partial_data_column_sidecar__reject_malformed_cell(spec, state):
+    """A partial sidecar with a non-canonical cell is rejected."""
+    yield "topic", "meta", "partial_data_column_sidecar"
+
+    if not is_post_gloas(spec):
+        state = build_state_with_complete_transition(spec, state)
+    anchor_state = state.copy()
+    yield "state", anchor_state
+
+    store, anchor_block = setup_store_with_anchor(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    yield get_filename(signed_anchor), signed_anchor
+
+    block, blobs, _, _ = build_block_with_blobs_for_next_slot(spec, state, blob_count=2)
+
+    blocks_meta = [{"block": get_filename(signed_anchor)}]
+    if is_post_gloas(spec):
+        signed_block = state_transition_and_sign_block(spec, state, block)
+        block_root = signed_block.message.hash_tree_root()
+        store.blocks[block_root] = signed_block.message
+        store.block_states[block_root] = state.copy()
+        yield get_filename(signed_block), signed_block
+        blocks_meta.append({"block": get_filename(signed_block)})
+    else:
+        signed_block = sign_block(spec, state, block, proposer_index=block.proposer_index)
+    yield "blocks", "meta", blocks_meta
+
+    sidecars = get_data_column_sidecars(spec, signed_block, blobs)
+    sidecar = sidecars[0]
+    column_index = sidecar.index
+
+    group_id = make_partial_data_column_group_id(spec, sidecar)
+    yield get_filename(group_id), group_id
+
+    # Corrupt the first field element of the first cell to a value that is not
+    # less than the BLS modulus, so that verification raises rather than
+    # returning False.
+    partial = make_partial_sidecar(spec, sidecar)
+    cell = bytes(partial.partial_column[0])
+    bad_field_element = b"\xff" * spec.BYTES_PER_FIELD_ELEMENT
+    partial.partial_column[0] = spec.Cell(bad_field_element + cell[spec.BYTES_PER_FIELD_ELEMENT :])
+    yield get_filename(partial), partial
+
+    kwargs = {}
+    if not is_post_gloas(spec):
+        current_time_ms = spec.compute_time_at_slot_ms(
+            store.genesis_time_ms, signed_block.message.slot
+        )
+        current_time_ms += 500
+        kwargs["seen"] = get_seen(spec)
+        kwargs["current_time_ms"] = current_time_ms
+    result, reason = run_validate_gossip(
+        spec,
+        store=store,
+        sidecar=partial,
+        group_id=group_id,
+        column_index=column_index,
+        **kwargs,
+    )
+    assert result == "reject"
+    assert reason == "invalid sidecar kzg proofs"
+
+    message = {
+        "group_id": get_filename(group_id),
+        "column_index": int(column_index),
+        "message": get_filename(partial),
+        "expected": result,
+        "reason": reason,
+    }
+    if not is_post_gloas(spec):
+        message["current_time_ms"] = int(current_time_ms)
+    yield "messages", "meta", [message]

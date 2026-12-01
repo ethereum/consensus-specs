@@ -30,7 +30,12 @@ from eth_consensus_specs.test.helpers.constants import (
 from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
 )
-from eth_consensus_specs.test.helpers.forks import is_post_electra, is_post_gloas, is_post_pq
+from eth_consensus_specs.test.helpers.forks import (
+    is_post_deneb,
+    is_post_electra,
+    is_post_gloas,
+    is_post_pq,
+)
 from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
@@ -38,7 +43,7 @@ from eth_consensus_specs.test.helpers.gossip import (
     wrap_genesis_block,
 )
 from eth_consensus_specs.test.helpers.keys import privkeys
-from eth_consensus_specs.test.helpers.signatures import get_unsigned_signature
+from eth_consensus_specs.test.helpers.signatures import get_dummy_signature
 from eth_consensus_specs.test.helpers.state import (
     next_slot,
     state_transition_and_sign_block,
@@ -242,6 +247,68 @@ def test_gossip_beacon_aggregate_and_proof__ignore_slot_not_within_range(spec, s
     )
     assert result == "ignore"
     assert reason == "attestation slot not within propagation range"
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_agg),
+                "expected": "ignore",
+                "reason": reason,
+            }
+        ],
+    )
+
+
+@with_all_phases
+@spec_state_test
+def test_gossip_beacon_aggregate_and_proof__ignore_far_future_slot(spec, state):
+    """
+    Test that an aggregate at a slot whose start time overflows is ignored.
+    """
+    anchor_state = state.copy()
+    yield "topic", "meta", "beacon_aggregate_and_proof"
+    yield "state", anchor_state
+
+    seen = get_seen(spec)
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    anchor_root = anchor_block.hash_tree_root()
+
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    next_slot(spec, state)
+
+    attestation = get_valid_attestation(spec, state, signed=True, beacon_block_root=anchor_root)
+    signed_agg = create_signed_aggregate_and_proof(spec, state, attestation)
+
+    slot = spec.Slot(2**63)
+    signed_agg.message.aggregate.data.slot = slot
+    signed_agg.message.aggregate.data.target.epoch = spec.compute_epoch_at_slot(slot)
+
+    yield get_filename(signed_agg), signed_agg
+
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **kwargs,
+    )
+    assert result == "ignore"
+    if is_post_deneb(spec):
+        assert reason == "aggregate slot is from a future slot"
+    else:
+        assert reason == "attestation slot not within propagation range"
 
     yield (
         "messages",
@@ -1354,7 +1421,7 @@ def test_gossip_beacon_aggregate_and_proof__reject_invalid_aggregator_signature(
     signed_agg = create_signed_aggregate_and_proof(spec, state, attestation)
 
     # Corrupt the aggregator signature
-    signed_agg.signature = get_unsigned_signature(spec)
+    signed_agg.signature = get_dummy_signature(spec)
 
     yield get_filename(signed_agg), signed_agg
 

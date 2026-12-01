@@ -151,17 +151,17 @@ specification.
 
 ### Blob
 
-| Name                          | Value                                                    | Description                                              |
-| ----------------------------- | -------------------------------------------------------- | -------------------------------------------------------- |
-| `FIELD_ELEMENTS_PER_EXT_BLOB` | `2 * FIELD_ELEMENTS_PER_BLOB`                            | Number of field elements in a Reed-Solomon extended blob |
-| `FIELD_ELEMENTS_PER_CELL`     | `Uint64(64)`                                             | Number of field elements in a cell                       |
-| `CELLS_PER_EXT_BLOB`          | `FIELD_ELEMENTS_PER_EXT_BLOB // FIELD_ELEMENTS_PER_CELL` | The number of cells in an extended blob                  |
+| Name                          | Value                                                    |
+| ----------------------------- | -------------------------------------------------------- |
+| `FIELD_ELEMENTS_PER_EXT_BLOB` | `2 * FIELD_ELEMENTS_PER_BLOB`                            |
+| `FIELD_ELEMENTS_PER_CELL`     | `Uint64(64)`                                             |
+| `CELLS_PER_EXT_BLOB`          | `FIELD_ELEMENTS_PER_EXT_BLOB // FIELD_ELEMENTS_PER_CELL` |
 
 ### Size parameters
 
-| Name                | Value                                | Description                                   |
-| ------------------- | ------------------------------------ | --------------------------------------------- |
-| `NUMBER_OF_COLUMNS` | `Uint64(CELLS_PER_EXT_BLOB)` (= 128) | Number of columns in the extended data matrix |
+| Name                | Value                                |
+| ------------------- | ------------------------------------ |
+| `NUMBER_OF_COLUMNS` | `Uint64(CELLS_PER_EXT_BLOB)` (= 128) |
 
 ## Configs
 
@@ -348,10 +348,10 @@ The particular columns/groups that a node custodies are selected pseudo-randomly
 as a function (`get_custody_groups`) of the node-id and custody size --
 importantly this function can be run by any party as the inputs are all public.
 
-*Note*: Increasing the `custody_size` parameter for a given `node_id` extends
-the returned list (rather than being an entirely new shuffle) such that if
-`custody_size` is unknown, the default `CUSTODY_REQUIREMENT` will be correct for
-a subset of the node's custody.
+*Note*: Increasing the `custody_group_count` parameter for a given `node_id`
+extends the returned list (rather than being an entirely new shuffle) such that
+if `custody_group_count` is unknown, the default `CUSTODY_REQUIREMENT` will be
+correct for a subset of the node's custody.
 
 ## Custody sampling
 
@@ -417,8 +417,7 @@ are they sent in aggregate forms.
 
 In the one-dimensional construction, a node samples the peers by requesting the
 whole `DataColumnSidecar`. In reconstruction, a node can reconstruct all the
-blobs by 50% of the columns. Note that nodes can still download the row via
-`blob_sidecar_{subnet_id}` subnets.
+blobs by 50% of the columns.
 
 The potential benefits of having row custody could include:
 

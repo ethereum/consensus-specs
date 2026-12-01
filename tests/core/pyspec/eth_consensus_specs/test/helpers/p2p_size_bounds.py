@@ -1,6 +1,6 @@
 from eth_consensus_specs.test.helpers.attestations import get_max_committees_per_slot
 from eth_consensus_specs.test.helpers.forks import is_post_heze, is_post_pq
-from eth_consensus_specs.test.helpers.signatures import get_unsigned_signature
+from eth_consensus_specs.test.helpers.signatures import get_dummy_signature
 
 
 def build_max_size_aggregate_signature(spec):
@@ -43,14 +43,6 @@ def build_max_size_indexed_attestation(spec):
     )
 
 
-def build_max_size_payload_attestation(spec):
-    return spec.PayloadAttestation(
-        aggregation_bits=spec.PayloadTimelinessCommitteeBits(data=[True] * spec.PTC_SIZE),
-        data=spec.PayloadAttestationData(),
-        signature=build_max_size_aggregate_signature(spec),
-    )
-
-
 def build_max_size_attester_slashing(spec):
     return spec.AttesterSlashing(
         attestation_1=build_max_size_indexed_attestation(spec),
@@ -66,10 +58,10 @@ def build_max_size_signed_aggregate_and_proof(spec):
     if is_post_pq(spec):
         aggregate_and_proof.proof = spec.AttestationProof(data=b"\x00" * spec.MAX_STARK_PROOF_SIZE)
     else:
-        aggregate_and_proof.selection_proof = get_unsigned_signature(spec)
+        aggregate_and_proof.selection_proof = get_dummy_signature(spec)
     return spec.SignedAggregateAndProof(
         message=aggregate_and_proof,
-        signature=get_unsigned_signature(spec),
+        signature=get_dummy_signature(spec),
     )
 
 
@@ -80,7 +72,7 @@ def build_max_size_signed_execution_payload_bid(spec):
     bid = spec.ExecutionPayloadBid(
         blob_kzg_commitments=spec.BlobKZGCommitments(data=blob_kzg_commitments)
     )
-    return spec.SignedExecutionPayloadBid(message=bid, signature=get_unsigned_signature(spec))
+    return spec.SignedExecutionPayloadBid(message=bid, signature=get_dummy_signature(spec))
 
 
 def build_max_size_signed_inclusion_list(spec):

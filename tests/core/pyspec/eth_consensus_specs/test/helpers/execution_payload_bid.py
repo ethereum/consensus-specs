@@ -2,9 +2,9 @@ from eth_consensus_specs.test.context import expect_assertion_error
 from eth_consensus_specs.test.helpers.forks import is_post_heze
 from eth_consensus_specs.test.helpers.keys import get_builder_privkey
 from eth_consensus_specs.test.helpers.signatures import (
+    get_dummy_signature,
     get_execution_payload_bid_signature,
     get_placeholder_signature,
-    get_unsigned_signature,
 )
 
 
@@ -119,7 +119,7 @@ def prepare_signed_execution_payload_bid(
             signature = get_execution_payload_bid_signature(spec, state, bid, privkey)
     else:
         # Invalid signature
-        signature = get_unsigned_signature(spec)
+        signature = get_dummy_signature(spec)
 
     return spec.SignedExecutionPayloadBid(
         message=bid,

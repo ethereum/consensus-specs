@@ -19,6 +19,7 @@ from eth_consensus_specs.test.helpers.gloas.proposer_preferences import (
 )
 from eth_consensus_specs.test.helpers.gossip import (
     add_pending_block_to_store,
+    get_far_future_slots,
     get_filename,
     get_seen,
     run_validate_gossip,
@@ -424,6 +425,60 @@ def test_gossip_proposer_preferences__ignore_slot_after_lookahead(spec, state):
             "reason": reason,
         }
     )
+
+    yield "messages", "meta", messages
+
+
+@with_gloas_and_later
+@spec_state_test_with_matching_config
+def test_gossip_proposer_preferences__ignore_far_future_slot(spec, state):
+    """Preferences for slots whose start time overflows are ignored.
+
+    Their lookahead epoch has not started, so no proposer is assigned yet.
+    """
+    anchor_state = state.copy()
+    yield "topic", "meta", "proposer_preferences"
+
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+
+    yield "state", anchor_state
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+    messages = []
+
+    for slot in get_far_future_slots(spec):
+        # The dependent root and signature are placeholders, this check fires
+        # before either is used.
+        signed_prefs = build_signed_proposer_preferences(
+            spec,
+            state,
+            proposal_slot=slot,
+            validator_index=spec.ValidatorIndex(0),
+            dependent_root=spec.Root(),
+            valid_signature=False,
+        )
+        yield get_filename(signed_prefs), signed_prefs
+
+        result, reason = run_validate_gossip(
+            spec,
+            seen=get_seen(spec),
+            store=store,
+            signed_proposer_preferences=signed_prefs,
+            current_time_ms=current_time_ms,
+        )
+        assert result == "ignore"
+        assert reason == "proposer for the proposal slot is not yet known"
+        messages.append(
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_prefs),
+                "expected": result,
+                "reason": reason,
+            }
+        )
 
     yield "messages", "meta", messages
 

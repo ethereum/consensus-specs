@@ -85,8 +85,6 @@
     - [New `compute_aggregation_committee`](#new-compute_aggregation_committee)
     - [New `compute_aggregation_committees`](#new-compute_aggregation_committees)
   - [Predicates](#predicates)
-    - [New `is_active_validator_preregistration`](#new-is_active_validator_preregistration)
-    - [New `is_active_builder_preregistration`](#new-is_active_builder_preregistration)
     - [New `is_builder_bid_leaf_index`](#new-is_builder_bid_leaf_index)
     - [New `is_legacy_pubkey`](#new-is_legacy_pubkey)
     - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
@@ -101,10 +99,8 @@
     - [New `get_aggregation_committee`](#new-get_aggregation_committee)
     - [New `get_attestation_statements`](#new-get_attestation_statements)
     - [New `get_latest_block_slot`](#new-get_latest_block_slot)
-    - [New `get_validator_preregistration_index`](#new-get_validator_preregistration_index)
-    - [New `get_active_validator_preregistration`](#new-get_active_validator_preregistration)
-    - [New `get_builder_preregistration_index`](#new-get_builder_preregistration_index)
-    - [New `get_active_builder_preregistration`](#new-get_active_builder_preregistration)
+    - [New `get_validator_preregistration`](#new-get_validator_preregistration)
+    - [New `get_builder_preregistration`](#new-get_builder_preregistration)
   - [Beacon state mutators](#beacon-state-mutators)
     - [Modified `queue_excess_active_balance`](#modified-queue_excess_active_balance)
     - [Modified `initiate_validator_exit`](#modified-initiate_validator_exit)
@@ -331,8 +327,7 @@ class BuilderPreregistrationRequests(ProgressiveList[BuilderPreregistrationReque
 ```python
 class ValidatorPreregistrations(ProgressiveList[ValidatorPreregistration]):
     """
-    The validator preregistrations stored in the beacon state, including
-    expired records not yet garbage-collected.
+    The validator preregistrations stored in the beacon state.
     """
 ```
 
@@ -341,8 +336,7 @@ class ValidatorPreregistrations(ProgressiveList[ValidatorPreregistration]):
 ```python
 class BuilderPreregistrations(ProgressiveList[BuilderPreregistration]):
     """
-    The builder preregistrations stored in the beacon state, including expired
-    records not yet garbage-collected.
+    The builder preregistrations stored in the beacon state.
     """
 ```
 
@@ -479,7 +473,7 @@ The reference concatenation fits at most
 | `MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD` | `Uint64(2**6)` (= 64)       |
 | `MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD`   | `Uint64(2**2)` (= 4)        |
 | `PREREGISTRATIONS_LIMIT`                             | `Uint64(2**19)` (= 524,288) |
-| `PREREGISTRATION_EXPIRY_SLOTS`                       | `Slot(2**18)` (= 262,144)   |
+| `PREREGISTRATION_EXPIRY_EPOCHS`                      | `Epoch(2**13)` (= 8,192)    |
 | `MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD`            | `Uint64(2**4)` (= 16)       |
 
 ## Configs
@@ -932,16 +926,16 @@ class ValidatorPreregistrationRequest(Container):
 
 #### `ValidatorPreregistration`
 
-*Note*: `expiry_slot` is the absolute deadline computed when the preregistration
-is stored. A later change to `PREREGISTRATION_EXPIRY_SLOTS` therefore affects
-only newly stored records.
+*Note*: `expiry_epoch` is the absolute deadline computed when the
+preregistration is stored. A later change to `PREREGISTRATION_EXPIRY_EPOCHS`
+therefore affects only newly stored records.
 
 ```python
 class ValidatorPreregistration(Container):
     pubkey: XMSSPubkey
     withdrawal_credentials: Bytes32
     vrf_root: Root
-    expiry_slot: Slot
+    expiry_epoch: Epoch
 ```
 
 #### `BuilderPreregistrationRequest`
@@ -962,7 +956,7 @@ class BuilderPreregistrationRequest(Container):
 class BuilderPreregistration(Container):
     pubkey: XMSSPubkey
     withdrawal_credentials: Bytes32
-    expiry_slot: Slot
+    expiry_epoch: Epoch
 ```
 
 #### `VoluntaryExitRequest`
@@ -1211,38 +1205,6 @@ def compute_aggregation_committees(state: BeaconState, slot: Slot) -> Aggregatio
 ```
 
 ### Predicates
-
-#### New `is_active_validator_preregistration`
-
-*Note*: Activity is evaluated against the slot of the outstanding parent
-payload, whose execution requests are the ones being applied during block
-processing.
-
-```python
-def is_active_validator_preregistration(
-    state: BeaconState,
-    preregistration: ValidatorPreregistration,
-) -> bool:
-    """
-    Check if ``preregistration`` has not expired.
-    """
-    parent_slot = state.latest_execution_payload_bid.slot
-    return parent_slot < preregistration.expiry_slot
-```
-
-#### New `is_active_builder_preregistration`
-
-```python
-def is_active_builder_preregistration(
-    state: BeaconState,
-    preregistration: BuilderPreregistration,
-) -> bool:
-    """
-    Check if ``preregistration`` has not expired.
-    """
-    parent_slot = state.latest_execution_payload_bid.slot
-    return parent_slot < preregistration.expiry_slot
-```
 
 #### New `is_builder_bid_leaf_index`
 
@@ -1581,68 +1543,36 @@ def get_latest_block_slot(state: BeaconState, slot: Slot, parent_slot: Slot) -> 
     return slot
 ```
 
-#### New `get_validator_preregistration_index`
+#### New `get_validator_preregistration`
 
 ```python
-def get_validator_preregistration_index(state: BeaconState, pubkey: XMSSPubkey) -> Uint64 | None:
-    """
-    Return the index of the validator preregistration of ``pubkey``, if any.
-    """
-    for index, preregistration in enumerate(state.validator_preregistrations):
-        if preregistration.pubkey == pubkey:
-            return Uint64(index)
-    return None
-```
-
-#### New `get_active_validator_preregistration`
-
-```python
-def get_active_validator_preregistration(
+def get_validator_preregistration(
     state: BeaconState,
     pubkey: XMSSPubkey,
 ) -> ValidatorPreregistration | None:
     """
-    Return the active validator preregistration of ``pubkey``, if any.
+    Return the validator preregistration of ``pubkey``, if any.
     """
-    index = get_validator_preregistration_index(state, pubkey)
-    if index is None:
-        return None
-    preregistration = state.validator_preregistrations[index]
-    if not is_active_validator_preregistration(state, preregistration):
-        return None
-    return preregistration
-```
-
-#### New `get_builder_preregistration_index`
-
-```python
-def get_builder_preregistration_index(state: BeaconState, pubkey: XMSSPubkey) -> Uint64 | None:
-    """
-    Return the index of the builder preregistration of ``pubkey``, if any.
-    """
-    for index, preregistration in enumerate(state.builder_preregistrations):
+    for preregistration in state.validator_preregistrations:
         if preregistration.pubkey == pubkey:
-            return Uint64(index)
+            return preregistration
     return None
 ```
 
-#### New `get_active_builder_preregistration`
+#### New `get_builder_preregistration`
 
 ```python
-def get_active_builder_preregistration(
+def get_builder_preregistration(
     state: BeaconState,
     pubkey: XMSSPubkey,
 ) -> BuilderPreregistration | None:
     """
-    Return the active builder preregistration of ``pubkey``, if any.
+    Return the builder preregistration of ``pubkey``, if any.
     """
-    index = get_builder_preregistration_index(state, pubkey)
-    if index is None:
-        return None
-    preregistration = state.builder_preregistrations[index]
-    if not is_active_builder_preregistration(state, preregistration):
-        return None
-    return preregistration
+    for preregistration in state.builder_preregistrations:
+        if preregistration.pubkey == pubkey:
+            return preregistration
+    return None
 ```
 
 ### Beacon state mutators
@@ -1839,25 +1769,26 @@ def process_aggregation_committee_window(state: BeaconState) -> None:
 
 #### New `process_preregistration_expiry`
 
-*Note*: The sweep is garbage collection only. Bindings are enforced through
-`is_active_validator_preregistration` and `is_active_builder_preregistration`,
-so the timing of the sweep has no effect on whether a binding is enforced or a
-request is admitted.
+*Note*: Expiry is evaluated against the epoch of the latest payload, since its
+execution requests are not applied until the next block. This keeps a
+preregistration until every payload before its `expiry_epoch` has had its
+requests checked against it, even across empty epochs.
 
 ```python
 def process_preregistration_expiry(state: BeaconState) -> None:
+    latest_payload_epoch = compute_epoch_at_slot(state.latest_execution_payload_bid.slot)
     state.validator_preregistrations = ValidatorPreregistrations(
         data=[
             preregistration
             for preregistration in state.validator_preregistrations
-            if is_active_validator_preregistration(state, preregistration)
+            if latest_payload_epoch < preregistration.expiry_epoch
         ]
     )
     state.builder_preregistrations = BuilderPreregistrations(
         data=[
             preregistration
             for preregistration in state.builder_preregistrations
-            if is_active_builder_preregistration(state, preregistration)
+            if latest_payload_epoch < preregistration.expiry_epoch
         ]
     )
 ```
@@ -2319,7 +2250,7 @@ def process_attestation(
 def process_deposit_request(state: BeaconState, deposit_request: DepositRequest) -> None:
     # [New in PQ:EIP8205]
     pubkey = compute_deposit_pubkey(deposit_request.pubkey)
-    preregistration = get_active_validator_preregistration(state, pubkey)
+    preregistration = get_validator_preregistration(state, pubkey)
     if preregistration is not None:
         if deposit_request.withdrawal_credentials != preregistration.withdrawal_credentials:
             return
@@ -2436,7 +2367,7 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
     # [Modified in PQ]
     pubkey = compute_deposit_pubkey(request.pubkey)
     # [New in PQ:EIP8205]
-    preregistration = get_active_builder_preregistration(state, pubkey)
+    preregistration = get_builder_preregistration(state, pubkey)
     if preregistration is not None:
         if request.withdrawal_credentials != preregistration.withdrawal_credentials:
             return
@@ -2705,42 +2636,23 @@ def process_validator_preregistration_request(
     state: BeaconState,
     request: ValidatorPreregistrationRequest,
 ) -> None:
-    pubkey = request.pubkey
-
-    # An active binding for this pubkey makes the new request a no-op
-    if get_active_validator_preregistration(state, pubkey) is not None:
+    if len(state.validator_preregistrations) >= PREREGISTRATIONS_LIMIT:
+        return
+    if get_validator_preregistration(state, request.pubkey) is not None:
+        return
+    if request.pubkey in [validator.pubkey for validator in state.validators]:
+        return
+    if is_pending_validator(state.pending_deposits, request.pubkey):
         return
 
-    # A pubkey with an existing validator cannot be preregistered
-    if pubkey in [validator.pubkey for validator in state.validators]:
-        return
-
-    # A pubkey with a pending deposit cannot be preregistered
-    if is_pending_validator(state.pending_deposits, pubkey):
-        return
-
-    # The capacity check counts only active records, so the timing of the
-    # garbage-collection sweep does not affect admission
-    active_preregistrations = [
-        preregistration
-        for preregistration in state.validator_preregistrations
-        if is_active_validator_preregistration(state, preregistration)
-    ]
-    if len(active_preregistrations) >= PREREGISTRATIONS_LIMIT:
-        return
-
-    preregistration = ValidatorPreregistration(
-        pubkey=pubkey,
-        withdrawal_credentials=request.withdrawal_credentials,
-        vrf_root=request.vrf_root,
-        expiry_slot=state.slot + PREREGISTRATION_EXPIRY_SLOTS,
+    state.validator_preregistrations.append(
+        ValidatorPreregistration(
+            pubkey=request.pubkey,
+            withdrawal_credentials=request.withdrawal_credentials,
+            vrf_root=request.vrf_root,
+            expiry_epoch=get_current_epoch(state) + PREREGISTRATION_EXPIRY_EPOCHS,
+        )
     )
-    index = get_validator_preregistration_index(state, pubkey)
-    if index is not None:
-        # Replace the expired record in place
-        state.validator_preregistrations[index] = preregistration
-    else:
-        state.validator_preregistrations.append(preregistration)
 ```
 
 ##### Builder preregistration requests
@@ -2752,37 +2664,20 @@ def process_builder_preregistration_request(
     state: BeaconState,
     request: BuilderPreregistrationRequest,
 ) -> None:
-    pubkey = request.pubkey
-
-    # An active binding for this pubkey makes the new request a no-op
-    if get_active_builder_preregistration(state, pubkey) is not None:
+    if len(state.builder_preregistrations) >= PREREGISTRATIONS_LIMIT:
+        return
+    if get_builder_preregistration(state, request.pubkey) is not None:
+        return
+    if request.pubkey in [builder.pubkey for builder in state.builders]:
         return
 
-    # A pubkey with an existing builder cannot be preregistered
-    if pubkey in [builder.pubkey for builder in state.builders]:
-        return
-
-    # The capacity check counts only active records, so the timing of the
-    # garbage-collection sweep does not affect admission
-    active_preregistrations = [
-        preregistration
-        for preregistration in state.builder_preregistrations
-        if is_active_builder_preregistration(state, preregistration)
-    ]
-    if len(active_preregistrations) >= PREREGISTRATIONS_LIMIT:
-        return
-
-    preregistration = BuilderPreregistration(
-        pubkey=pubkey,
-        withdrawal_credentials=request.withdrawal_credentials,
-        expiry_slot=state.slot + PREREGISTRATION_EXPIRY_SLOTS,
+    state.builder_preregistrations.append(
+        BuilderPreregistration(
+            pubkey=request.pubkey,
+            withdrawal_credentials=request.withdrawal_credentials,
+            expiry_epoch=get_current_epoch(state) + PREREGISTRATION_EXPIRY_EPOCHS,
+        )
     )
-    index = get_builder_preregistration_index(state, pubkey)
-    if index is not None:
-        # Replace the expired record in place
-        state.builder_preregistrations[index] = preregistration
-    else:
-        state.builder_preregistrations.append(preregistration)
 ```
 
 ##### Voluntary exit requests

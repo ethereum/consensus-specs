@@ -51,20 +51,20 @@ the signature and emits a `BuilderPreregistrationRequest` without it. Its signer
 MUST use each reserved leaf at most once.
 
 The builder waits until its binding is in `state.builder_preregistrations`, then
-submits its deposit before the binding's `expiry_slot`. If the binding is not
+submits its deposit before the binding's `expiry_epoch`. If the binding is not
 stored, a builder with the key may already exist, so the builder generates a new
 key and preregisters that one instead.
 
-To renew an expired binding, the builder resubmits the same request. To change
-its binding, it generates a new key, since anyone can resubmit the old binding
-once it expires.
+To renew an expired binding, the builder resubmits the same request after the
+binding's `expiry_epoch`. To change its binding, it generates a new key, since
+anyone can resubmit the old binding once it expires.
 
 ### Submit deposit
 
 After the upgrade, a builder deposit carries no signature. Its `pubkey` is
 `XMSS_DEPOSIT_PREFIX`, 16 zero bytes, followed by the builder's XMSS public key,
 and its `signature` is ignored. A deposit whose XMSS public key is already in
-`state.builders` tops up that builder. While the key has an active builder
+`state.builders` tops up that builder. While the key has a builder
 preregistration, a builder deposit for it is discarded unless its withdrawal
 credentials match the binding.
 

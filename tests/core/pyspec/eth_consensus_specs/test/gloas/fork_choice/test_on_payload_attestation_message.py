@@ -18,7 +18,7 @@ from eth_consensus_specs.test.helpers.fork_choice import (
 from eth_consensus_specs.test.helpers.keys import privkeys
 from eth_consensus_specs.test.helpers.signatures import (
     aggregate,
-    get_unsigned_signature,
+    get_dummy_signature,
     sign,
 )
 from eth_consensus_specs.test.helpers.state import (
@@ -183,7 +183,7 @@ def test_on_payload_attestation_message_current_slot_and_signature(spec, state):
         ptc[0],
         payload_present=True,
     )
-    invalid_sig_msg.signature = get_unsigned_signature(spec)
+    invalid_sig_msg.signature = get_dummy_signature(spec)
     yield from add_payload_attestation_message(
         spec,
         store,

@@ -21,12 +21,13 @@ from eth_consensus_specs.test.helpers.fork_choice import (
 )
 from eth_consensus_specs.test.helpers.forks import is_post_bellatrix, is_post_gloas
 from eth_consensus_specs.test.helpers.gossip import (
+    get_far_future_slots,
     get_filename,
     get_seen,
     run_validate_gossip,
     wrap_genesis_block,
 )
-from eth_consensus_specs.test.helpers.signatures import get_unsigned_signature
+from eth_consensus_specs.test.helpers.signatures import get_dummy_signature
 from eth_consensus_specs.test.helpers.state import (
     state_transition_and_sign_block,
 )
@@ -139,6 +140,61 @@ def test_gossip_beacon_block__ignore_future_slot(spec, state):
             }
         ],
     )
+
+
+@with_all_phases
+@spec_state_test
+def test_gossip_beacon_block__ignore_far_future_slot(spec, state):
+    """
+    Test that blocks at slots whose start time overflows are ignored.
+    """
+    anchor_state = state.copy()
+    yield "topic", "meta", "beacon_block"
+    yield "state", anchor_state
+
+    seen = get_seen(spec)
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+
+    kwargs = (
+        {"block_payload_statuses": {}}
+        if is_post_bellatrix(spec) and not is_post_gloas(spec)
+        else {}
+    )
+    messages = []
+    for slot in get_far_future_slots(spec):
+        block = build_empty_block_for_next_slot(spec, state)
+        block.slot = slot
+        # The slot is checked before the signature
+        signed_block = spec.SignedBeaconBlock(message=block, signature=get_dummy_signature(spec))
+
+        yield get_filename(signed_block), signed_block
+
+        result, reason = run_validate_gossip(
+            spec,
+            seen=seen,
+            store=store,
+            signed_beacon_block=signed_block,
+            current_time_ms=current_time_ms,
+            **kwargs,
+        )
+        assert result == "ignore"
+        assert reason == "block is from a future slot"
+        messages.append(
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_block),
+                "expected": "ignore",
+                "reason": reason,
+            }
+        )
+
+    yield "messages", "meta", messages
 
 
 @with_all_phases
@@ -698,7 +754,7 @@ def test_gossip_beacon_block__reject_invalid_proposer_signature(spec, state):
     signed_block = state_transition_and_sign_block(spec, state, block)
 
     # Corrupt the signature
-    signed_block.signature = get_unsigned_signature(spec)
+    signed_block.signature = get_dummy_signature(spec)
 
     yield get_filename(signed_block), signed_block
 

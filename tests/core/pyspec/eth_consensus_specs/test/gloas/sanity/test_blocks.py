@@ -570,7 +570,8 @@ def test_invalid_too_many_attester_slashings(spec, state):
 def test_builder_payment_removed_when_proposer_slashes_itself(spec, state):
     """
     Test that a proposer cannot keep its builder payment by slashing itself in
-    the block that carries the bid.
+    the block that carries the bid. The slashing also removes the payment of an
+    earlier block of the proposer, in the previous epoch.
     """
     # Advance to get finalization
     for _ in range(4):
@@ -598,6 +599,15 @@ def test_builder_payment_removed_when_proposer_slashes_itself(spec, state):
     )
     block.body.attester_slashings = spec.AttesterSlashings(data=[attester_slashing])
 
+    previous_payment_index = block.slot % spec.SLOTS_PER_EPOCH
+    state.builder_pending_payments[previous_payment_index] = spec.BuilderPendingPayment(
+        withdrawal=spec.BuilderPendingWithdrawal(
+            amount=value,
+            builder_index=builder_index + 1,  # Not the bid's builder, so the bid stays covered
+        ),
+        proposer_index=block.proposer_index,
+    )
+
     yield "pre", state
 
     signed_block = state_transition_and_sign_block(spec, state, block)
@@ -608,6 +618,7 @@ def test_builder_payment_removed_when_proposer_slashes_itself(spec, state):
     assert get_validators(spec, state)[block.proposer_index].slashed
     payment_index = spec.SLOTS_PER_EPOCH + block.slot % spec.SLOTS_PER_EPOCH
     assert state.builder_pending_payments[payment_index] == spec.BuilderPendingPayment()
+    assert state.builder_pending_payments[previous_payment_index] == spec.BuilderPendingPayment()
 
 
 @with_gloas_and_later
