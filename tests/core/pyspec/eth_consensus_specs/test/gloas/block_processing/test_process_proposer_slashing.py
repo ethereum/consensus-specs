@@ -58,19 +58,20 @@ def test_builder_payment_deletion_current_epoch(spec, state):
 @spec_state_test
 def test_builder_payment_deletion_previous_epoch(spec, state):
     """
-    Test that builder pending payment is deleted when proposer is slashed in the epoch after the proposal.
+    Test that builder pending payments are deleted when proposer is slashed in the epoch after the proposal.
 
     Input State Configured:
         - state advanced by 2 epochs, then 1 additional epoch after slashing setup
         - proposer_slashing: Valid slashing with different parent_root values
         - proposer_slashing.signed_header_1.message.slot: In previous epoch
-        - builder_pending_payments: Contains entry for slashed proposer with amount = MIN_ACTIVATION_BALANCE
+        - builder_pending_payments: Contains entries for slashed proposer with amount = MIN_ACTIVATION_BALANCE,
+          for the header slot and for the slot one epoch later
 
     Output State Verified:
         - validators[slashed_index].slashed: True
-        - builder_pending_payments: Entry for slashed proposer removed (slashing within 2-epoch window)
+        - builder_pending_payments: Entries for slashed proposer removed (slashing within 2-epoch window)
     """
-    proposer_slashing, _ = prepare_process_proposer_slashing(
+    proposer_slashing, slashed_index = prepare_process_proposer_slashing(
         spec,
         state,
         advance_epochs=2,
@@ -85,6 +86,13 @@ def test_builder_payment_deletion_previous_epoch(spec, state):
     # Verify the slashing is for the previous epoch
     slashed_slot = proposer_slashing.signed_header_1.message.slot
     assert spec.compute_epoch_at_slot(slashed_slot) == spec.get_previous_epoch(state)
+
+    # A slashing clears all payments of the proposer, not only the one for the header
+    # slot, so add another one for the slot one epoch later
+    payment_index = slashed_slot % spec.SLOTS_PER_EPOCH
+    payment = state.builder_pending_payments[payment_index].copy()
+    assert payment.proposer_index == slashed_index
+    state.builder_pending_payments[spec.SLOTS_PER_EPOCH + payment_index] = payment
 
     pre_state = state.copy()
 
@@ -429,19 +437,19 @@ def test_builder_payment_deletion_previous_epoch_last_slot(spec, state):
 @spec_state_test
 def test_builder_payment_not_deleted_foreign_equivocation(spec, state):
     """
-    Test that a proposer slashing does NOT delete a builder pending payment recorded for
-    a different proposer. This guards against a griefing vector: the clear is keyed only
-    by header slot, so without the proposer check any validator equivocating on a slot
-    could clear an honest proposer's payment for that slot.
+    Test that a proposer slashing does NOT delete builder pending payments recorded for
+    a different proposer. This guards against a griefing vector: without the proposer
+    check, any equivocating validator could clear the payments of honest proposers.
 
     Input State Configured:
-        - builder_pending_payments: current-epoch entry recorded for the payment proposer
+        - builder_pending_payments: entries recorded for the payment proposer, for the
+          slot of the slashing and for the slot one epoch earlier
         - proposer_slashing: valid slashing of a different validator for the same slot,
           within the 2-epoch window
 
     Output State Verified:
         - validators[slashed_index].slashed: True
-        - builder_pending_payments: entry left intact (slashed validator is not the
+        - builder_pending_payments: entries left intact (slashed validator is not the
           payment's proposer)
     """
     active = spec.get_active_validator_indices(state, spec.get_current_epoch(state))
@@ -464,6 +472,12 @@ def test_builder_payment_not_deleted_foreign_equivocation(spec, state):
 
     slashed_slot = proposer_slashing.signed_header_1.message.slot
     assert spec.compute_epoch_at_slot(slashed_slot) == spec.get_current_epoch(state)
+
+    # A slashing keeps the payments of other proposers in both epochs, so add another
+    # one for the slot one epoch earlier
+    payment_index = slashed_slot % spec.SLOTS_PER_EPOCH
+    payment = state.builder_pending_payments[spec.SLOTS_PER_EPOCH + payment_index].copy()
+    state.builder_pending_payments[payment_index] = payment
 
     pre_state = state.copy()
 
