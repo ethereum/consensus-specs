@@ -27,7 +27,6 @@ EIP8321 = SpecForkName("eip8321")
 
 # The forks that are deployed on Mainnet
 MAINNET_FORKS = (PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU)
-LATEST_FORK = MAINNET_FORKS[-1]
 # The forks that pytest can run with.
 # Note: when adding a new fork here, all tests from previous forks with decorator `with_X_and_later`
 #       will run on the new fork. To skip this behaviour, add the fork to `ALLOWED_TEST_RUNNER_FORKS`
@@ -98,9 +97,6 @@ AFTER_ELECTRA_PRE_POST_FORKS = ELECTRA_TRANSITION_UPGRADES_AND_AFTER.items()
 #
 MAINNET = PresetBaseName("mainnet")
 MINIMAL = PresetBaseName("minimal")
-
-ALL_PRESETS = (MINIMAL, MAINNET)
-
 
 #
 # Number
