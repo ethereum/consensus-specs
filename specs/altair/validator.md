@@ -301,7 +301,10 @@ def process_sync_committee_contributions(
 
     signature = bls_aggregate_signatures(signatures)
     if signature is None:
-        sync_aggregate = SyncAggregate(sync_committee_signature=G2_POINT_AT_INFINITY)
+        sync_aggregate = SyncAggregate(
+            sync_committee_bits=SyncCommitteeBits(),
+            sync_committee_signature=G2_POINT_AT_INFINITY,
+        )
     else:
         sync_aggregate.sync_committee_signature = signature
 
