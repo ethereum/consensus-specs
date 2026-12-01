@@ -70,10 +70,10 @@ def is_inclusion_list_satisfied(
 addition of `inclusion_lists`. Otherwise, `notify_forkchoice_updated` inherits
 all prior functionality.
 
-*Note*: If the `inclusion_lists` field of `payload_attributes` is not empty, the
-payload build process MUST produce an execution payload that satisfies the
-inclusion list constraints with respect to `inclusion_lists` and return any
-omission claims.
+*Note*: If any list in the `inclusion_lists` field of `payload_attributes` is
+not empty, the payload build process MUST produce an execution payload that
+satisfies the inclusion list constraints with respect to `inclusion_lists` and
+return any omission claims.
 
 ```python
 def notify_forkchoice_updated(
