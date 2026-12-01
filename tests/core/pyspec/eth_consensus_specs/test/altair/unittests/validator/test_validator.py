@@ -127,6 +127,42 @@ def test_process_sync_committee_contributions(spec, state):
 
 
 @with_altair_and_later
+@with_presets([MINIMAL], reason="too slow")
+@spec_state_test
+@always_bls
+def test_process_sync_committee_contributions_cancelling_participants(spec, state):
+    # skip over slots at genesis
+    transition_to(spec, state, state.slot + 3)
+
+    block = build_empty_block(spec, state)
+    previous_slot = state.slot - 1
+    target_block_root = spec.get_block_root_at_slot(state, previous_slot)
+    aggregation_bits = spec.SyncSubcommitteeBits()
+    aggregation_bits[0] = True
+    signature = _get_sync_committee_signature(spec, state, previous_slot, target_block_root, 0, 0)
+
+    contributions = [
+        spec.SyncCommitteeContribution(
+            slot=block.slot,
+            beacon_block_root=target_block_root,
+            subcommittee_index=subcommittee_index,
+            aggregation_bits=aggregation_bits,
+            signature=contribution_signature,
+        )
+        for subcommittee_index, contribution_signature in [
+            (0, signature),
+            (1, bls.G2_to_bytes96(bls.neg(bls.bytes96_to_G2(signature)))),
+        ]
+    ]
+
+    spec.process_sync_committee_contributions(block, set(contributions))
+
+    assert not any(block.body.sync_aggregate.sync_committee_bits)
+    assert block.body.sync_aggregate.sync_committee_signature == spec.G2_POINT_AT_INFINITY
+    spec.process_block(state, block)
+
+
+@with_altair_and_later
 @spec_state_test
 @always_bls
 def test_get_sync_committee_message(spec, state):
@@ -190,7 +226,7 @@ def test_compute_subnets_for_sync_committee(state, spec):
 
     for _, pubkey in some_sync_committee_members:
         validator_index = _validator_index_for_pubkey(state, pubkey)
-        subnets = spec.compute_subnets_for_sync_committee(state, validator_index)
+        subnets = spec.compute_subnets_for_sync_committee(state, state.slot, validator_index)
         expected_subnets = expected_subnets_by_pubkey[pubkey]
         assert subnets == expected_subnets
 
@@ -220,9 +256,40 @@ def test_compute_subnets_for_sync_committee_slot_period_boundary(state, spec):
 
     for _, pubkey in some_sync_committee_members:
         validator_index = _validator_index_for_pubkey(state, pubkey)
-        subnets = spec.compute_subnets_for_sync_committee(state, validator_index)
+        subnets = spec.compute_subnets_for_sync_committee(state, state.slot, validator_index)
         expected_subnets = expected_subnets_by_pubkey[pubkey]
         assert subnets == expected_subnets
+
+
+@with_altair_and_later
+@with_presets([MINIMAL], reason="too slow to reach the second period boundary")
+@spec_state_test
+def test_compute_subnets_for_sync_committee_message_slot_with_stale_head(state, spec):
+    period_length = spec.Uint64(spec.EPOCHS_PER_SYNC_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    message_slot = 2 * period_length - 1
+    transition_to(spec, state, message_slot - 1)
+    assert state.current_sync_committee != state.next_sync_committee
+
+    message_committee = state.next_sync_committee.copy()
+    expected_subnets = _get_expected_subnets_by_pubkey(
+        (
+            (_subnet_for_sync_committee_index(spec, index), pubkey)
+            for index, pubkey in enumerate(message_committee.pubkeys)
+        )
+    )
+    for validator_index, validator in enumerate(state.validators):
+        assert (
+            spec.compute_subnets_for_sync_committee(state, message_slot, validator_index)
+            == expected_subnets[validator.pubkey]
+        )
+
+    transition_to(spec, state, message_slot + 1)
+    assert state.current_sync_committee == message_committee
+    for validator_index, validator in enumerate(state.validators):
+        assert (
+            spec.compute_subnets_for_sync_committee(state, message_slot, validator_index)
+            == expected_subnets[validator.pubkey]
+        )
 
 
 @with_altair_and_later
