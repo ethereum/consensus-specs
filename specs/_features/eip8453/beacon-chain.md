@@ -93,6 +93,7 @@
     - [New `get_attestation_committee`](#new-get_attestation_committee)
     - [New `get_attestation_epoch`](#new-get_attestation_epoch)
     - [New `get_fg_duty_positions`](#new-get_fg_duty_positions)
+    - [New `get_previous_fg_duty_slot`](#new-get_previous_fg_duty_slot)
     - [New `get_aggregate_participants`](#new-get_aggregate_participants)
     - [New `is_last_ac_snapshot_dynasty`](#new-is_last_ac_snapshot_dynasty)
     - [New `compute_ac_seat_indices`](#new-compute_ac_seat_indices)
@@ -205,14 +206,19 @@ the same delay. A prompt timeout therefore covers each party's height vote
 penalty. A later proposer can still include the vote for payment even if the
 height advances or the checkpoint finalizes.
 
-The chain updates the validator's inactivity score once per assigned height
-vote, when its 16-slot window ends. A target vote or timeout for the assigned
-target reduces the score. Missing the vote increases it. Voting weight in FG
-quorums falls with the square of the score. A short absence costs almost no
-voting weight, a long one costs a lot, and a validator whose weight reaches zero
-is exited and keeps its remaining stake. When finality is delayed, this lets the
-participating validators regain a quorum. Attesters continue earning progress
-and finality rewards throughout the delay.
+The chain updates the validator's inactivity score once per round, 16 slots
+after its voting slot. The score increases if the chain has recorded neither a
+target vote nor a timeout for the assigned target. It also increases for a
+timeout, once per height, and for a missing finality pair for the latest pending
+justification, once per justification. The same applies to a target vote or
+finality pair included too late to count, unless the quorum was reached without
+it. The score falls only in a round where none of this applies, and more slowly
+while finality is delayed. Voting weight in FG quorums falls with the square of
+the score. A short absence costs almost no voting weight, a long one costs a
+lot, and a validator whose weight reaches zero is exited and keeps its remaining
+stake. When finality is delayed, this lets the participating validators regain a
+quorum. Attesters continue earning progress and finality rewards throughout the
+delay.
 
 *Note*: A quorum is two thirds of the total weight of the active validators.
 Slashed validators count toward the total but not toward a quorum.
@@ -412,11 +418,19 @@ class RoundParticipation(ProgressiveList[ParticipationFlags]):
 | `FINALITY_FLAG_INDEX`       | `Uint64(1)` |
 | `TIMEOUT_REWARD_FLAG_INDEX` | `Uint64(2)` |
 | `ACTIVITY_FLAG_INDEX`       | `Uint64(3)` |
+| `TARGET_VOTE_FLAG_INDEX`    | `Uint64(4)` |
+| `FINALITY_VOTE_FLAG_INDEX`  | `Uint64(5)` |
 
 In the reward records, a progress flag accompanied by the timeout reward flag
 means the attester earned the progress reward for a timeout. The activity flag
 records a target vote or timeout for the assigned target, including when its
 reward rounds to zero.
+
+The target vote flag and the finality vote flag record votes that count for the
+inactivity score. A target vote counts if it is included while its target is
+current, or later if the height closed with a quorum of target votes or the vote
+is from the slot of the block that closed it. A finality pair counts if it adds
+to the participation of its justification.
 
 ### Incentivization weights
 
@@ -783,10 +797,19 @@ class HeightCheckpoint(Container):
 
 #### `FinalityRewardSlot`
 
+*Note*: For the inactivity score, the record marks the first round in which the
+validators voting in its slot are assigned its target (`new_target`) and its
+finality pair (`new_finality`). A timeout or a missing pair increases the score
+only in that round. The record also marks whether a target vote still counts
+when it is included after the height has closed (`late_target`).
+
 ```python
 class FinalityRewardSlot(Container):
     target: HeightCheckpoint
     finality: HeightCheckpoint
+    new_target: Boolean
+    new_finality: Boolean
+    late_target: Boolean
     finalized_epoch: Epoch
     reward_per_increment: Gwei
     increments: EffectiveBalanceIncrements
@@ -1564,6 +1587,26 @@ def get_fg_duty_positions(state: BeaconState, slot: Slot) -> dict[ValidatorIndex
     return positions
 ```
 
+#### New `get_previous_fg_duty_slot`
+
+*Note*: The committees that vote in the same slot do so in every round, since
+they change slot as one block. In the genesis round, the function returns the
+current slot, whose reward record is still empty.
+
+```python
+def get_previous_fg_duty_slot(state: BeaconState) -> Slot:
+    """
+    Return the slot in which the attestation committees of the current slot
+    voted in the previous round.
+    """
+    committees_per_slot = ATTESTATION_COMMITTEES_PER_ROUND // Uint64(SLOTS_PER_ROUND)
+    for start in range(0, ATTESTATION_COMMITTEES_PER_ROUND, committees_per_slot):
+        index = CommitteeIndex(start)
+        if compute_attestation_committee_slot(get_current_round(state), index) == state.slot:
+            return compute_attestation_committee_slot(get_previous_round(state), index)
+    raise AssertionError("No attestation committees assigned to slot")
+```
+
 #### New `get_aggregate_participants`
 
 ```python
@@ -1797,7 +1840,9 @@ Return whether `data` earned a reward or recorded activity for an earlier voting
 slot. A vote included in its own voting slot only records activity for that
 slot. A reward first earned during the validator's next voting slot also carries
 into that slot's duties: the progress reward if the target is the same, and the
-finality reward if the same pair is still pending.
+finality reward if the same pair is still pending. The target vote and finality
+vote flags are set in every record where the vote counts, including the record
+of the current slot.
 
 ```python
 def process_fg_rewards(
@@ -1807,6 +1852,9 @@ def process_fg_rewards(
     current_positions = get_fg_duty_positions(state, state.slot)
     recorded = False
     proposer_reward = Gwei(0)
+    finality_counted = is_valid_attestation_data(state, data) and any(
+        pending.checkpoint == data.finality for pending in state.pending_finality
+    )
     for age in range(min(FG_REWARD_WINDOW, state.slot) + 1):
         voting_slot = state.slot - age
         row = state.reward_history[voting_slot % len(state.reward_history)]
@@ -1819,6 +1867,15 @@ def process_fg_rewards(
             components.append(FINALITY_FLAG_INDEX)
         if not components:
             continue
+        counted = ParticipationFlags(0)
+        if (
+            data.target == row.target
+            and not data.timeout
+            and (data.target == state.target_checkpoint or row.late_target)
+        ):
+            counted = add_flag(counted, TARGET_VOTE_FLAG_INDEX)
+        if FINALITY_FLAG_INDEX in components and finality_counted:
+            counted = add_flag(counted, FINALITY_VOTE_FLAG_INDEX)
         positions = current_positions if age == 0 else get_fg_duty_positions(state, voting_slot)
         for index in indices:
             pos = positions.get(index)
@@ -1830,6 +1887,7 @@ def process_fg_rewards(
             ):
                 row.flags[pos] = add_flag(row.flags[pos], ACTIVITY_FLAG_INDEX)
                 recorded |= age > 0
+            row.flags[pos] |= counted
             if age == 0:
                 continue
             delay = Slot(age - 1)
@@ -1989,16 +2047,21 @@ def settle_fg_slot(state: BeaconState) -> None:
 
 A vote already rewarded for the same target or finality pair carries forward and
 earns the first-slot reward again each round. A timeout carries forward at the
-timeout rate.
+timeout rate. A vote already counted for the same target or finality pair keeps
+its vote flag.
 
 ```python
 def open_fg_duties(state: BeaconState) -> None:
     finality = state.justified_checkpoint
     if finality.height <= state.finalized_checkpoint.height:
         finality = HeightCheckpoint.empty()
+    previous = state.reward_history[get_previous_fg_duty_slot(state) % len(state.reward_history)]
     row = FinalityRewardSlot(
         target=state.target_checkpoint.copy(),
         finality=finality.copy(),
+        new_target=Boolean(previous.target != state.target_checkpoint),
+        new_finality=Boolean(previous.finality != finality),
+        late_target=Boolean(False),
         finalized_epoch=compute_epoch_at_slot(state.finalized_slot),
         reward_per_increment=get_round_base_reward_per_increment(state),
         increments=EffectiveBalanceIncrements(),
@@ -2011,6 +2074,11 @@ def open_fg_duties(state: BeaconState) -> None:
         flags = state.rewarded_flags[index]
         if state.progress_participation[index]:
             flags = add_flag(flags, ACTIVITY_FLAG_INDEX)
+        if state.target_participation[index]:
+            flags = add_flag(flags, TARGET_VOTE_FLAG_INDEX)
+        for pending in state.pending_finality:
+            if pending.checkpoint == finality and pending.participation[index]:
+                flags = add_flag(flags, FINALITY_VOTE_FLAG_INDEX)
         if finality == HeightCheckpoint.empty():
             flags &= ~add_flag(ParticipationFlags(0), FINALITY_FLAG_INDEX)
         row.flags.append(flags)
@@ -2022,6 +2090,15 @@ def open_fg_duties(state: BeaconState) -> None:
 Update each assigned validator once its inclusion window has closed. This keeps
 score changes in assignment order when several rounds have outstanding duties.
 
+The score increases when the height vote is missing. It also increases at the
+validator's first voting slot for a target if the target vote flag is missing,
+and at its first voting slot for a finality pair if the pair is missing. The
+pair is missing if the finality vote flag is not set, unless the pair earned its
+reward and its justification has been finalized. At later voting slots for the
+same target or pair, a missing flag or pair leaves the score unchanged.
+Otherwise the score falls, by `INACTIVITY_SCORE_RECOVERY_RATE`, or by one point
+while finality is delayed.
+
 ```python
 def process_inactivity_updates(state: BeaconState) -> None:
     if state.slot < FG_REWARD_WINDOW:
@@ -2030,18 +2107,41 @@ def process_inactivity_updates(state: BeaconState) -> None:
     row = state.reward_history[voting_slot % len(state.reward_history)]
     if len(row.flags) == 0:
         return
+    recovery_rate = INACTIVITY_SCORE_RECOVERY_RATE
+    if is_in_inactivity_leak(state):
+        recovery_rate = Uint64(1)
+    pair_finalized = row.finality.height <= state.finalized_checkpoint.height
     for index, pos in get_fg_duty_positions(state, voting_slot).items():
         flags = row.flags[pos]
-        participated = has_flag(flags, PROGRESS_FLAG_INDEX) or has_flag(flags, ACTIVITY_FLAG_INDEX)
-        if participated and not state.validators[index].slashed:
-            state.inactivity_scores[index] = saturating_sub(
-                state.inactivity_scores[index], INACTIVITY_SCORE_RECOVERY_RATE
-            )
-        else:
+        voted = has_flag(flags, PROGRESS_FLAG_INDEX) or has_flag(flags, ACTIVITY_FLAG_INDEX)
+        missed_target = not has_flag(flags, TARGET_VOTE_FLAG_INDEX)
+        missed_finality = row.finality != HeightCheckpoint.empty() and not (
+            has_flag(flags, FINALITY_VOTE_FLAG_INDEX)
+            or (pair_finalized and has_flag(flags, FINALITY_FLAG_INDEX))
+        )
+        if (
+            not voted
+            or state.validators[index].slashed
+            or (missed_target and row.new_target)
+            or (missed_finality and row.new_finality)
+        ):
             state.inactivity_scores[index] += INACTIVITY_SCORE_BIAS
             if state.inactivity_scores[index] >= EJECTION_INACTIVITY_SCORE:
                 initiate_validator_exit(state, index)
+        elif not missed_target and not missed_finality:
+            state.inactivity_scores[index] = saturating_sub(
+                state.inactivity_scores[index], recovery_rate
+            )
 ```
+
+*Note*: A timeout does not help justify the target, and a missing finality pair
+does not help finalize, so neither lets the score fall. A validator's signing
+record can force both: it sends a timeout if it has voted for another target at
+that height, and it sends no finality pair for a justification at that height.
+Its score then increases once for the height and once for the justification, not
+in every round. While finality is delayed, a clean round takes back one point,
+so that validators taking turns cannot cancel four increases with one clean
+round.
 
 *Note*: A validator gains `INACTIVITY_SCORE_BIAS` points for each missed height
 vote once its inclusion window closes. Its weight falls with the square of its
@@ -2587,6 +2687,14 @@ def is_dynasty_ready_to_advance(state: BeaconState) -> bool:
 
 ```python
 def advance_height(state: BeaconState) -> None:
+    # A target vote for the closing height still counts when it is included
+    # later if the height had a quorum of target votes, or if its voting slot is
+    # the current slot
+    target_quorum = has_quorum(state, state.target_participation)
+    for age in range(min(FG_REWARD_WINDOW, state.slot) + 1):
+        row = state.reward_history[(state.slot - age) % len(state.reward_history)]
+        if row.target == state.target_checkpoint and (target_quorum or age == 0):
+            row.late_target = Boolean(True)
     state.previous_target_checkpoint = state.target_checkpoint
     state.previous_target_slot = state.target_slot
     if state.target_checkpoint == state.justified_checkpoint:
