@@ -1,291 +1,123 @@
-# Test modelling methodology
+# State-transition test methodology
 
-This document describes a methodology for generating compliance tests by
-modelling semantic situations, materializing them into concrete test vectors,
-and validating that each vector realizes its model solution. It is general — the
-same structure applies to state-transition, fork-choice, and execution-spec
-tests. The running example is the Gloas
-[`process_execution_payload_bid` target](bid_processing/target.py). The
-[`builder_exit_request` target](builder_exit_request/target.py) provides a
-second example. Shared concrete-input helpers live in
-[`aspects_helpers/`](aspects_helpers).
+A coverage target describes which situations a test suite should exercise. We
+use the same target in two directions. For generation, we select abstract cases
+and build concrete vectors that realize them. For measurement, we observe
+concrete vectors and determine which target obligations they satisfy. This lets
+us score a compatible suite even if it came from another generator.
 
-Central design principle:
+## Define the focus and the record
 
-> **Realization aspects** define reusable relations between coverage and
-> materialization dimensions. **Handler aspects** bind those relations to a
-> specific handler's state and operation. **Coverage aspects** select which
-> projections and combinations become tests.
+Choose the specification behavior under study (the **focus**) and what counts as
+one observation (the **record**). A Gloas handler can have several targets. For
+example, the outer inactivity-update target uses one record per vector to
+describe the genesis guard, the eligible validator set, and changes across the
+set. A second target examines the arithmetic of one loop iteration. Its record
+describes the first eligible validator when the loop runs. See the
+[outer target](inactivity_updates/target.py) and the
+[loop-body target](inactivity_updates_loop/target.py).
 
-Separating *what a situation means and how to build it* from *which situations
-become tests* lets handlers share semantic models, and lets one model support
-different coverage strengths without rewriting domain constraints.
+## Declare coverage
 
-## Relational view
+Define the target in the [Coverage DSL](evaluation/DECLARATIONS.md). The
+[ETH1 data reset target](eth1_data_reset/target.py) illustrates the parts:
 
-Model the system under test as a relation:
+- **Attributes** are values the observer can extract from a vector. Here they
+  are the next epoch and the number of votes in the pre-state. The voting period
+  is a constant bound from the selected spec.
+- **Coverage dimensions** map attributes to small, enumerable domains. The
+  target classifies the next epoch's position in the voting period as `ZERO`,
+  `ONE`, `INTERIOR`, or `LAST`. It compares the vote count with zero, yielding
+  `EQ` for no votes, `GT_1` for one, and `GT_FAR` for two or more.
+- **Coverage aspects** group related dimensions. The `reset` aspect groups the
+  period position and vote count because together they distinguish clearing a
+  populated list from leaving it intact or clearing an empty list.
+- **Profiles** specify which values or combinations to cover. Here `smoke`
+  requests each value of each dimension, while `standard` requests all feasible
+  combinations of the two. A larger target can request n-wise combinations
+  within or across aspects.
 
-```text
-DomainRelation ⊆ Input × Output × Outcome × Trace
-```
+**Constraints** restrict which complete assignments a target admits. Document
+whether a restriction follows from the protocol or deliberately narrows the
+fixtures. For example, the [bid target](bid_processing/target.py) generates bids
+for existing external builders and self-builds. Within that scope, a bid that
+the protocol rejects can be a feasible test case.
 
-- `Input` — the precondition plus the operation or event.
-- `Output` — the resulting state or observable effect.
-- `Outcome` — the terminal behavior (accept, reject, no-op, …).
-- `Trace` — which semantic checks were reached.
+A dimension can be conditional. A builder balance comparison applies only when
+the relevant builder exists. An applicable input check can still be observed
+when an earlier check rejects the operation. An effect that needs a post-state,
+on the other hand, is unavailable when the vector omits it. The declaration
+records these conditions so the scorer can interpret the observation.
 
-For a state transition, `Input` is a `PreState` plus an optional operation and
-`Output` is a `PostState`. Sequences of operations fit the same shape.
+## Select, materialize, and observe cases
 
-Predicate coverage is the minimum bar; combinations of predicates, boundary
-relations, outcomes, effects, and traces expose more bugs. Source and branch
-coverage are diagnostic feedback, not the coverage model itself.
+A **coverage obligation** can be partial. For example, one smoke obligation is
+simply that the vote count falls in `GT_FAR`. Generation selects a complete
+**abstract case** that satisfies the constraints and supplies every active
+dimension. A single case can satisfy several obligations.
 
-## Dimensions
+A **materializer** builds the pre-state, any operation or other input, and the
+expected result in the handler's test format. It can build these directly or
+split the work into **concretization**, which chooses construction values for
+the abstract case, and **vector construction**, which builds the consensus
+objects from those values. Construction values can include inputs such as
+signing keys that the observer never needs.
 
-### Coverage dimensions
+For the abstract case `reset_remainder=ZERO, votes_nonempty=GT_FAR`, the ETH1
+concretizer chooses the end of a voting period and a count from two through
+four. The materializer includes that many votes, advances to the handler entry
+point, and runs the reset to obtain the expected post-state. The observer reads
+the epoch and counts the votes in the decoded **pre-state**, where the list is
+still populated. See the [concretizer](eth1_data_reset/concretization.py),
+[materializer](eth1_data_reset/materializer.py), and
+[observer](eth1_data_reset/observation.py).
 
-A **coverage dimension** is an atomic semantic projection used in a coverage
-formula. Input-side coverage dimensions usually correspond to predicates or
-comparisons extracted from the specification (`builder_found`, `builder_active`,
-`bid_parent_hash_matches`, …).
-
-- Boolean predicates should be exercised both true and false wherever they are
-  applicable.
-
-- Comparisons should keep their boundary structure rather than collapsing
-  immediately to a boolean. Model the comparison as `{LT, EQ, GT}` and derive
-  the boolean by choosing which outcomes count as true:
-
-  ```text
-  available_balance_to_bid_amount ∈ {LT, EQ, GT}
-  can_builder_cover_bid := available_balance_to_bid_amount ∈ {EQ, GT}
-  ```
-
-  Mirror the specification's *exact* boundary — including any offsets and guards
-  (for `can_builder_cover_bid`, the pending-withdrawal term and the
-  minimum-balance guard) — rather than a simplified approximation.
-
-Coverage dimensions may also be **derived** from output, outcome, or trace: the
-handler outcome, whether a check was reached, whether a state field changed.
-Derived dimensions relate to inputs by constraints, so a coverage formula can
-select a target outcome or effect and the solver solves back to an input that
-produces it.
-
-### Materialization dimensions
-
-A **materialization dimension** is a concrete or symbolic value needed to build
-the vector (builder balance, bid value, referenced index, queue length, slot,
-signing key). The division of labor is:
-
-- the **solver** assigns coverage dimensions and *symbolic* comparison outcomes;
-- the **materializer** chooses concrete operands that realize them.
-
-The solver assignment is authoritative: the materializer must not substitute a
-different, easier-to-construct value for a requested comparison or predicate.
-Concrete protocol values are often too large for a finite-domain solver — prefer
-a `{LT, EQ, GT}` comparison dimension and let the materializer pick operands.
-
-Materialization dimensions need not appear in coverage formulas. Auxiliary
-encoding variables are neither coverage obligations nor part of the materializer
-contract unless explicitly exported.
-
-## Aspects
-
-An **aspect** is a reusable relation over dimensions, defined around semantic
-functionality rather than the handler that first needs it (entity reference and
-membership, builder/validator lifecycle, funds, withdrawal credentials and
-authorization, queue capacity, slot/epoch relations, signed messages, …). Three
-complementary layers:
-
-### Realization aspects
-
-A **realization aspect** connects coverage dimensions to materialization
-dimensions and excludes incoherent assignments. It states what an assignment
-means and how to realize it — not which assignments become tests. Each coverage
-dimension it defines must carry:
-
-- a stable name and a finite domain;
-- a semantic description and a specification reference;
-- an applicability condition, if any;
-- materialization dimensions or rules sufficient to realize it;
-- an independent procedure for recovering it from a serialized vector.
-
-### Handler aspects
-
-A **handler aspect** assembles shared realization aspects, binds their abstract
-roles to concrete state and operation fields, and adds genuinely
-handler-specific dimensions. For `process_execution_payload_bid` it might bind
-an entity-reference aspect to `bid.builder_index` / `state.builders`, a
-builder-lifecycle and a funds aspect to the referenced builder, and a
-signed-message aspect to the bid — plus local dimensions for self-build, KZG
-count, slot, and parent fields. It also states inter-aspect applicability
-(lifecycle and funds apply only to an external bid whose reference resolves).
-
-### Coverage aspects
-
-A **coverage aspect** expresses a coverage criterion over the exposed
-dimensions; it selects, it does not materialize. It can be input-side or derived
-from output, outcome, or trace:
+For a fixed target and spec configuration, the correctness criterion is:
 
 ```text
-exhaustive(builder_active, builder_version_valid, available_balance_to_bid_amount)
-cover_each(handler_outcome)
-pairwise(handler_outcome, pending_payment_written)
+abstract(observe(materialize(case, seed))) == case
 ```
 
-Operators: `cover_each` (every applicable value of a dimension), `exhaustive`
-(full cross product of the listed dimensions), `pairwise` / `three_way` (all 2-
-or 3-tuples across dimensions), and single- vs multi-fault selection (for
-diagnosis vs adversarial coverage).
+The equality is over coverage dimensions. The generator records the selected
+assignment in `dimensions.yaml` under `claimed`. After materialization it
+decodes the vector, recovers dimensions independently, and checks the recorded
+claims. The current generator writes one vector per selected case per run.
+Repeating a run with different seeds can sample several concrete witnesses for
+the same case. For example, two and four votes both realize `GT_FAR`. Use
+separate output roots to retain samples from different runs.
 
-## Applicability, reachability, and decisiveness
+## Validate vectors and evaluate suites
 
-Guarded conditions need three distinct concepts; conflating them corrupts
-coverage.
+Each check answers a different question:
 
-**Applicability.** A dimension is *applicable* when its value can be recovered
-from the input vector. If a builder reference does not resolve, predicates over
-that builder's lifecycle, funds, or key are not applicable. Represent it
-explicitly:
-
-```text
-builder_active_applicable := external_bid and builder_found
-```
-
-When the guard is false the coverage value is `NA`; it must not be forced to an
-arbitrary true or false merely to satisfy the solver.
-
-**Reachability.** A predicate is *reached* when execution evaluates its check;
-this depends on gate order. A predicate can be applicable but not reached: an
-existing builder may simultaneously be inactive, mis-versioned, underfunded, and
-badly signed — all recoverable from the vector even though execution stops at
-the activity check. Later applicable dimensions must **not** be set to `NA`
-merely because an earlier gate rejected the operation; a trace dimension records
-which checks were reached.
-
-**Decisiveness.** A predicate is *decisive* when it determines the terminal
-outcome. First-failing-gate identifies the decisive predicate but does not erase
-the other applicable assignments.
-
-Keeping these separate permits rich multi-predicate enumeration while preserving
-accurate short-circuit semantics.
-
-## Coverage formulas and profiles
-
-A coverage formula states which projections and combinations should appear; it
-is separate from the constraints that define valid situations. The default
-favors richer solutions: enumerate combinations within a small active aspect,
-retain `LT`/`EQ`/`GT` boundaries, enumerate applicable predicates even when only
-the first failing one is reached, and include successful and exceptional
-combinations (and effects present vs absent). Across several large aspects, use
-an explicit interaction policy — exhaustive for selected high-risk relations,
-pairwise or three-way otherwise, single- and multi-fault cases.
-
-Each declaration target defines its own coverage formulas for the shared
-profiles. Targets can select exhaustive dimensions, interaction strength,
-assertion fault counts, and materialization requirements according to the
-handler's semantics. Profiles are coverage plans, not classifications of every
-possible record:
-
-```text
-smoke:       a small representative set for the handler
-normal:      the handler's declared routine coverage plan
-exceptional: the handler's declared exceptional plan, or empty if not applicable
-standard:    the handler's declared combined routine and exceptional plan
-max:         the handler's largest declared coverage plan
-```
-
-One-case-per-outcome frontiers are useful smoke tests, but they are not a
-substitute for the richer fault-count profiles. A terminal outcome remains a
-derived observation; it must not erase other applicable failures that were not
-reached because of short-circuit evaluation.
-
-Quality is measured by satisfied obligations, not case count: every applicable
-value of every dimension, every requested combination, every outcome, every
-check reached and not reached where possible, every selected effect, and every
-comparison boundary. Providers generate witnesses for their declared plans and
-report uncovered or unsatisfiable obligations explicitly. Deduplicate solutions
-by a coverage fingerprint over applicable coverage values and `NA` markers, not
-over auxiliary or concrete materialization choices.
-
-## Materialization
-
-A materializer converts one immutable solver solution into a concrete vector. It
-must:
-
-- consume the solution's coverage and materialization dimensions;
-- choose concrete operands for symbolic comparison dimensions;
-- construct all input objects, preserving **every** applicable coverage
-  assignment;
-- serialize the original solution alongside the vector;
-- emit the expected outcome and effects when the test format requires them.
-
-The materializer must **not** re-derive a new set of claims from the object it
-constructed — doing so can hide a failure to realize the solver assignment. It
-may use the executable specification to build auxiliary state or a candidate
-post-state, but that execution must not overwrite the authoritative solution.
-
-A per-case artifact retains at least the solution:
-
-```yaml
-solution:
-  builder_found: true
-  builder_active: false
-  available_balance_to_bid_amount: LT
-  outcome: REJECT_EXTERNAL_INACTIVE
-```
-
-## Validation
-
-Validation has several independent responsibilities.
-
-**Materialization correctness.** Decode the vector and independently recover
-every applicable coverage dimension via its aspect's recovery procedure, then
-compare to the solver assignment. A divergence is a generator failure even if
-the handler produces the expected outcome.
-
-```text
-selected assignment → concrete vector → independently recovered assignment
-```
-
-Also check that every declared dimension is present, that `NA` agrees with its
-applicability guard, that no undeclared dimensions appear, and that
-materialization dimensions satisfy their declared constraints.
-
-**Outcome, trace, and effect correctness.** Recover or observe the derived
-dimensions and compare them to their model assignments — expected vs observed
-outcome, reached checks, and state changes. For a rejected operation, confirm no
-forbidden mutation occurred and that `post` is omitted where the format requires
-it; distinguish this from a no-op whose `post` is present but unchanged.
-
-**Global coverage audit.** After per-case checks, evaluate the whole suite
-against its coverage aspects. The run must fail when a declared value or
-requested combination is missing, an outcome/trace/effect obligation is
-uncovered, duplicates displace a required assignment, or a supposedly
-satisfiable obligation has no solution. Per-case correctness does not imply
-suite coverage.
-
-**Implementation and code coverage.** Execute validated vectors against the
-implementation and any independent oracles. Source and branch coverage are
-diagnostic: gaps feed back into predicate extraction, aspect definitions,
-bindings, or coverage formulas — they are not themselves the selection
-criterion.
-
-## Pipeline
-
-1. **Predicate extraction** — identify predicates, comparisons, and hidden
-   boundary relations in the specification; record stable spec anchors.
-2. **Aspect modelling** — define reusable realization relations between coverage
-   and materialization dimensions.
-3. **Handler assembly** — bind shared aspects to a handler's state and
-   operation; add handler-local relations.
-4. **Coverage selection** — apply input, outcome, trace, and effect coverage
-   aspects at the chosen profile.
-5. **Solving** — enumerate satisfying coverage assignments.
-6. **Materialization** — build vectors without changing their assignments.
-7. **Validation** — independently recover dimensions, outcomes, traces, and
-   effects and compare them to the solutions.
-8. **Coverage audit** — prove the suite satisfies its declared obligations.
-9. **Implementation execution** — run the vectors and use code coverage and
-   external oracles as feedback.
+- **Semantic coverage.** Which profile obligations did the concrete suite
+  satisfy? The scorer compares obligations with the dimensions recovered from
+  the vectors. It reports missing obligations, unexpected projections, and
+  applicable assertion-outcome mismatches. Scoring is a separate step from the
+  generator's per-case claim check. See the
+  [coverage scorer](evaluation/coverage_dsl.py).
+- **State properties.** Could this pre-state occur at the handler entry point?
+  The standalone invariant scan checks selected necessary conditions, including
+  on vectors whose operation should be rejected. For example, a finalized
+  checkpoint in a future epoch exposes an unreachable state. An epoch-processing
+  vector at the wrong slot exposes an invalid handler entry point. A clean scan
+  establishes only the properties checked. Establishing reachability in general
+  requires additional evidence, such as a valid transition history. See the
+  [invariant scan](evaluation/invariant_scan.py).
+- **Consensus-spec replay.** Does the executable consensus-layer specification
+  produce the expected result? The independent runner decodes the serialized
+  inputs, applies the case's preset, fork, and configuration, and executes the
+  transition. It compares an accepted transition with the expected post-state or
+  checks for the expected rejection. An accepted no-op has an unchanged
+  post-state. Replay uses the vector format independently of the generator's
+  coverage claims. See the [runner](../runner/README.md).
+- **Focused code coverage.** Which spec statements and branches did the suite
+  exercise? The evaluator collects a Python-spec slice for a handler or group,
+  excludes designated shared helpers, and measures execution in that slice. A
+  missed branch can reveal a condition absent from the target even when the
+  suite satisfies every declared obligation. Review the annotated slice to
+  decide whether to refine the focus, dimensions, profile, or fixtures. One
+  limitation is that `sanity/blocks` uses full-block replay outside the
+  instrumented slice, so its vectors do not measure the sliced
+  `process_operations` body. See the
+  [evaluation workflow](evaluation/README.md#workflow).
