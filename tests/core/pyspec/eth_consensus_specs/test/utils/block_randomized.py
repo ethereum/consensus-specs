@@ -369,14 +369,6 @@ class RandomizedTestGenerator:
 
         return renderer.render(scenarios)
 
-    def generate_scenarios(self) -> list[ScenarioDict]:
-        """Generate scenarios without rendering (for testing)."""
-        generator = ScenarioGenerator(
-            block_randomizer=self._config.block_randomizer,
-            seed=DEFAULT_SEED,
-        )
-        return generator.generate()
-
     @classmethod
     def available_forks(cls) -> list[str]:
         """Return list of available fork names."""
