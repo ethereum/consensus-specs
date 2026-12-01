@@ -16,6 +16,7 @@ the [ETH1 reset target](../eth1_data_reset/target.py) and
 [observer](../eth1_data_reset/observation.py).
 
 ```python
+from eth_consensus_specs.test.helpers.specs import spec_targets
 from tests.generators.compliance_runners.state_transition.evaluation import declarations as d
 
 next_epoch = d.attribute("next_epoch", d.Integer(min=1))
@@ -161,16 +162,13 @@ Providers choose the semantics of their named profiles:
 
 ## Review and score a target
 
-From the repository root with the project Python environment active, bind the
-shipped target to the preset you want to review. This example explicitly uses
-the Python backend for the small ETH1 model. Provider generation and scoring
-otherwise inherit the backend selected by the target. See the
+Continue in the same Python session and bind the target defined above to the
+preset you want to review. This example explicitly uses the Python backend for
+the small ETH1 model. Provider generation and scoring otherwise inherit the
+backend selected by the target. See the
 [backend defaults](README.md#target-backend-defaults-and-benchmarks).
 
 ```python
-from eth_consensus_specs.test.helpers.specs import spec_targets
-from tests.generators.compliance_runners.state_transition.eth1_data_reset.target import TARGET
-
 target = TARGET.for_spec(spec_targets["minimal"]["gloas"], backend="python")
 print(target.review())
 smoke = target.profiles["smoke"]
