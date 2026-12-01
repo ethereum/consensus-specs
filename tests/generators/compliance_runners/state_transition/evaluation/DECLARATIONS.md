@@ -1,17 +1,8 @@
 # Explicit coverage declarations
 
-The declaration API in `declarations.py` builds expression trees rather than
-parsing or executing capture-function source. It currently powers
-`eth1_data_reset`, `historical_summaries_update`, `slashings_reset`,
-`randao_mixes_reset`, `sync_committee_updates`, `participation_flag_updates`,
-`block_header`, `operations`, `voluntary_exit`, `proposer_slashing`,
-`inactivity_updates`, `inactivity_updates_loop`,
-`justification_and_finalization`, `registry_updates`, `rewards_and_penalties`,
-`proposer_lookahead`, `process_slot`, `ptc_window`, and
-`pending_consolidations`, `deposit_request`, `slashings`, and `sync_aggregate`.
-These targets use this API. `coverage_dsl.py` provides observation abstraction,
-scoring, vector loading, and the CLI; it no longer provides capture decorators
-or a second formula implementation.
+Providers use `declarations.py` to build coverage expressions in `target.py`.
+`coverage_dsl.py` provides observation abstraction, scoring, vector loading, and
+the CLI.
 
 ## Authoring and review workflow
 
@@ -94,9 +85,8 @@ extra attributes supplied by an observer. Those callbacks are not inspected.
 
 `factor` declares a boolean factor. `comparison` stores an integer difference
 and declares its granularity with `granularity="predicate"` (the default),
-`"cmp3"`, or `"cmp5"`, using `op` for its predicate meaning (default `>`).
-Targets also support the mapping syntax used in the sibling checkout:
-`dimension(name, identity(predicate))`,
+`"cmp3"`, or `"cmp5"`, using `op` for its predicate meaning (default `>`). The
+dimension mappings include `dimension(name, identity(predicate))`,
 `dimension(name, cmp3(lhs, rhs, op="<"))`,
 `dimension(name, cmp5(lhs, rhs, op="<"))`,
 `dimension(name, predicate(lhs, rhs, op="=="))`,
@@ -166,10 +156,9 @@ single coverage dimension; the comparison form allows finer distances from each
 end but needs explicit feasibility constraints for relationships between the
 two.
 
-The ETH1 reset target now uses this modulo factor and a non-negative vote-count
-comparison. Normal/standard/max cover 12 combinations for periods of at least
-four; smoke covers the seven individual bucket obligations. Regenerate older
-vectors, whose boolean factor claims use the previous target schema.
+The ETH1 reset target uses this modulo factor and a non-negative vote-count
+comparison. For periods of at least four, normal, standard, and max each cover
+12 combinations. Smoke covers seven individual bucket obligations.
 
 The historical-summary and sync-committee targets use `update_remainder` and
 `period_remainder` respectively. Slashings and RANDAO resets observe
@@ -179,8 +168,6 @@ circular indices. Slot processing uses the four buckets for `ring_position`,
 distinguishing index 1 from other interior positions. Effective-balance updates
 replace the boolean alignment claim with `balance_remainder`, and concrete
 witnesses cover all rounding buckets around hysteresis and cap boundaries.
-Regenerate vectors for these six targets: the factor names and/or values have
-changed.
 
 `modulo_representative(bucket, period)` in the concretization module chooses a
 concrete remainder for a bucket and rejects buckets that do not exist for that
@@ -195,12 +182,8 @@ granularity. Feasibility callbacks take only the assignment; `holds(value)`,
 always uses predicate truth, including for comparisons whose coverage values are
 cmp3/cmp5 buckets.
 
-The CLI no longer accepts `--granularity`. JSON reports contain a
-`comparison_granularities` mapping and a single `profiles` list, replacing the
-old reports grouped by global granularity. Effective-balance comparisons use
-cmp5 in every profile, and generated claims no longer carry a global
-`granularity` field. Older effective-balance vectors should be regenerated for
-the configured factor domains.
+The JSON report includes a `comparison_granularities` mapping and a `profiles`
+list.
 
 ## Applicability, activation, and availability
 
@@ -228,10 +211,7 @@ active, that branch contributes no obligation. `fix` also adds prerequisites.
 Union (`|`) and product (`*`) compose these formulas.
 
 For B active only when A is true, selecting B alone requires both B values with
-A=true. Exhaustive selection of A and B additionally includes A=false. The
-inactivity arithmetic profile therefore no longer needs the manual union that
-worked around conditional factors in the capture DSL. Its obligations now
-explicitly include the applicable `leaking` value when requesting recovery.
+A=true. Exhaustive selection of A and B additionally includes A=false.
 
 `constraints=(expression, ...)` declares feasibility over factor references and
 spec-bound constants. `aspect.ref(name)` returns a symbolic declaration;
@@ -355,13 +335,9 @@ are initially built for the state slot before their slot is varied for the
 assertion slice, avoiding full slot transitions during witness construction.
 Tests check the first failing assertion, later-gate isolation, and actual
 profile coverage. Proposer-index equality retains predicate granularity.
-Regenerate block-header vectors for the new slot-bucket claims.
 
 The assertion-slice targets `block_header` and `operations` declare an `outcome`
-aspect from the observed `post_present` attribute. Their normal and exceptional
-profiles fix `accepted` to true and false respectively. Their feasibility rule
-assumes acceptance exactly when every assertion in the slice holds; failures in
-excluded processing are outside this coverage model. Operation-count limits are
+aspect from the observed `post_present` attribute. Operation-count limits are
 spec-bound constants. The header's proposer slashing check uses `available_when`
 because a missing validator makes the lookup unavailable without introducing a
 new coverage dimension.
@@ -376,7 +352,7 @@ activation is at least `SHARD_COMMITTEE_PERIOD + 1` epochs short of seasoning,
 so unactivated validators cannot have only a one-epoch seasoning deficit when
 the period is positive. The declared feasibility rule excludes that impossible
 combination. Validation recovers the same dimensions from pre, signed exit, and
-optional post. Regenerate vectors to obtain the declaration-based profiles.
+optional post.
 
 Voluntary-exit `balance_gt_consumable` uses `cmp5` for the effective balance
 against the available exit budget. Effective balances and fresh churn are
@@ -395,8 +371,7 @@ carried budgets, equality, aligned under/overflow boundaries, and multi-epoch
 overflow; they recalculate the fresh limit when the selected effective balance
 changes total active balance. Larger balances use compounding credentials within
 the effective-balance cap. The DSL's conditional `additional_epochs` factor
-remains inactive when the exit fits the budget. Regenerate voluntary-exit
-vectors to include the new churn claims.
+remains inactive when the exit fits the budget.
 
 `voluntary_exit` declares `additional_epochs` with `when=EXCEEDS`, so churn
 exhaustiveness includes both within-budget and exceeding-budget branches. The
@@ -419,8 +394,6 @@ resulting score change. Materialization completes partial obligations with a
 feasible full assignment and selects its score/finality-delay witness. The loop
 observes the first eligible validator in a committee-sized state. Target votes
 come from included attestations for validators active in the previous epoch.
-Regenerate existing vectors for these three targets: the numeric factors now
-claim comparison buckets rather than booleans.
 
 Proposer lookahead declares `fewer_candidates_than_slots` as a `cmp5` comparison
 of the active, unslashed candidate count against `slots_per_epoch`. Its
@@ -432,27 +405,23 @@ proposer lists. For distinct lists it searches balance acceptance thresholds
 across slots, using compounding credentials and balances aligned to the spec
 increment. This avoids relying on a rare random permutation for an exact-size
 mainnet candidate pool. The bounded search retries with deterministic RANDAO
-mixes and verifies its result using spec proposer selection. Regenerate older
-proposer-lookahead vectors, whose candidate-count claims were booleans.
+mixes and verifies its result using spec proposer selection.
 
 The outer `inactivity_updates` target declares the genesis, committee-sized
 eligible set, and slashed-validator prerequisites as factor dependencies.
 Single-factor coverage therefore includes their prerequisite assignments. Its
-`eligible` profile now covers the full conditional aspect, including
-interactions between the slashed boundary and the ineligible-validator flag; the
-old manual shape/boundary union covered fewer interactions. Missing post-state
-only affects observation of `scores_changed`. Full-configuration feasibility can
-also prune combinations whose impossibility was invisible to the legacy
-partial-assignment filtering. Both materializers advance to the final slot, set
-the arithmetic score witnesses, and run slot processing and the epoch prefix
-through justification and finalization. The outer fixtures exercise the exact
-withdrawal boundary and the epoch immediately before it. Minimal replays slot
-and epoch processing from the signed slashing. Mainnet uses a synthetic
-checkpoint near withdrawal maturity with opaque roots for the archived prefix,
-which leaves the execution chain at genesis. It applies the correlation penalty
-at the midpoint of the slashing period and samples the two sync committees at
-their selection epochs, then replays the historical summary append, slashings
-reset, and sync committee rotation at the cutoff.
+`eligible` profile covers the full conditional aspect, including interactions
+between the slashed boundary and the ineligible-validator flag. Missing
+post-state only affects observation of `scores_changed`. Both materializers
+advance to the final slot, set the arithmetic score witnesses, and run slot
+processing and the epoch prefix through justification and finalization. The
+outer fixtures exercise the exact withdrawal boundary and the epoch immediately
+before it. Minimal replays slot and epoch processing from the signed slashing.
+Mainnet uses a synthetic checkpoint near withdrawal maturity with opaque roots
+for the archived prefix, which leaves the execution chain at genesis. It applies
+the correlation penalty at the midpoint of the slashing period and samples the
+two sync committees at their selection epochs, then replays the historical
+summary append, slashings reset, and sync committee rotation at the cutoff.
 
 The `registry_updates` and `rewards_and_penalties` targets also require active
 committees. A registry witness must include an active validator who is either
@@ -527,39 +496,30 @@ prefers fewer faults. For incomplete slices, completion prefers agreement with
 the predicted outcome when the obligation permits it; this is a generation
 preference, not an assumption about all observed executions.
 
-The migrated block-header, operations, and voluntary-exit targets use
-single-fault `exceptional` profiles. Their `max` profiles retain unrestricted
-exceptional coverage, including combinations where dependencies force multiple
-failures.
+The block-header, operations, and voluntary-exit targets use single-fault
+`exceptional` profiles. Their `max` profiles retain unrestricted exceptional
+coverage, including combinations where dependencies force multiple failures.
 
-### BLS-to-execution-change migration
+### BLS-to-execution changes
 
 `bls_to_execution_change/target.py` models the five feasible provider cases:
 acceptance and rejection at the validator index, credential prefix, pubkey
 match, or signature check. Its outcome is derived in assertion order, and the
 feasibility table keeps generated dimension claims consistent with the
-materialized operation. The provider uses the shared declaration adapters for
-profile generation and case validation; its former handler MiniZinc model and
-custom validator have been removed.
+materialized operation.
 
-### Attester-slashing migration
+### Attester slashings
 
-`attester_slashing/target.py` declares the eight feasible cases from its former
-handler model: three accepted intersection sizes and five rejection outcomes.
-The ordered outcome mapping follows the handler's first failing check, and the
-feasibility table keeps generated claims aligned with the materialized
-attestations and validator state. The provider now uses the shared declaration
-adapters; its former MiniZinc model and custom validator have been removed.
+`attester_slashing/target.py` declares eight feasible cases spanning three
+accepted intersection sizes and five rejection outcomes. The ordered outcome
+mapping follows the handler's first failing check, and the feasibility table
+keeps generated claims aligned with the materialized attestations and validator
+state.
 
 ### Default MiniZinc backend and Python reference
 
-TARGET binding, provider generation, and the coverage scoring CLI default to
-MiniZinc with Gecode. Defaults are defined once in `backend_config.py`. Small
-providers override only generation through `coverage_profiles`; direct binding
-and the scoring CLI keep MiniZinc unless explicitly overridden. Python remains a
-reference backend for small-model tests and parity comparisons. Binding and
-observation are lazy and do not invoke a solver until generation, enumeration,
-or export. For example:
+For provider defaults and solver setup, see the
+[evaluation README](README.md#target-backend-defaults-and-benchmarks).
 
 ```python
 target = TARGET.for_spec(spec)  # defaults declared by bind()
@@ -573,11 +533,10 @@ profile_sources = target.profiles["normal"].to_minizinc()
 ```
 
 The coverage scoring CLI accepts `--backend python` for reference scoring and
-`--solver` for an explicit MiniZinc solver override. MiniZinc and the selected
-solver must be installed for default generation, enumeration, and model export.
-Observation and validation do not require invoking the MiniZinc executable. Bind
-the original target template again to change the backend, solver, or spec; bound
-targets retain their own caches.
+`--solver` for an explicit MiniZinc solver override. Observation and validation
+do not require invoking the MiniZinc executable. Bind the original target
+template again to change the backend, solver, or spec; bound targets retain
+their own caches.
 
 This backend translates finite dimension domains and conditional activation,
 encoding inactive dimensions as zero and omitting them from decoded assignments.
@@ -629,16 +588,7 @@ Mixed-radix obligation encodings over that range use Python projection over the
 solved rows; standalone coverage-model exports still fail explicitly. No
 concrete state construction or raw observation expression is translated.
 
-`test_minizinc_backend.py` compares raw and feasible configurations, every
-feasible profile, deterministic witnesses, covered obligations, and outcomes for
-all registered targets under minimal and mainnet. Unfiltered profile/report
-comparisons are restricted to smaller raw spaces. Small explicit cases also
-check three-valued constraints, independent product witnesses, unknown fault
-counts, missing outcomes, arithmetic, and independently executable exports. The
-native-path test fails if Python feasibility, projection, or scope evaluation is
-used during MiniZinc obligation generation.
-
-### Proposer-slashing migration
+### Proposer slashings
 
 `proposer_slashing/target.py` covers eight assertion predicates: matching slots,
 matching proposer indices, distinct headers, the three slashability predicates,
@@ -661,68 +611,45 @@ proposer state, and BLS signatures; acceptance is observed independently from
 post-state presence. Case validation checks these observations against metadata
 and reports expected/observed acceptance disagreements.
 
-The completed migration comparison established equivalence with the former
-MiniZinc handler model across all 1,610 feasible signatures under both presets;
-that model has been removed. Regression tests retain the configuration counts
-and compare native configurations and complete profile witnesses against the
-Python reference backend. A generation guard rejects Python configuration
-enumeration to verify the provider actually uses MiniZinc. The `max` profile
-retains all 360 signatures with at most two faults (20 normal, 80 with one
-fault, 260 with two), which also cover every exceptional pair in the full space.
-`normal` retains 20 representatives. `smoke` and `exceptional` now cover
-individual declaration dimensions in addition to rejection categories; their
-representative counts need not equal the old outcome-only selections. Tests
-materialize every `max` witness under both presets and score every profile's
-representatives against the resulting observations.
+Of the 1,610 feasible signatures, the `max` profile covers all 360 with at most
+two faults (20 normal, 80 with one fault, 260 with two). They also cover every
+exceptional pair in the full space.
 
-### Builder provider migrations
+### Builder deposits and pending payments
 
-`builder_deposit_request/target.py` and `builder_pending_payments/target.py`
-replace their handler MiniZinc models, coverage drivers, and custom validators.
-Both providers use the shared declaration adapters for profile generation,
-metadata, and validation, and are registered with the coverage scoring CLI. The
-migration comparison preserved all 306 builder-deposit signatures and all 468
-pending-payment signatures from the former models. Regression tests materialize
-every `max` witness under minimal and mainnet and audit every profile against
-independently recovered observations.
+The builder-deposit target covers 306 feasible signatures across prefix,
+signature, membership, amount, reset, and swept registry slots. A bad prefix or
+invalid new-builder signature selects an ignored-operation outcome, rather than
+a rejecting assertion: the operation always produces a post-state. Signature
+validity is recovered even when an earlier branch bypasses its check. Normal
+profiles cover grouped input pairs for each compatible credited outcome;
+exceptional profiles cover both ignored outcomes, and `max` retains the entire
+feasible space.
 
-Builder deposits retain prefix, signature, membership, amount, reset, and swept
-registry-slot coverage. A bad prefix or invalid new-builder signature selects an
-ignored-operation outcome, rather than a rejecting assertion: the operation
-always produces a post-state. Signature validity is recovered even when an
-earlier branch bypasses its check. Normal profiles cover grouped input pairs for
-each compatible credited outcome; exceptional profiles cover both ignored
-outcomes, and `max` retains the entire feasible space.
+The pending-payments target covers 468 feasible signatures across quorum
+comparison boundaries, previous/next section occupancies, mixed quorum
+relations, qualifying counts, existing withdrawals, and rotation/append
+outcomes. Normal and standard profiles cover pairs of aspect projections; the
+exceptional profile is empty because this handler has no fault conditions.
+Conditional projections include their applicability context so absent dimensions
+cannot earn coverage for an active branch. Both providers require post-state
+presence during case validation.
 
-Pending payments retain quorum comparison boundaries, previous/next section
-occupancies, mixed quorum relations, qualifying counts, existing withdrawals,
-and rotation/append outcomes. Normal and standard profiles cover pairs of aspect
-projections; the exceptional profile is empty because this handler has no fault
-conditions. Conditional projections include their applicability context so
-absent dimensions cannot earn coverage for an active branch. Both providers
-require post-state presence during case validation.
+### Builder exits and operation dispatch
 
-### Builder-exit and operation-dispatch migrations
+`builder_exit_request/target.py` uses
+`cmp3(deposit_epoch, finalized_epoch, op="<")` for the activity boundary. Normal
+cases initiate an exit. Exceptional cases have exactly one independently
+applicable failed gate, including ignored requests. The `max` profile covers all
+19 signatures, including two-fault cases. The restriction that pending funds
+belong to an active builder is a fixture constraint. Exit initiation is observed
+from the actual post-state, and validation requires that post-state to be
+present.
 
-`builder_exit_request/target.py` replaces its handler MiniZinc model, coverage
-driver, and custom validator. It observes booleans and numeric epochs, using
-`cmp3(deposit_epoch, finalized_epoch, op="<")` for the activity boundary. All 19
-feasible signatures from the former model are retained. Normal cases initiate an
-exit; exceptional cases have exactly one independently applicable failed gate,
-including ignored requests. The `max` profile retains all signatures, including
-two-fault cases. The restriction that pending funds belong to an active builder
-is explicitly a fixture constraint inherited from the old generator. Exit
-initiation is observed from the actual post-state, and validation requires that
-post-state to be present.
-
-`operations_dispatch/target.py` preserves all five integration scenarios and the
-original profile selections. It classifies scenarios from raw list counts,
-validator sharing, payload roots, slot availability, committee index, and the
-post-state head flag. An unrecognized shape remains observable but is excluded
-from generation, so a malformed vector fails its scenario claim. Materializers
-now serialize declaration witnesses rather than rebuilding claims from their own
-generated objects. Both providers use the shared generation and validation
-adapters and are registered with the coverage scoring CLI.
+`operations_dispatch/target.py` classifies five integration scenarios from raw
+list counts, validator sharing, payload roots, slot availability, committee
+index, and the post-state head flag. An unrecognized shape remains observable
+but is excluded from generation, so a malformed vector fails its scenario claim.
 
 Dispatch vectors include a case configuration that sets `GLOAS_FORK_EPOCH=0`.
 Default generation includes both block providers. Coverage loading passes the
@@ -732,87 +659,75 @@ assertion-limit provider. Regression tests materialize and validate every
 feasible witness under both presets, audit all profiles, and reject corrupted
 dispatch shapes and effects.
 
-### Attestation and pending-deposit migrations
+### Attestations and pending deposits
 
-`attestation/target.py` retains all 111 feasible legacy signatures. Its normal
-profile preserves grouped pairwise input coverage and outcome coverage; its
-exceptional profile preserves exactly one independently applicable failed gate.
-Window membership guards the slot/target fault, and committee resolution,
+`attestation/target.py` covers grouped input pairs and outcomes in its normal
+profile. Its exceptional profile selects one independently applicable failed
+gate. Window membership guards the slot/target fault, and committee resolution,
 nonempty aggregation, length, and signature form a dependency chain for fault
 counting. Raw recoverable booleans remain present even behind an earlier
-failure. The `max` profile now selects all 111 signatures, strengthening the
-former 89-case bounded-fault selection. Acceptance is observed from post-state
-presence, and payment-weight increases are measured from the post-state rather
-than predicted from the input gates.
+failure. The `max` profile selects all 111 feasible signatures. The observer
+checks acceptance from post-state presence and measures payment-weight increases
+from the post-state.
 
-`pending_deposits/target.py` retains all 74 feasible legacy signatures and the
-normal profile's triple-wise composite-aspect obligations. The observer supplies
-numeric withdrawable epochs, deposit amounts, available/remaining activation
-churn, and carried balances. The declaration uses `cmp3` for comparisons and
-Boolean dimensions for lifecycle and signature predicates. Conditional
-projections carry their role or queue-layout context. A separate replay observes
-finalization, per-epoch and churn-limit stops without invoking the handler;
-retained churn is observed from the actual post-state. Validation requires a
-post-state, and this provider has no exceptional profile.
+`pending_deposits/target.py` has 74 feasible signatures. Its normal profile
+covers triples of composite aspects. The observer supplies numeric withdrawable
+epochs, deposit amounts, available/remaining activation churn, and carried
+balances. The declaration uses `cmp3` for comparisons and Boolean dimensions for
+lifecycle and signature predicates. Conditional projections carry their role or
+queue-layout context. A separate replay observes finalization, per-epoch and
+churn-limit stops without invoking the handler; retained churn is observed from
+the actual post-state. Validation requires a post-state, and this provider has
+no exceptional profile.
 
-Both providers use shared declaration generation, metadata, and validation;
-their custom MiniZinc models, coverage drivers, and validators have been
-removed. Pending-deposit generation uses the shared MiniZinc backend to avoid
-enumerating its much larger raw activation space in Python. The reference Python
-backend remains available for comparison. Generation and observation explicitly
-enable BLS for signature work and restore the caller's global setting.
-Regression tests materialize every feasible signature under minimal and mainnet,
-audit every profile's obligations, and reject altered post-state effects.
+Pending-deposit generation uses MiniZinc. The Python backend remains available
+for comparison. Generation and observation explicitly enable BLS for signature
+work and restore the caller's global setting. Regression tests materialize every
+feasible signature under minimal and mainnet, audit every profile's obligations,
+and reject altered post-state effects.
 
-### Parent-payload and pending-builder-withdrawal migrations
+### Execution payload bids
 
-`parent_execution_payload/target.py` retains all 768 feasible legacy signatures
-when the redundant trace and dispatch columns are projected from the inputs. The
-reached-check prefix follows parent revelation, the requests root, and the four
-request caps in order; nonempty dispatch follows the successful prefix. The
-declaration covers that prefix with outcomes instead of enumerating six
-independent trace flags. Its normal profile preserves the former grouped input
-pairs and outcome obligations; its exceptional profile retains exactly one
-independently applicable failed condition and preserves the former trace and
-outcome obligations. `max` now retains the complete 768-signature space.
+For an external builder, a point-at-infinity (`INF`) bid signature can coincide
+with another failed check. Both count toward `fault_count`. The `max` profile
+includes these two-fault bids. The `exceptional` profile selects bids with
+exactly one fault. See the [bid declaration](../bid_processing/target.py).
+
+### Parent payloads and withdrawals
+
+`parent_execution_payload/target.py` models the checks for parent revelation,
+the requests root, and the four request caps in order. Nonempty dispatch follows
+the successful prefix. The normal profile covers grouped input pairs and
+outcomes. The exceptional profile selects one independently applicable failed
+condition. The `max` profile covers all 768 feasible signatures.
 
 The observer supplies raw request counts, with preset-bound limits and Boolean
-`predicate` mappings preserving the former cap coverage. It observes acceptance
-from post-state presence, actual state changes from pre/post roots, appended
-payment withdrawals from queue growth, and payment-slot clearing from the
-selected queue entry. Generation, metadata, and validation use shared adapters;
-the custom handler MiniZinc model, coverage driver, and validator are removed.
-Generation uses the shared MiniZinc backend.
+`predicate` mappings for the cap checks. It observes acceptance from post-state
+presence, actual state changes from pre/post roots, appended payment withdrawals
+from queue growth, and payment-slot clearing from the selected queue entry.
+
+The `withdrawals` handler combines two providers. In the
+[aggregate provider](../withdrawal_processing/target.py), `exceptional` and
+`smoke` use the same coverage formula. Both cover valid withdrawal processing
+and the empty-parent no-op.
 
 `builder_pending_withdrawal_processing/target.py` retains all 12 signatures of
 the single pending-builder-withdrawal provider, using Boolean dimensions and
 numeric `cmp3` mappings. It additionally observes the applied balance debit and
 pending-queue consumption, and validation requires a post-state. Normal and
-standard profiles preserve grouped pairs. Smoke and exceptional preserve the
-legacy one-wise aspect obligations; the latter historically selects valid
-vectors rather than filtering on failures. `max` retains all 12 signatures.
+standard profiles cover grouped pairs. Smoke and exceptional both cover each
+aspect individually. `max` covers all 12 signatures.
 
-This pending provider no longer enumerates a MiniZinc model or constructs a
-solution catalog. The aggregate withdrawal provider still uses its existing
-models and catalog; those shared files remain for its construction needs. The
-merged legacy entry point delegates pending generation to TARGET, while the
-shared materializer converts typed declaration witnesses only at its legacy
-construction boundary and serializes the authoritative declaration record.
-Coverage loading selects pending-provider vectors within the shared withdrawals
-handler. Regression tests exercise both providers under both presets, the
-combined withdrawals pipeline, profile obligations, and corrupted post-state
-effects.
+The aggregate withdrawals materializer handles sweep windows larger than the
+default 64-validator registry. The materializer now bounds in-window filling by
+the actual registry length and caches an expanded registry only for examples
+requiring an eligible validator outside the window. Padding uses unique valid
+public keys and the spec's registry insertion helper, with inactive balances
+below activation, preserving parallel state lists and the active validator set.
+Both preset pipelines and a mainnet outside-window regression validate these
+cases.
 
-The combined mainnet regression also exposed an aggregate fixture bug: its
-validator sweep window can exceed the default 64-validator registry. The
-materializer now bounds in-window filling by the actual registry length and
-caches an expanded registry only for examples requiring an eligible validator
-outside the window. Padding uses unique valid public keys and the spec's
-registry insertion helper, with inactive balances below activation, preserving
-parallel state lists and the active validator set. Both preset pipelines and a
-mainnet outside-window regression validate these cases.
-
-### Withdrawal-request migration
+### Withdrawal requests
 
 `withdrawal_request/target.py` retains all 6,369 feasible legacy signatures,
 including all 207 zero-fault and 905 single-fault assignments.
@@ -827,24 +742,20 @@ The normal profile preserves grouped pairwise input coverage; churn projections
 also retain their outcome context. Exceptional coverage preserves exactly one
 independently applicable failed gate. These ignored requests return normally, so
 profile scopes explicitly describe gate failures rather than declaring rejecting
-assertions. `max` now enumerates the complete feasible space instead of the old
-bounded-fault selection. The effect dimension observes actual exit initiation or
-an appended withdrawal with the correct validator and amount from the
-post-state.
+assertions. `max` enumerates the complete feasible space. The effect dimension
+observes actual exit initiation or an appended withdrawal with the correct
+validator and amount from the post-state.
 
-Generation, authoritative metadata, validation, and coverage loading use the
-shared TARGET adapters; the custom handler model, coverage driver, and validator
-are removed. Generation uses the shared MiniZinc backend. The materializer
-caches its genesis state and keeps AVAILABLE queue fixtures small on both
-presets. Mainnet's FULL queue still requires 134,217,728 entries; abstract
-coverage is checked for both presets, while exhaustive concrete validation uses
-minimal. Mainnet concrete regressions cover normal and exceptional witnesses
-with EMPTY and AVAILABLE queues. Regression tests fingerprint the complete
-legacy space and fault scopes, audit every profile, exercise the on-disk
-generation and coverage loading pipeline, and reject altered exit/withdrawal
-effects and missing posts.
+The materializer caches its genesis state and keeps AVAILABLE queue fixtures
+small on both presets. Mainnet's FULL queue still requires 134,217,728 entries;
+abstract coverage is checked for both presets, while exhaustive concrete
+validation uses minimal. Mainnet concrete regressions cover normal and
+exceptional witnesses with EMPTY and AVAILABLE queues. Regression tests
+fingerprint the complete legacy space and fault scopes, audit every profile,
+exercise the on-disk generation and coverage loading pipeline, and reject
+altered exit/withdrawal effects and missing posts.
 
-### Consolidation-request migration
+### Consolidation requests
 
 `consolidation_request/target.py` retains all 27,996 feasible legacy signatures,
 including the complete 118-assignment zero-fault and 311-assignment single-fault
@@ -865,102 +776,21 @@ rejected requests with 327 cases. Validation requires a post-state and observes
 changed credentials, a correctly formed excess-balance pending deposit, or a
 consolidation append and source exit.
 
-Generation, metadata, validation, and coverage loading use the shared adapters;
-the provider's custom model, coverage driver, and validator are removed. Use the
-default MiniZinc backend for coverage scoring of this large target. Its
-projection encoding exceeds Gecode's integer range, so the shared backend solves
-feasible rows with MiniZinc and evaluates projection/union/products using the
-existing Python evaluator over those rows. It never enumerates the raw Cartesian
-space for that fallback. Standalone coverage-model export still reports the
-encoding limit. Sparse-model tests cover conditional activation, union,
-compatible and conflicting products, complete witnesses, and unsatisfiable
-inputs. The generic native-backend comparison skips Cartesian spaces exceeding
-ten million tuples; this provider instead compares its complete rows and fault
-scopes against fingerprints from the legacy MiniZinc model under both presets.
+The projection encoding exceeds Gecode's integer range, so the shared backend
+solves feasible rows with MiniZinc and evaluates projection/union/products using
+the existing Python evaluator over those rows. It never enumerates the raw
+Cartesian space for that fallback. Standalone coverage-model export still
+reports the encoding limit. Sparse-model tests cover conditional activation,
+union, compatible and conflicting products, complete witnesses, and
+unsatisfiable inputs. The generic native-backend comparison skips Cartesian
+spaces exceeding ten million tuples; this provider instead compares its complete
+rows and fault scopes against fingerprints from the legacy MiniZinc model under
+both presets.
 
 Concrete regressions cover every minimal `max` case, both preset smoke
 pipelines, and mainnet standard witnesses with small queues. Full mainnet queues
-(262,144 entries) are exercised by smoke. The legacy fixed validator counts were
-specific to minimal: mainnet now uses a compact pool of compounding validators,
-each at or below its effective-balance cap, to realize its much larger churn
-quotient. Low-churn fixtures retain enough validators for nonempty PTC slot
-committees. Genesis bases are cached, and AVAILABLE queues use small nonempty
-fixtures.
-
-### Central-default migration baseline
-
-The fourteen TARGET providers previously inheriting Python now inherit the
-central MiniZinc default: attestation, attester slashing, BLS-to-execution
-change, builder deposit requests, builder exits, builder pending payments,
-single builder pending withdrawals, deposit requests, effective-balance updates,
-operation dispatch, pending consolidations, PTC window, slashings, and sync
-aggregates. The other 22 TARGET providers also inherit that policy after
-removing redundant MiniZinc overrides. All registered state-transition providers
-now have TARGET declarations, including the later bid- and withdrawal-processing
-migrations. Generic conditional-factor tools retain their Python reference
-defaults.
-
-After benchmarking, thirteen targets explicitly select Python in
-`bind(..., backend="python")`: all of the original fourteen except attestation.
-Provider generation and the scoring CLI inherit those target defaults. The
-measured choices and raw-space counts are listed in the evaluation README; there
-is no automatic cutoff.
-
-Reference tests bind `backend="python"` explicitly, so changing production
-defaults cannot silently turn a parity test into MiniZinc versus itself.
-Provider contract tests verify inheritance through each actual `build_profile`
-adapter; the CLI inherits the selected target defaults. The existing two-preset
-backend matrix compares configurations, profile obligations, deterministic
-witnesses, and coverage semantics for the fourteen migrated providers.
-
-`benchmark_backends.py` records a pre-optimization baseline for that fixed
-cohort. It uses isolated processes per provider/preset/backend, three repeats by
-default, and fresh target bindings per profile. Timings exclude module imports;
-scoring reuses generation caches. Garbage collection between samples releases
-previous bindings. Reports include per-profile generation/scoring wall time,
-solver calls, canonical witness/obligation/report fingerprints, Python peak RSS,
-and maximum child-process RSS. RSS includes imports, is process-wide rather than
-per-profile, and does not represent combined Python-plus-solver peak memory. The
-benchmark checks semantic parity before declaring completion. It makes no
-production performance changes. Commands and measurement details are in the
-evaluation README; generated reports remain local.
-
-### Bid-processing migration
-
-`bid_processing/target.py` uses the shared MiniZinc default and preserves all
-1,433 legacy signatures on both presets, including 66 zero-fault, 755 one-fault,
-and 612 two-fault cases. The old fixture counted only INVALID signatures toward
-its fault bound; an external INF signature can coexist with another failure. The
-explicit `fault_count` dimension preserves the independently counted scopes.
-Smoke stays at 12 cases. Normal preserves all 206 legacy grouped pairwise
-projections with 28 complete witnesses; exceptional has 11 cases, standard 39,
-and max 1,433. The former normal/standard greedy selections had 13/24 cases.
-
-Numeric observations use `cmp3`, predicates use Boolean domains, and inactive
-self-build builder fields use shared `NA`. Generation, metadata, validation, and
-coverage loading use shared adapters. The handwritten model and custom coverage
-and validation modules are removed. Legacy-space fingerprints and concrete
-recovery/replay tests cover both presets; Python reference projection parity
-uses the exhaustively legacy-validated feasible rows to avoid raw-space
-enumeration. Fixture scope and generation commands are in the provider README.
-
-### Aggregate withdrawal-processing migration
-
-`withdrawal_processing/target.py` inherits MiniZinc generation and preserves all
-873 legacy signatures on both presets: 864 matching-parent states and nine
-empty-parent no-ops. Smoke/exceptional preserve 44 grouped one-wise obligations,
-and normal/standard preserve 393 grouped pairwise obligations. The shared
-adapter emits 40/267 complete representatives instead of the former greedy
-30/125 selections; max retains every signature. There is no terminal-outcome
-column or rejecting assertion in this aggregate slice.
-
-The shared withdrawals materializer now builds direct numeric witnesses rather
-than solving a fixture catalog. Queue sizes scale to preset source caps, each
-processed partial emits a positive output, and real mainnet sweep-window
-boundaries remain covered. Both withdrawals providers use independent TARGET
-recovery and require a post-state; coverage loading selects their metadata
-separately. The handwritten aggregate model, legacy helper models, custom
-coverage/validation, and catalog are removed. Complete legacy fingerprints,
-profile obligations, reference projections/completions, and concrete recovery
-and replay are verified on both presets. Scope and commands are documented in
-the provider README.
+(262,144 entries) are exercised by smoke. Mainnet uses a compact pool of
+compounding validators, each at or below its effective-balance cap, to realize
+its much larger churn quotient. Low-churn fixtures retain enough validators for
+nonempty PTC slot committees. Genesis bases are cached, and AVAILABLE queues use
+small nonempty fixtures.
