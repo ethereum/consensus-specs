@@ -113,7 +113,8 @@ alias `data = attestation.data`, the validator should set this field as follows:
 ### Sync Committee participations
 
 Sync committee duties are not changed for validators, however the submission
-deadline is changed with `SYNC_MESSAGE_DUE_BPS_GLOAS`.
+deadlines are changed with `SYNC_MESSAGE_DUE_BPS_GLOAS` for sync committee
+messages and `CONTRIBUTION_DUE_BPS_GLOAS` for contributions.
 
 ### Block and sidecar proposal
 
@@ -248,6 +249,9 @@ construct the `payload_attestations` field in `BeaconBlockBody`:
   `aggregation_bits` field by using the relative position of the validator
   indices with respect to the PTC that is obtained from
   `get_ptc(state, Slot(block_slot - 1))`.
+- The proposer aggregates the signatures of a `PayloadAttestation` with
+  `bls_aggregate_signatures`. If it returns `None`, the proposer MUST NOT
+  include the `PayloadAttestation`.
 
 ##### Parent execution requests
 
