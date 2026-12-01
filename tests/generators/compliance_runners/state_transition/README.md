@@ -1,166 +1,96 @@
 # State-transition compliance test generator
 
-State-transition compliance test generator intended to produce reference tests
-for individual state-transition handlers. Each handler models semantic coverage
-conditions, materializes concrete SSZ test vectors, and validates the generated
-vectors against the executable specification.
+Generate Gloas reference-test vectors for the `minimal` and `mainnet` presets.
+Each provider selects abstract cases for a coverage profile, materializes them
+as concrete vectors, and checks the recorded coverage claims against the
+serialized cases. The independent runner replays the vectors against the
+executable consensus specification.
 
-The generator currently targets the `gloas` fork. It supports both the `minimal`
-and `mainnet` presets. Its test cases follow the standard
-[operations test format](../../../formats/operations/README.md), the
-[sanity blocks test format](../../../formats/sanity/blocks.md), or the
-[epoch processing test format](../../../formats/epoch_processing/README.md),
-depending on the handler.
+## Generate and replay a suite
+
+The ETH1 data reset provider uses MiniZinc with Gecode. From the repository
+root, generate a smoke suite in a fresh directory and replay it:
+
+```sh
+vectors=$(mktemp -d)
+make comptests kind=state_transition handler=eth1_data_reset profile=smoke \
+  threads=1 comptests_dir="$vectors"
+uv run pytest tests/generators/compliance_runners/runner/test_run.py \
+  --kind=state_transition --test-dir "$vectors"
+```
+
+Each generation run **replaces the selected handler's `pyspec_tests` directory**
+under the chosen preset. Use separate output roots to keep different profiles or
+seeds. For replaying multiple roots or selecting a slice of cases, see the
+[runner guide](../runner/README.md).
+
+## Generation options
+
+Use `make comptests kind=state_transition` to build the executable specs and
+generate vectors. With the specs already built, the Python module also supports
+direct generation. Run
+`uv run python -m tests.generators.compliance_runners.state_transition.run --help`
+to list its options and handler names.
+
+| Make variable   | Module option        | Default and meaning                                                                             |
+| --------------- | -------------------- | ----------------------------------------------------------------------------------------------- |
+| `handler`       | `--handler`          | `all`. Select a protocol handler to generate cases from all its providers.                      |
+| `preset`        | `--preset`           | `minimal`. Use `mainnet` for mainnet constants.                                                 |
+| `profile`       | `--profile`          | `standard`. Each provider declares its coverage plan.                                           |
+| `seed`          | `--seed`             | `0`. Varies concrete choices reproducibly for the same abstract cases.                          |
+| `comptests_dir` | `--comptests-output` | Make defaults to `../compliance-spec-tests/tests`. The module requires an explicit output root. |
+
+Use `smoke` for a small representative suite, `normal` or `exceptional` for the
+provider's routine or exceptional plan, and `max` for its largest plan. Some
+providers define no exceptional cases. The aggregate withdrawals provider gives
+`smoke` and `exceptional` the same coverage plan. For solver requirements, see
+the
+[backend defaults](evaluation/README.md#target-backend-defaults-and-benchmarks).
 
 ## Handlers
 
-Operation handlers:
+The [catalog](catalog.py) maps protocol handlers to providers and test formats.
 
-- `attestation`
-- `attester_slashing`
-- `bls_to_execution_change`
-- `builder_deposit_request`
-- `builder_exit_request`
-- `consolidation_request`
-- `deposit_request`
-- `execution_payload_bid`
-- `parent_execution_payload`
-- `payload_attestation`
-- `proposer_slashing`
-- `sync_aggregate`
-- `voluntary_exit`
-- `withdrawal_request`
-- `withdrawals`
-
-Sanity handlers:
-
-- `blocks`
-
-The `blocks` handler combines assertion-limit vectors with integration vectors
-for nonempty operation lists, dispatch order, payload attestations, and the
-attestation parent-slot argument.
-
-Epoch-processing handlers:
-
-- `builder_pending_payments`
-- `effective_balance_updates`
-- `eth1_data_reset`
-- `historical_summaries_update`
-- `pending_consolidations`
-- `pending_deposits`
-- `participation_flag_updates`
-- `ptc_window`
-- `randao_mixes_reset`
-- `slashings`
-- `slashings_reset`
-- `sync_committee_updates`
-
-## Generating tests
-
-From the repository root:
-
-```bash
-make comptests kind=state_transition comptests_dir=/path/to/output
-```
-
-The default profile is `standard`, and all handlers are generated. Select a
-handler, profile, or output directory with Make variables:
-
-```bash
-make comptests kind=state_transition handler=withdrawals profile=smoke
-make comptests kind=state_transition preset=mainnet
-make comptests kind=state_transition handler=withdrawals seed=12345
-make comptests kind=state_transition profile=max
-make comptests kind=state_transition comptests_dir=../compliance-spec-tests/tests
-```
-
-The supported profiles are:
-
-- `smoke` — a small representative set for the handler
-- `normal` — the provider's declared routine coverage plan
-- `exceptional` — the provider's declared exceptional plan, or no cases when
-  exceptional coverage does not apply
-- `standard` — the provider's declared combined routine and exceptional plan
-- `max` — the provider's largest declared coverage plan, including exhaustive
-  and interaction coverage selected for that handler
-
-`make comptests` is the supported generation path. The underlying module can
-also be run directly:
-
-```bash
-uv run python -m tests.generators.compliance_runners.state_transition.run \
-  --comptests-output /path/to/output
-uv run python -m tests.generators.compliance_runners.state_transition.run \
-  --handler withdrawals --profile smoke --comptests-output /path/to/output
-uv run python -m tests.generators.compliance_runners.state_transition.run \
-  --preset mainnet --comptests-output /path/to/output
-uv run python -m tests.generators.compliance_runners.state_transition.run \
-  --handler withdrawals --seed 12345 --comptests-output /path/to/output
-```
-
-`--comptests-output` is required. The command validates each handler immediately
-after materialization. Handler-specific coverage declarations, observers, and
-materializers are located in the corresponding provider directory.
-
-A handler may have multiple provider directories. Their cases are appended to
-the same handler output with distinct case numbers and validated independently;
-the provider directory is an implementation detail, while the generated manifest
-continues to use the protocol handler name.
-
-`--seed` changes only materialization choices, never the coverage obligations.
-It defaults to `0`, and the same seed produces the same vectors. The seed is
-recorded in each generated case's `dimensions.yaml`.
-
-## Running generated tests
-
-From the repository root, run the compliance runner against a directory
-containing generated `reftests`:
-
-```bash
-uv run pytest \
-  tests/generators/compliance_runners/runner/test_run.py --kind=state_transition \
-  --test-dir ${test_dir}
-```
-
-The `--test-dir` option can be repeated to run multiple test roots. Optional
-`--start` and `--limit` arguments select a slice of the discovered cases.
-
-The
-[pre-state invariant scan](evaluation/README.md#checking-pre-state-invariants)
-checks generated fixtures for state invariants and handler entry conditions.
+- [Operations](../../../formats/operations/README.md) — `attestation`,
+  `attester_slashing`, `block_header`, `bls_to_execution_change`,
+  `builder_deposit_request`, `builder_exit_request`, `consolidation_request`,
+  `deposit_request`, `execution_payload_bid`, `parent_execution_payload`,
+  `payload_attestation`, `proposer_slashing`, `sync_aggregate`,
+  `voluntary_exit`, `withdrawal_request`, `withdrawals`.
+- [Epoch processing](../../../formats/epoch_processing/README.md) —
+  `builder_pending_payments`, `effective_balance_updates`, `eth1_data_reset`,
+  `historical_summaries_update`, `inactivity_updates`,
+  `justification_and_finalization`, `participation_flag_updates`,
+  `pending_consolidations`, `pending_deposits`, `proposer_lookahead`,
+  `ptc_window`, `randao_mixes_reset`, `registry_updates`,
+  `rewards_and_penalties`, `slashings`, `slashings_reset`,
+  `sync_committee_updates`.
+- Sanity — [`blocks`](../../../formats/sanity/blocks.md) exercises operation
+  limits and dispatch in full blocks.
+  [`slots`](../../../formats/sanity/slots.md) exercises slot processing.
 
 ## Output
 
-Generated cases use this layout:
-
 ```text
-<output>/minimal/gloas/
-  operations/<handler>/pyspec_tests/case_XXXX/
-  sanity/blocks/pyspec_tests/case_XXXX/
-  epoch_processing/<handler>/pyspec_tests/case_XXXX/
+<output>/<preset>/gloas/<runner>/<handler>/pyspec_tests/case_XXXX/
 ```
 
-Each case contains `pre.ssz_snappy`, the operation input when applicable,
-`post.ssz_snappy` when the handler accepts the input, `manifest.yaml`, and
-`dimensions.yaml` with the claimed coverage dimensions. Cases with runtime
-metadata include `meta.yaml`. The generator omits the optional `description`
-field for compatibility with strict reference-test runners.
+Each case contains a pre-state (`pre.ssz_snappy`), its format-specific inputs,
+and a manifest (`manifest.yaml`). Accepted cases include `post.ssz_snappy`. For
+a no-op it matches the pre-state. Rejection cases omit the post-state. A case
+can also supply runtime metadata (`meta.yaml`) or configuration overrides
+(`config.yaml`).
 
-The modelling approach and the distinction between coverage dimensions,
-materialization, and validation are documented in
-[`TEST_METHODOLOGY.md`](TEST_METHODOLOGY.md).
+Providers for the same handler share one numbered suite. For example,
+`withdrawals` includes both aggregate and single-entry cases. The manifest uses
+the handler name, while `dimensions.yaml` records the provider
+(`test_provider`), seed, and claimed dimensions.
 
-## Provider layout
+## Developing and evaluating providers
 
-Each provider defines `TARGET` in `target.py` and exports `MATERIALIZER` from
-`materializer.py`. `catalog.py` records the runner, handler, required-post-state
-policy, and any shared materializer module. The shared `load_provider(name)`
-function assembles profile generation, observation recovery, and validation.
-Provider `__init__.py` files are empty package markers for Python and pytest.
-
-Backend policy belongs to `bind` in `target.py`: for example,
-`TARGET = bind(COVERAGE, observe_attributes=observe_attributes, backend="python")`.
-Generation and scoring inherit that default; explicit backend arguments override
-it. Use `load_provider(name, spec=spec)` for direct recovery or validation with
-a particular preset; generation accepts `spec` explicitly, and validation
-through the runner reads the preset from each case's path.
+Start with the [test methodology](TEST_METHODOLOGY.md) for how cases are
+selected, materialized, and observed. The
+[declaration guide](evaluation/DECLARATIONS.md) walks through a provider's
+`target.py` and `observation.py` and shows how to score the generated suite
+against its profile. The [evaluation guide](evaluation/README.md) covers
+pre-state invariant scans and focused spec code coverage.
