@@ -224,14 +224,6 @@ def _get_current_sync_committee_for_finalized_period(test, period):  # -> Option
     return state.data.current_sync_committee
 
 
-def _light_client_header_for_block(test, block):  # -> ForkedLightClientHeader
-    if not is_post_altair(block.spec):
-        spec = test.phases[ALTAIR]
-    else:
-        spec = block.spec
-    return ForkedLightClientHeader(spec=spec, data=spec.block_to_light_client_header(block.data))
-
-
 def _light_client_header_for_block_id(test, bid):  # -> ForkedLightClientHeader
     block = test.blocks[bid.root]
     if not is_post_altair(block.spec):
