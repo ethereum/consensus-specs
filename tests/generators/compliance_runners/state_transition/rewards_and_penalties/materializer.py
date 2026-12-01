@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, TYPE_CHECKING
 
+from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_to
 from eth_consensus_specs.test.helpers.genesis import create_genesis_state
 from tests.generators.compliance_runners.state_transition.materializer import Materializer
 
@@ -26,59 +27,27 @@ class RewardsAndPenaltiesMaterializer(Materializer):
             activation_threshold=spec.MAX_EFFECTIVE_BALANCE,
         )
         after_genesis = solution.after_genesis
-        any_eligible = after_genesis and solution.has_eligible_validator
-        inactivity_penalty = after_genesis and solution.has_inactivity_penalty
-        reward = after_genesis and solution.has_flag_reward
-        penalty = after_genesis and solution.has_flag_penalty
-        leaking = after_genesis and solution.in_inactivity_leak
-        epoch = int(spec.GENESIS_EPOCH) + (
-            int(spec.MIN_EPOCHS_TO_INACTIVITY_PENALTY) + 2 if after_genesis else 0
-        )
-        pre.slot = spec.Slot((epoch + 1) * int(spec.SLOTS_PER_EPOCH) - 1)
-        has_reward_and_penalty = reward and (penalty or inactivity_penalty) and not leaking
-        eligible_count = (
-            self.rng.randint(2, count)
-            if any_eligible and has_reward_and_penalty
-            else self.rng.randint(1, count)
-            if any_eligible
-            else 0
-        )
-        eligible_indices = set(self.rng.sample(range(count), eligible_count))
-        for index, validator in enumerate(pre.validators):
-            if index not in eligible_indices:
-                validator.activation_epoch = spec.FAR_FUTURE_EPOCH
-        previous_epoch = max(int(spec.GENESIS_EPOCH), epoch - 1)
-        finalized_epoch = (
-            max(
-                int(spec.GENESIS_EPOCH),
-                previous_epoch - int(spec.MIN_EPOCHS_TO_INACTIVITY_PENALTY) - 1,
-            )
-            if leaking
-            else previous_epoch
-        )
-        pre.finalized_checkpoint = type(pre.finalized_checkpoint)(
-            epoch=finalized_epoch, root=pre.finalized_checkpoint.root
-        )
-        all_flags = spec.ParticipationFlags((1 << len(spec.PARTICIPATION_FLAG_WEIGHTS)) - 1)
-        zero_flags = spec.ParticipationFlags(0)
-        reward_index = self.rng.choice(sorted(eligible_indices)) if eligible_indices else None
-        for i in range(count):
-            if reward and (penalty or inactivity_penalty) and any_eligible and not leaking:
-                pre.previous_epoch_participation[i] = all_flags if i == reward_index else zero_flags
-            elif reward and any_eligible and not leaking:
-                # A reward can coexist with no flag penalties when every
-                # eligible validator has all flags; the reward still follows
-                # from the non-empty participating set.
-                pre.previous_epoch_participation[i] = all_flags
-            elif penalty or inactivity_penalty:
-                pre.previous_epoch_participation[i] = zero_flags
-            elif any_eligible:
-                pre.previous_epoch_participation[i] = all_flags
-            else:
-                pre.previous_epoch_participation[i] = zero_flags
-            pre.inactivity_scores[i] = (
-                int(spec.config.INACTIVITY_SCORE_BIAS) * 8 if inactivity_penalty else 0
-            )
+        if after_genesis:
+            leaking = solution.in_inactivity_leak
+            epoch = spec.MIN_EPOCHS_TO_INACTIVITY_PENALTY + 2 if leaking else 1
+            spec.process_slots(pre, spec.compute_start_slot_at_epoch(spec.Epoch(epoch + 1)) - 1)
+            all_flags = spec.ParticipationFlags((1 << len(spec.PARTICIPATION_FLAG_WEIGHTS)) - 1)
+            missed_flags = spec.ParticipationFlags(0)
+            if leaking and not solution.has_inactivity_penalty:
+                # A timely target avoids the inactivity penalty even when source was late.
+                missed_flags = spec.ParticipationFlags(1 << int(spec.TIMELY_TARGET_FLAG_INDEX))
+            reward_index = self.rng.randrange(count) if solution.has_flag_reward else None
+            for index in range(count):
+                pre.previous_epoch_participation[index] = (
+                    missed_flags
+                    if solution.has_flag_penalty and index != reward_index
+                    else all_flags
+                )
+                if solution.has_inactivity_penalty:
+                    pre.inactivity_scores[index] = int(spec.config.INACTIVITY_SCORE_BIAS) * 8
+                else:
+                    pre.inactivity_scores[index] = 0
+        run_epoch_processing_to(spec, pre, "process_rewards_and_penalties")
         post = pre.copy()
         spec.process_rewards_and_penalties(post)
         claimed = self.claimed_record(TARGET, solution)
