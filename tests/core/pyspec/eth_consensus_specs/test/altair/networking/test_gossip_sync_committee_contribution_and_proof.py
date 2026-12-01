@@ -4,7 +4,11 @@ from eth_consensus_specs.test.context import (
     with_altair_and_later,
     with_presets,
 )
-from eth_consensus_specs.test.helpers.block import build_empty_block
+from eth_consensus_specs.test.helpers.block import (
+    build_empty_block,
+    build_empty_block_for_next_slot,
+    get_state_and_beacon_parent_root_at_slot,
+)
 from eth_consensus_specs.test.helpers.constants import MAINNET, MINIMAL
 from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
@@ -13,6 +17,7 @@ from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
     run_validate_gossip,
+    setup_store_with_failed_block,
     wrap_genesis_block,
 )
 from eth_consensus_specs.test.helpers.keys import privkeys
@@ -79,7 +84,8 @@ def create_valid_signed_contribution_and_proof(
     if slot is None:
         slot = state.slot
     if block_root is None:
-        block_root = spec.Root()
+        # Sign the latest block of the state by default
+        _, block_root = get_state_and_beacon_parent_root_at_slot(spec, state, state.slot)
 
     # Find the aggregator's position in the subcommittee
     aggregator_pubkey = state.validators[aggregator_index].pubkey
@@ -796,7 +802,7 @@ def test_gossip_sync_committee_contribution_and_proof__ignore_superset_contribut
         spec, state
     )
 
-    block_root = spec.Root()
+    block_root = anchor_block.hash_tree_root()
     epoch = spec.compute_epoch_at_slot(state.slot)
     subcommittee_size = spec.SYNC_COMMITTEE_SIZE // spec.SYNC_COMMITTEE_SUBNET_COUNT
 
@@ -928,7 +934,7 @@ def test_gossip_sync_committee_contribution_and_proof__valid_non_superset_contri
         spec, state
     )
 
-    block_root = spec.Root()
+    block_root = anchor_block.hash_tree_root()
     epoch = spec.compute_epoch_at_slot(state.slot)
     subcommittee_size = spec.SYNC_COMMITTEE_SIZE // spec.SYNC_COMMITTEE_SUBNET_COUNT
 
@@ -1047,7 +1053,7 @@ def test_gossip_sync_committee_contribution_and_proof__valid_non_superset_contri
 @always_bls
 def test_gossip_sync_committee_contribution_and_proof__ignore_duplicate_aggregator(spec, state):
     """Test that a second contribution from the same aggregator/slot/subcommittee is ignored,
-    even with a different beacon_block_root (bypassing the superset check)."""
+    even with non-subset aggregation bits (bypassing the superset check)."""
     yield "topic", "meta", "sync_committee_contribution_and_proof"
     yield "state", state
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -1061,7 +1067,7 @@ def test_gossip_sync_committee_contribution_and_proof__ignore_duplicate_aggregat
         spec, state
     )
 
-    # First contribution with default block_root
+    # First contribution: a single aggregation bit for the aggregator
     signed_cap1 = create_valid_signed_contribution_and_proof(
         spec,
         state,
@@ -1093,16 +1099,49 @@ def test_gossip_sync_committee_contribution_and_proof__ignore_duplicate_aggregat
         }
     )
 
-    # Second contribution with a different beacon_block_root
-    # (different root means the superset check won't match, so we hit the aggregator dedup)
-    different_root = spec.Root(b"\x01" * 32)
-    signed_cap2 = create_valid_signed_contribution_and_proof(
-        spec,
-        state,
-        aggregator_index,
-        subcommittee_index,
-        subcommittee_pubkeys,
-        block_root=different_root,
+    # Second contribution from the same aggregator with an extra aggregation bit
+    # (not a subset, so the superset check won't match and we hit the aggregator dedup)
+    block_root = signed_cap1.message.contribution.beacon_block_root
+    subcommittee_size = spec.SYNC_COMMITTEE_SIZE // spec.SYNC_COMMITTEE_SUBNET_COUNT
+    aggregator_bit = next(
+        i
+        for i, pubkey in enumerate(subcommittee_pubkeys)
+        if pubkey == state.validators[aggregator_index].pubkey
+    )
+    bit2 = (aggregator_bit + 1) % subcommittee_size
+    validator_index2 = next(
+        vi for vi, v in enumerate(state.validators) if v.pubkey == subcommittee_pubkeys[bit2]
+    )
+
+    epoch = spec.compute_epoch_at_slot(state.slot)
+    domain = spec.get_domain(state, spec.DOMAIN_SYNC_COMMITTEE, epoch)
+    signing_root = spec.compute_signing_root(block_root, domain)
+    superset_bits = [False] * subcommittee_size
+    superset_bits[aggregator_bit] = True
+    superset_bits[bit2] = True
+    contribution2 = spec.SyncCommitteeContribution(
+        slot=state.slot,
+        beacon_block_root=block_root,
+        subcommittee_index=subcommittee_index,
+        aggregation_bits=spec.SyncSubcommitteeBits(data=superset_bits),
+        signature=bls.Aggregate(
+            [
+                bls.Sign(privkeys[aggregator_index], signing_root),
+                bls.Sign(privkeys[validator_index2], signing_root),
+            ]
+        ),
+    )
+    cap2 = spec.ContributionAndProof(
+        aggregator_index=aggregator_index,
+        contribution=contribution2,
+        selection_proof=spec.get_sync_committee_selection_proof(
+            state, state.slot, subcommittee_index, privkeys[aggregator_index]
+        ),
+    )
+    cap_domain = spec.get_domain(state, spec.DOMAIN_CONTRIBUTION_AND_PROOF, epoch)
+    signed_cap2 = spec.SignedContributionAndProof(
+        message=cap2,
+        signature=bls.Sign(privkeys[aggregator_index], spec.compute_signing_root(cap2, cap_domain)),
     )
 
     yield get_filename(signed_cap2), signed_cap2
@@ -1311,6 +1350,129 @@ def test_gossip_sync_committee_contribution_and_proof__reject_invalid_aggregate_
     )
     assert result == "reject"
     assert reason == "invalid aggregate signature"
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_cap),
+                "expected": "reject",
+                "reason": reason,
+            }
+        ],
+    )
+
+
+@with_altair_and_later
+@spec_state_test
+def test_gossip_sync_committee_contribution_and_proof__ignore_block_not_seen(spec, state):
+    """Test that a contribution for an unseen block is ignored."""
+    yield "topic", "meta", "sync_committee_contribution_and_proof"
+
+    anchor_state = state.copy()
+    yield "state", anchor_state
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    seen = get_seen(spec)
+
+    # Build and apply a block (but don't add to store)
+    block = build_empty_block_for_next_slot(spec, state)
+    signed_block = state_transition_and_sign_block(spec, state, block)
+
+    # Create a contribution referencing the unseen block
+    aggregator_index, subcommittee_index, subcommittee_pubkeys = get_sync_committee_aggregator(
+        spec, state
+    )
+    signed_cap = create_valid_signed_contribution_and_proof(
+        spec,
+        state,
+        aggregator_index,
+        subcommittee_index,
+        subcommittee_pubkeys,
+        block_root=signed_block.message.hash_tree_root(),
+    )
+
+    yield get_filename(signed_cap), signed_cap
+
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_contribution_and_proof=signed_cap,
+        current_time_ms=current_time_ms,
+    )
+    assert result == "ignore"
+    assert reason == "block being signed has not been seen"
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_cap),
+                "expected": "ignore",
+                "reason": reason,
+            }
+        ],
+    )
+
+
+@with_altair_and_later
+@spec_state_test
+def test_gossip_sync_committee_contribution_and_proof__reject_block_failed_validation(spec, state):
+    """Test that a contribution for a block that failed validation is rejected."""
+    yield "topic", "meta", "sync_committee_contribution_and_proof"
+
+    anchor_state = state.copy()
+    yield "state", anchor_state
+    store, signed_anchor, signed_failed_block = setup_store_with_failed_block(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield get_filename(signed_failed_block), signed_failed_block
+    yield (
+        "blocks",
+        "meta",
+        [
+            {"block": get_filename(signed_anchor)},
+            {"block": get_filename(signed_failed_block), "failed": True},
+        ],
+    )
+
+    seen = get_seen(spec)
+    aggregator_index, subcommittee_index, subcommittee_pubkeys = get_sync_committee_aggregator(
+        spec, state
+    )
+    signed_cap = create_valid_signed_contribution_and_proof(
+        spec,
+        state,
+        aggregator_index,
+        subcommittee_index,
+        subcommittee_pubkeys,
+        block_root=signed_failed_block.message.hash_tree_root(),
+    )
+
+    yield get_filename(signed_cap), signed_cap
+
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_contribution_and_proof=signed_cap,
+        current_time_ms=current_time_ms,
+    )
+    assert result == "reject"
+    assert reason == "block being signed failed validation"
 
     yield (
         "messages",

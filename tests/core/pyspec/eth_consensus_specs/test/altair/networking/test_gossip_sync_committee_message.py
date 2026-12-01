@@ -4,7 +4,11 @@ from eth_consensus_specs.test.context import (
     with_altair_and_later,
     with_presets,
 )
-from eth_consensus_specs.test.helpers.block import build_empty_block
+from eth_consensus_specs.test.helpers.block import (
+    build_empty_block,
+    build_empty_block_for_next_slot,
+    get_state_and_beacon_parent_root_at_slot,
+)
 from eth_consensus_specs.test.helpers.constants import MINIMAL
 from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
@@ -14,6 +18,7 @@ from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
     run_validate_gossip,
+    setup_store_with_failed_block,
     wrap_genesis_block,
 )
 from eth_consensus_specs.test.helpers.keys import privkeys
@@ -35,7 +40,8 @@ def create_valid_sync_committee_message(spec, state, validator_index, slot=None,
     if slot is None:
         slot = state.slot
     if block_root is None:
-        block_root = spec.Root()
+        # Sign the latest block of the state by default
+        _, block_root = get_state_and_beacon_parent_root_at_slot(spec, state, state.slot)
 
     epoch = spec.compute_epoch_at_slot(slot)
     domain = spec.get_domain(state, spec.DOMAIN_SYNC_COMMITTEE, epoch)
@@ -496,6 +502,167 @@ def test_gossip_sync_committee_message__ignore_duplicate(spec, state):
 @with_altair_and_later
 @spec_state_test
 @always_bls
+def test_gossip_sync_committee_message__allow_second_for_head(spec, state):
+    """Test that a head message is allowed even after a stale message for a non-head block,
+    while a repeated stale message is still ignored."""
+    yield "topic", "meta", "sync_committee"
+
+    anchor_state = state.copy()
+    yield "state", anchor_state
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    anchor_root = anchor_block.hash_tree_root()
+
+    # Build a child block
+    child_block = build_empty_block_for_next_slot(spec, state)
+    signed_child = state_transition_and_sign_block(spec, state, child_block)
+    spec.on_tick(
+        store, spec.compute_time_at_slot_ms(store.genesis_time_ms, signed_child.message.slot)
+    )
+    spec.on_block(store, signed_child)
+    head_root = signed_child.message.hash_tree_root()
+    assert spec.get_head(store).root == head_root
+    assert head_root != anchor_root
+
+    yield get_filename(signed_anchor), signed_anchor
+    yield get_filename(signed_child), signed_child
+    yield (
+        "blocks",
+        "meta",
+        [
+            {"block": get_filename(signed_anchor)},
+            {"block": get_filename(signed_child)},
+        ],
+    )
+
+    messages = []
+    seen = get_seen(spec)
+    validator_index, subnet_id = get_sync_committee_member(spec, state)
+    stale_message = create_valid_sync_committee_message(
+        spec, state, validator_index, block_root=anchor_root
+    )
+    yield get_filename(stale_message), stale_message
+    head_message = create_valid_sync_committee_message(
+        spec, state, validator_index, block_root=head_root
+    )
+    yield get_filename(head_message), head_message
+
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+
+    # The stale message should pass
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        sync_committee_message=stale_message,
+        current_time_ms=current_time_ms,
+        subnet_id=subnet_id,
+    )
+    assert result == "valid"
+    assert reason is None
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "subnet_id": int(subnet_id),
+            "message": get_filename(stale_message),
+            "expected": "valid",
+        }
+    )
+
+    # Repeating the stale message should be ignored, as it is not for the head
+    current_time_ms += 100
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        sync_committee_message=stale_message,
+        current_time_ms=current_time_ms,
+        subnet_id=subnet_id,
+    )
+    assert result == "ignore"
+    assert reason == "already seen message from this validator for this slot and subnet"
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "subnet_id": int(subnet_id),
+            "message": get_filename(stale_message),
+            "expected": "ignore",
+            "reason": reason,
+        }
+    )
+
+    # The head message should pass, as the earlier message is not for the head
+    current_time_ms += 100
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        sync_committee_message=head_message,
+        current_time_ms=current_time_ms,
+        subnet_id=subnet_id,
+    )
+    assert result == "valid"
+    assert reason is None
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "subnet_id": int(subnet_id),
+            "message": get_filename(head_message),
+            "expected": "valid",
+        }
+    )
+
+    # Repeating the head message should be ignored
+    current_time_ms += 100
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        sync_committee_message=head_message,
+        current_time_ms=current_time_ms,
+        subnet_id=subnet_id,
+    )
+    assert result == "ignore"
+    assert reason == "already seen message from this validator for this slot and subnet"
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "subnet_id": int(subnet_id),
+            "message": get_filename(head_message),
+            "expected": "ignore",
+            "reason": reason,
+        }
+    )
+
+    # The stale message should still be ignored, as it is not for the head
+    current_time_ms += 100
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        sync_committee_message=stale_message,
+        current_time_ms=current_time_ms,
+        subnet_id=subnet_id,
+    )
+    assert result == "ignore"
+    assert reason == "already seen message from this validator for this slot and subnet"
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "subnet_id": int(subnet_id),
+            "message": get_filename(stale_message),
+            "expected": "ignore",
+            "reason": reason,
+        }
+    )
+
+    yield "messages", "meta", messages
+
+
+@with_altair_and_later
+@spec_state_test
+@always_bls
 def test_gossip_sync_committee_message__reject_invalid_signature(spec, state):
     """Test that a sync committee message with invalid signature is rejected."""
     yield "topic", "meta", "sync_committee"
@@ -509,7 +676,7 @@ def test_gossip_sync_committee_message__reject_invalid_signature(spec, state):
     validator_index, subnet_id = get_sync_committee_member(spec, state)
 
     # Create message with wrong key
-    block_root = spec.Root()
+    block_root = anchor_block.hash_tree_root()
     epoch = spec.compute_epoch_at_slot(state.slot)
     domain = spec.get_domain(state, spec.DOMAIN_SYNC_COMMITTEE, epoch)
     signing_root = spec.compute_signing_root(block_root, domain)
@@ -539,6 +706,119 @@ def test_gossip_sync_committee_message__reject_invalid_signature(spec, state):
     )
     assert result == "reject"
     assert reason == "invalid sync committee message signature"
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "subnet_id": int(subnet_id),
+                "message": get_filename(message),
+                "expected": "reject",
+                "reason": reason,
+            }
+        ],
+    )
+
+
+@with_altair_and_later
+@spec_state_test
+def test_gossip_sync_committee_message__ignore_block_not_seen(spec, state):
+    """Test that a message for an unseen block is ignored."""
+    yield "topic", "meta", "sync_committee"
+
+    anchor_state = state.copy()
+    yield "state", anchor_state
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    seen = get_seen(spec)
+
+    # Build and apply a block (but don't add to store)
+    block = build_empty_block_for_next_slot(spec, state)
+    signed_block = state_transition_and_sign_block(spec, state, block)
+
+    # Create a message referencing the unseen block
+    validator_index, subnet_id = get_sync_committee_member(spec, state)
+    message = create_valid_sync_committee_message(
+        spec, state, validator_index, block_root=signed_block.message.hash_tree_root()
+    )
+
+    yield get_filename(message), message
+
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        sync_committee_message=message,
+        current_time_ms=current_time_ms,
+        subnet_id=subnet_id,
+    )
+    assert result == "ignore"
+    assert reason == "block being signed has not been seen"
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "subnet_id": int(subnet_id),
+                "message": get_filename(message),
+                "expected": "ignore",
+                "reason": reason,
+            }
+        ],
+    )
+
+
+@with_altair_and_later
+@spec_state_test
+def test_gossip_sync_committee_message__reject_block_failed_validation(spec, state):
+    """Test that a message for a block that failed validation is rejected."""
+    yield "topic", "meta", "sync_committee"
+
+    anchor_state = state.copy()
+    yield "state", anchor_state
+    store, signed_anchor, signed_failed_block = setup_store_with_failed_block(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield get_filename(signed_failed_block), signed_failed_block
+    yield (
+        "blocks",
+        "meta",
+        [
+            {"block": get_filename(signed_anchor)},
+            {"block": get_filename(signed_failed_block), "failed": True},
+        ],
+    )
+
+    seen = get_seen(spec)
+    validator_index, subnet_id = get_sync_committee_member(spec, state)
+    message = create_valid_sync_committee_message(
+        spec, state, validator_index, block_root=signed_failed_block.message.hash_tree_root()
+    )
+
+    yield get_filename(message), message
+
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        sync_committee_message=message,
+        current_time_ms=current_time_ms,
+        subnet_id=subnet_id,
+    )
+    assert result == "reject"
+    assert reason == "block being signed failed validation"
 
     yield (
         "messages",

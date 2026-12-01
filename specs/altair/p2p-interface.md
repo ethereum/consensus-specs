@@ -77,7 +77,7 @@ class Seen:
     # [New in Altair]
     sync_contribution_data: dict[tuple[Slot, Root, Uint64], set[tuple[bool, ...]]]
     # [New in Altair]
-    sync_message_validator_slots: set[tuple[Slot, ValidatorIndex, Uint64]]
+    sync_message_validator_slots: dict[tuple[Slot, ValidatorIndex, Uint64], Root]
 ```
 
 ### Modified `compute_fork_version`
@@ -268,6 +268,15 @@ def validate_sync_committee_contribution_and_proof_gossip(
     if not is_current_slot(store, contribution.slot, current_time_ms):
         raise GossipIgnore("contribution is not for the current slot")
 
+    # [IGNORE] The block being signed has been seen (via gossip or non-gossip sources)
+    # (MAY be queued until block is retrieved)
+    if contribution.beacon_block_root not in store.blocks:
+        raise GossipIgnore("block being signed has not been seen")
+
+    # [REJECT] The block being signed passes validation
+    if contribution.beacon_block_root not in store.block_states:
+        raise GossipReject("block being signed failed validation")
+
     # [REJECT] The subcommittee index is in the allowed range
     if contribution.subcommittee_index >= SYNC_COMMITTEE_SUBNET_COUNT:
         raise GossipReject("subcommittee index out of range")
@@ -360,16 +369,30 @@ def validate_sync_committee_message_gossip(
     Raises GossipIgnore or GossipReject on validation failure.
     """
     # [IGNORE] There has been no other valid sync committee message for the declared slot
-    # for the validator referenced by sync_committee_message.validator_index
+    # for the validator referenced by sync_committee_message.validator_index, unless the block
+    # being signed matches the local head and the earlier message does not (the signature does
+    # not cover the slot, so stale messages could otherwise be replayed to suppress newer ones)
     # (this validation is per topic so that for a given slot, multiple messages could be
     # forwarded with the same validator_index as long as the subnet_ids are distinct)
     message_key = (sync_committee_message.slot, sync_committee_message.validator_index, subnet_id)
     if message_key in seen.sync_message_validator_slots:
-        raise GossipIgnore("already seen message from this validator for this slot and subnet")
+        head_root = get_head(store).root
+        seen_block_root = seen.sync_message_validator_slots[message_key]
+        if sync_committee_message.beacon_block_root != head_root or seen_block_root == head_root:
+            raise GossipIgnore("already seen message from this validator for this slot and subnet")
 
     # [IGNORE] The message's slot is for the current slot
     if not is_current_slot(store, sync_committee_message.slot, current_time_ms):
         raise GossipIgnore("message is not for the current slot")
+
+    # [IGNORE] The block being signed has been seen (via gossip or non-gossip sources)
+    # (MAY be queued until block is retrieved)
+    if sync_committee_message.beacon_block_root not in store.blocks:
+        raise GossipIgnore("block being signed has not been seen")
+
+    # [REJECT] The block being signed passes validation
+    if sync_committee_message.beacon_block_root not in store.block_states:
+        raise GossipReject("block being signed failed validation")
 
     state = store.block_states[get_head(store).root]
 
@@ -396,7 +419,7 @@ def validate_sync_committee_message_gossip(
         raise GossipReject("invalid sync committee message signature")
 
     # Mark this message as seen
-    seen.sync_message_validator_slots.add(message_key)
+    seen.sync_message_validator_slots[message_key] = sync_committee_message.beacon_block_root
 ```
 
 #### Sync committees and aggregation

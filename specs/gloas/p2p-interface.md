@@ -212,7 +212,7 @@ class Seen:
     attestation_validator_epochs: set[tuple[Epoch, ValidatorIndex]]
     sync_contribution_aggregator_slots: set[tuple[Slot, ValidatorIndex, Uint64]]
     sync_contribution_data: dict[tuple[Slot, Root, Uint64], set[tuple[bool, ...]]]
-    sync_message_validator_slots: set[tuple[Slot, ValidatorIndex, Uint64]]
+    sync_message_validator_slots: dict[tuple[Slot, ValidatorIndex, Uint64], Root]
     bls_to_execution_change_indices: set[ValidatorIndex]
     # [Modified in Gloas:EIP7732]
     data_column_sidecar_tuples: set[tuple[Root, ColumnIndex]]
