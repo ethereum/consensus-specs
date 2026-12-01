@@ -303,14 +303,6 @@ def misc_balances_in_default_range_with_many_validators(spec: Spec):
     return balances
 
 
-def low_single_balance(spec: Spec):
-    """
-    Helper method to create a single of balance of 1 Gwei.
-    Usage: `@with_custom_state(balances_fn=low_single_balance, ...)`
-    """
-    return [1]
-
-
 def one_validator_one_gwei_balances(spec: Spec):
     """
     Helper method to create a single validator with 1 Gwei balance,
@@ -532,15 +524,6 @@ def with_all_phases_from(earliest_phase, all_phases=ALL_PHASES):
     return decorator
 
 
-def with_all_phases_from_except(earliest_phase, except_phases=None):
-    """
-    A decorator factory for running a tests with every phase except the ones listed
-    """
-    return with_all_phases_from(
-        earliest_phase, [phase for phase in ALL_PHASES if phase not in except_phases]
-    )
-
-
 def with_all_phases_from_to(from_phase, to_phase, other_phases=None, all_phases=ALL_PHASES):
     """
     A decorator factory for running a tests with every phase
@@ -560,37 +543,6 @@ def with_all_phases_from_to(from_phase, to_phase, other_phases=None, all_phases=
             ],
             other_phases=other_phases,
         )(fn)
-
-    return decorator
-
-
-def with_all_phases_from_to_except(earliest_phase, latest_phase, except_phases=None):
-    """
-    A decorator factory for running a tests with every phase starting at `earliest_phase`
-    and ending at `latest_phase` excluding the ones listed.
-    """
-
-    def decorator(fn):
-        return with_phases(
-            [
-                phase
-                for phase in ALL_PHASES
-                if phase not in except_phases
-                and is_post_fork(phase, earliest_phase)
-                and not is_post_fork(phase, latest_phase)
-            ]
-        )(fn)
-
-    return decorator
-
-
-def with_all_phases_except(exclusion_phases):
-    """
-    A decorator factory for running a tests with every phase except the ones listed
-    """
-
-    def decorator(fn):
-        return with_phases([phase for phase in ALL_PHASES if phase not in exclusion_phases])(fn)
 
     return decorator
 
