@@ -450,8 +450,8 @@ withdrawal boundary and the epoch immediately before it. Minimal replays slot
 and epoch processing from the signed slashing. Mainnet uses a synthetic
 checkpoint near withdrawal maturity with opaque roots for the archived prefix,
 which leaves the execution chain at genesis. It applies the correlation penalty
-at the midpoint of the slashing period and samples the two sync committees
-at their selection epochs, then replays the historical summary append, slashings
+at the midpoint of the slashing period and samples the two sync committees at
+their selection epochs, then replays the historical summary append, slashings
 reset, and sync committee rotation at the cutoff.
 
 The `registry_updates` and `rewards_and_penalties` targets also require active
