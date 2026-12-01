@@ -43,14 +43,6 @@ def build_max_size_indexed_attestation(spec):
     )
 
 
-def build_max_size_payload_attestation(spec):
-    return spec.PayloadAttestation(
-        aggregation_bits=spec.PayloadTimelinessCommitteeBits(data=[True] * spec.PTC_SIZE),
-        data=spec.PayloadAttestationData(),
-        signature=build_max_size_aggregate_signature(spec),
-    )
-
-
 def build_max_size_attester_slashing(spec):
     return spec.AttesterSlashing(
         attestation_1=build_max_size_indexed_attestation(spec),

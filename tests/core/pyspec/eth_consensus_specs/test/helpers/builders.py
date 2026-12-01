@@ -46,18 +46,3 @@ def add_builder_to_registry(
         withdrawable_epoch if withdrawable_epoch is not None else spec.FAR_FUTURE_EPOCH
     )
     builder.version = 0
-
-
-def set_builder_balance(spec, state, builder_index, balance):
-    """
-    Set builder balance, creating the builder if it doesn't exist.
-
-    Args:
-        spec: The spec object
-        state: The beacon state to modify
-        builder_index: The index for the builder in the registry
-        balance: The balance to set in Gwei
-    """
-    if builder_index >= len(state.builders):
-        add_builder_to_registry(spec, state, builder_index)
-    get_builders(spec, state)[builder_index].balance = balance

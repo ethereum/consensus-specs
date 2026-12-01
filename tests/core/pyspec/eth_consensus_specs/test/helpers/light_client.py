@@ -279,42 +279,6 @@ def upgrade_lc_update_to_new_spec(spec, new_spec, data, phases):
     return upgraded
 
 
-def check_lc_finality_update_equal(spec, new_spec, data, upgraded):
-    check_lc_header_equal(spec, new_spec, data.attested_header, upgraded.attested_header)
-    check_lc_header_equal(spec, new_spec, data.finalized_header, upgraded.finalized_header)
-    check_merkle_branch_equal(
-        spec,
-        new_spec,
-        data.finality_branch,
-        upgraded.finality_branch,
-        latest_finalized_root_gindex(new_spec),
-    )
-    assert upgraded.sync_aggregate == data.sync_aggregate
-    assert upgraded.signature_slot == data.signature_slot
-
-
-def upgrade_lc_finality_update_to_new_spec(spec, new_spec, data, phases):
-    upgraded = data
-
-    if needs_upgrade_to_capella(spec, new_spec):
-        upgraded = phases[CAPELLA].upgrade_lc_finality_update_to_capella(upgraded)
-        check_lc_finality_update_equal(spec, phases[CAPELLA], data, upgraded)
-
-    if needs_upgrade_to_deneb(spec, new_spec):
-        upgraded = phases[DENEB].upgrade_lc_finality_update_to_deneb(upgraded)
-        check_lc_finality_update_equal(spec, phases[DENEB], data, upgraded)
-
-    if needs_upgrade_to_electra(spec, new_spec):
-        upgraded = phases[ELECTRA].upgrade_lc_finality_update_to_electra(upgraded)
-        check_lc_finality_update_equal(spec, phases[ELECTRA], data, upgraded)
-
-    if needs_upgrade_to_gloas(spec, new_spec):
-        upgraded = phases[GLOAS].upgrade_lc_finality_update_to_gloas(upgraded)
-        check_lc_finality_update_equal(spec, phases[GLOAS], data, upgraded)
-
-    return upgraded
-
-
 def check_lc_store_equal(spec, new_spec, data, upgraded):
     check_lc_header_equal(spec, new_spec, data.finalized_header, upgraded.finalized_header)
     assert upgraded.current_sync_committee == data.current_sync_committee

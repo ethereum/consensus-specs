@@ -375,17 +375,13 @@ def prepare_process_proposer_slashing(
         ].effective_balance = proposer_effective_balance
 
     # Set builder payment (GLOAS+)
-    # Uses slot from header_1, consistent with spec's process_proposer_slashing
     if is_post_gloas(spec) and builder_payment_amount is not None:
         payment_slot = effective_slot_1
         payment_epoch = spec.compute_epoch_at_slot(payment_slot)
 
-        # Calculate payment index based on what current_epoch will be after advance_epochs_after
-        effective_current_epoch = current_epoch + (advance_epochs_after or 0)
-
-        if payment_epoch == effective_current_epoch:
+        if payment_epoch == current_epoch:
             payment_index = spec.SLOTS_PER_EPOCH + payment_slot % spec.SLOTS_PER_EPOCH
-        elif payment_epoch == effective_current_epoch - 1:
+        elif payment_epoch == current_epoch - 1:
             # Previous epoch
             payment_index = payment_slot % spec.SLOTS_PER_EPOCH
         else:

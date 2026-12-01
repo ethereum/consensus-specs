@@ -1,7 +1,6 @@
 import pytest
 
 from eth_consensus_specs.test.helpers.forks import (
-    is_post_eip8148,
     is_post_electra,
     is_post_fulu,
     is_post_gloas,
@@ -12,20 +11,6 @@ from eth_consensus_specs.test.helpers.registry import get_balances, get_builders
 
 def get_max_withdrawals(spec):
     return spec.MAX_WITHDRAWALS_PER_PAYLOAD
-
-
-def check_is_partially_withdrawable_validator(spec, state, validator_index, balance=None):
-    """Call ``is_partially_withdrawable_validator`` with the correct arguments for the fork."""
-    validator = get_validators(spec, state)[validator_index]
-    if balance is None:
-        balance = get_balances(spec, state)[validator_index]
-    if is_post_eip8148(spec):
-        return spec.is_partially_withdrawable_validator(
-            validator,
-            balance,
-            state.validator_sweep_thresholds[validator_index],
-        )
-    return spec.is_partially_withdrawable_validator(validator, balance)
 
 
 def set_validator_fully_withdrawable(spec, state, index, withdrawable_epoch=None):
@@ -86,7 +71,9 @@ def set_validator_partially_withdrawable(spec, state, index, excess_balance=1000
             balance=spec.MAX_EFFECTIVE_BALANCE + excess_balance,
         )
 
-    assert check_is_partially_withdrawable_validator(spec, state, index)
+    assert spec.is_partially_withdrawable_validator(
+        get_validators(spec, state)[index], get_balances(spec, state)[index]
+    )
 
 
 def sample_withdrawal_indices(spec, state, rng, num_full_withdrawals, num_partial_withdrawals):
@@ -282,33 +269,6 @@ def run_withdrawals_processing(
     )
 
     return expected_withdrawals
-
-
-def set_builder_withdrawal_credential(spec, state, index, address=None):
-    if address is None:
-        address = b"\x11" * 20
-
-    validator = get_validators(spec, state)[index]
-    validator.withdrawal_credentials = spec.BUILDER_WITHDRAWAL_PREFIX + b"\x00" * 11 + address
-
-
-def set_builder_withdrawal_credential_with_balance(
-    spec, state, index, effective_balance=None, balance=None, address=None
-):
-    set_builder_withdrawal_credential(spec, state, index, address)
-
-    if balance is None and effective_balance is None:
-        balance = spec.MAX_EFFECTIVE_BALANCE_ELECTRA
-        effective_balance = spec.MAX_EFFECTIVE_BALANCE_ELECTRA
-    elif balance is None:
-        balance = effective_balance
-    elif effective_balance is None:
-        effective_balance = min(
-            balance - balance % spec.EFFECTIVE_BALANCE_INCREMENT, spec.MAX_EFFECTIVE_BALANCE_ELECTRA
-        )
-
-    get_validators(spec, state)[index].effective_balance = effective_balance
-    get_balances(spec, state)[index] = balance
 
 
 def set_parent_block_full(spec, state):

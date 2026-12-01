@@ -1,5 +1,3 @@
-import random
-
 from eth_utils import encode_hex
 
 from eth_consensus_specs.test.context import (
@@ -49,16 +47,6 @@ from eth_consensus_specs.test.helpers.state import (
     next_slots,
     state_transition_and_sign_block,
 )
-
-rng = random.Random(2020)
-
-
-def _drop_random_one_third(_slot, _index, indices):
-    committee_len = len(indices)
-    assert committee_len >= 3
-    filter_len = committee_len // 3
-    participant_count = committee_len - filter_len
-    return rng.sample(sorted(indices), participant_count)
 
 
 @with_altair_and_later

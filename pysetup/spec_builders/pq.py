@@ -104,6 +104,7 @@ from eth_consensus_specs.utils.ssz.bytes import Bytes16
         return {
             "apply_light_client_update",
             "block_to_light_client_header",
+            "bls_aggregate_signatures",
             "compute_subnets_for_sync_committee",
             "compute_sync_committee_period",
             "compute_sync_committee_period_at_slot",

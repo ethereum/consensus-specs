@@ -105,19 +105,6 @@ def setup_store_advanced_for_bid(spec, state, head_gas_limit=None):
     )
 
 
-def setup_store_advanced_to_epoch_end(spec, state):
-    """
-    Like ``setup_store_advanced_for_bid``, but stop at the last slot of an epoch
-    so that a bid for the next slot (the first slot of the following epoch)
-    forces the validation function to advance the state across an epoch
-    boundary. Returns (store, blocks, parent_block_root).
-    """
-    target_slot = spec.Slot(
-        spec.compute_start_slot_at_epoch(spec.Epoch(spec.MIN_SEED_LOOKAHEAD + 2)) - 1
-    )
-    return _build_store_advanced_to(spec, state, target_slot)
-
-
 def _build_store_advanced_to(spec, state, target_slot, head_gas_limit=None):
     """Build a genesis store and advance ``state`` to ``target_slot`` with empty
     blocks, recording every produced block and its post-state in the store.

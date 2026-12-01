@@ -8,7 +8,6 @@ from eth_consensus_specs.test.helpers.builders import add_builder_to_registry
 from eth_consensus_specs.test.helpers.registry import get_balances, get_builders, get_validators
 from eth_consensus_specs.test.helpers.withdrawals import (
     assert_process_withdrawals,
-    check_is_partially_withdrawable_validator,
     prepare_process_withdrawals,
     set_parent_block_empty,
 )
@@ -452,7 +451,9 @@ def test_compounding_validator_partial_withdrawal(spec, state):
         compounding_indices=[validator_index],
     )
 
-    assert check_is_partially_withdrawable_validator(spec, state, validator_index)
+    assert spec.is_partially_withdrawable_validator(
+        get_validators(spec, state)[validator_index], get_balances(spec, state)[validator_index]
+    )
 
     pre_state = state.copy()
     yield from run_gloas_withdrawals_processing(spec, state)

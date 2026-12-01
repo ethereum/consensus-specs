@@ -58,7 +58,7 @@ specifications of previous upgrades, and assumes them as pre-requisite.
 
 | Name                                    | Value                                                                                     | Description                                                       |
 | --------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH` | `Uint64(floorlog2(get_generalized_index(BeaconBlockBody, "blob_kzg_commitments")))` (= 4) | <!-- predefined --> Merkle proof index for `blob_kzg_commitments` |
+| `KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH` | `Uint64(floorlog2(get_generalized_index(BeaconBlockBody, "blob_kzg_commitments")))` (= 4) | <!-- predefined --> Merkle proof depth for `blob_kzg_commitments` |
 
 ## Configs
 
@@ -216,12 +216,15 @@ def verify_data_column_sidecar_kzg_proofs(sidecar: DataColumnSidecar) -> bool:
     cell_indices = [CellIndex(sidecar.index)] * len(sidecar.column)
 
     # Batch verify that the cells match the corresponding commitments and proofs
-    return kzg.verify_cell_kzg_proof_batch(
-        commitments_bytes=sidecar.kzg_commitments,
-        cell_indices=cell_indices,
-        cells=sidecar.column,
-        proofs_bytes=sidecar.kzg_proofs,
-    )
+    try:
+        return kzg.verify_cell_kzg_proof_batch(
+            commitments_bytes=sidecar.kzg_commitments,
+            cell_indices=cell_indices,
+            cells=sidecar.column,
+            proofs_bytes=sidecar.kzg_proofs,
+        )
+    except Exception:
+        return False
 ```
 
 *Note*: The function `kzg.verify_cell_kzg_proof_batch` is defined in
@@ -860,7 +863,6 @@ Per `fork_version = compute_fork_version(epoch)`:
 | `DENEB_FORK_VERSION`     | `deneb.SignedBeaconBlock`     |
 | `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
 | `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
-| `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
 
 ## The discovery domain: discv5
 

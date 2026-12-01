@@ -101,7 +101,6 @@ jobs:
           - eip8025
           - eip8148
           - eip8205
-          - eip8321
           - eip8483
           - pq
     steps:

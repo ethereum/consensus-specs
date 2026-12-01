@@ -23,7 +23,6 @@ from .helpers.constants import (
     EIP8025,
     EIP8148,
     EIP8205,
-    EIP8321,
     EIP8483,
     ELECTRA,
     FULU,
@@ -305,14 +304,6 @@ def misc_balances_in_default_range_with_many_validators(spec: Spec):
     return balances
 
 
-def low_single_balance(spec: Spec):
-    """
-    Helper method to create a single of balance of 1 Gwei.
-    Usage: `@with_custom_state(balances_fn=low_single_balance, ...)`
-    """
-    return [1]
-
-
 def one_validator_one_gwei_balances(spec: Spec):
     """
     Helper method to create a single validator with 1 Gwei balance,
@@ -571,26 +562,6 @@ def with_all_phases_from_to(from_phase, to_phase, other_phases=None, all_phases=
     return decorator
 
 
-def with_all_phases_from_to_except(earliest_phase, latest_phase, except_phases=None):
-    """
-    A decorator factory for running a tests with every phase starting at `earliest_phase`
-    and ending at `latest_phase` excluding the ones listed.
-    """
-
-    def decorator(fn):
-        return with_phases(
-            [
-                phase
-                for phase in ALL_PHASES
-                if phase not in except_phases
-                and is_post_fork(phase, earliest_phase)
-                and not is_post_fork(phase, latest_phase)
-            ]
-        )(fn)
-
-    return decorator
-
-
 def with_all_phases_except(exclusion_phases):
     """
     A decorator factory for running a tests with every phase except the ones listed
@@ -766,7 +737,6 @@ with_heze_and_later = with_all_phases_from(HEZE, all_phases=ALLOWED_TEST_RUNNER_
 with_eip8025_and_later = with_all_phases_from(EIP8025, all_phases=ALLOWED_TEST_RUNNER_FORKS)
 with_eip8148_and_later = with_all_phases_from(EIP8148, all_phases=ALLOWED_TEST_RUNNER_FORKS)
 with_eip8205_and_later = with_all_phases_from(EIP8205, all_phases=ALLOWED_TEST_RUNNER_FORKS)
-with_eip8321_and_later = with_all_phases_from(EIP8321, all_phases=ALLOWED_TEST_RUNNER_FORKS)
 with_eip8483_and_later = with_all_phases_from(EIP8483, all_phases=ALLOWED_TEST_RUNNER_FORKS)
 with_pq_and_later = with_all_phases_from(PQ, all_phases=ALLOWED_TEST_RUNNER_FORKS)
 

@@ -26,7 +26,6 @@ from eth_consensus_specs.test.helpers.deposits import (
     prepare_state_and_deposit,
 )
 from eth_consensus_specs.test.helpers.forks import (
-    is_post_eip8148,
     is_post_electra,
     is_post_gloas,
     is_post_pq,
@@ -45,7 +44,6 @@ from eth_consensus_specs.test.helpers.state import (
 )
 from eth_consensus_specs.test.helpers.voluntary_exits import prepare_signed_exits
 from eth_consensus_specs.test.helpers.withdrawals import (
-    check_is_partially_withdrawable_validator,
     get_expected_withdrawals,
     prepare_expected_withdrawals,
     prepare_pending_withdrawal,
@@ -458,7 +456,9 @@ def test_top_up_and_partial_withdrawable_validator(spec, state):
     set_eth1_withdrawal_credential_with_balance(
         spec, state, validator_index, balance=spec.MAX_EFFECTIVE_BALANCE
     )
-    assert not check_is_partially_withdrawable_validator(spec, state, validator_index)
+    assert not spec.is_partially_withdrawable_validator(
+        get_validators(spec, state)[validator_index], get_balances(spec, state)[validator_index]
+    )
 
     # Make a top-up balance to validator
     amount = spec.MAX_EFFECTIVE_BALANCE // 4
@@ -484,7 +484,9 @@ def test_top_up_and_partial_withdrawable_validator(spec, state):
         assert state.pending_deposits[0].slot == spec.GENESIS_SLOT
     else:
         # Since withdrawals happen before deposits, it becomes partially withdrawable after state transition.
-        assert check_is_partially_withdrawable_validator(spec, state, validator_index)
+        assert spec.is_partially_withdrawable_validator(
+            get_validators(spec, state)[validator_index], get_balances(spec, state)[validator_index]
+        )
 
 
 @with_all_phases_from_to(CAPELLA, FULU)
@@ -565,8 +567,6 @@ def _insert_validator(spec, state, balance):
     if is_post_pq(spec):
         validator.vrf_root = get_vrf_root(validator_index)
     append_validator(spec, state, validator, balance)
-    if is_post_eip8148(spec):
-        state.validator_sweep_thresholds.append(spec.Gwei(0))
     state.previous_epoch_participation.append(spec.ParticipationFlags(0b0000_0000))
     state.current_epoch_participation.append(spec.ParticipationFlags(0b0000_0000))
     state.inactivity_scores.append(0)
@@ -596,9 +596,13 @@ def _run_activate_and_partial_withdrawal(spec, state, initial_balance):
     )
 
     if initial_balance > spec.MAX_EFFECTIVE_BALANCE:
-        assert check_is_partially_withdrawable_validator(spec, state, validator_index)
+        assert spec.is_partially_withdrawable_validator(
+            get_validators(spec, state)[validator_index], get_balances(spec, state)[validator_index]
+        )
     else:
-        assert not check_is_partially_withdrawable_validator(spec, state, validator_index)
+        assert not spec.is_partially_withdrawable_validator(
+            get_validators(spec, state)[validator_index], get_balances(spec, state)[validator_index]
+        )
 
     _, new_blocks, state = next_epoch_with_attestations(
         spec, state, fill_cur_epoch=True, fill_prev_epoch=True

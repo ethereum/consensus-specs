@@ -10,7 +10,7 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.constants import MINIMAL
 from eth_consensus_specs.test.helpers.deposits import get_placeholder_deposit_signature
-from eth_consensus_specs.test.helpers.forks import is_post_gloas
+from eth_consensus_specs.test.helpers.forks import is_post_eip8148, is_post_gloas
 from eth_consensus_specs.test.helpers.keys import (
     get_deposit_pubkey,
     get_pubkey_from_request,
@@ -1461,6 +1461,10 @@ def run_switch_to_compounding_processing(spec, state, consolidation, success=Tru
         post_withdrawal_credentials = (
             spec.COMPOUNDING_WITHDRAWAL_PREFIX + pre_withdrawal_credentials[1:]
         )
+        if is_post_eip8148(spec):
+            post_validator = spec.Validator(withdrawal_credentials=post_withdrawal_credentials)
+            spec.set_sweep_threshold(post_validator, spec.MAX_EFFECTIVE_BALANCE_ELECTRA)
+            post_withdrawal_credentials = post_validator.withdrawal_credentials
         assert (
             get_validators(spec, state)[source_index].withdrawal_credentials
             == post_withdrawal_credentials
