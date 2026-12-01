@@ -48,7 +48,8 @@ COVERAGE = coverage_spec(
     aspects=ASPECTS,
     profiles=PROFILES,
     constraints=(
-        implies(~DELTAS.ref("has_eligible_validator"), ~any_of(*DELTAS.declarations[2:])),
+        # Previous-epoch committee members are eligible for rewards and penalties.
+        implies(REACHED, DELTAS.ref("has_eligible_validator")),
         implies(DELTAS.ref("in_inactivity_leak"), ~DELTAS.ref("has_flag_reward")),
         implies(DELTAS.ref("has_inactivity_penalty"), DELTAS.ref("has_flag_penalty")),
         implies(

@@ -23,24 +23,19 @@ REQUESTED_BRANCHES = (
 
 class ManualConcretizer:
     def concretize(self, abstract_case: Any, spec: Any, rng: Random) -> dict[str, Any]:
-        requested = {name: getattr(abstract_case, name) for name in REQUESTED_BRANCHES}
-        has_validators = abstract_case.has_validators
-
-        active_branch = None
-        if has_validators and not requested["leaves_validator_unchanged"]:
-            active_branch = next(name for name, value in requested.items() if value)
-
-        validator_count = VALIDATOR_COUNT if has_validators else 0
-        enabled_branches = [name for name, enabled in requested.items() if enabled]
-        validator_indices = rng.sample(range(validator_count), len(enabled_branches))
-
-        return {
-            "requested": requested,
-            "has_validators": has_validators,
-            "active_branch": active_branch,
-            "enabled_branches": enabled_branches,
-            "validator_indices": validator_indices,
-        }
+        enabled = [name for name in REQUESTED_BRANCHES if getattr(abstract_case, name)]
+        # Keep the background validators active, including in ejection-only cases.
+        background = (
+            "leaves_validator_unchanged"
+            if abstract_case.leaves_validator_unchanged
+            else "ejects_validator"
+        )
+        branches = [background] * VALIDATOR_COUNT
+        for index, name in zip(
+            rng.sample(range(VALIDATOR_COUNT), len(enabled)), enabled, strict=True
+        ):
+            branches[index] = name
+        return {"branches": branches}
 
 
 STRATEGY = ConcretizationStrategy("manual", ManualConcretizer())

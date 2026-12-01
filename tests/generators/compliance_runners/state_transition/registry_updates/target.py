@@ -1,7 +1,6 @@
 """Coverage of the ordered activation-queue, ejection, and activation branches."""
 
 from tests.generators.compliance_runners.state_transition.evaluation.declarations import (
-    any_of,
     aspect,
     attribute,
     bind,
@@ -40,6 +39,10 @@ COVERAGE = coverage_spec(
     record="one vector; branch factors mean at least one validator takes that branch",
     aspects=ASPECTS,
     profiles=PROFILES,
-    constraints=(SHAPE.ref("has_validators") == any_of(*BRANCHES.declarations),),
+    # A validator active in the current epoch can only be ejected or unchanged.
+    constraints=(
+        SHAPE.ref("has_validators"),
+        BRANCHES.ref("ejects_validator") | BRANCHES.ref("leaves_validator_unchanged"),
+    ),
 )
 TARGET = bind(COVERAGE, observe_attributes=observe_attributes)

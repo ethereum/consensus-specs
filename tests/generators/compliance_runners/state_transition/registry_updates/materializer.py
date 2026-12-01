@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from typing import Any, TYPE_CHECKING
 
+from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_to
 from eth_consensus_specs.test.helpers.genesis import create_genesis_state
 from tests.generators.compliance_runners.state_transition.materializer import (
     ConcretizingMaterializer,
 )
 
-from .concretization import STRATEGY, VALIDATOR_COUNT
+from .concretization import STRATEGY
 from .target import TARGET
 
 if TYPE_CHECKING:
@@ -25,55 +26,27 @@ class RegistryUpdatesMaterializer(ConcretizingMaterializer):
         self, solution: Any, attributes: dict[str, Any]
     ) -> tuple[dict, list[TestCasePart]]:
         spec = self.spec
+        branches = attributes["branches"]
+        pending = {"queues_validator", "activates_validator"}
         pre = create_genesis_state(
             spec,
-            validator_balances=[spec.MAX_EFFECTIVE_BALANCE] * VALIDATOR_COUNT,
-            activation_threshold=spec.MAX_EFFECTIVE_BALANCE,
+            validator_balances=[
+                0 if branch in pending else spec.MAX_EFFECTIVE_BALANCE for branch in branches
+            ],
+            activation_threshold=spec.MIN_ACTIVATION_BALANCE,
         )
-        pre.slot = spec.Slot(3 * int(spec.SLOTS_PER_EPOCH) - 1)
-        pre.finalized_checkpoint = type(pre.finalized_checkpoint)(
-            epoch=spec.GENESIS_EPOCH, root=pre.finalized_checkpoint.root
-        )
-        if attributes["has_validators"] and attributes["active_branch"] is not None:
-            active_branch = attributes["active_branch"]
-            for index, validator in enumerate(pre.validators):
-                if active_branch == "queues_validator":
-                    validator.activation_eligibility_epoch = spec.FAR_FUTURE_EPOCH
-                    validator.activation_epoch = spec.FAR_FUTURE_EPOCH
-                    validator.exit_epoch = spec.FAR_FUTURE_EPOCH
-                elif active_branch == "ejects_validator":
-                    validator.activation_epoch = spec.GENESIS_EPOCH
-                    validator.exit_epoch = spec.FAR_FUTURE_EPOCH
-                    validator.effective_balance = spec.Gwei(spec.config.EJECTION_BALANCE)
-                    pre.balances[index] = spec.Gwei(spec.config.EJECTION_BALANCE)
-                elif active_branch == "activates_validator":
-                    validator.activation_eligibility_epoch = spec.GENESIS_EPOCH
-                    validator.activation_epoch = spec.FAR_FUTURE_EPOCH
-                    validator.exit_epoch = spec.FAR_FUTURE_EPOCH
-        if not attributes["has_validators"]:
-            pre.validators = type(pre.validators)()
-            pre.balances = type(pre.balances)()
-        enabled_branches = attributes["enabled_branches"]
-        validator_indices = attributes["validator_indices"]
-        for name, index in zip(enabled_branches, validator_indices, strict=True):
+        spec.process_slots(pre, spec.Slot(3 * spec.SLOTS_PER_EPOCH - 1))
+        for index, branch in enumerate(branches):
             validator = pre.validators[index]
-            if name == "queues_validator":
-                validator.activation_eligibility_epoch = spec.FAR_FUTURE_EPOCH
-                validator.activation_epoch = spec.FAR_FUTURE_EPOCH
-            elif name == "ejects_validator":
-                validator.activation_epoch = spec.GENESIS_EPOCH
-                validator.exit_epoch = spec.FAR_FUTURE_EPOCH
+            if branch in pending:
+                validator.effective_balance = spec.MIN_ACTIVATION_BALANCE
+                pre.balances[index] = spec.MIN_ACTIVATION_BALANCE
+                if branch == "activates_validator":
+                    validator.activation_eligibility_epoch = pre.finalized_checkpoint.epoch
+            elif branch == "ejects_validator":
                 validator.effective_balance = spec.Gwei(spec.config.EJECTION_BALANCE)
-                pre.balances[index] = spec.Gwei(spec.config.EJECTION_BALANCE)
-            elif name == "activates_validator":
-                validator.activation_eligibility_epoch = spec.GENESIS_EPOCH
-                validator.activation_epoch = spec.FAR_FUTURE_EPOCH
-                validator.exit_epoch = spec.FAR_FUTURE_EPOCH
-            else:
-                validator.activation_eligibility_epoch = spec.GENESIS_EPOCH
-                validator.activation_epoch = spec.GENESIS_EPOCH
-                validator.exit_epoch = spec.FAR_FUTURE_EPOCH
-                validator.effective_balance = spec.MAX_EFFECTIVE_BALANCE
+                pre.balances[index] = validator.effective_balance
+        run_epoch_processing_to(spec, pre, "process_registry_updates")
         post = pre.copy()
         spec.process_registry_updates(post)
         claimed = self.claimed_record(TARGET, solution)
