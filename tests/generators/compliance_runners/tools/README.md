@@ -82,5 +82,5 @@ coverage activation conditions to this model. Bound targets can opt in with
 translated. The declaration adapter additionally compiles abstract feasibility,
 assertion consistency, fault scopes, and coverage plans into two MiniZinc
 stages. Legacy Python feasibility callbacks supply explicit finite compatibility
-tables. See
-[the declaration documentation](../state_transition/evaluation/DECLARATIONS.md#optional-minizinc-enumeration).
+tables. See the
+[backend defaults and benchmarks](../state_transition/evaluation/README.md#target-backend-defaults-and-benchmarks).
