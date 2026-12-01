@@ -1,159 +1,84 @@
-# State-transition suite quality evaluation
+# Evaluating state-transition test suites
 
-This package measures the generated Gloas state-transition compliance suite
-against materialized Python-spec slices. It is a generator-quality metric: the
-normal compliance runner remains the oracle for SSZ decoding, expected
-post-states, and rejection cases.
+Use the invariant scan to check generated pre-states and the coverage evaluator
+to see which Gloas spec branches a suite exercises. To measure a target's
+declared coverage obligations, see the
+[scoring guide](DECLARATIONS.md#review-and-score-a-target). To check expected
+post-states and rejections against the spec, use the
+[independent replay runner](../../runner/README.md).
 
-Keep generated slices, annotated coverage reports, and JSON results local.
+Run the examples from the repository root with the project Python environment
+active. Set `vectors` to your generated test root containing `minimal/`,
+`mainnet/`, or both. The examples below use minimal ETH1 data reset vectors.
+
+```sh
+vectors=/path/to/generated/tests
+work=$(mktemp -d)
+evaluation=tests.generators.compliance_runners.state_transition.evaluation
+```
 
 ## Checking pre-state invariants
 
-Run the standalone invariant scan against a generated vector root containing
-`minimal/`, `mainnet/`, or both:
-
-```bash
-uv run python -m tests.generators.compliance_runners.state_transition.evaluation.invariant_scan \
-  --test-dir ./comptests_st_max
+```sh
+python -m "$evaluation.invariant_scan" --test-dir "$vectors" \
+  --preset minimal --provider eth1_data_reset --json "$work/invariants.json"
 ```
 
-The scan reads each generated Gloas case's `pre.ssz_snappy`, including cases
-with rejected operations. It uses the case's preset and configuration. State
-invariants cover finality, validator lifecycle and balances, committee
-membership, and builder and withdrawal queues. A finite builder withdrawal epoch
-requires a finalized checkpoint strictly after the deposit. Subtracting the
-configured delay gives the epoch of the exit or post-exit top-up. That epoch
-must be at least three epochs after the deposit, at or after the Gloas fork, and
-within the range from `GENESIS_EPOCH + 4` through the current epoch. The genesis
-bound reflects when blocks can first see a finalized checkpoint after genesis.
+The scan checks state properties and handler entry conditions, including for
+rejected operations. For example, an epoch-processing pre-state must be at the
+last slot of its epoch. A clean scan establishes the checked conditions. Proving
+reachability requires additional evidence such as a valid transition history.
+Omit both filters to scan all generated cases. See the
+[implemented checks](invariant_scan.py).
 
-Entry conditions depend on where the handler runs. For example, epoch processing
-starts at the last slot of the epoch, after slot processing has written the
-historical roots for that slot. The cached block root must match the hash tree
-root of the latest block header. Builder exit requests run after the parent
-payload's builder payment has been settled. The parent's payment entry must be
-empty when its slot is in the current or previous epoch. Payments for other
-slots may still be pending. Passing means the pre-state satisfied these
-necessary conditions. Proving reachability also requires a history of valid
-transitions.
-
-Use `--provider withdrawal_processing` or `--preset minimal` to narrow the scan.
-The summary gives counts and the first example path for each violation per
-preset and provider. Add `--json report.json` to save those results and any
-input errors. Exit status is 0 for a clean scan, 1 for invariant violations, and
-2 for unreadable input or an empty selection.
-
-## Groups and exclusions
-
-[`groups.yaml`](groups.yaml) defines composable vector/code scopes. The standard
-groups are `all`, `all_operations`, `all_epoch_processing`, `all_sanity`, and
-`parent_execution_payload_plus_invoked`. The `blocks` handler uses the sanity
-test format. A handler name is also a valid single-handler group.
-
-[`exclusions.yaml`](exclusions.yaml) defines shared helpers excluded from the
-generator-quality denominator. Add an exclusion only with a specific rationale
-and independent coverage owner.
+Results give counts and one example path per violation, grouped by preset and
+provider. Exit status is `0` for a clean scan, `1` for violations, and `2` for
+input errors or an empty selection.
 
 ## Workflow
 
-The repository-owned slicer accepts one or more root methods, expands their
-combined call graph once, and imports excluded helpers from PySpec. This makes
-the emitted slice executable while keeping shared helpers out of the metric:
+For focused code coverage, collect the spec slice and evaluate it with the same
+group, preset, and work directory:
 
-```bash
-uv run python -m tests.generators.compliance_runners.state_transition.evaluation.cli \
-  collect --work-dir /tmp/state-transition-evaluation \
-  --group parent_execution_payload_plus_invoked
-
-uv run python -m tests.generators.compliance_runners.state_transition.evaluation.cli \
-  evaluate --tests comptests/tests --work-dir /tmp/state-transition-evaluation \
-  --group parent_execution_payload_plus_invoked
+```sh
+python -m "$evaluation.cli" collect --group eth1_data_reset --preset minimal --work-dir "$work"
+python -m "$evaluation.cli" evaluate --group eth1_data_reset --preset minimal --work-dir "$work" \
+  --tests "$vectors"
 ```
 
-The `collect` command materializes and freshness-checks one tailored slice per
-group. `evaluate` writes statement and branch coverage to
-`<work-dir>/results/<preset>/<group>.json` and prints the percentages. `--group`
-may be repeated. Omitting `--group` from `collect` creates all
-individual-handler slices.
+Use a handler name or a [named group](groups.yaml). For example,
+`parent_execution_payload_plus_invoked` combines the parent payload and the
+request handlers it calls. Supply vectors for every handler in the group.
+Collection builds one slice from the group's root functions and their callees.
+[Excluded helpers](exclusions.yaml) stay outside the coverage denominator. Each
+exclusion needs a rationale and an independent coverage owner.
 
-After evaluation, the group slice directory contains a `coverage/` directory
-with Coverage.py's native `,cover` annotation report. It prefixes covered lines
-with `>` and missed executable lines with `!`. The canonical `code_to_test.py`
-remains unmodified so `collect_slice --check` continues to verify it
-byte-for-byte.
+`evaluate` prints statement and branch coverage. Open
+`$work/results/<preset>/<group>.json` for totals, vector counts, and the
+`annotated_slice` path. In the annotation, `!` marks a missed executable line
+and `>` marks an executed line. When interpreting a group containing
+`sanity/blocks`, its vectors count toward the total, but their full-block replay
+runs outside the instrumented `process_operations` slice.
 
 ## TARGET backend defaults and benchmarks
 
-The shared TARGET default is MiniZinc/Gecode, configured in
-[`backend_config.py`](backend_config.py). Small targets explicitly opt into
-Python with `bind(..., backend="python")` in `target.py`. Generation, direct
-TARGET binding, and coverage scoring inherit that target default. Override it
-with `TARGET.for_spec(spec, backend="python")` or the scoring CLI's
-`--backend python`. There is no automatic size-based switch. Install the
-MiniZinc executable with Gecode as well as the project's Python dependencies to
-use MiniZinc. Pure observation and validation do not launch a solver.
+Generation and scoring inherit the target's backend. The shared default is
+MiniZinc with Gecode, which requires the MiniZinc executable and solver. Some
+targets select Python in `bind(..., backend="python")`. Use the scoring CLI's
+`--backend` option or `TARGET.for_spec(spec, backend=...)` to override the
+choice. See the [shared defaults](backend_config.py) and
+[per-target defaults checked by tests](test_backend_defaults.py).
 
-The TARGET backend solves generated integer satisfaction models in one MiniZinc
-CLI invocation. It streams JSON solutions directly, avoiding the separate
-model-interface analysis that `minizinc.Instance` normally performs before
-solving. Solver discovery/configuration and warning/error decoding still use the
-MiniZinc library. Only `ALL_SOLUTIONS` or `UNSATISFIABLE` terminal statuses are
-accepted; partial enumeration fails. Temporary model files and processes are
-cleaned up on errors. This changes execution overhead, not feasibility or
-coverage compilation, and introduces no cache shared across target bindings.
+To compare generation and scoring on both backends for one target:
 
-Run the comparison of the fourteen providers in the original migration cohort:
-
-```bash
-uv run python -m tests.generators.compliance_runners.state_transition.evaluation.benchmark_backends \
-  --repeats 3 --output /tmp/state-transition-backend-baseline/results.json
+```sh
+python -m "$evaluation.benchmark_backends" --providers eth1_data_reset --presets minimal \
+  --profiles smoke --repeats 1 --output "$work/benchmark.json"
 ```
 
-The default run covers both presets, both backends, and every supported standard
-profile. Use `--providers`, `--presets`, `--profiles`, or `--backends` to narrow
-a run. Each provider/preset/backend runs in a separate worker process. Every
-profile starts with a fresh target binding; scoring uses its generation caches.
-Imports are excluded from timings, and module-level fixture caches may warm
-across repeats. The JSON retains individual samples and min/median/max timings,
-solver calls, parity fingerprints, and POSIX process memory peaks. Python and
-child-process peak RSS are separate measurements, not a combined peak. The
-Markdown report sums profile medians for a compact per-worker comparison.
-
-The benchmark runs serially; avoid concurrent test or benchmark jobs while
-collecting a baseline. Reports are written incrementally with `status: running`,
-and marked complete only after all requested cells finish and fingerprints
-agree. Keep generated JSON/Markdown reports local; do not commit them. Use a new
-output directory for each revision so before/after measurements and canonical
-parity fingerprints remain available for comparison.
-
-### Explicit small-provider choices
-
-The optimized three-repeat benchmark found Python faster on both presets for
-thirteen providers. They have at most 31,104 raw configurations, and Python
-generation summed across their supported profiles takes less than 1.6 seconds
-per provider/preset. These targets explicitly select Python through `bind`;
-attestation and the other TARGET providers inherit MiniZinc. The scoring CLI
-uses the target default unless `--backend` is supplied.
-
-| Provider                              | Raw configurations | Generation backend |
-| ------------------------------------- | -----------------: | ------------------ |
-| attester_slashing                     |                768 | Python             |
-| bls_to_execution_change               |                 80 | Python             |
-| builder_deposit_request               |             14,400 | Python             |
-| builder_exit_request                  |              1,960 | Python             |
-| builder_pending_payments              |             10,944 | Python             |
-| builder_pending_withdrawal_processing |             31,104 | Python             |
-| deposit_request                       |                120 | Python             |
-| effective_balance_updates             |              3,000 | Python             |
-| process_operations_dispatch           |                 24 | Python             |
-| pending_consolidations                |                 60 | Python             |
-| ptc_window                            |                 24 | Python             |
-| slashings                             |                108 | Python             |
-| sync_aggregate                        |                 12 | Python             |
-| attestation                           |            163,840 | MiniZinc           |
-
-Counts are before target feasibility filtering and agree on minimal/mainnet.
-These are measured provider choices, not a universal cutoff. Rebenchmark as
-domains, constraints, or profiles grow. Python remains the explicit parity
-reference even for MiniZinc providers; the benchmark forces each backend so
-provider defaults cannot turn a comparison into the same backend on both sides.
+The benchmark checks that the backends agree on witnesses, obligations, and
+scoring. The JSON records timings, solver calls, and peak memory for Python and
+child processes separately. A Markdown summary is written alongside it. For the
+full benchmark, supply only `--output`: the defaults cover a fixed set of 14
+providers, both presets, and three repeats. Run benchmarks serially and keep
+generated reports local.
