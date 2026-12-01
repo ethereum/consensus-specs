@@ -16,8 +16,8 @@ from eth_consensus_specs.test.helpers.forks import is_post_heze
 from eth_consensus_specs.test.helpers.gossip import get_filename, wrap_genesis_block
 from eth_consensus_specs.test.helpers.keys import builder_privkeys, get_builder_privkey
 from eth_consensus_specs.test.helpers.signatures import (
+    get_dummy_signature,
     get_execution_payload_bid_signature,
-    get_unsigned_signature,
 )
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
@@ -331,5 +331,5 @@ def build_signed_bid(
         privkey = get_builder_privkey(spec, builder_index)
         signature = get_execution_payload_bid_signature(spec, state, bid, privkey)
     else:
-        signature = get_unsigned_signature(spec)
+        signature = get_dummy_signature(spec)
     return spec.SignedExecutionPayloadBid(message=bid, signature=signature)

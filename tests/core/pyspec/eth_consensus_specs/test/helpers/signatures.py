@@ -54,9 +54,9 @@ def get_placeholder_signature(spec):
     return spec.bls.G2_POINT_AT_INFINITY
 
 
-def get_unsigned_signature(spec):
+def get_dummy_signature(spec):
     """
-    The zero signature of an unsigned message.
+    The zero signature, for a message that is not signed.
     """
     if is_post_pq(spec):
         return spec.XMSSSignature()

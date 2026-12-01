@@ -14,7 +14,7 @@ from eth_consensus_specs.test.helpers.attestations import (
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.execution_payload import commit_bid_to_execution_payload
 from eth_consensus_specs.test.helpers.forks import is_post_fulu, is_post_gloas, is_post_pq
-from eth_consensus_specs.test.helpers.signatures import get_unsigned_signature
+from eth_consensus_specs.test.helpers.signatures import get_dummy_signature
 from eth_consensus_specs.test.helpers.state import next_epoch, state_transition_and_sign_block
 
 
@@ -413,7 +413,7 @@ def add_block(
                 ptc_message = spec.PayloadAttestationMessage(
                     validator_index=validator_index,
                     data=payload_attestation.data,
-                    signature=get_unsigned_signature(spec),
+                    signature=get_dummy_signature(spec),
                 )
                 run_on_payload_attestation_message(
                     spec, store, ptc_message, is_from_block=True, valid=True

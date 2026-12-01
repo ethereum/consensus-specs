@@ -27,7 +27,7 @@ from eth_consensus_specs.test.helpers.gossip import (
     run_validate_gossip,
     wrap_genesis_block,
 )
-from eth_consensus_specs.test.helpers.signatures import get_unsigned_signature
+from eth_consensus_specs.test.helpers.signatures import get_dummy_signature
 from eth_consensus_specs.test.helpers.state import (
     state_transition_and_sign_block,
 )
@@ -170,7 +170,8 @@ def test_gossip_beacon_block__ignore_far_future_slot(spec, state):
     for slot in get_far_future_slots(spec):
         block = build_empty_block_for_next_slot(spec, state)
         block.slot = slot
-        signed_block = sign_block(spec, state, block, proposer_index=block.proposer_index)
+        # The slot is checked before the signature
+        signed_block = spec.SignedBeaconBlock(message=block, signature=get_dummy_signature(spec))
 
         yield get_filename(signed_block), signed_block
 
@@ -753,7 +754,7 @@ def test_gossip_beacon_block__reject_invalid_proposer_signature(spec, state):
     signed_block = state_transition_and_sign_block(spec, state, block)
 
     # Corrupt the signature
-    signed_block.signature = get_unsigned_signature(spec)
+    signed_block.signature = get_dummy_signature(spec)
 
     yield get_filename(signed_block), signed_block
 
