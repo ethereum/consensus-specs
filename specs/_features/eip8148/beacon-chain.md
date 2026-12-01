@@ -236,7 +236,22 @@ def switch_to_compounding_validator(state: BeaconState, index: ValidatorIndex) -
     )
     # [New in EIP8148]
     set_sweep_threshold(validator, MAX_EFFECTIVE_BALANCE_ELECTRA)
-    queue_excess_active_balance(state, index)
+    if validator.activation_epoch == FAR_FUTURE_EPOCH:
+        balance = state.balances[index]
+        state.balances[index] = Gwei(0)
+        validator.effective_balance = Gwei(0)
+        validator.activation_eligibility_epoch = FAR_FUTURE_EPOCH
+        state.pending_deposits.append(
+            PendingDeposit(
+                pubkey=validator.pubkey,
+                withdrawal_credentials=validator.withdrawal_credentials,
+                amount=balance,
+                signature=G2_POINT_AT_INFINITY,
+                slot=GENESIS_SLOT,
+            )
+        )
+    else:
+        queue_excess_active_balance(state, index)
 ```
 
 ## Beacon chain state transition function

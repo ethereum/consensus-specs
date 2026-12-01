@@ -3,11 +3,12 @@ import random
 from eth_consensus_specs.test.context import (
     expect_assertion_error,
     spec_state_test,
+    with_all_phases_from_to,
     with_electra_and_later,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.churn import get_exit_churn_limit
-from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.constants import ELECTRA, HEZE, MINIMAL
 from eth_consensus_specs.test.helpers.state import (
     get_validator_index_by_pubkey,
 )
@@ -879,7 +880,7 @@ def test_full_exit_request_has_partial_withdrawal(spec, state):
     yield from run_withdrawal_request_processing(spec, state, withdrawal_request, success=False)
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, HEZE)
 @spec_state_test
 def test_incorrect_inactive_validator(spec, state):
     rng = random.Random(1361)

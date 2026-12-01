@@ -5,11 +5,12 @@ from eth_consensus_specs.test.context import (
     spec_state_test,
     spec_test,
     with_all_phases,
+    with_all_phases_from_to,
     with_custom_state,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.churn import get_validator_exit_count_per_epoch
-from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.constants import HEZE, MINIMAL, PHASE0
 from eth_consensus_specs.test.helpers.keys import pubkey_to_privkey
 from eth_consensus_specs.test.helpers.voluntary_exits import (
     run_voluntary_exit_processing,
@@ -198,7 +199,7 @@ def test_invalid_validator_incorrect_validator_index(spec, state):
     yield from run_voluntary_exit_processing(spec, state, signed_voluntary_exit, valid=False)
 
 
-@with_all_phases
+@with_all_phases_from_to(PHASE0, HEZE)
 @spec_state_test
 def test_invalid_validator_not_active(spec, state):
     current_epoch = spec.get_current_epoch(state)

@@ -46,11 +46,23 @@ def mock_deposit(spec, state, index):
     state.validators[index].effective_balance = spec.MAX_EFFECTIVE_BALANCE
     if is_post_heze(spec):
         state.validators[index].withdrawal_credentials = make_withdrawal_credentials(
-            spec, spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX, b"\x05"
+            spec, spec.COMPOUNDING_WITHDRAWAL_PREFIX, b"\x05"
         )
     if is_post_altair(spec):
         state.inactivity_scores[index] = 0
     assert not spec.is_active_validator(state.validators[index], spec.get_current_epoch(state))
+
+
+def mock_never_activated_validator(spec, state, index, withdrawal_credentials=None):
+    """
+    Mock validator at ``index`` as registered with a finalized queue placement but never activated
+    """
+    validator = state.validators[index]
+    validator.activation_eligibility_epoch = spec.GENESIS_EPOCH
+    validator.activation_epoch = spec.FAR_FUTURE_EPOCH
+    if withdrawal_credentials is not None:
+        validator.withdrawal_credentials = withdrawal_credentials
+    assert not spec.is_active_validator(validator, spec.get_current_epoch(state))
 
 
 def build_deposit_data(
@@ -335,7 +347,7 @@ def prepare_pending_deposit(
     if withdrawal_credentials is None:
         if is_post_heze(spec):
             withdrawal_credentials = make_withdrawal_credentials(
-                spec, spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX, b"\x05"
+                spec, spec.COMPOUNDING_WITHDRAWAL_PREFIX, b"\x05"
             )
         else:
             # insecurely use pubkey as withdrawal key if no credentials provided

@@ -6,10 +6,11 @@ from eth_consensus_specs.test.context import (
     with_phases,
     with_state,
 )
-from eth_consensus_specs.test.helpers.bls_to_execution_changes import get_signed_address_change
 from eth_consensus_specs.test.helpers.churn import get_activation_churn_limit
 from eth_consensus_specs.test.helpers.constants import GLOAS, HEZE
 from eth_consensus_specs.test.helpers.deposits import (
+    make_withdrawal_credentials,
+    mock_never_activated_validator,
     prepare_pending_deposit,
     run_pending_deposit_applying,
 )
@@ -100,7 +101,9 @@ def test_bls_withdrawal_credentials_top_up_invalid_signature(spec, state):
 def test_bls_withdrawal_credentials_followed_by_eth1_deposit(spec, state):
     validator_index = len(state.validators)
     bls_credentials = spec.BLS_WITHDRAWAL_PREFIX + spec.sha256(pubkeys[validator_index])[1:]
-    eth1_credentials = spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x42" * 20
+    eth1_credentials = make_withdrawal_credentials(
+        spec, spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX, b"\x42"
+    )
     amount = spec.MIN_ACTIVATION_BALANCE
     bls_deposit = prepare_pending_deposit(
         spec, validator_index, amount, withdrawal_credentials=bls_credentials, signed=True
@@ -152,19 +155,78 @@ def test_bls_withdrawal_credentials_queued_before_heze(spec, phases, state):
 
 @with_heze_and_later
 @spec_state_test
-def test_requeued_bls_withdrawal_credentials_limited_by_churn(spec, state):
-    indices = list(range(spec.MAX_BLS_TO_EXECUTION_CHANGES))
+@always_bls
+def test_new_eth1_withdrawal_credentials_valid_signature(spec, state):
+    validator_index = len(state.validators)
+    withdrawal_credentials = make_withdrawal_credentials(
+        spec, spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX, b"\x42"
+    )
+    deposit = prepare_pending_deposit(
+        spec,
+        validator_index,
+        spec.MIN_ACTIVATION_BALANCE,
+        withdrawal_credentials=withdrawal_credentials,
+        signed=True,
+    )
+
+    yield from run_pending_deposit_applying(spec, state, deposit, validator_index)
+
+    assert state.validators[validator_index].withdrawal_credentials == withdrawal_credentials
+    assert state.validators[validator_index].activation_epoch == spec.FAR_FUTURE_EPOCH
+
+
+@with_phases(phases=[HEZE], other_phases=[GLOAS])
+@spec_test
+@with_state
+@always_bls
+def test_eth1_withdrawal_credentials_queued_before_heze(spec, phases, state):
+    pre_spec = phases[GLOAS]
+    pre_state = create_genesis_state(
+        pre_spec, list(state.balances), pre_spec.MIN_ACTIVATION_BALANCE
+    )
+    validator_index = len(pre_state.validators)
+    withdrawal_credentials = make_withdrawal_credentials(
+        pre_spec, pre_spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX, b"\x42"
+    )
+    deposit = prepare_pending_deposit(
+        pre_spec,
+        validator_index,
+        pre_spec.MIN_ACTIVATION_BALANCE,
+        withdrawal_credentials=withdrawal_credentials,
+        signed=True,
+    )
+    pre_state.pending_deposits.append(deposit)
+    state = spec.upgrade_to_heze(pre_state)
+
+    yield from run_epoch_processing_with(spec, state, "process_pending_deposits")
+
+    assert len(state.validators) == validator_index + 1
+    assert state.validators[validator_index].withdrawal_credentials == withdrawal_credentials
+    assert state.balances[validator_index] == pre_spec.MIN_ACTIVATION_BALANCE
+    assert state.pending_deposits == spec.PendingDeposits()
+
+
+@with_heze_and_later
+@spec_state_test
+def test_switched_to_compounding_limited_by_churn(spec, state):
+    indices = list(range(16))
     for index in indices:
-        validator = state.validators[index]
-        validator.activation_eligibility_epoch = spec.GENESIS_EPOCH
-        validator.activation_epoch = spec.FAR_FUTURE_EPOCH
-        validator.exit_epoch = spec.FAR_FUTURE_EPOCH
-        validator.withdrawable_epoch = spec.FAR_FUTURE_EPOCH
+        mock_never_activated_validator(
+            spec,
+            state,
+            index,
+            make_withdrawal_credentials(spec, spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX, b"\x22"),
+        )
         state.balances[index] = spec.MIN_ACTIVATION_BALANCE
-        validator.effective_balance = spec.MIN_ACTIVATION_BALANCE
+        state.validators[index].effective_balance = spec.MIN_ACTIVATION_BALANCE
     for index in indices:
-        spec.process_bls_to_execution_change(
-            state, get_signed_address_change(spec, state, validator_index=index)
+        spec.process_consolidation_request(
+            state,
+            spec.ConsolidationRequest(
+                source_address=b"\x22" * 20,
+                source_pubkey=state.validators[index].pubkey,
+                target_pubkey=state.validators[index].pubkey,
+            ),
         )
     assert all(state.balances[index] == 0 for index in indices)
     assert len(state.pending_deposits) == len(indices)

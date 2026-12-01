@@ -10,7 +10,7 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.constants import MINIMAL
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
-from eth_consensus_specs.test.helpers.forks import is_post_electra
+from eth_consensus_specs.test.helpers.forks import is_post_electra, is_post_heze
 from eth_consensus_specs.test.helpers.keys import pubkeys
 from tests.core.pyspec.eth_consensus_specs.test.helpers.churn import get_activation_churn_limit
 
@@ -30,14 +30,16 @@ def run_test_activation_churn_limit(spec, state):
     validator_count_0 = len(state.validators)
 
     balance = spec.MIN_ACTIVATION_BALANCE if is_post_electra(spec) else spec.MAX_EFFECTIVE_BALANCE
+    if is_post_heze(spec):
+        withdrawal_prefix = spec.COMPOUNDING_WITHDRAWAL_PREFIX
+    else:
+        withdrawal_prefix = spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX
 
     for i in range(mock_activations):
         index = validator_count_0 + i
         validator = spec.Validator(
             pubkey=pubkeys[index],
-            withdrawal_credentials=spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX
-            + b"\x00" * 11
-            + b"\x56" * 20,
+            withdrawal_credentials=withdrawal_prefix + b"\x00" * 11 + b"\x56" * 20,
             activation_eligibility_epoch=0,
             activation_epoch=spec.FAR_FUTURE_EPOCH,
             exit_epoch=spec.FAR_FUTURE_EPOCH,

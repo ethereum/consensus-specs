@@ -4,11 +4,12 @@ from eth_consensus_specs.test.context import (
     single_phase,
     spec_state_test,
     spec_test,
+    with_all_phases_from_to,
     with_custom_state,
     with_electra_and_later,
     with_presets,
 )
-from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.constants import ELECTRA, HEZE, MINIMAL
 from eth_consensus_specs.test.helpers.forks import is_post_eip8148, is_post_gloas
 from eth_consensus_specs.test.helpers.withdrawals import (
     set_compounding_withdrawal_credential,
@@ -1207,7 +1208,7 @@ def test_switch_to_compounding_exited_source(spec, state):
     yield from run_switch_to_compounding_processing(spec, state, consolidation, success=False)
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, HEZE)
 @spec_state_test
 def test_switch_to_compounding_inactive_source(spec, state):
     # Set up an otherwise correct request

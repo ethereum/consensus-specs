@@ -3,6 +3,7 @@ from eth_consensus_specs.test.context import (
     with_electra_and_later,
 )
 from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
+from eth_consensus_specs.test.helpers.keys import pubkeys
 from eth_consensus_specs.test.helpers.state import transition_to
 
 
@@ -51,7 +52,11 @@ def test_multiple_pending_deposits_same_pubkey(spec, state):
     # Create multiple deposits with the same pubkey
     index = len(state.validators)
     deposit = prepare_pending_deposit(
-        spec, validator_index=index, amount=spec.MIN_ACTIVATION_BALANCE, signed=True
+        spec,
+        validator_index=index,
+        amount=spec.MIN_ACTIVATION_BALANCE,
+        withdrawal_credentials=spec.BLS_WITHDRAWAL_PREFIX + spec.sha256(pubkeys[index])[1:],
+        signed=True,
     )
     pending_deposits = spec.PendingDeposits.of(deposit, deposit)
 
