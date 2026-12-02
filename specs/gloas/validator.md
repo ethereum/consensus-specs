@@ -235,7 +235,8 @@ top of a `state` MUST take the following actions in order to construct the
   - The `bid.fee_recipient` equals `preferences.fee_recipient`.
   - The `bid.gas_limit` satisfies
     `is_gas_limit_target_compatible(parent_gas_limit, bid.gas_limit, preferences.target_gas_limit)`,
-    where `parent_gas_limit` is the `gas_limit` of the parent execution payload.
+    where `parent_gas_limit` is the `gas_limit` of the execution payload with
+    block hash `bid.parent_block_hash`.
 - Select one bid and set
   `block.body.signed_execution_payload_bid = signed_execution_payload_bid`.
 
