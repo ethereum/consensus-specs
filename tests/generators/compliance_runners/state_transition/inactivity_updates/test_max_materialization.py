@@ -4,7 +4,7 @@ from random import Random
 from types import SimpleNamespace
 
 from eth_consensus_specs.gloas import mainnet, minimal as spec
-from eth_consensus_specs.test.helpers.block import sign_randao_reveal
+from eth_consensus_specs.test.helpers.block import apply_randao_reveal
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_to
 from eth_consensus_specs.test.helpers.genesis import create_genesis_state
 from tests.generators.compliance_runners.state_transition.evaluation.coverage_dsl import (
@@ -141,7 +141,7 @@ def test_mainnet_aged_checkpoint_at_withdrawal_boundary():
     )
     block = mainnet.BeaconBlock(slot=head.slot, proposer_index=head.proposer_index)
     with bls_enabled():
-        sign_randao_reveal(mainnet, head_state, block, head.proposer_index)
+        apply_randao_reveal(mainnet, head_state, block, head.proposer_index)
         mainnet.process_randao(head_state, block.body)
     assert mainnet.get_randao_mix(head_state, head_epoch) == expected_mix
 
