@@ -507,6 +507,8 @@ def update_checkpoints(
     """
     # Update justified checkpoint
     if justified_checkpoint.epoch > store.justified_checkpoint.epoch:
+        # Store its state so later reads of store.checkpoint_states can resolve it
+        store_target_checkpoint_state(store, justified_checkpoint)
         store.justified_checkpoint = justified_checkpoint
 
     # Update finalized checkpoint
