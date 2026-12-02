@@ -153,20 +153,22 @@ def test_omission_claims_ssz_limit(spec):
 @with_heze_and_later
 @spec_test
 @single_phase
-def test_omission_claims_network_size_allowance(spec):
+def test_omission_claims_share_network_size_limit(spec):
     empty = spec.SignedExecutionPayloadEnvelope()
     full = empty.copy()
     full.message.omission_claims = spec.OmissionClaims(
         data=[spec.OmissionClaim()] * spec.MAX_OMISSION_CLAIMS
     )
     assert len(full.encode_bytes()) - len(empty.encode_bytes()) == 40 * spec.MAX_OMISSION_CLAIMS
-    expanded_limit = spec.config.MAX_PAYLOAD_SIZE + 40 * spec.MAX_OMISSION_CLAIMS + 4
-    assert spec.max_message_size() >= spec.max_compressed_len(expanded_limit) + 1024
+    assert len(full.encode_bytes()) <= spec.config.MAX_PAYLOAD_SIZE
+    assert spec.max_message_size() == max(
+        spec.max_compressed_len(spec.config.MAX_PAYLOAD_SIZE) + 1024, 1024 * 1024
+    )
 
 
 @with_heze_and_later
 @spec_state_test
-def test_pending_verdict_local_build_uses_empty_parent(spec, state):
+def test_local_build_requires_satisfied_inclusion_verdict(spec, state):
     store, _, signed_envelope = setup_claimed_envelope(spec, state)
     root = signed_envelope.message.beacon_block_root
     store.payloads[root] = signed_envelope.message

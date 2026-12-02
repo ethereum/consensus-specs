@@ -202,9 +202,8 @@ satisfying the inclusion list constraints SHOULD NOT be marked as unsatisfied
 even if their associated `InclusionList`s have subsequently been pruned.
 
 *Note*: Until a completed `engine_newPayloadV6` verdict is available, satisfaction
-is recorded as `None` and does not permit extending the payload. The
-[proposer fallback](./validator.md#block-and-sidecar-proposal) applies at the
-proposal-slot parent decision. Execution-sync retries follow the
+is recorded as `None` and does not permit extending the payload. Execution-sync
+retries follow the
 [Optimistic sync](./optimistic-sync.md#new-how-to-track-inclusion-list-satisfaction)
 specification.
 
