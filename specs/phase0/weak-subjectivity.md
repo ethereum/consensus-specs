@@ -118,8 +118,7 @@ def compute_weak_subjectivity_period(state: BeaconState) -> Epoch:
         epochs_for_validator_set_churn = (
             N * (t * (200 + 12 * D) - T * (200 + 3 * D)) // (600 * delta * (2 * t + T))
         )
-        epochs_for_balance_top_ups = N * (200 + 3 * D) // (600 * Delta)
-        ws_period += max(epochs_for_validator_set_churn, epochs_for_balance_top_ups)
+        ws_period += epochs_for_validator_set_churn
     else:
         ws_period += 3 * N * D * t // (200 * Delta * (T - t))
 
