@@ -19,7 +19,7 @@ HEZE = SpecForkName("heze")
 EIP8025 = SpecForkName("eip8025")
 EIP8148 = SpecForkName("eip8148")
 EIP8205 = SpecForkName("eip8205")
-EIP8321 = SpecForkName("eip8321")
+EIP8483 = SpecForkName("eip8483")
 
 #
 # SpecFork settings
@@ -27,7 +27,6 @@ EIP8321 = SpecForkName("eip8321")
 
 # The forks that are deployed on Mainnet
 MAINNET_FORKS = (PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU)
-LATEST_FORK = MAINNET_FORKS[-1]
 # The forks that pytest can run with.
 # Note: when adding a new fork here, all tests from previous forks with decorator `with_X_and_later`
 #       will run on the new fork. To skip this behaviour, add the fork to `ALLOWED_TEST_RUNNER_FORKS`
@@ -40,7 +39,7 @@ ALL_PHASES = (
     EIP8025,
     EIP8148,
     EIP8205,
-    EIP8321,
+    EIP8483,
 )
 # The forks that have light client specs
 LIGHT_CLIENT_TESTING_FORKS = [item for item in MAINNET_FORKS if item != PHASE0] + [GLOAS]
@@ -65,7 +64,7 @@ PREVIOUS_FORK_OF = {
     EIP8025: GLOAS,
     EIP8148: HEZE,
     EIP8205: HEZE,
-    EIP8321: HEZE,
+    EIP8483: HEZE,
 }
 
 # For fork transition tests
@@ -98,9 +97,6 @@ AFTER_ELECTRA_PRE_POST_FORKS = ELECTRA_TRANSITION_UPGRADES_AND_AFTER.items()
 #
 MAINNET = PresetBaseName("mainnet")
 MINIMAL = PresetBaseName("minimal")
-
-ALL_PRESETS = (MINIMAL, MAINNET)
-
 
 #
 # Number

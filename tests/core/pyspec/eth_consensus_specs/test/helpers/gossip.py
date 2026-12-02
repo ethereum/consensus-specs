@@ -209,13 +209,6 @@ _MESSAGE_INFO = {
         "file_prefix": "execution_proof",
         "validation_fn": "validate_execution_proof_gossip",
     },
-    ###########################################################################
-    # eip8321
-    ###########################################################################
-    "SignedRandaoCommitmentRegistration": {
-        "file_prefix": "randao_commitment_registration",
-        "validation_fn": "validate_randao_commitment_registration_gossip",
-    },
 }
 
 
@@ -253,6 +246,15 @@ def run_validate_gossip(spec, **kwargs):
 def get_seen(spec):
     """Create an empty Seen object by instantiating each annotated field's container type."""
     return spec.Seen(**{name: get_origin(t)() for name, t in get_type_hints(spec.Seen).items()})
+
+
+def get_far_future_slots(spec):
+    """
+    Return slots whose start time does not fit in a ``Uint64``: ``2**63``,
+    whose start time wraps to genesis with any even slot duration, and the
+    maximum slot.
+    """
+    return [spec.Slot(2**63), spec.Slot(2**64 - 1)]
 
 
 def make_progressive_list(list_type, count):

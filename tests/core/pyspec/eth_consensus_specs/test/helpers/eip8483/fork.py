@@ -1,16 +1,16 @@
 from eth_consensus_specs.test.helpers.constants import (
-    EIP8321,
+    EIP8483,
 )
 
-EIP8321_FORK_TEST_META_TAGS = {
-    "fork": EIP8321,
+EIP8483_FORK_TEST_META_TAGS = {
+    "fork": EIP8483,
 }
 
 
 def run_fork_test(post_spec, pre_state):
     yield "pre", pre_state
 
-    post_state = post_spec.upgrade_to_eip8321(pre_state)
+    post_state = post_spec.upgrade_to_eip8483(pre_state.copy())
 
     # Stable fields
     stable_fields = [
@@ -64,13 +64,11 @@ def run_fork_test(post_spec, pre_state):
     for field in modified_fields:
         assert getattr(pre_state, field) != getattr(post_state, field)
 
-    # Every validator starts unregistered, on the legacy BLS reveal path
-    assert len(post_state.randao_commitments) == len(post_state.validators)
-    assert all(commitment == post_spec.Bytes32() for commitment in post_state.randao_commitments)
-    assert len(post_state.pending_randao_commitments) == 0
+    assert len(post_state.validator_pq_registrations) == 0
+    assert len(post_state.builder_pq_registrations) == 0
 
     assert pre_state.fork.current_version == post_state.fork.previous_version
-    assert post_state.fork.current_version == post_spec.config.EIP8321_FORK_VERSION
+    assert post_state.fork.current_version == post_spec.config.EIP8483_FORK_VERSION
     assert post_state.fork.epoch == post_spec.get_current_epoch(post_state)
 
     yield "post", post_state

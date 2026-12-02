@@ -53,6 +53,7 @@
   - [Messages](#messages)
     - [BeaconBlocksByRange v2](#beaconblocksbyrange-v2)
     - [BeaconBlocksByRoot v2](#beaconblocksbyroot-v2)
+    - [BeaconBlocksByHead v1](#beaconblocksbyhead-v1)
     - [ExecutionPayloadEnvelopesByRange v1](#executionpayloadenvelopesbyrange-v1)
     - [ExecutionPayloadEnvelopesByRoot v1](#executionpayloadenvelopesbyroot-v1)
 
@@ -289,13 +290,16 @@ def verify_data_column_sidecar_kzg_proofs(
     cell_indices = [CellIndex(sidecar.index)] * len(sidecar.column)
 
     # Batch verify that the cells match the corresponding commitments and proofs
-    return kzg.verify_cell_kzg_proof_batch(
-        # [Modified in Gloas:EIP7732]
-        commitments_bytes=kzg_commitments,
-        cell_indices=cell_indices,
-        cells=sidecar.column,
-        proofs_bytes=sidecar.kzg_proofs,
-    )
+    try:
+        return kzg.verify_cell_kzg_proof_batch(
+            # [Modified in Gloas:EIP7732]
+            commitments_bytes=kzg_commitments,
+            cell_indices=cell_indices,
+            cells=sidecar.column,
+            proofs_bytes=sidecar.kzg_proofs,
+        )
+    except Exception:
+        return False
 ```
 
 ### Modified `verify_data_column_sidecar`
@@ -394,6 +398,8 @@ def is_past_slot(
     Check if the given slot is in the past
     (with MAXIMUM_GOSSIP_CLOCK_DISPARITY allowance).
     """
+    if is_future_slot(store, slot, current_time_ms):
+        return False
     slot_time_ms = compute_time_at_slot_ms(store.genesis_time_ms, slot)
     return current_time_ms > slot_time_ms + MAXIMUM_GOSSIP_CLOCK_DISPARITY
 ```
@@ -1567,6 +1573,26 @@ beacon block type.
 #### BeaconBlocksByRoot v2
 
 **Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_root/2/`
+
+The Gloas fork-digest is introduced to the `context` enum to specify Gloas
+beacon block type.
+
+<!-- eth_consensus_specs: skip -->
+
+| `fork_version`           | Chunk SSZ type                |
+| ------------------------ | ----------------------------- |
+| `GENESIS_FORK_VERSION`   | `phase0.SignedBeaconBlock`    |
+| `ALTAIR_FORK_VERSION`    | `altair.SignedBeaconBlock`    |
+| `BELLATRIX_FORK_VERSION` | `bellatrix.SignedBeaconBlock` |
+| `CAPELLA_FORK_VERSION`   | `capella.SignedBeaconBlock`   |
+| `DENEB_FORK_VERSION`     | `deneb.SignedBeaconBlock`     |
+| `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
+| `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
+| `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
+
+#### BeaconBlocksByHead v1
+
+**Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_head/1/`
 
 The Gloas fork-digest is introduced to the `context` enum to specify Gloas
 beacon block type.

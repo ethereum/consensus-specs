@@ -62,7 +62,7 @@ class CellKZGProofs(List[KZGProof]):
     The KZG cell proofs for every blob in a block, one proof per cell.
     """
 
-    LIMIT = FIELD_ELEMENTS_PER_EXT_BLOB * MAX_BLOB_COMMITMENTS_PER_BLOCK
+    LIMIT = CELLS_PER_EXT_BLOB * MAX_BLOB_COMMITMENTS_PER_BLOCK
 ```
 
 ## Helpers
@@ -205,8 +205,7 @@ cells_and_kzg_proofs = []
 for i, blob in enumerate(blobs_bundle.blobs):
     start = i * CELLS_PER_EXT_BLOB
     end = (i + 1) * CELLS_PER_EXT_BLOB
-    cell_proofs = zip(kzg.compute_cells(blob), blobs_bundle.proofs[start:end], strict=True)
-    cells_and_kzg_proofs.extend(cell_proofs)
+    cells_and_kzg_proofs.append((kzg.compute_cells(blob), blobs_bundle.proofs[start:end]))
 ```
 
 *Note*: The function `kzg.compute_cells` is defined in

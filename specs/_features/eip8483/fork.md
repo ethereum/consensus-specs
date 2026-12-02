@@ -1,4 +1,4 @@
-# EIP-8321 -- Fork Logic
+# EIP-8483 -- Fork Logic
 
 *Note*: This document is a work-in-progress for researchers and implementers.
 
@@ -6,13 +6,13 @@
 
 - [Introduction](#introduction)
 - [Configs](#configs)
-- [Fork to EIP-8321](#fork-to-eip-8321)
+- [Fork to EIP-8483](#fork-to-eip-8483)
 
 <!-- mdformat-toc end -->
 
 ## Introduction
 
-This document describes the process of the EIP-8321 upgrade.
+This document describes the process of the EIP-8483 upgrade.
 
 ## Configs
 
@@ -20,32 +20,37 @@ Warning: this configuration is not definitive.
 
 | Name                   | Value                                 |
 | ---------------------- | ------------------------------------- |
-| `EIP8321_FORK_VERSION` | `Version("0xe8321000")`               |
-| `EIP8321_FORK_EPOCH`   | `Epoch(18446744073709551615)` **TBD** |
+| `EIP8483_FORK_VERSION` | `Version("0xe8483000")`               |
+| `EIP8483_FORK_EPOCH`   | `Epoch(18446744073709551615)` **TBD** |
 
-## Fork to EIP-8321
+## Fork to EIP-8483
 
 If `state.slot % SLOTS_PER_EPOCH == 0` and
-`compute_epoch_at_slot(state.slot) == EIP8321_FORK_EPOCH`, an irregular state
-change is made to upgrade to EIP-8321.
+`compute_epoch_at_slot(state.slot) == EIP8483_FORK_EPOCH`, an irregular state
+change is made to upgrade to EIP-8483.
 
 The upgrade occurs after the completion of the inner loop of `process_slots`
-that sets `state.slot` equal to `EIP8321_FORK_EPOCH * SLOTS_PER_EPOCH`.
+that sets `state.slot` equal to `EIP8483_FORK_EPOCH * SLOTS_PER_EPOCH`.
 
-Every validator starts unregistered, on the legacy BLS reveal path, and migrates
-by broadcasting a `SignedRandaoCommitmentRegistration`.
+*Note*: `latest_execution_payload_bid` is copied unchanged. Its
+`execution_requests_root` may commit to the pre-fork `ExecutionRequests` type,
+whose root differs from the extended type even for identical content. The
+upgrade cannot recompute it because the state stores only the commitment.
+Instead, `process_parent_execution_payload` verifies the execution requests of a
+full pre-fork parent against `heze.ExecutionRequests`.
 
 ```python
-def upgrade_to_eip8321(pre: heze.BeaconState) -> BeaconState:
+def upgrade_to_eip8483(pre: heze.BeaconState) -> BeaconState:
     epoch = heze.get_current_epoch(pre)
+
     post = BeaconState(
         genesis_time=pre.genesis_time,
         genesis_validators_root=pre.genesis_validators_root,
         slot=pre.slot,
         fork=Fork(
             previous_version=pre.fork.current_version,
-            # [Modified in EIP8321]
-            current_version=EIP8321_FORK_VERSION,
+            # [Modified in EIP8483]
+            current_version=EIP8483_FORK_VERSION,
             epoch=epoch,
         ),
         latest_block_header=pre.latest_block_header,
@@ -86,12 +91,10 @@ def upgrade_to_eip8321(pre: heze.BeaconState) -> BeaconState:
         latest_execution_payload_bid=pre.latest_execution_payload_bid,
         payload_expected_withdrawals=pre.payload_expected_withdrawals,
         ptc_window=pre.ptc_window,
-        # [New in EIP8321]
-        randao_commitments=RandaoCommitments(
-            data=[UNSET_RANDAO_COMMITMENT for _ in pre.validators]
-        ),
-        # [New in EIP8321]
-        pending_randao_commitments=PendingRandaoCommitments(),
+        # [New in EIP8483]
+        validator_pq_registrations=ValidatorPQRegistrations(),
+        # [New in EIP8483]
+        builder_pq_registrations=BuilderPQRegistrations(),
     )
 
     return post
