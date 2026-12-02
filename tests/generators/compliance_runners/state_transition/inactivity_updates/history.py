@@ -4,7 +4,7 @@ from functools import cache, cached_property
 from itertools import batched
 
 from eth_consensus_specs.test.helpers.attestations import get_valid_attestations_at_slot
-from eth_consensus_specs.test.helpers.block import build_empty_block, sign_randao_reveal
+from eth_consensus_specs.test.helpers.block import apply_randao_reveal, build_empty_block
 from eth_consensus_specs.test.helpers.fulu.state import initialize_proposer_lookahead
 from eth_consensus_specs.test.helpers.genesis import create_genesis_state
 from eth_consensus_specs.test.helpers.gloas.state import initialize_ptc_window
@@ -92,8 +92,10 @@ class InactivityHistory:
         state.latest_execution_payload_bid.parent_block_root = head.parent_root
         # The bid commits to the mix before the head's reveal was XORed in.
         archived_block = spec.BeaconBlock(slot=head.slot, proposer_index=head.proposer_index)
+        head_state = state.copy()
+        head_state.slot = head.slot
         with bls_enabled():
-            sign_randao_reveal(spec, state, archived_block, head.proposer_index)
+            apply_randao_reveal(spec, head_state, archived_block, head.proposer_index)
         head_mix = spec.get_randao_mix(state, spec.compute_epoch_at_slot(head.slot))
         state.latest_execution_payload_bid.prev_randao = spec.xor(
             head_mix, spec.sha256(archived_block.body.randao_reveal)
