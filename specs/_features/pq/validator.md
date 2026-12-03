@@ -253,6 +253,8 @@ a legacy deposit, so the validator it creates is exited at once.
 `X_MAX_COMMITTEE_COUNT_PER_SLOT` committees, so a validator's committee and
 committee index may differ.
 
+<!-- eth_consensus_specs: skip -->
+
 ```python
 def get_committee_assignment(
     state: BeaconState,
@@ -271,6 +273,7 @@ def get_committee_assignment(
     assert epoch <= next_epoch
 
     start_slot = compute_start_slot_at_epoch(epoch)
+    # [Modified in PQ:EIP8530]
     committee_count_per_slot = get_committee_count_per_slot(state, epoch)
     for slot in range(start_slot, start_slot + SLOTS_PER_EPOCH):
         for index in range(committee_count_per_slot):
@@ -321,8 +324,9 @@ def get_signed_proposer_preferences(
         state.genesis_validators_root,
     )
     signing_root = compute_signing_root(preferences, domain)
-    # [Modified in PQ:EIP8530]
+    # [New in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(proposal_slot, LEAF_OFFSET_PROPOSER_PREFERENCES)
+    # [Modified in PQ:EIP8530]
     signature = xmss_sign(privkey, leaf_index, signing_root)
     return SignedProposerPreferences(message=preferences, signature=signature)
 ```
@@ -526,8 +530,9 @@ def get_block_signature(
 ) -> XMSSSignature:
     domain = get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))
     signing_root = compute_signing_root(block, domain)
-    # [Modified in PQ:EIP8530]
+    # [New in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(block.slot, LEAF_OFFSET_BEACON_PROPOSER)
+    # [Modified in PQ:EIP8530]
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
 
@@ -551,8 +556,9 @@ def get_attestation_signature(
 ) -> XMSSSignature:
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, attestation_data.target.epoch)
     signing_root = compute_signing_root(attestation_data, domain)
-    # [Modified in PQ:EIP8530]
+    # [New in PQ:EIP8530]
     leaf_index = compute_xmss_attestation_leaf_index(attestation_data.target.epoch)
+    # [Modified in PQ:EIP8530]
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
 
@@ -723,8 +729,9 @@ def get_aggregate_and_proof_signature(
         state, DOMAIN_AGGREGATE_AND_PROOF, compute_epoch_at_slot(aggregate.data.slot)
     )
     signing_root = compute_signing_root(aggregate_and_proof, domain)
-    # [Modified in PQ:EIP8530]
+    # [New in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(aggregate.data.slot, LEAF_OFFSET_AGGREGATE_AND_PROOF)
+    # [Modified in PQ:EIP8530]
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
 
@@ -747,8 +754,9 @@ def get_payload_attestation_message_signature(
 ) -> XMSSSignature:
     domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(attestation.data.slot))
     signing_root = compute_signing_root(attestation.data, domain)
-    # [Modified in PQ:EIP8530]
+    # [New in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(attestation.data.slot, LEAF_OFFSET_PTC_ATTESTER)
+    # [Modified in PQ:EIP8530]
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
 

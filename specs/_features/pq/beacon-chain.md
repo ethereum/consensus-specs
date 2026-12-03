@@ -1449,12 +1449,13 @@ def is_valid_indexed_attestation(
         or list(indices) != sorted(set(indices))
     ):
         return False
-    # [Modified in PQ:EIP8530]
     pubkeys = [state.validators[index].pubkey for index in indices]
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, indexed_attestation.data.target.epoch)
     signing_root = compute_signing_root(indexed_attestation.data, domain)
+    # [New in PQ:EIP8530]
     leaf_index = compute_xmss_attestation_leaf_index(indexed_attestation.data.target.epoch)
     statement = XMSSAggregateStatement(pubkeys=pubkeys, leaf_index=leaf_index, message=signing_root)
+    # [Modified in PQ:EIP8530]
     return stark_verify_aggregates([statement], indexed_attestation.proof)
 ```
 
@@ -1493,8 +1494,9 @@ def get_attestation_participation_flag_indices(
         assert data.index == 0
         payload_matches = True
     else:
-        # [Modified in PQ:EIP8530]
+        # [New in PQ:EIP8530]
         block_slot = get_latest_block_slot(state, data.slot, parent_slot)
+        # [Modified in PQ:EIP8530]
         slot_index = block_slot % SLOTS_PER_HISTORICAL_ROOT
         payload_index = state.execution_payload_availability[slot_index]
         payload_matches = Uint64(data.index) == Uint64(payload_index)
@@ -1525,15 +1527,19 @@ def get_attestation_participation_flag_indices(
 `MAX_COMMITTEES_PER_SLOT_PQ` bits, and each committee comes from the modified
 `get_beacon_committee`.
 
+<!-- eth_consensus_specs: skip -->
+
 ```python
 def get_attesting_indices(state: BeaconState, attestation: Attestation) -> set[ValidatorIndex]:
     """
     Return the set of attesting indices corresponding to ``aggregation_bits`` and ``committee_bits``.
     """
     output: set[ValidatorIndex] = set()
+    # [Modified in PQ:EIP8530]
     committee_indices = get_committee_indices(attestation.committee_bits)
     committee_offset = 0
     for committee_index in committee_indices:
+        # [Modified in PQ:EIP8530]
         committee = get_beacon_committee(state, attestation.data.slot, committee_index)
         committee_attesters = {
             attester_index
@@ -1555,6 +1561,8 @@ def get_attesting_indices(state: BeaconState, attestation: Attestation) -> set[V
 rotation stage when enabled, or from the static cap otherwise. Do not use the
 state's current epoch in place of the slot's epoch.
 
+<!-- eth_consensus_specs: skip -->
+
 ```python
 def get_beacon_committee(
     state: BeaconState,
@@ -1565,6 +1573,7 @@ def get_beacon_committee(
     Return the beacon committee at ``slot`` for ``index``.
     """
     epoch = compute_epoch_at_slot(slot)
+    # [Modified in PQ:EIP8530]
     committees_per_slot = get_committee_count_per_slot(state, epoch)
     return compute_committee(
         indices=get_active_validator_indices(state, epoch),
@@ -1583,6 +1592,7 @@ def get_committee_count_per_slot(state: BeaconState, epoch: Epoch) -> Uint64:
     """
     Return the number of committees in each slot for the given ``epoch``.
     """
+    # [New in PQ:EIP8530]
     if len(X_COMMITTEE_COUNTS) > 0:
         stage = (epoch // 8) % len(X_COMMITTEE_COUNTS)
         return Uint64(X_COMMITTEE_COUNTS[stage])
@@ -1888,8 +1898,9 @@ def verify_block_signature(state: BeaconState, signed_block: SignedBeaconBlock) 
     signing_root = compute_signing_root(
         signed_block.message, get_domain(state, DOMAIN_BEACON_PROPOSER)
     )
-    # [Modified in PQ:EIP8530]
+    # [New in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(signed_block.message.slot, LEAF_OFFSET_BEACON_PROPOSER)
+    # [Modified in PQ:EIP8530]
     return xmss_verify(proposer.pubkey, leaf_index, signing_root, signed_block.signature)
 ```
 
@@ -1988,14 +1999,16 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     """
     Applies ``deposit`` to the ``state``.
     """
-    # [Modified in PQ:EIP8530]
+    # [New in PQ:EIP8530]
     pubkey = compute_deposit_pubkey(deposit.pubkey)
     validator_pubkeys = [validator.pubkey for validator in state.validators]
+    # [Modified in PQ:EIP8530]
     if pubkey not in validator_pubkeys:
         # [New in PQ:EIP8530]
         index = get_index_for_new_validator(state)
         add_validator_to_registry(
             state,
+            # [Modified in PQ:EIP8530]
             pubkey,
             # [New in PQ:EIP8530]
             compute_deposit_vrf_root(deposit),
@@ -2009,6 +2022,7 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
             validator.exit_epoch = epoch
             validator.withdrawable_epoch = epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
     else:
+        # [Modified in PQ:EIP8530]
         validator_index = ValidatorIndex(validator_pubkeys.index(pubkey))
         increase_balance(state, validator_index, deposit.amount)
 ```
@@ -2036,10 +2050,12 @@ def process_pending_deposits(state: BeaconState) -> None:
 
         is_validator_exited = False
         is_validator_withdrawn = False
-        # [Modified in PQ:EIP8530]
+        # [New in PQ:EIP8530]
         pubkey = compute_deposit_pubkey(deposit.pubkey)
         validator_pubkeys = [validator.pubkey for validator in state.validators]
+        # [Modified in PQ:EIP8530]
         if pubkey in validator_pubkeys:
+            # [Modified in PQ:EIP8530]
             validator = state.validators[ValidatorIndex(validator_pubkeys.index(pubkey))]
             is_validator_exited = validator.exit_epoch < FAR_FUTURE_EPOCH
             is_validator_withdrawn = validator.withdrawable_epoch < next_epoch
@@ -2109,8 +2125,9 @@ def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:
         state.slot,
         body.randao_reveal,
     )
-    # [Modified in PQ:EIP8530]
+    # [New in PQ:EIP8530]
     prev_randao = get_randao_mix(state, epoch)
+    # [Modified in PQ:EIP8530]
     mix = sha256(prev_randao + body.randao_reveal[0] + DOMAIN_RANDAO)
     state.randao_mixes[epoch % EPOCHS_PER_HISTORICAL_VECTOR] = mix
 ```
@@ -2170,10 +2187,11 @@ def verify_execution_payload_envelope_signature(
     signing_root = compute_signing_root(
         signed_envelope.message, get_domain(state, DOMAIN_BEACON_BUILDER)
     )
-    # [Modified in PQ:EIP8530]
+    # [New in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(
         state.latest_block_header.slot, LEAF_OFFSET_EXECUTION_PAYLOAD_ENVELOPE
     )
+    # [Modified in PQ:EIP8530]
     return xmss_verify(pubkey, leaf_index, signing_root, signed_envelope.signature)
 ```
 
@@ -2192,10 +2210,11 @@ def verify_execution_payload_bid_signature(
     signing_root = compute_signing_root(
         signed_bid.message, get_domain(state, DOMAIN_BEACON_BUILDER)
     )
-    # [Modified in PQ:EIP8530]
+    # [New in PQ:EIP8530]
     leaf_index = xmss_get_leaf_index(signed_bid.signature)
     if not is_builder_bid_leaf_index(leaf_index):
         return False
+    # [Modified in PQ:EIP8530]
     return xmss_verify(builder.pubkey, leaf_index, signing_root, signed_bid.signature)
 ```
 
@@ -2323,10 +2342,11 @@ def process_proposer_slashing(state: BeaconState, proposer_slashing: ProposerSla
             state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(signed_header.message.slot)
         )
         signing_root = compute_signing_root(signed_header.message, domain)
-        # [Modified in PQ:EIP8530]
+        # [New in PQ:EIP8530]
         leaf_index = compute_xmss_leaf_index(
             signed_header.message.slot, LEAF_OFFSET_BEACON_PROPOSER
         )
+        # [Modified in PQ:EIP8530]
         assert xmss_verify(proposer.pubkey, leaf_index, signing_root, signed_header.signature)
 
     slash_validator(state, header_1.proposer_index)
@@ -2547,7 +2567,7 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
     if not is_builder_withdrawal_credential(request.withdrawal_credentials):
         return
 
-    # [Modified in PQ:EIP8530]
+    # [New in PQ:EIP8530]
     pubkey = compute_deposit_pubkey(request.pubkey)
     # [New in PQ:EIP8205]
     preregistration = get_builder_preregistration(state, pubkey)
@@ -2557,11 +2577,13 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
         remove_builder_preregistration(state, pubkey)
 
     builder_pubkeys = [builder.pubkey for builder in state.builders]
+    # [Modified in PQ:EIP8530]
     if pubkey not in builder_pubkeys:
         # [New in PQ:EIP8530]
         builder_index = get_index_for_new_builder(state)
         add_builder_to_registry(
             state,
+            # [Modified in PQ:EIP8530]
             pubkey,
             PAYLOAD_BUILDER_VERSION,
             ExecutionAddress(request.withdrawal_credentials[12:]),
@@ -2572,6 +2594,7 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
         if is_legacy_pubkey(request.pubkey):
             initiate_builder_exit(state, builder_index)
     else:
+        # [Modified in PQ:EIP8530]
         builder_index = BuilderIndex(builder_pubkeys.index(pubkey))
         builder = state.builders[builder_index]
 
@@ -2590,12 +2613,14 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
 
 ```python
 def process_builder_exit_request(state: BeaconState, request: BuilderExitRequest) -> None:
-    # [Modified in PQ:EIP8530]
+    # [New in PQ:EIP8530]
     pubkey = XMSSPubkey(request.pubkey[16:])
     builder_pubkeys = [builder.pubkey for builder in state.builders]
+    # [Modified in PQ:EIP8530]
     if pubkey not in builder_pubkeys:
         return
 
+    # [Modified in PQ:EIP8530]
     builder_index = BuilderIndex(builder_pubkeys.index(pubkey))
     builder = state.builders[builder_index]
 

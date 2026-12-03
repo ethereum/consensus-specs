@@ -120,9 +120,10 @@ def get_execution_payload_envelope_signature(
 ) -> XMSSSignature:
     domain = get_domain(state, DOMAIN_BEACON_BUILDER, compute_epoch_at_slot(state.slot))
     signing_root = compute_signing_root(envelope, domain)
-    # [Modified in PQ:EIP8530]
+    # [New in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(
         state.latest_block_header.slot, LEAF_OFFSET_EXECUTION_PAYLOAD_ENVELOPE
     )
+    # [Modified in PQ:EIP8530]
     return xmss_sign(privkey, leaf_index, signing_root)
 ```

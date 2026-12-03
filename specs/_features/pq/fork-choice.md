@@ -144,10 +144,12 @@ def on_payload_attestation_message(
 
     # [Modified in PQ:EIP8530]
     assert data.slot == get_current_slot(store)
+    # [New in PQ:EIP8530]
     domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(data.slot))
     signing_root = compute_signing_root(data, domain)
     leaf_index = compute_xmss_leaf_index(data.slot, LEAF_OFFSET_PTC_ATTESTER)
     pubkey = state.validators[ptc_message.validator_index].pubkey
+    # [Modified in PQ:EIP8530]
     assert xmss_verify(pubkey, leaf_index, signing_root, ptc_message.signature)
 
     payload_timeliness_vote = store.payload_timeliness_vote[data.beacon_block_root]
@@ -172,8 +174,9 @@ def get_aggregate_due_ms(
     Return how many milliseconds into the slot the aggregator at ``position``
     in its aggregation committee broadcasts its aggregate.
     """
-    # [Modified in PQ:EIP8530]
+    # [New in PQ:EIP8530]
     delay_ms = position * get_slot_component_duration_ms(AGGREGATOR_DELAY_BPS)
+    # [Modified in PQ:EIP8530]
     return get_slot_component_duration_ms(AGGREGATE_DUE_BPS_PQ) + delay_ms
 ```
 

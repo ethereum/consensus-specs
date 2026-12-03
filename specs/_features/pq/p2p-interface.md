@@ -306,11 +306,11 @@ def validate_beacon_block_gossip(
     if block.proposer_index >= len(state.validators):
         raise GossipReject("proposer index out of range")
 
+    # [Modified in PQ:EIP8530]
     # [REJECT] The proposer signature is valid
     proposer = state.validators[block.proposer_index]
     domain = get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))
     signing_root = compute_signing_root(block, domain)
-    # [Modified in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(block.slot, LEAF_OFFSET_BEACON_PROPOSER)
     if not xmss_verify(proposer.pubkey, leaf_index, signing_root, signed_beacon_block.signature):
         raise GossipReject("invalid proposer signature")
@@ -452,10 +452,10 @@ def validate_beacon_aggregate_and_proof_gossip(
     if not is_aggregator(state, aggregate.data.slot, index, aggregator_index):
         raise GossipReject("validator is not selected as aggregator")
 
+    # [Modified in PQ:EIP8530]
     # [REJECT] The aggregator signature is valid
     domain = get_domain(state, DOMAIN_AGGREGATE_AND_PROOF, target_epoch)
     signing_root = compute_signing_root(aggregate_and_proof, domain)
-    # [Modified in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(aggregate.data.slot, LEAF_OFFSET_AGGREGATE_AND_PROOF)
     pubkey = state.validators[aggregator_index].pubkey
     if not xmss_verify(pubkey, leaf_index, signing_root, signed_aggregate_and_proof.signature):
@@ -536,13 +536,13 @@ def validate_proposer_slashing_gossip(
     if not is_slashable_validator(proposer, get_current_epoch(state)):
         raise GossipReject("proposer is not slashable")
 
+    # [Modified in PQ:EIP8530]
     # [REJECT] The signatures are valid
     for signed_header in (proposer_slashing.signed_header_1, proposer_slashing.signed_header_2):
         domain = get_domain(
             state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(signed_header.message.slot)
         )
         signing_root = compute_signing_root(signed_header.message, domain)
-        # [Modified in PQ:EIP8530]
         leaf_index = compute_xmss_leaf_index(
             signed_header.message.slot, LEAF_OFFSET_BEACON_PROPOSER
         )
@@ -610,11 +610,11 @@ def validate_payload_attestation_message_gossip(
     if validator_index not in get_ptc(state, data.slot):
         raise GossipReject("validator is not in the payload timeliness committee")
 
+    # [Modified in PQ:EIP8530]
     # [REJECT] The signature is valid
     validator = state.validators[validator_index]
     domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(data.slot))
     signing_root = compute_signing_root(data, domain)
-    # [Modified in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(data.slot, LEAF_OFFSET_PTC_ATTESTER)
     if not xmss_verify(
         validator.pubkey, leaf_index, signing_root, payload_attestation_message.signature
@@ -833,6 +833,7 @@ def validate_proposer_preferences_gossip(
     if state.proposer_lookahead[lookahead_index] != preferences.validator_index:
         raise GossipReject("validator is not the proposer for the given slot")
 
+    # [Modified in PQ:EIP8530]
     # [REJECT] The signature is valid
     validator = state.validators[preferences.validator_index]
     domain = compute_domain(
@@ -841,7 +842,6 @@ def validate_proposer_preferences_gossip(
         state.genesis_validators_root,
     )
     signing_root = compute_signing_root(preferences, domain)
-    # [Modified in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(
         preferences.proposal_slot, LEAF_OFFSET_PROPOSER_PREFERENCES
     )
@@ -934,11 +934,11 @@ def validate_beacon_attestation_gossip(
     if attester_index not in committee:
         raise GossipReject("attester is not a member of the committee")
 
+    # [Modified in PQ:EIP8530]
     # [REJECT] The attestation signature is valid
     attester = state.validators[attester_index]
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, target_epoch)
     signing_root = compute_signing_root(data, domain)
-    # [Modified in PQ:EIP8530]
     leaf_index = compute_xmss_attestation_leaf_index(target_epoch)
     if not xmss_verify(attester.pubkey, leaf_index, signing_root, attestation.signature):
         raise GossipReject("invalid attestation signature")
