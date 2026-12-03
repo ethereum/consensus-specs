@@ -16,6 +16,7 @@
   - [Modified `verify_execution_requests_limits`](#modified-verify_execution_requests_limits)
   - [Modified `compute_attestation_subnet_prefix_bits`](#modified-compute_attestation_subnet_prefix_bits)
   - [Modified `compute_subscribed_subnet`](#modified-compute_subscribed_subnet)
+- [MetaData](#metadata)
 - [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
   - [Topics and messages](#topics-and-messages)
     - [Global topics](#global-topics)
@@ -30,6 +31,12 @@
     - [Attestation subnets](#attestation-subnets)
       - [Modified `beacon_attestation_{subnet_id}`](#modified-beacon_attestation_subnet_id)
     - [Sync committee subnets](#sync-committee-subnets)
+- [The Req/Resp domain](#the-reqresp-domain)
+  - [Messages](#messages)
+    - [GetMetaData v4](#getmetadata-v4)
+- [The discovery domain: discv5](#the-discovery-domain-discv5)
+  - [ENR structure](#enr-structure)
+    - [Sync committee bitfield](#sync-committee-bitfield)
 
 <!-- mdformat-toc end -->
 
@@ -236,6 +243,21 @@ def compute_subscribed_subnet(node_id: NodeID, epoch: Epoch, index: int) -> Subn
     )
     # [Modified in PQ:EIP8530]
     return SubnetID((permutated_prefix + index) % ATTESTATION_SUBNET_COUNT_PQ)
+```
+
+## MetaData
+
+*[Modified in PQ:EIP8530]*
+
+The `MetaData` stored locally by clients is updated to remove the `syncnets`
+field, because sync committees are removed.
+
+```
+(
+  seq_number: Uint64
+  attnets: Attnets
+  custody_group_count: Uint64 # cgc
+)
 ```
 
 ## The gossip domain: gossipsub
@@ -967,3 +989,38 @@ def validate_beacon_attestation_gossip(
 
 Sync committees are removed in PQ, so the `sync_committee_{subnet_id}` topics
 are no longer used.
+
+## The Req/Resp domain
+
+### Messages
+
+#### GetMetaData v4
+
+*[New in PQ:EIP8530]*
+
+**Protocol ID:** `/eth2/beacon_chain/req/metadata/4/`
+
+No Request Content.
+
+Response Content:
+
+```
+(
+  MetaData
+)
+```
+
+Requests the MetaData of a peer, using the new `MetaData` definition given above
+that removes `syncnets`. Other conditions for the `GetMetaData` protocol are
+unchanged from the Altair p2p networking document.
+
+## The discovery domain: discv5
+
+### ENR structure
+
+#### Sync committee bitfield
+
+*[Modified in PQ:EIP8530]*
+
+Sync committees are removed in PQ, so nodes no longer include the `syncnets`
+field in their ENR after `PQ_FORK_EPOCH`.
