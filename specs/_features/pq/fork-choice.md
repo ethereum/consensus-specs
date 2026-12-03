@@ -82,21 +82,41 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: An attestation carries no signature. Gossip validation checks the
-signature or `proof` of an attestation from the wire, and `process_stark` proves
-the signatures of the attestations in a block, so `on_attestation` only checks
-that an attestation has attesters.
+*Note*: An attestation carries no signature, so `on_attestation` does not check
+one. Gossip validation checks the signature or `proof` of an attestation from
+the wire against the committees of the block it votes for, which are those of
+its target. `process_stark` proves the signatures of the attestations in a block
+against the committees of that block, so an attestation from a block, whose root
+is given as `block_root`, only counts if that block and the target have the same
+shuffling for the target epoch. Otherwise, its votes would go to the target's
+committee members, who did not sign it.
 
 ```python
-def on_attestation(store: Store, attestation: Attestation, is_from_block: bool = False) -> None:
+def on_attestation(
+    store: Store,
+    attestation: Attestation,
+    # [Modified in PQ:EIP8530]
+    # Removed `is_from_block`
+    # [New in PQ:EIP8530]
+    block_root: Root | None = None,
+) -> None:
     """
     Run ``on_attestation`` upon receiving a new attestation from either within
-    a block or directly on the wire.
+    a block or directly on the wire. ``block_root`` is the root of the block
+    that includes the attestation, if any.
 
     An ``attestation`` that is asserted as invalid may be valid at a later time,
     consider scheduling it for later processing in such case.
     """
-    validate_on_attestation(store, attestation, is_from_block)
+    # [Modified in PQ:EIP8530]
+    validate_on_attestation(store, attestation, block_root is not None)
+
+    # [New in PQ:EIP8530]
+    if block_root is not None:
+        target = attestation.data.target
+        block_dependent_root = get_shuffling_dependent_root(store, block_root, target.epoch)
+        target_dependent_root = get_shuffling_dependent_root(store, target.root, target.epoch)
+        assert block_dependent_root == target_dependent_root
 
     store_target_checkpoint_state(store, attestation.data.target)
 

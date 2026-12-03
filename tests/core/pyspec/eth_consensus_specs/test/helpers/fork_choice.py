@@ -239,14 +239,16 @@ def tick_and_run_on_attestation(spec, store, attestation, test_steps, is_from_bl
     yield from add_attestation(spec, store, attestation, test_steps, is_from_block)
 
 
-def run_on_attestation(spec, store, attestation, is_from_block=False, valid=True):
+def run_on_attestation(spec, store, attestation, is_from_block=False, valid=True, block_root=None):
+    if is_post_pq(spec):
+        kwargs = {"block_root": block_root}
+    else:
+        kwargs = {"is_from_block": is_from_block}
     if not valid:
-        expect_assertion_error(
-            lambda: spec.on_attestation(store, attestation, is_from_block=is_from_block)
-        )
+        expect_assertion_error(lambda: spec.on_attestation(store, attestation, **kwargs))
         return
 
-    spec.on_attestation(store, attestation, is_from_block=is_from_block)
+    spec.on_attestation(store, attestation, **kwargs)
 
 
 def get_genesis_forkchoice_store(spec, genesis_state):
@@ -395,7 +397,14 @@ def add_block(
 
     # An on_block step implies receiving block's attestations
     for attestation in signed_block.message.body.attestations:
-        run_on_attestation(spec, store, attestation, is_from_block=True, valid=True)
+        run_on_attestation(
+            spec,
+            store,
+            attestation,
+            is_from_block=True,
+            valid=True,
+            block_root=signed_block.message.hash_tree_root(),
+        )
 
     # An on_block step implies receiving block's attester slashings
     for attester_slashing in signed_block.message.body.attester_slashings:

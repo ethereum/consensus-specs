@@ -422,7 +422,7 @@ class FCRTest:
     def apply_attestations(self, attestations):
         # Apply attestations to the fork choice
         for attestation in attestations:
-            self.spec.on_attestation(self.store, attestation, is_from_block=False)
+            self.spec.on_attestation(self.store, attestation)
             self.test_steps.append({"attestation": get_attestation_file_name(attestation)})
 
     def run_fast_confirmation(self):
