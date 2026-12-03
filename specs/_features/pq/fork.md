@@ -269,12 +269,10 @@ def compute_builder_pending_withdrawals(
     quorum = eip8483.get_builder_payment_quorum_threshold(pre)
     withdrawals = pre.builder_pending_withdrawals.copy()
     for payment in pre.builder_pending_payments:
+        if payment.withdrawal.amount == 0:
+            continue
         builder = pre.builders[payment.withdrawal.builder_index]
-        if (
-            payment.withdrawal.amount > 0
-            and builder.pubkey not in builder_pubkeys
-            and payment.weight >= quorum
-        ):
+        if builder.pubkey not in builder_pubkeys and payment.weight >= quorum:
             withdrawals.append(payment.withdrawal)
     return withdrawals
 ```
@@ -294,8 +292,11 @@ def compute_builder_pending_payments(pre: eip8483.BeaconState) -> BuilderPending
     ]
     payments = []
     for payment in pre.builder_pending_payments:
+        if payment.withdrawal.amount == 0:
+            payments.append(payment)
+            continue
         builder = pre.builders[payment.withdrawal.builder_index]
-        if payment.withdrawal.amount > 0 and builder.pubkey not in builder_pubkeys:
+        if builder.pubkey not in builder_pubkeys:
             payments.append(BuilderPendingPayment.empty())
         else:
             payments.append(payment)

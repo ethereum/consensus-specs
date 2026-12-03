@@ -61,6 +61,21 @@ def test_fork_builders_not_registered(spec, phases, state):
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_no_builders(spec, phases, state):
+    register_xmss_pubkeys(spec, state)
+    state.builders = spec.Builders()
+    post_state = yield from run_fork_test(phases[PQ], state)
+
+    post_spec = phases[PQ]
+    assert len(post_state.builders) == 0
+    for payment in post_state.builder_pending_payments:
+        assert payment == post_spec.BuilderPendingPayment()
+
+
+@with_phases(phases=[EIP8483], other_phases=[PQ])
+@spec_test
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_builder_shares_validator_pubkey(spec, phases, state):
     state.builders[0].pubkey = state.validators[0].pubkey
     register_xmss_pubkeys(spec, state)
