@@ -62,8 +62,15 @@ def is_within_weak_subjectivity_period(
     store: Store, ws_state: BeaconState, ws_checkpoint: Checkpoint
 ) -> bool:
     # Clients may choose to validate the input state against the input Weak Subjectivity Checkpoint
-    assert get_block_root(ws_state, ws_checkpoint.epoch) == ws_checkpoint.root
     assert compute_epoch_at_slot(ws_state.slot) == ws_checkpoint.epoch
+    if ws_state.slot == compute_start_slot_at_epoch(ws_checkpoint.epoch):
+        # The state does not hold the block root of its own slot yet
+        block_header = ws_state.latest_block_header.copy()
+        if block_header.state_root == Root():
+            block_header.state_root = hash_tree_root(ws_state)
+        assert hash_tree_root(block_header) == ws_checkpoint.root
+    else:
+        assert get_block_root(ws_state, ws_checkpoint.epoch) == ws_checkpoint.root
 
     # [Modified in Electra]
     ws_period = compute_weak_subjectivity_period(ws_state)
