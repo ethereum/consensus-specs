@@ -41,6 +41,8 @@ preregisters and then joins with a deposit instead, see
 
 ### Preregister
 
+*[New in PQ:EIP8205]*
+
 A builder deposit carries no signature, so anyone who sees the first deposit for
 a new XMSS public key before it is included could get in first with a builder
 deposit of their own withdrawal credentials. To prevent this, a builder first
@@ -61,6 +63,8 @@ anyone can resubmit the old binding once it expires.
 
 ### Submit deposit
 
+*[Modified in PQ:EIP8530]*
+
 After the upgrade, a builder deposit carries no signature. Its `pubkey` is
 `XMSS_DEPOSIT_PREFIX`, 16 zero bytes, followed by the builder's XMSS public key,
 and its `signature` is ignored. A deposit whose XMSS public key is already in
@@ -73,6 +77,8 @@ treated as a legacy deposit, so the builder it creates initiates its exit at
 once.
 
 ### Exiting
+
+*[Modified in PQ:EIP8530]*
 
 A builder exit request names the builder the same way, by `XMSS_DEPOSIT_PREFIX`
 followed by its XMSS public key.

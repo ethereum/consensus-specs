@@ -242,6 +242,8 @@ def compute_subscribed_subnet(node_id: NodeID, epoch: Epoch, index: int) -> Subn
 
 ### Topics and messages
 
+*[Modified in PQ:EIP8530]*
+
 Topics follow the same specification as in prior upgrades. Every topic whose
 message holds a validator or builder signature is updated to the modified type,
 which carries an XMSS signature instead. The `bls_to_execution_change` topic is
@@ -960,6 +962,8 @@ def validate_beacon_attestation_gossip(
 ```
 
 #### Sync committee subnets
+
+*[Modified in PQ:EIP8530]*
 
 Sync committees are removed in PQ, so the `sync_committee_{subnet_id}` topics
 are no longer used.

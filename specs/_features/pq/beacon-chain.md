@@ -568,6 +568,8 @@ follows:
 
 ### Experimental committee rotation
 
+*[New in PQ:EIP8530]*
+
 `X_COMMITTEE_COUNTS` is an ordered list of actual committee counts per slot. It
 defaults to an empty list, which preserves the static cap rule. A nonempty list
 enables an experimental rotation from genesis, holding each entry for exactly

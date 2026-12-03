@@ -127,6 +127,8 @@ class SignedAggregateAndProof(Container):
 
 #### VRF tree
 
+*[New in PQ:EIP8530]*
+
 A validator's VRF seed, `vrf_seed`, is a secret 32-byte value from which its VRF
 tree is derived. It must be securely generated and kept secret, since anyone who
 learns it can compute the validator's future RANDAO reveals.
@@ -207,12 +209,16 @@ def compute_vrf_proof(vrf_seed: Bytes32, slot: Slot) -> VRFProof:
 
 #### XMSS public key
 
+*[New in PQ:EIP8530]*
+
 A validator's XMSS private key, `privkey`, is a 32-byte seed from which its
 leanXMSS key is derived. It must be securely generated along with the resultant
 XMSS public key. This `privkey` must be "hot", that is, constantly available to
 sign data throughout the lifetime of the validator.
 
 ### Preregister
+
+*[New in PQ:EIP8205]*
 
 A deposit carries no signature, so anyone who sees the first deposit for a new
 XMSS public key before it is included could get in first with a deposit of their
@@ -232,6 +238,8 @@ binding's `expiry_epoch`. To change its binding, it generates a new key, since
 anyone can resubmit the old binding once it expires.
 
 ### Submit deposit
+
+*[Modified in PQ:EIP8530]*
 
 After the upgrade, a deposit carries no signature. Its `pubkey` is
 `XMSS_DEPOSIT_PREFIX`, 16 zero bytes, followed by the validator's XMSS public
@@ -335,6 +343,8 @@ def get_signed_proposer_preferences(
 
 ##### Randao reveal
 
+*[Modified in PQ:EIP8530]*
+
 Set `block.body.randao_reveal` to `compute_vrf_proof(vrf_seed, block.slot)`, the
 proposer's VRF proof for `block.slot`.
 
@@ -375,12 +385,16 @@ def compute_on_chain_aggregate(network_aggregates: Sequence[Attestation]) -> Att
 
 ##### Proof
 
+*[New in PQ:EIP8530]*
+
 The proposer sets `body.proof` to `stark_merge_proofs(proofs)`, where `proofs`
 holds the `proof` of each network aggregate behind `body.attestations`, ordered
 as the attestations are and, within each, by committee index. The merged proof
 then proves the statements that `process_stark` checks.
 
 ##### Voluntary exits
+
+*[Modified in PQ:EIPXXXX]*
 
 The block body no longer has `voluntary_exits`. To exit, a validator signs its
 exit at a reserved leaf and submits it with the signature to the system
@@ -390,20 +404,28 @@ address.
 
 ##### Sync committee
 
+*[Modified in PQ:EIP8530]*
+
 Sync committees are removed in PQ, so the block body no longer has a
 `sync_aggregate`.
 
 ##### BLS to execution changes
+
+*[Modified in PQ:EIP8530]*
 
 `BLSToExecutionChange` is disabled in PQ, so the block body no longer has
 `bls_to_execution_changes`.
 
 ##### Payload attestations
 
+*[Modified in PQ:EIP8530]*
+
 The block body no longer has `payload_attestations`, so the proposer does not
 aggregate payload attestation messages.
 
 ##### Signed execution payload bid
+
+*[Modified in PQ:EIP8530]*
 
 For self-builds, the signature MUST be the empty `XMSSSignature()`, which is all
 zero bytes, and the `bid.value` MUST be zero. All other conditions on
@@ -609,6 +631,8 @@ def is_aggregator(
 
 #### Construct aggregate
 
+*[Modified in PQ:EIP8530]*
+
 The aggregators of a committee are staggered in the order of its aggregation
 committee, `get_aggregation_committee(state, slot, index)`. Let `position` be
 the aggregator's index in it. The aggregator collects attestations until
@@ -741,6 +765,8 @@ def get_aggregate_and_proof_signature(
 
 ### Sync committees
 
+*[Modified in PQ:EIP8530]*
+
 Sync committees are removed in PQ, so validators have no sync committee duties.
 
 ### Payload timeliness attestation
@@ -765,6 +791,8 @@ def get_payload_attestation_message_signature(
 ```
 
 ## Protection best practices
+
+*[Modified in PQ:EIP8530]*
 
 An XMSS key MUST NOT sign two different messages at the same leaf, because that
 exposes the leaf and lets others forge signatures at it. A validator client
