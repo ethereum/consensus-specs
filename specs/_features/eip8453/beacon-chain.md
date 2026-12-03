@@ -744,7 +744,7 @@ signed data, and a wrong value makes the proof invalid.
 
 ```python
 class IndexedAttestation(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=5)
+    ACTIVE_FIELDS = active_fields(width=6, gaps=(2,))
 
     attesting_indices: AttestingIndices
     data: AttestationData
