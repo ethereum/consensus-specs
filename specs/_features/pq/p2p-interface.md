@@ -352,7 +352,6 @@ def validate_beacon_block_gossip(
         if bid.parent_block_hash != parent_state.latest_block_hash:
             raise GossipReject("bid does not build on the parent's execution head")
 
-    # Mark this block as seen
     seen.proposer_slots.add(proposer_slot_key)
 ```
 
@@ -479,10 +478,8 @@ def validate_beacon_aggregate_and_proof_gossip(
     if finalized_checkpoint_block != store.finalized_checkpoint.root:
         raise GossipIgnore("finalized checkpoint is not an ancestor of block")
 
-    # The attested payload status is consistent with the block's execution payload
     verify_attestation_payload_status(store, aggregate.data, block_payload_statuses)
 
-    # Mark this aggregate as seen
     seen.aggregator_epochs.add(aggregator_epoch_key)
     if aggregate_cache_key not in seen.aggregate_data_roots:
         seen.aggregate_data_roots[aggregate_cache_key] = set()
@@ -552,7 +549,6 @@ def validate_proposer_slashing_gossip(
         if not xmss_verify(proposer.pubkey, leaf_index, signing_root, signed_header.signature):
             raise GossipReject("invalid proposer slashing signature")
 
-    # Mark this proposer slashing as seen
     seen.proposer_slashing_indices.add(proposer_index)
 ```
 
@@ -625,7 +621,6 @@ def validate_payload_attestation_message_gossip(
     ):
         raise GossipReject("invalid payload attestation signature")
 
-    # Mark this payload_attestation as seen
     seen.payload_attestation_validators.add(payload_attestation_key)
 ```
 
@@ -767,7 +762,6 @@ def validate_execution_payload_bid_gossip(
     if not verify_execution_payload_bid_signature(state, signed_execution_payload_bid):
         raise GossipReject("invalid bid signature")
 
-    # Count this bid and update the highest-value bid for this slot/parent
     seen.execution_payload_bid_counts[bid_key] += 1
     seen.best_execution_payload_bid[best_bid_key] = bid.value
 ```
@@ -856,7 +850,6 @@ def validate_proposer_preferences_gossip(
     ):
         raise GossipReject("invalid proposer preferences signature")
 
-    # Mark these preferences as seen
     seen.proposer_preferences[prefs_key] = preferences
 ```
 
@@ -961,10 +954,8 @@ def validate_beacon_attestation_gossip(
     if finalized_checkpoint_block != store.finalized_checkpoint.root:
         raise GossipIgnore("finalized checkpoint is not an ancestor of block")
 
-    # The attested payload status is consistent with the block's execution payload
     verify_attestation_payload_status(store, data, block_payload_statuses)
 
-    # Mark this attestation as seen
     seen.attestation_validator_epochs.add(attestation_epoch_key)
 ```
 

@@ -449,12 +449,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
     for request in execution_requests_list:
         request_type, request_data = request[0:1], request[1:]
 
-        # Check that the request type is valid
         assert request_type in request_types
-        # Check that the request data is not empty
         assert len(request_data) != 0
-        # Check that requests are in strictly ascending order
-        # Each successive type must be greater than the last with no duplicates
         assert prev_request_type is None or prev_request_type < request_type
         prev_request_type = request_type
 

@@ -37,26 +37,19 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
     block = signed_block.message
     block_root = hash_tree_root(block)
 
-    # Return early if the block is already known
     if block_root in store.blocks:
         return
 
-    # Parent block must be known
     assert block.parent_root in store.block_states
 
-    # If this block builds on the parent's full payload, that payload must
-    # have been verified by on_execution_payload_envelope
     if is_parent_node_full(store, block):
         assert is_payload_verified(store, block.parent_root)
 
-    # Blocks cannot be in the future. If they are, their consideration must be delayed until they are in the past.
     current_slot = get_current_slot(store)
     assert current_slot >= block.slot
 
-    # Check that block is later than the finalized epoch slot (optimization to reduce calls to get_ancestor)
     finalized_slot = compute_start_slot_at_epoch(store.finalized_checkpoint.epoch)
     assert block.slot > finalized_slot
-    # Check block is a descendant of the finalized block at the checkpoint finalized slot
     finalized_checkpoint_block = get_checkpoint_block(
         store,
         block.parent_root,
@@ -64,19 +57,13 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
     )
     assert store.finalized_checkpoint.root == finalized_checkpoint_block
 
-    # Make a copy of the state to avoid mutability issues
     state = store.block_states[block.parent_root].copy()
 
-    # Check the block is valid and compute the post-state
     state_transition(state, signed_block, validate_result=True)
 
-    # Compute head before applying the block
     head = get_head(store)
-    # Add new block to the store
     store.blocks[block_root] = block
-    # Add new state for this block to the store
     store.block_states[block_root] = state
-    # Add a new PTC voting for this block to the store
     store.payload_timeliness_vote[block_root] = [None] * PTC_SIZE
     store.payload_data_availability_vote[block_root] = [None] * PTC_SIZE
 
@@ -86,10 +73,8 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
     record_block_timeliness(store, block_root)
     update_proposer_boost_root(store, head.root, block_root)
 
-    # Update checkpoints in store if necessary
     update_checkpoints(store, state.current_justified_checkpoint, state.finalized_checkpoint)
 
-    # Eagerly compute unrealized justification and finality.
     compute_pulled_up_tip(store, block_root)
 ```
 
@@ -114,14 +99,12 @@ def on_attestation(store: Store, attestation: Attestation, is_from_block: bool =
 
     store_target_checkpoint_state(store, attestation.data.target)
 
-    # Get state at the `target` to fully validate attestation
     target_state = store.checkpoint_states[attestation.data.target]
     # [Modified in PQ:EIP8530]
     attesting_indices = sorted(get_attesting_indices(target_state, attestation))
     assert len(attesting_indices) > 0
 
     # [Modified in PQ:EIP8530]
-    # Update latest messages for attesting indices
     update_latest_messages(store, attesting_indices, attestation)
 ```
 
@@ -145,35 +128,28 @@ def on_payload_attestation_message(
     """
     data = ptc_message.data
 
-    # PTC attestation must be for a known block. If block is unknown, delay consideration until the block is found
     assert data.beacon_block_root in store.block_states
     state = store.block_states[data.beacon_block_root]
 
-    # PTC votes can only change the vote for their assigned beacon block, return early otherwise
     if data.slot != state.slot:
         return
 
-    # Get all positions of the attester in the PTC
     ptc_indices = []
     ptc = get_ptc(state, data.slot)
     for ptc_index, validator_index in enumerate(ptc):
         if validator_index == ptc_message.validator_index:
             ptc_indices.append(ptc_index)
 
-    # Check that the attester is from the PTC
     assert len(ptc_indices) > 0
 
     # [Modified in PQ:EIP8530]
-    # Check that the attestation is for the current slot
     assert data.slot == get_current_slot(store)
-    # Verify the signature
     domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(data.slot))
     signing_root = compute_signing_root(data, domain)
     leaf_index = compute_xmss_leaf_index(data.slot, LEAF_OFFSET_PTC_ATTESTER)
     pubkey = state.validators[ptc_message.validator_index].pubkey
     assert xmss_verify(pubkey, leaf_index, signing_root, ptc_message.signature)
 
-    # Update the votes for the block
     payload_timeliness_vote = store.payload_timeliness_vote[data.beacon_block_root]
     payload_data_availability_vote = store.payload_data_availability_vote[data.beacon_block_root]
     for ptc_index in ptc_indices:

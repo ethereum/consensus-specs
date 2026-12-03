@@ -1441,7 +1441,6 @@ def is_valid_indexed_attestation(
     """
     Check if ``indexed_attestation`` is not empty, has sorted and unique indices and has a valid stark proof.
     """
-    # Verify indices are sorted and unique
     indices = indexed_attestation.attesting_indices
     if (
         len(indices) == 0
@@ -1451,7 +1450,6 @@ def is_valid_indexed_attestation(
     ):
         return False
     # [Modified in PQ:EIP8530]
-    # Verify the proof of the attesters' signatures
     pubkeys = [state.validators[index].pubkey for index in indices]
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, indexed_attestation.data.target.epoch)
     signing_root = compute_signing_root(indexed_attestation.data, domain)
@@ -1481,14 +1479,12 @@ def get_attestation_participation_flag_indices(
     """
     Return the flag indices that are satisfied by an attestation.
     """
-    # Matching source
     if data.target.epoch == get_current_epoch(state):
         justified_checkpoint = state.current_justified_checkpoint
     else:
         justified_checkpoint = state.previous_justified_checkpoint
     is_matching_source = data.source == justified_checkpoint
 
-    # Matching target
     target_root = get_block_root(state, data.target.epoch)
     target_root_matches = data.target.root == target_root
     is_matching_target = is_matching_source and target_root_matches
@@ -1503,7 +1499,6 @@ def get_attestation_participation_flag_indices(
         payload_index = state.execution_payload_availability[slot_index]
         payload_matches = Uint64(data.index) == Uint64(payload_index)
 
-    # Matching head
     head_root = get_block_root_at_slot(state, data.slot)
     head_root_matches = data.beacon_block_root == head_root
     is_matching_head = is_matching_target and head_root_matches and payload_matches
@@ -1762,8 +1757,6 @@ def queue_excess_active_balance(state: BeaconState, index: ValidatorIndex) -> No
         excess_balance = balance - MIN_ACTIVATION_BALANCE
         state.balances[index] = MIN_ACTIVATION_BALANCE
         validator = state.validators[index]
-        # Use an empty signature field as a placeholder
-        # and GENESIS_SLOT to distinguish from a pending deposit request
         state.pending_deposits.append(
             PendingDeposit(
                 # [Modified in PQ:EIP8530]
@@ -1789,15 +1782,12 @@ def initiate_validator_exit(state: BeaconState, index: ValidatorIndex) -> None:
     """
     Initiate the exit of the validator with index ``index``.
     """
-    # Return if validator already initiated exit
     validator = state.validators[index]
     if validator.exit_epoch != FAR_FUTURE_EPOCH:
         return
 
-    # Compute exit queue epoch
     exit_queue_epoch = compute_exit_epoch_and_update_churn(state, validator.effective_balance)
 
-    # Set validator exit epoch and withdrawable epoch
     validator.exit_epoch = exit_queue_epoch
     validator.withdrawable_epoch = validator.exit_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
 ```
@@ -1843,7 +1833,6 @@ def initiate_builder_exit(state: BeaconState, builder_index: BuilderIndex) -> No
     """
     Initiate the exit of the builder with index ``index``.
     """
-    # Set builder exit epoch
     builder = state.builders[builder_index]
     builder.withdrawable_epoch = get_current_epoch(state) + MIN_BUILDER_WITHDRAWABILITY_DELAY
 ```
@@ -1945,12 +1934,10 @@ def process_aggregation_committee_window(state: BeaconState) -> None:
     """
     Update the cached aggregator window.
     """
-    # Shift all epochs forward by one
     window_length = len(state.aggregation_committee_window)
     state.aggregation_committee_window[: window_length - SLOTS_PER_EPOCH] = (
         state.aggregation_committee_window[SLOTS_PER_EPOCH:]
     )
-    # Fill in the last epoch
     next_epoch = get_current_epoch(state) + MIN_SEED_LOOKAHEAD + 1
     start_slot = compute_start_slot_at_epoch(next_epoch)
     state.aggregation_committee_window[window_length - SLOTS_PER_EPOCH :] = [
@@ -2033,7 +2020,6 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 ```python
 def process_pending_deposits(state: BeaconState) -> None:
     next_epoch = get_current_epoch(state) + 1
-    # Deposits still consume the activation-only churn budget in Gloas.
     available_for_processing = state.deposit_balance_to_consume + get_activation_churn_limit(state)
     processed_amount = 0
     next_deposit_index = 0
@@ -2042,15 +2028,12 @@ def process_pending_deposits(state: BeaconState) -> None:
     finalized_slot = compute_start_slot_at_epoch(state.finalized_checkpoint.epoch)
 
     for deposit in state.pending_deposits:
-        # Check if deposit has been finalized, otherwise, stop processing.
         if deposit.slot > finalized_slot:
             break
 
-        # Check if number of processed deposits has not reached the limit, otherwise, stop processing.
         if next_deposit_index >= MAX_PENDING_DEPOSITS_PER_EPOCH:
             break
 
-        # Read validator state
         is_validator_exited = False
         is_validator_withdrawn = False
         # [Modified in PQ:EIP8530]
@@ -2063,27 +2046,21 @@ def process_pending_deposits(state: BeaconState) -> None:
 
         # [Modified in PQ:EIP8530]
         if is_validator_withdrawn or is_legacy_pubkey(deposit.pubkey):
-            # Deposited balance will never become active. Increase balance but do not consume churn
             apply_pending_deposit(state, deposit)
         elif is_validator_exited:
-            # Validator is exiting, postpone the deposit until after withdrawable epoch
             deposits_to_postpone.append(deposit)
         else:
-            # Check if deposit fits in the churn, otherwise, do no more deposit processing in this epoch.
             is_churn_limit_reached = processed_amount + deposit.amount > available_for_processing
             if is_churn_limit_reached:
                 break
 
-            # Consume churn and apply deposit.
             processed_amount += deposit.amount
             apply_pending_deposit(state, deposit)
 
-        # Regardless of how the deposit was handled, we move on in the queue.
         next_deposit_index += 1
 
     state.pending_deposits = state.pending_deposits[next_deposit_index:] + deposits_to_postpone
 
-    # Accumulate churn only if the churn limit has been hit.
     if is_churn_limit_reached:
         state.deposit_balance_to_consume = available_for_processing - processed_amount
     else:
@@ -2126,7 +2103,6 @@ with BLS.
 def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:
     epoch = get_current_epoch(state)
     # [Modified in PQ:EIP8530]
-    # Verify RANDAO reveal
     assert is_valid_vrf_proof(
         state,
         get_beacon_proposer_index(state),
@@ -2134,7 +2110,6 @@ def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:
         body.randao_reveal,
     )
     # [Modified in PQ:EIP8530]
-    # Mix in RANDAO reveal
     prev_randao = get_randao_mix(state, epoch)
     mix = sha256(prev_randao + body.randao_reveal[0] + DOMAIN_RANDAO)
     state.randao_mixes[epoch % EPOCHS_PER_HISTORICAL_VECTOR] = mix
@@ -2237,38 +2212,28 @@ def process_execution_payload_bid(
     builder_index = bid.builder_index
     amount = bid.value
 
-    # For self-builds, amount must be zero regardless of withdrawal credential prefix
     if builder_index == BUILDER_INDEX_SELF_BUILD:
         assert amount == 0
         # [Modified in PQ:EIP8530]
         assert signed_bid.signature == XMSSSignature()
     else:
-        # Verify that the builder is active
         assert is_active_builder(state, builder_index)
-        # Verify that the builder is a payload builder
         assert state.builders[builder_index].version == PAYLOAD_BUILDER_VERSION
-        # Verify that the builder has funds to cover the bid
         assert can_builder_cover_bid(state, builder_index, amount)
-        # Verify that the bid signature is valid
         assert verify_execution_payload_bid_signature(state, signed_bid)
 
-    # Verify commitments are under limit
     assert (
         len(bid.blob_kzg_commitments)
         <= get_blob_parameters(get_current_epoch(state)).max_blobs_per_block
     )
 
-    # Verify that the bid is for the current slot
     assert bid.slot == state.slot
     assert state.slot > GENESIS_SLOT
-    # Verify that the bid is for the right parent block
     assert bid.parent_block_hash == state.latest_block_hash
-    # Verify that the bid's block hash differs from its parent block hash
     assert bid.block_hash != bid.parent_block_hash
     assert bid.parent_block_root == get_block_root_at_slot(state, state.slot - 1)
     assert bid.prev_randao == get_randao_mix(state, get_current_epoch(state))
 
-    # Record the pending payment if there is some payment
     if amount > 0:
         pending_payment = BuilderPendingPayment(
             weight=Gwei(0),
@@ -2283,7 +2248,6 @@ def process_execution_payload_bid(
             pending_payment
         )
 
-    # Cache the signed execution payload bid
     state.latest_execution_payload_bid = bid
 ```
 
@@ -2349,16 +2313,11 @@ def process_proposer_slashing(state: BeaconState, proposer_slashing: ProposerSla
     header_1 = proposer_slashing.signed_header_1.message
     header_2 = proposer_slashing.signed_header_2.message
 
-    # Verify header slots match
     assert header_1.slot == header_2.slot
-    # Verify header proposer indices match
     assert header_1.proposer_index == header_2.proposer_index
-    # Verify the headers are different
     assert header_1 != header_2
-    # Verify the proposer is slashable
     proposer = state.validators[header_1.proposer_index]
     assert is_slashable_validator(proposer, get_current_epoch(state))
-    # Verify signatures
     for signed_header in (proposer_slashing.signed_header_1, proposer_slashing.signed_header_2):
         domain = get_domain(
             state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(signed_header.message.slot)
@@ -2408,10 +2367,8 @@ def process_attestation(
         assert len(committee_attesters) > 0
         committee_offset += len(committee)
 
-    # Bitfield length matches total number of participants
     assert len(attestation.aggregation_bits) == committee_offset
 
-    # Participation flag indices
     participation_flag_indices = get_attestation_participation_flag_indices(
         state, data, state.slot - data.slot, parent_slot
     )
@@ -2446,14 +2403,12 @@ def process_attestation(
         ):
             payment.weight += state.validators[index].effective_balance
 
-    # Reward proposer
     proposer_reward_denominator = (
         (WEIGHT_DENOMINATOR - PROPOSER_WEIGHT) * WEIGHT_DENOMINATOR // PROPOSER_WEIGHT
     )
     proposer_reward = Gwei(proposer_reward_numerator // proposer_reward_denominator)
     increase_balance(state, get_beacon_proposer_index(state), proposer_reward)
 
-    # Update builder payment weight
     if current_epoch_target:
         state.builder_pending_payments[SLOTS_PER_EPOCH + data.slot % SLOTS_PER_EPOCH] = payment
     else:
@@ -2589,7 +2544,6 @@ refunds its balance.
 
 ```python
 def process_builder_deposit_request(state: BeaconState, request: BuilderDepositRequest) -> None:
-    # Ignore deposits with unexpected withdrawal credential prefixes
     if not is_builder_withdrawal_credential(request.withdrawal_credentials):
         return
 
@@ -2621,12 +2575,10 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
         builder_index = BuilderIndex(builder_pubkeys.index(pubkey))
         builder = state.builders[builder_index]
 
-        # If exited and swept, reset the withdrawable epoch
         if builder.withdrawable_epoch != FAR_FUTURE_EPOCH and builder.balance == 0:
             epoch = get_current_epoch(state)
             builder.withdrawable_epoch = epoch + MIN_BUILDER_WITHDRAWABILITY_DELAY
 
-        # Increase balance by deposit amount
         builder.balance += request.amount
 ```
 
@@ -2666,14 +2618,12 @@ def process_builder_exit_request(state: BeaconState, request: BuilderExitRequest
 ```python
 def process_withdrawal_request(state: BeaconState, withdrawal_request: WithdrawalRequest) -> None:
     # [New in PQ:EIP8530]
-    # Ignore requests that name a BLS public key
     if is_legacy_pubkey(withdrawal_request.validator_pubkey):
         return
 
     amount = withdrawal_request.amount
     is_full_exit_request = amount == FULL_EXIT_REQUEST_AMOUNT
 
-    # If partial withdrawal queue is full, only full exits are processed
     if (
         len(state.pending_partial_withdrawals) == PENDING_PARTIAL_WITHDRAWALS_LIMIT
         and not is_full_exit_request
@@ -2682,34 +2632,28 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
 
     validator_pubkeys = [validator.pubkey for validator in state.validators]
     # [Modified in PQ:EIP8530]
-    # Verify pubkey exists
     request_pubkey = XMSSPubkey(withdrawal_request.validator_pubkey[16:])
     if request_pubkey not in validator_pubkeys:
         return
     index = ValidatorIndex(validator_pubkeys.index(request_pubkey))
     validator = state.validators[index]
 
-    # Verify withdrawal credentials
     has_correct_credential = has_execution_withdrawal_credential(validator)
     is_correct_source_address = (
         validator.withdrawal_credentials[12:] == withdrawal_request.source_address
     )
     if not (has_correct_credential and is_correct_source_address):
         return
-    # Verify the validator is active
     if not is_active_validator(validator, get_current_epoch(state)):
         return
-    # Verify exit has not been initiated
     if validator.exit_epoch != FAR_FUTURE_EPOCH:
         return
-    # Verify the validator has been active long enough
     if get_current_epoch(state) < validator.activation_epoch + SHARD_COMMITTEE_PERIOD:
         return
 
     pending_balance_to_withdraw = get_pending_balance_to_withdraw(state, index)
 
     if is_full_exit_request:
-        # Only exit validator if it has no pending withdrawals in the queue
         if pending_balance_to_withdraw == 0:
             initiate_validator_exit(state, index)
         return
@@ -2719,7 +2663,6 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
         state.balances[index] > MIN_ACTIVATION_BALANCE + pending_balance_to_withdraw
     )
 
-    # Only allow partial withdrawals with compounding withdrawal credentials
     if (
         has_compounding_withdrawal_credential(validator)
         and has_sufficient_effective_balance
@@ -2750,12 +2693,10 @@ def is_valid_switch_to_compounding_request(
     state: BeaconState,
     consolidation_request: ConsolidationRequest,
 ) -> bool:
-    # Switch to compounding requires source and target be equal
     if consolidation_request.source_pubkey != consolidation_request.target_pubkey:
         return False
 
     # [Modified in PQ:EIP8530]
-    # Verify pubkey exists
     source_pubkey = XMSSPubkey(consolidation_request.source_pubkey[16:])
     validator_pubkeys = [validator.pubkey for validator in state.validators]
     if source_pubkey not in validator_pubkeys:
@@ -2763,20 +2704,16 @@ def is_valid_switch_to_compounding_request(
 
     source_validator = state.validators[ValidatorIndex(validator_pubkeys.index(source_pubkey))]
 
-    # Verify request has been authorized
     if source_validator.withdrawal_credentials[12:] != consolidation_request.source_address:
         return False
 
-    # Verify source withdrawal credentials
     if not has_eth1_withdrawal_credential(source_validator):
         return False
 
-    # Verify the source is active
     current_epoch = get_current_epoch(state)
     if not is_active_validator(source_validator, current_epoch):
         return False
 
-    # Verify exit for source has not been initiated
     if source_validator.exit_epoch != FAR_FUTURE_EPOCH:
         return False
 
@@ -2793,7 +2730,6 @@ def process_consolidation_request(
     consolidation_request: ConsolidationRequest,
 ) -> None:
     # [New in PQ:EIP8530]
-    # Ignore requests that name a BLS public key
     if is_legacy_pubkey(consolidation_request.source_pubkey):
         return
     if is_legacy_pubkey(consolidation_request.target_pubkey):
@@ -2807,19 +2743,15 @@ def process_consolidation_request(
         switch_to_compounding_validator(state, source_index)
         return
 
-    # Verify that source != target, so a consolidation cannot be used as an exit
     if consolidation_request.source_pubkey == consolidation_request.target_pubkey:
         return
-    # If the pending consolidations queue is full, consolidation requests are ignored
     if len(state.pending_consolidations) == PENDING_CONSOLIDATIONS_LIMIT:
         return
-    # If there is too little available consolidation churn limit, consolidation requests are ignored
     if get_consolidation_churn_limit(state) <= MIN_ACTIVATION_BALANCE:
         return
 
     validator_pubkeys = [validator.pubkey for validator in state.validators]
     # [Modified in PQ:EIP8530]
-    # Verify pubkeys exists
     request_source_pubkey = XMSSPubkey(consolidation_request.source_pubkey[16:])
     request_target_pubkey = XMSSPubkey(consolidation_request.target_pubkey[16:])
     if request_source_pubkey not in validator_pubkeys:
@@ -2831,7 +2763,6 @@ def process_consolidation_request(
     source_validator = state.validators[source_index]
     target_validator = state.validators[target_index]
 
-    # Verify source withdrawal credentials
     has_correct_credential = has_execution_withdrawal_credential(source_validator)
     is_correct_source_address = (
         source_validator.withdrawal_credentials[12:] == consolidation_request.source_address
@@ -2839,25 +2770,20 @@ def process_consolidation_request(
     if not (has_correct_credential and is_correct_source_address):
         return
 
-    # Verify that target has compounding withdrawal credentials
     if not has_compounding_withdrawal_credential(target_validator):
         return
 
-    # Verify the source and the target are active
     current_epoch = get_current_epoch(state)
     if not is_active_validator(source_validator, current_epoch):
         return
     if not is_active_validator(target_validator, current_epoch):
         return
-    # Verify exits for source and target have not been initiated
     if source_validator.exit_epoch != FAR_FUTURE_EPOCH:
         return
     if target_validator.exit_epoch != FAR_FUTURE_EPOCH:
         return
-    # Verify the source has been active long enough
     if current_epoch < source_validator.activation_epoch + SHARD_COMMITTEE_PERIOD:
         return
-    # Verify the source has no pending withdrawals in the queue
     if get_pending_balance_to_withdraw(state, source_index) > 0:
         return
 
@@ -2985,8 +2911,6 @@ def apply_parent_execution_payload(
     # [New in PQ:EIPXXXX]
     assert len(requests.voluntary_exits) <= MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD
 
-    # Settle the builder payment before the requests so that a builder exit
-    # request is rejected while the payment is pending
     if parent_epoch == get_current_epoch(state):
         payment_index = SLOTS_PER_EPOCH + parent_slot % SLOTS_PER_EPOCH
         settle_builder_payment(state, payment_index)
@@ -2994,8 +2918,6 @@ def apply_parent_execution_payload(
         payment_index = parent_slot % SLOTS_PER_EPOCH
         settle_builder_payment(state, payment_index)
     elif parent_bid.value > 0:
-        # Parent is older than the previous epoch, its payment entry has been
-        # evicted from builder_pending_payments. Append the withdrawal directly.
         state.builder_pending_withdrawals.append(
             BuilderPendingWithdrawal(
                 fee_recipient=parent_bid.fee_recipient,
@@ -3004,8 +2926,6 @@ def apply_parent_execution_payload(
             )
         )
 
-    # Process execution requests from parent's payload. The execution
-    # requests are processed at state.slot (child's slot), not the parent's slot.
     def for_ops(operations: Sequence[Any], fn: Callable[[BeaconState, Any], None]) -> None:
         for operation in operations:
             fn(state, operation)
@@ -3026,7 +2946,6 @@ def apply_parent_execution_payload(
     # [New in PQ:EIPXXXX]
     for_ops(requests.voluntary_exits, process_voluntary_exit_request)
 
-    # Update parent payload availability and latest block hash
     state.execution_payload_availability[parent_slot % SLOTS_PER_HISTORICAL_ROOT] = Boolean(True)
     state.latest_block_hash = parent_bid.block_hash
 ```
@@ -3045,12 +2964,10 @@ def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> 
     requests = block.body.parent_execution_requests
 
     if bid.parent_block_hash != parent_bid.block_hash:
-        # Parent was EMPTY -- no execution requests expected
         assert requests == ExecutionRequests.empty()
         return
 
     # [Modified in PQ:EIP8530]
-    # Parent was FULL -- verify the bid commitment and apply the payload
     assert hash_tree_root(requests) == parent_bid.execution_requests_root
     apply_parent_execution_payload(state, requests)
 ```
