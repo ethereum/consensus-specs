@@ -45,7 +45,7 @@ the light client topics and request/response methods are no longer used.
 
 ## Configs
 
-*[New in PQ]*
+*[New in PQ:EIP8530]*
 
 | Name                          | Value                 |
 | ----------------------------- | --------------------- |
@@ -55,7 +55,7 @@ the light client topics and request/response methods are no longer used.
 
 ### Type-specific SSZ bounds
 
-*[New in PQ]*
+*[New in PQ:EIP8530]*
 
 These constants supersede the
 [Gloas type-specific SSZ bounds](../../gloas/p2p-interface.md#type-specific-ssz-bounds),
@@ -71,16 +71,20 @@ which were sized for BLS signatures.
 
 ### Modified `SignedProposerPreferences`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 class SignedProposerPreferences(Container):
     message: ProposerPreferences
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     signature: XMSSSignature
 ```
 
 ## Helpers
 
 ### Modified `compute_fork_version`
+
+*[Modified in PQ:EIP8530]*
 
 ```python
 def compute_fork_version(epoch: Epoch) -> Version:
@@ -110,6 +114,8 @@ def compute_fork_version(epoch: Epoch) -> Version:
 
 ### Modified `verify_block_body_operation_limits`
 
+*[Modified in PQ:EIP8530:EIPXXXX]*
+
 *Note*: These checks MAY be performed when deserializing `BeaconBlockBody`.
 
 ```python
@@ -126,7 +132,7 @@ def verify_block_body_operation_limits(body: BeaconBlockBody) -> None:
     if len(body.attester_slashings) > MAX_ATTESTER_SLASHINGS_ELECTRA:
         raise GossipReject("too many attester slashings")
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # [REJECT] The attestation count is within the limit
     if len(body.attestations) > MAX_ATTESTATIONS_PQ:
         raise GossipReject("too many attestations")
@@ -135,17 +141,19 @@ def verify_block_body_operation_limits(body: BeaconBlockBody) -> None:
     if len(body.deposits) != 0:
         raise GossipReject("block must not contain deposits")
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIPXXXX]
     # Removed the voluntary exit limit
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed the BLS to execution change limit
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed the payload attestation limit
 ```
 
 ### Modified `verify_execution_requests_limits`
+
+*[Modified in PQ:EIP8205:EIP8530:EIPXXXX]*
 
 *Note*: These checks MAY be performed when deserializing `ExecutionRequests`.
 
@@ -171,7 +179,7 @@ def verify_execution_requests_limits(execution_requests: ExecutionRequests) -> N
     if len(execution_requests.builder_exits) > MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD:
         raise GossipReject("too many builder exit requests")
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed the validator and builder PQ registration request limits
 
     # [New in PQ:EIP8205]
@@ -190,7 +198,7 @@ def verify_execution_requests_limits(execution_requests: ExecutionRequests) -> N
     ):
         raise GossipReject("too many builder preregistration requests")
 
-    # [New in PQ]
+    # [New in PQ:EIPXXXX]
     # [REJECT] The voluntary exit request count is within the limit
     if len(execution_requests.voluntary_exits) > MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD:
         raise GossipReject("too many voluntary exit requests")
@@ -198,16 +206,20 @@ def verify_execution_requests_limits(execution_requests: ExecutionRequests) -> N
 
 ### Modified `compute_attestation_subnet_prefix_bits`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 def compute_attestation_subnet_prefix_bits() -> Uint64:
     """
     Return the number of NodeId bits to use when mapping to a subscribed subnet.
     """
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     return ceillog2(ATTESTATION_SUBNET_COUNT_PQ) + ATTESTATION_SUBNET_EXTRA_BITS
 ```
 
 ### Modified `compute_subscribed_subnet`
+
+*[Modified in PQ:EIP8530]*
 
 ```python
 def compute_subscribed_subnet(node_id: NodeID, epoch: Epoch, index: int) -> SubnetID:
@@ -222,7 +234,7 @@ def compute_subscribed_subnet(node_id: NodeID, epoch: Epoch, index: int) -> Subn
         Uint64(1 << prefix_bits),
         permutation_seed,
     )
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     return SubnetID((permutated_prefix + index) % ATTESTATION_SUBNET_COUNT_PQ)
 ```
 
@@ -239,6 +251,8 @@ is removed, because voluntary exits are execution layer requests.
 #### Global topics
 
 ##### Modified `beacon_block`
+
+*[Modified in PQ:EIP8530]*
 
 ```python
 def validate_beacon_block_gossip(
@@ -296,7 +310,7 @@ def validate_beacon_block_gossip(
     proposer = state.validators[block.proposer_index]
     domain = get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))
     signing_root = compute_signing_root(block, domain)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(block.slot, LEAF_OFFSET_BEACON_PROPOSER)
     if not xmss_verify(proposer.pubkey, leaf_index, signing_root, signed_beacon_block.signature):
         raise GossipReject("invalid proposer signature")
@@ -343,6 +357,8 @@ def validate_beacon_block_gossip(
 ```
 
 ##### Modified `beacon_aggregate_and_proof`
+
+*[Modified in PQ:EIP8530]*
 
 ```python
 def validate_beacon_aggregate_and_proof_gossip(
@@ -411,7 +427,7 @@ def validate_beacon_aggregate_and_proof_gossip(
 
     state = store.block_states[get_head(store).root]
 
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     if get_current_epoch(state) + MIN_SEED_LOOKAHEAD < attestation_epoch:
         state = state.copy()
         start_slot = compute_start_slot_at_epoch(attestation_epoch)
@@ -432,7 +448,7 @@ def validate_beacon_aggregate_and_proof_gossip(
     if len(attesting_indices) < 1:
         raise GossipReject("aggregate has no participants")
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # [REJECT] The validator is one of the committee's aggregators
     if not is_aggregator(state, aggregate.data.slot, index, aggregator_index):
         raise GossipReject("validator is not selected as aggregator")
@@ -440,13 +456,13 @@ def validate_beacon_aggregate_and_proof_gossip(
     # [REJECT] The aggregator signature is valid
     domain = get_domain(state, DOMAIN_AGGREGATE_AND_PROOF, target_epoch)
     signing_root = compute_signing_root(aggregate_and_proof, domain)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(aggregate.data.slot, LEAF_OFFSET_AGGREGATE_AND_PROOF)
     pubkey = state.validators[aggregator_index].pubkey
     if not xmss_verify(pubkey, leaf_index, signing_root, signed_aggregate_and_proof.signature):
         raise GossipReject("invalid aggregator signature")
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # [REJECT] The aggregate stark is valid
     statements = get_attestation_statements(state, aggregate)
     if not stark_verify_aggregates(statements, aggregate_and_proof.proof):
@@ -479,6 +495,8 @@ Voluntary exits are execution layer requests in PQ, so this topic is no longer
 used.
 
 ##### Modified `proposer_slashing`
+
+*[Modified in PQ:EIP8530]*
 
 ```python
 def validate_proposer_slashing_gossip(
@@ -527,7 +545,7 @@ def validate_proposer_slashing_gossip(
             state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(signed_header.message.slot)
         )
         signing_root = compute_signing_root(signed_header.message, domain)
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         leaf_index = compute_xmss_leaf_index(
             signed_header.message.slot, LEAF_OFFSET_BEACON_PROPOSER
         )
@@ -543,6 +561,8 @@ def validate_proposer_slashing_gossip(
 Sync committees are removed in PQ, so this topic is no longer used.
 
 ##### Modified `payload_attestation_message`
+
+*[Modified in PQ:EIP8530]*
 
 ```python
 def validate_payload_attestation_message_gossip(
@@ -598,7 +618,7 @@ def validate_payload_attestation_message_gossip(
     validator = state.validators[validator_index]
     domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(data.slot))
     signing_root = compute_signing_root(data, domain)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(data.slot, LEAF_OFFSET_PTC_ATTESTER)
     if not xmss_verify(
         validator.pubkey, leaf_index, signing_root, payload_attestation_message.signature
@@ -610,6 +630,8 @@ def validate_payload_attestation_message_gossip(
 ```
 
 ##### Modified `execution_payload_bid`
+
+*[Modified in PQ:EIP8530]*
 
 ```python
 def validate_execution_payload_bid_gossip(
@@ -736,7 +758,7 @@ def validate_execution_payload_bid_gossip(
     if bid.parent_block_hash == state.latest_execution_payload_bid.block_hash:
         envelope = store.payloads[bid.parent_block_root]
         for request in envelope.execution_requests.builder_exits:
-            # [Modified in PQ]
+            # [Modified in PQ:EIP8530]
             if XMSSPubkey(request.pubkey[16:]) == builder.pubkey:
                 if request.source_address == builder.execution_address:
                     raise GossipIgnore("builder may exit")
@@ -751,6 +773,8 @@ def validate_execution_payload_bid_gossip(
 ```
 
 ##### Modified `proposer_preferences`
+
+*[Modified in PQ:EIP8530]*
 
 *Note*: A proposer signs its preferences for a slot at the same leaf, so it must
 not sign preferences for the same proposal slot under two different dependent
@@ -823,7 +847,7 @@ def validate_proposer_preferences_gossip(
         state.genesis_validators_root,
     )
     signing_root = compute_signing_root(preferences, domain)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(
         preferences.proposal_slot, LEAF_OFFSET_PROPOSER_PREFERENCES
     )
@@ -839,6 +863,8 @@ def validate_proposer_preferences_gossip(
 #### Attestation subnets
 
 ##### Modified `beacon_attestation_{subnet_id}`
+
+*[Modified in PQ:EIP8530]*
 
 There are `ATTESTATION_SUBNET_COUNT_PQ` attestation subnets. `Attnets` keeps its
 length of `ATTESTATION_SUBNET_COUNT` bits, so `MetaData` and the `attnets` ENR
@@ -919,7 +945,7 @@ def validate_beacon_attestation_gossip(
     attester = state.validators[attester_index]
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, target_epoch)
     signing_root = compute_signing_root(data, domain)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     leaf_index = compute_xmss_attestation_leaf_index(target_epoch)
     if not xmss_verify(attester.pubkey, leaf_index, signing_root, attestation.signature):
         raise GossipReject("invalid attestation signature")

@@ -74,7 +74,7 @@ reserved leaf, see [Protection best practices](#protection-best-practices).
 
 ### Misc
 
-*[New in PQ]*
+*[New in PQ:EIP8530]*
 
 | Name                | Value           |
 | ------------------- | --------------- |
@@ -84,7 +84,7 @@ reserved leaf, see [Protection best practices](#protection-best-practices).
 
 ### Time parameters
 
-*[New in PQ]*
+*[New in PQ:EIP8530]*
 
 | Name                     | Value          | Duration                  |
 | ------------------------ | -------------- | ------------------------- |
@@ -98,22 +98,26 @@ reserved leaf, see [Protection best practices](#protection-best-practices).
 
 #### `AggregateAndProof`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 class AggregateAndProof(Container):
     aggregator_index: ValidatorIndex
     aggregate: Attestation
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `selection_proof`
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     proof: AttestationProof
 ```
 
 #### `SignedAggregateAndProof`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 class SignedAggregateAndProof(Container):
     message: AggregateAndProof
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     signature: XMSSSignature
 ```
 
@@ -145,6 +149,8 @@ proofs, and nobody can predict them before they are revealed.
 
 ##### New `compute_vrf_secret`
 
+*[New in PQ:EIP8530]*
+
 ```python
 def compute_vrf_secret(vrf_seed: Bytes32, index: Uint64) -> Bytes32:
     """
@@ -154,6 +160,8 @@ def compute_vrf_secret(vrf_seed: Bytes32, index: Uint64) -> Bytes32:
 ```
 
 ##### New `compute_vrf_node`
+
+*[New in PQ:EIP8530]*
 
 ```python
 def compute_vrf_node(vrf_seed: Bytes32, height: Uint64, index: Uint64) -> Bytes32:
@@ -170,6 +178,8 @@ def compute_vrf_node(vrf_seed: Bytes32, height: Uint64, index: Uint64) -> Bytes3
 
 ##### New `compute_vrf_root`
 
+*[New in PQ:EIP8530]*
+
 ```python
 def compute_vrf_root(vrf_seed: Bytes32) -> Root:
     """
@@ -179,6 +189,8 @@ def compute_vrf_root(vrf_seed: Bytes32) -> Root:
 ```
 
 ##### New `compute_vrf_proof`
+
+*[New in PQ:EIP8530]*
 
 ```python
 def compute_vrf_proof(vrf_seed: Bytes32, slot: Slot) -> VRFProof:
@@ -235,6 +247,8 @@ a legacy deposit, so the validator it creates is exited at once.
 
 ### Modified `get_committee_assignment`
 
+*[Modified in PQ:EIP8530]*
+
 *Note*: The body is unchanged, but each slot now has at most
 `X_MAX_COMMITTEE_COUNT_PER_SLOT` committees, so a validator's committee and
 committee index may differ.
@@ -274,6 +288,8 @@ All validator responsibilities remain unchanged other than those noted below.
 
 #### Broadcasting `SignedProposerPreferences`
 
+*[Modified in PQ:EIP8530]*
+
 *Note*: Preferences for a proposal slot are always signed at the same leaf. A
 validator MUST NOT sign two different preferences for the same proposal slot,
 even if the dependent root changes.
@@ -287,7 +303,7 @@ def get_signed_proposer_preferences(
     validator_index: ValidatorIndex,
     fee_recipient: ExecutionAddress,
     target_gas_limit: Uint64,
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     privkey: Bytes32,
 ) -> SignedProposerPreferences:
     proposal_epoch = compute_epoch_at_slot(proposal_slot)
@@ -305,7 +321,7 @@ def get_signed_proposer_preferences(
         state.genesis_validators_root,
     )
     signing_root = compute_signing_root(preferences, domain)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(proposal_slot, LEAF_OFFSET_PROPOSER_PREFERENCES)
     signature = xmss_sign(privkey, leaf_index, signing_root)
     return SignedProposerPreferences(message=preferences, signature=signature)
@@ -319,6 +335,8 @@ Set `block.body.randao_reveal` to `compute_vrf_proof(vrf_seed, block.slot)`, the
 proposer's VRF proof for `block.slot`.
 
 ##### Attestations
+
+*[Modified in PQ:EIP8530]*
 
 The proposer should run the following function to construct an on chain final
 aggregate from a list of network aggregates with equal `AttestationData`:
@@ -338,14 +356,14 @@ def compute_on_chain_aggregate(network_aggregates: Sequence[Attestation]) -> Att
     committee_indices = [
         get_committee_indices(aggregate.committee_bits)[0] for aggregate in aggregates
     ]
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     committee_flags = [(index in committee_indices) for index in range(MAX_COMMITTEES_PER_SLOT_PQ)]
     committee_bits = CommitteeBits(data=committee_flags)
 
     return Attestation(
         aggregation_bits=AggregationBits(data=aggregation_bits),
         data=data,
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         # Removed `signature`
         committee_bits=CommitteeBits(data=committee_bits),
     )
@@ -389,6 +407,8 @@ zero bytes, and the `bid.value` MUST be zero. All other conditions on
 
 ##### Execution requests
 
+*[Modified in PQ:EIP8205:EIP8530:EIPXXXX]*
+
 *Note*: The function `get_execution_requests` is modified to no longer parse PQ
 registration requests and to parse validator preregistration, builder
 preregistration, and voluntary exit requests.
@@ -404,7 +424,7 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
     validator_preregistrations = ValidatorPreregistrationRequests()
     # [New in PQ:EIP8205]
     builder_preregistrations = BuilderPreregistrationRequests()
-    # [New in PQ]
+    # [New in PQ:EIPXXXX]
     voluntary_exits = VoluntaryExitRequests()
 
     request_types = [
@@ -413,15 +433,15 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         CONSOLIDATION_REQUEST_TYPE,
         BUILDER_DEPOSIT_REQUEST_TYPE,
         BUILDER_EXIT_REQUEST_TYPE,
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         # Removed `VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE`
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         # Removed `BUILDER_PQ_REGISTRATION_REQUEST_TYPE`
         # [New in PQ:EIP8205]
         VALIDATOR_PREREGISTRATION_REQUEST_TYPE,
         # [New in PQ:EIP8205]
         BUILDER_PREREGISTRATION_REQUEST_TYPE,
-        # [New in PQ]
+        # [New in PQ:EIPXXXX]
         VOLUNTARY_EXIT_REQUEST_TYPE,
     ]
 
@@ -456,7 +476,7 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         # [New in PQ:EIP8205]
         elif request_type == BUILDER_PREREGISTRATION_REQUEST_TYPE:
             builder_preregistrations = ssz_deserialize(BuilderPreregistrationRequests, request_data)
-        # [New in PQ]
+        # [New in PQ:EIPXXXX]
         elif request_type == VOLUNTARY_EXIT_REQUEST_TYPE:
             voluntary_exits = ssz_deserialize(VoluntaryExitRequests, request_data)
 
@@ -466,15 +486,15 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         consolidations=consolidations,
         builder_deposits=builder_deposits,
         builder_exits=builder_exits,
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         # Removed `validator_pq_registrations`
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         # Removed `builder_pq_registrations`
         # [New in PQ:EIP8205]
         validator_preregistrations=validator_preregistrations,
         # [New in PQ:EIP8205]
         builder_preregistrations=builder_preregistrations,
-        # [New in PQ]
+        # [New in PQ:EIPXXXX]
         voluntary_exits=voluntary_exits,
     )
 ```
@@ -483,16 +503,20 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
 
 ##### State root
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 def compute_new_state_root(state: BeaconState, block: BeaconBlock) -> Root:
     temp_state: BeaconState = state.copy()
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     signed_block = SignedBeaconBlock(message=block, signature=XMSSSignature())
     state_transition(temp_state, signed_block, validate_result=False)
     return hash_tree_root(temp_state)
 ```
 
 ##### Signature
+
+*[Modified in PQ:EIP8530]*
 
 `signed_block = SignedBeaconBlock(message=block, signature=block_signature)`,
 where `block_signature` is obtained from:
@@ -501,12 +525,12 @@ where `block_signature` is obtained from:
 def get_block_signature(
     state: BeaconState,
     block: BeaconBlock,
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     privkey: Bytes32,
 ) -> XMSSSignature:
     domain = get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))
     signing_root = compute_signing_root(block, domain)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(block.slot, LEAF_OFFSET_BEACON_PROPOSER)
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
@@ -517,6 +541,8 @@ def get_block_signature(
 
 ##### Signature
 
+*[Modified in PQ:EIP8530]*
+
 An attestation carries no signature. The validator broadcasts it as a
 `SingleAttestation`, whose `signature` is obtained from:
 
@@ -524,12 +550,12 @@ An attestation carries no signature. The validator broadcasts it as a
 def get_attestation_signature(
     state: BeaconState,
     attestation_data: AttestationData,
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     privkey: Bytes32,
 ) -> XMSSSignature:
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, attestation_data.target.epoch)
     signing_root = compute_signing_root(attestation_data, domain)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     leaf_index = compute_xmss_attestation_leaf_index(attestation_data.target.epoch)
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
@@ -537,6 +563,8 @@ def get_attestation_signature(
 #### Attestation subnet
 
 ##### Modified `compute_subnet_for_attestation`
+
+*[Modified in PQ:EIP8530]*
 
 ```python
 def compute_subnet_for_attestation(
@@ -550,13 +578,15 @@ def compute_subnet_for_attestation(
     slots_since_epoch_start = Uint64(slot % SLOTS_PER_EPOCH)
     committees_since_epoch_start = committees_per_slot * slots_since_epoch_start
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     return SubnetID((committees_since_epoch_start + committee_index) % ATTESTATION_SUBNET_COUNT_PQ)
 ```
 
 ### Attestation aggregation
 
 #### Aggregation selection
+
+*[Modified in PQ:EIP8530]*
 
 `get_slot_signature` is deprecated. A validator aggregates for its committee if
 it is in the committee's aggregation committee.
@@ -566,12 +596,12 @@ def is_aggregator(
     state: BeaconState,
     slot: Slot,
     index: CommitteeIndex,
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     validator_index: ValidatorIndex,
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `slot_signature`
 ) -> bool:
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     return validator_index in get_aggregation_committee(state, slot, index)
 ```
 
@@ -600,6 +630,8 @@ the aggregate and merge its proof:
 
 ##### Aggregate stark
 
+*[New in PQ:EIP8530]*
+
 An attestation carries no signature, so the aggregator proves the signatures of
 the attestations it aggregates with an `AttestationProof`, in place of an
 aggregate signature. It passes the signatures of the attesters in the order of
@@ -616,6 +648,8 @@ def get_aggregate_stark(
 ```
 
 #### Broadcast aggregate
+
+*[Modified in PQ:EIP8530]*
 
 The aggregator broadcasts its aggregate `get_aggregate_due_ms(position)`
 milliseconds into the slot, but only if no aggregate with the same data and
@@ -662,21 +696,21 @@ data and committee that it has received:
 
 ```python
 def get_aggregate_and_proof(
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `state`
     aggregator_index: ValidatorIndex,
     aggregate: Attestation,
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `privkey`
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     proof: AttestationProof,
 ) -> AggregateAndProof:
     return AggregateAndProof(
         aggregator_index=aggregator_index,
         aggregate=aggregate,
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         # Removed `selection_proof`
-        # [New in PQ]
+        # [New in PQ:EIP8530]
         proof=proof,
     )
 ```
@@ -685,7 +719,7 @@ def get_aggregate_and_proof(
 def get_aggregate_and_proof_signature(
     state: BeaconState,
     aggregate_and_proof: AggregateAndProof,
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     privkey: Bytes32,
 ) -> XMSSSignature:
     aggregate = aggregate_and_proof.aggregate
@@ -693,7 +727,7 @@ def get_aggregate_and_proof_signature(
         state, DOMAIN_AGGREGATE_AND_PROOF, compute_epoch_at_slot(aggregate.data.slot)
     )
     signing_root = compute_signing_root(aggregate_and_proof, domain)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(aggregate.data.slot, LEAF_OFFSET_AGGREGATE_AND_PROOF)
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
@@ -706,16 +740,18 @@ Sync committees are removed in PQ, so validators have no sync committee duties.
 
 #### Constructing the `PayloadAttestationMessage`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 def get_payload_attestation_message_signature(
     state: BeaconState,
     attestation: PayloadAttestationMessage,
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     privkey: Bytes32,
 ) -> XMSSSignature:
     domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(attestation.data.slot))
     signing_root = compute_signing_root(attestation.data, domain)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(attestation.data.slot, LEAF_OFFSET_PTC_ATTESTER)
     return xmss_sign(privkey, leaf_index, signing_root)
 ```

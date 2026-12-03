@@ -250,17 +250,21 @@ which is built upon [Gloas](../../gloas/beacon-chain.md).
 
 ### Modified `CommitteeBits`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 class CommitteeBits(BitVector):
     """
     Bits marking which committees of a slot participate in an attestation.
     """
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     LENGTH = MAX_COMMITTEES_PER_SLOT_PQ
 ```
 
 ### New `VRFProof`
+
+*[New in PQ:EIP8530]*
 
 ```python
 class VRFProof(Vector[Bytes32]):
@@ -274,6 +278,8 @@ class VRFProof(Vector[Bytes32]):
 
 ### New `AttestationProof`
 
+*[New in PQ:EIP8530]*
+
 ```python
 class AttestationProof(ByteList):
     """
@@ -285,6 +291,8 @@ class AttestationProof(ByteList):
 
 ### New `XMSSPubkey`
 
+*[New in PQ:EIP8530]*
+
 ```python
 class XMSSPubkey(Bytes32):
     """
@@ -293,6 +301,8 @@ class XMSSPubkey(Bytes32):
 ```
 
 ### New `XMSSSignature`
+
+*[New in PQ:EIP8530]*
 
 ```python
 class XMSSSignature(ByteVector):
@@ -305,6 +315,8 @@ class XMSSSignature(ByteVector):
 
 ### New `ValidatorPreregistrationRequests`
 
+*[New in PQ:EIP8205]*
+
 ```python
 class ValidatorPreregistrationRequests(ProgressiveList[ValidatorPreregistrationRequest]):
     """
@@ -314,6 +326,8 @@ class ValidatorPreregistrationRequests(ProgressiveList[ValidatorPreregistrationR
 ```
 
 ### New `BuilderPreregistrationRequests`
+
+*[New in PQ:EIP8205]*
 
 ```python
 class BuilderPreregistrationRequests(ProgressiveList[BuilderPreregistrationRequest]):
@@ -325,6 +339,8 @@ class BuilderPreregistrationRequests(ProgressiveList[BuilderPreregistrationReque
 
 ### New `ValidatorPreregistrations`
 
+*[New in PQ:EIP8205]*
+
 ```python
 class ValidatorPreregistrations(ProgressiveList[ValidatorPreregistration]):
     """
@@ -333,6 +349,8 @@ class ValidatorPreregistrations(ProgressiveList[ValidatorPreregistration]):
 ```
 
 ### New `BuilderPreregistrations`
+
+*[New in PQ:EIP8205]*
 
 ```python
 class BuilderPreregistrations(ProgressiveList[BuilderPreregistration]):
@@ -343,6 +361,8 @@ class BuilderPreregistrations(ProgressiveList[BuilderPreregistration]):
 
 ### New `VoluntaryExitRequests`
 
+*[New in PQ:EIPXXXX]*
+
 ```python
 class VoluntaryExitRequests(ProgressiveList[VoluntaryExitRequest]):
     """
@@ -351,6 +371,8 @@ class VoluntaryExitRequests(ProgressiveList[VoluntaryExitRequest]):
 ```
 
 ### New `AggregationCommittee`
+
+*[New in PQ:EIP8530]*
 
 ```python
 class AggregationCommittee(ProgressiveList[ValidatorIndex]):
@@ -361,6 +383,8 @@ class AggregationCommittee(ProgressiveList[ValidatorIndex]):
 
 ### New `AggregationCommittees`
 
+*[New in PQ:EIP8530]*
+
 ```python
 class AggregationCommittees(ProgressiveList[AggregationCommittee]):
     """
@@ -370,6 +394,8 @@ class AggregationCommittees(ProgressiveList[AggregationCommittee]):
 ```
 
 ### New `AggregationCommitteeWindow`
+
+*[New in PQ:EIP8530]*
 
 ```python
 class AggregationCommitteeWindow(Vector[AggregationCommittees]):
@@ -385,11 +411,15 @@ class AggregationCommitteeWindow(Vector[AggregationCommittees]):
 
 ### Misc
 
+*[New in PQ:EIP8530]*
+
 | Name                        | Value                |
 | --------------------------- | -------------------- |
 | `AGGREGATORS_PER_COMMITTEE` | `Uint64(2**2)` (= 4) |
 
 ### XMSS
+
+*[New in PQ:EIP8530]*
 
 | Name                      | Value                             |
 | ------------------------- | --------------------------------- |
@@ -401,12 +431,16 @@ class AggregationCommitteeWindow(Vector[AggregationCommittees]):
 
 ### VRF
 
+*[New in PQ:EIP8530]*
+
 | Name              | Value         |
 | ----------------- | ------------- |
 | `VRF_TREE_DEPTH`  | `Uint64(31)`  |
 | `VRF_LEAF_DOMAIN` | `b"VRF_LEAF"` |
 
 ### XMSS leaf offsets
+
+*[New in PQ:EIP8530]*
 
 | Name                                     | Value       |
 | ---------------------------------------- | ----------- |
@@ -418,11 +452,15 @@ class AggregationCommitteeWindow(Vector[AggregationCommittees]):
 
 ### Deposits
 
+*[New in PQ:EIP8530]*
+
 | Name                  | Value       |
 | --------------------- | ----------- |
 | `XMSS_DEPOSIT_PREFIX` | `Bytes16()` |
 
 ### Legacy domains
+
+*[New in PQ:EIP8530]*
 
 | Name                        | Value            |
 | --------------------------- | ---------------- |
@@ -431,15 +469,24 @@ class AggregationCommitteeWindow(Vector[AggregationCommittees]):
 
 ### Execution-layer triggered requests
 
+*[New in PQ:EIP8205]*
+
 | Name                                     | Value            |
 | ---------------------------------------- | ---------------- |
 | `VALIDATOR_PREREGISTRATION_REQUEST_TYPE` | `Bytes1("0x07")` |
 | `BUILDER_PREREGISTRATION_REQUEST_TYPE`   | `Bytes1("0x08")` |
-| `VOLUNTARY_EXIT_REQUEST_TYPE`            | `Bytes1("0x09")` |
+
+*[New in PQ:EIPXXXX]*
+
+| Name                          | Value            |
+| ----------------------------- | ---------------- |
+| `VOLUNTARY_EXIT_REQUEST_TYPE` | `Bytes1("0x09")` |
 
 ## Presets
 
 ### Misc
+
+*[New in PQ:EIP8530]*
 
 | Name                         | Value                 |
 | ---------------------------- | --------------------- |
@@ -447,11 +494,15 @@ class AggregationCommitteeWindow(Vector[AggregationCommittees]):
 
 ### Time parameters
 
+*[New in PQ:EIP8530]*
+
 | Name                                 | Value              |
 | ------------------------------------ | ------------------ |
 | `MIN_ATTESTATION_INCLUSION_DELAY_PQ` | `Slot(2**1)` (= 2) |
 
 ### XMSS
+
+*[New in PQ:EIP8530]*
 
 | Name                   | Value                         |
 | ---------------------- | ----------------------------- |
@@ -463,11 +514,15 @@ The reference concatenation fits at most
 
 ### Max operations per block
 
+*[New in PQ:EIP8530]*
+
 | Name                  | Value                 |
 | --------------------- | --------------------- |
 | `MAX_ATTESTATIONS_PQ` | `Uint64(2**4)` (= 16) |
 
 ### Execution
+
+*[New in PQ:EIP8205]*
 
 | Name                                                 | Value                       |
 | ---------------------------------------------------- | --------------------------- |
@@ -475,11 +530,18 @@ The reference concatenation fits at most
 | `MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD`   | `Uint64(2**2)` (= 4)        |
 | `PREREGISTRATIONS_LIMIT`                             | `Uint64(2**19)` (= 524,288) |
 | `PREREGISTRATION_EXPIRY_EPOCHS`                      | `Epoch(2**13)` (= 8,192)    |
-| `MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD`            | `Uint64(2**4)` (= 16)       |
+
+*[New in PQ:EIPXXXX]*
+
+| Name                                      | Value                 |
+| ----------------------------------------- | --------------------- |
+| `MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD` | `Uint64(2**4)` (= 16) |
 
 ## Configs
 
 ### Misc
+
+*[New in PQ:EIP8530]*
 
 | Name                             | Value                    |
 | -------------------------------- | ------------------------ |
@@ -602,6 +664,8 @@ configuration hashes solely for rotation.
 
 ### Time parameters
 
+*[New in PQ:EIP8530]*
+
 | Name                                           | Value                     |
 | ---------------------------------------------- | ------------------------- |
 | `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` | `Epoch(2**14)` (= 16,384) |
@@ -612,24 +676,28 @@ configuration hashes solely for rotation.
 
 #### `Attestation`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 class Attestation(ProgressiveContainer):
     ACTIVE_FIELDS = active_fields(width=4, gaps=(2,))
 
     aggregation_bits: AggregationBits
     data: AttestationData
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `signature`
     committee_bits: CommitteeBits
 ```
 
 #### `BeaconBlockBody`
 
+*[Modified in PQ:EIP8530:EIPXXXX]*
+
 ```python
 class BeaconBlockBody(ProgressiveContainer):
     ACTIVE_FIELDS = active_fields(width=14, gaps=(7, 8, 9, 11))
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     randao_reveal: VRFProof
     eth1_data: Eth1Data
     graffiti: Bytes32
@@ -637,21 +705,23 @@ class BeaconBlockBody(ProgressiveContainer):
     attester_slashings: AttesterSlashings
     attestations: Attestations
     deposits: Deposits
-    # [Modified in PQ]
+    # [Modified in PQ:EIPXXXX]
     # Removed `voluntary_exits`
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `sync_aggregate`
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `bls_to_execution_changes`
     signed_execution_payload_bid: SignedExecutionPayloadBid
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `payload_attestations`
     parent_execution_requests: ExecutionRequests
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     proof: AttestationProof
 ```
 
 #### `BeaconState`
+
+*[Modified in PQ:EIP8205:EIP8530]*
 
 ```python
 class BeaconState(ProgressiveContainer):
@@ -679,9 +749,9 @@ class BeaconState(ProgressiveContainer):
     current_justified_checkpoint: Checkpoint
     finalized_checkpoint: Checkpoint
     inactivity_scores: InactivityScores
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `current_sync_committee`
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `next_sync_committee`
     latest_block_hash: Hash32
     next_withdrawal_index: WithdrawalIndex
@@ -705,23 +775,25 @@ class BeaconState(ProgressiveContainer):
     latest_execution_payload_bid: ExecutionPayloadBid
     payload_expected_withdrawals: Withdrawals
     ptc_window: PayloadTimelinessCommitteeWindow
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `validator_pq_registrations`
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `builder_pq_registrations`
     # [New in PQ:EIP8205]
     validator_preregistrations: ValidatorPreregistrations
     # [New in PQ:EIP8205]
     builder_preregistrations: BuilderPreregistrations
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     aggregation_committee_window: AggregationCommitteeWindow
 ```
 
 #### `Builder`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 class Builder(Container):
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     pubkey: XMSSPubkey
     version: Uint8
     execution_address: ExecutionAddress
@@ -732,50 +804,60 @@ class Builder(Container):
 
 #### `BuilderDepositRequest`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 class BuilderDepositRequest(Container):
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     pubkey: Bytes48
     withdrawal_credentials: Bytes32
     amount: Gwei
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     signature: Bytes96
 ```
 
 #### `BuilderExitRequest`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 class BuilderExitRequest(Container):
     source_address: ExecutionAddress
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     pubkey: Bytes48
 ```
 
 #### `ConsolidationRequest`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 class ConsolidationRequest(Container):
     source_address: ExecutionAddress
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     source_pubkey: Bytes48
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     target_pubkey: Bytes48
 ```
 
 #### `DepositRequest`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 class DepositRequest(Container):
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     pubkey: Bytes48
     withdrawal_credentials: Bytes32
     amount: Gwei
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     signature: Bytes96
     index: Uint64
 ```
 
 #### `ExecutionRequests`
+
+*[Modified in PQ:EIP8205:EIP8530:EIPXXXX]*
 
 ```python
 class ExecutionRequests(ProgressiveContainer):
@@ -786,19 +868,21 @@ class ExecutionRequests(ProgressiveContainer):
     consolidations: ConsolidationRequests
     builder_deposits: BuilderDepositRequests
     builder_exits: BuilderExitRequests
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `validator_pq_registrations`
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `builder_pq_registrations`
     # [New in PQ:EIP8205]
     validator_preregistrations: ValidatorPreregistrationRequests
     # [New in PQ:EIP8205]
     builder_preregistrations: BuilderPreregistrationRequests
-    # [New in PQ]
+    # [New in PQ:EIPXXXX]
     voluntary_exits: VoluntaryExitRequests
 ```
 
 #### `IndexedAttestation`
+
+*[Modified in PQ:EIP8530]*
 
 ```python
 class IndexedAttestation(ProgressiveContainer):
@@ -806,89 +890,105 @@ class IndexedAttestation(ProgressiveContainer):
 
     attesting_indices: AttestingIndices
     data: AttestationData
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `signature`
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     proof: AttestationProof
 ```
 
 #### `PayloadAttestationMessage`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 class PayloadAttestationMessage(Container):
     validator_index: ValidatorIndex
     data: PayloadAttestationData
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     signature: XMSSSignature
 ```
 
 #### `PendingDeposit`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 class PendingDeposit(Container):
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     pubkey: Bytes48
     withdrawal_credentials: Bytes32
     amount: Gwei
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     signature: Bytes96
     slot: Slot
 ```
 
 #### `SignedBeaconBlock`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 class SignedBeaconBlock(Container):
     message: BeaconBlock
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     signature: XMSSSignature
 ```
 
 #### `SignedBeaconBlockHeader`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 class SignedBeaconBlockHeader(Container):
     message: BeaconBlockHeader
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     signature: XMSSSignature
 ```
 
 #### `SignedExecutionPayloadBid`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 class SignedExecutionPayloadBid(Container):
     message: ExecutionPayloadBid
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     signature: XMSSSignature
 ```
 
 #### `SignedExecutionPayloadEnvelope`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 class SignedExecutionPayloadEnvelope(Container):
     message: ExecutionPayloadEnvelope
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     signature: XMSSSignature
 ```
 
 #### `SingleAttestation`
+
+*[Modified in PQ:EIP8530]*
 
 ```python
 class SingleAttestation(Container):
     committee_index: CommitteeIndex
     attester_index: ValidatorIndex
     data: AttestationData
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     signature: XMSSSignature
 ```
 
 #### `Validator`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 class Validator(Container):
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     pubkey: XMSSPubkey
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     vrf_root: Root
     withdrawal_credentials: Bytes32
     effective_balance: Gwei
@@ -901,10 +1001,12 @@ class Validator(Container):
 
 #### `WithdrawalRequest`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 class WithdrawalRequest(Container):
     source_address: ExecutionAddress
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     validator_pubkey: Bytes48
     amount: Gwei
 ```
@@ -912,6 +1014,8 @@ class WithdrawalRequest(Container):
 ### New containers
 
 #### `ValidatorPreregistrationRequest`
+
+*[New in PQ:EIP8205]*
 
 *Note*: Before it emits a request, the system contract verifies that the binding
 is signed by `pubkey` at a reserved leaf. The request therefore carries no
@@ -925,6 +1029,8 @@ class ValidatorPreregistrationRequest(Container):
 ```
 
 #### `ValidatorPreregistration`
+
+*[New in PQ:EIP8205]*
 
 *Note*: `expiry_epoch` is the absolute deadline computed when the
 preregistration is stored. A later change to `PREREGISTRATION_EXPIRY_EPOCHS`
@@ -940,6 +1046,8 @@ class ValidatorPreregistration(Container):
 
 #### `BuilderPreregistrationRequest`
 
+*[New in PQ:EIP8205]*
+
 *Note*: Before it emits a request, the system contract verifies that the binding
 is signed by `pubkey` at a reserved leaf. A builder has no VRF root, so the
 binding has none.
@@ -952,6 +1060,8 @@ class BuilderPreregistrationRequest(Container):
 
 #### `BuilderPreregistration`
 
+*[New in PQ:EIP8205]*
+
 ```python
 class BuilderPreregistration(Container):
     pubkey: XMSSPubkey
@@ -960,6 +1070,8 @@ class BuilderPreregistration(Container):
 ```
 
 #### `VoluntaryExitRequest`
+
+*[New in PQ:EIPXXXX]*
 
 *Note*: Before it emits a request, the system contract verifies that the exit is
 signed by `pubkey` at a reserved leaf. The request therefore carries no
@@ -976,6 +1088,8 @@ class VoluntaryExitRequest(Container):
 
 #### `XMSSAggregateStatement`
 
+*[New in PQ:EIP8530]*
+
 ```python
 @dataclass
 class XMSSAggregateStatement:
@@ -990,6 +1104,8 @@ class XMSSAggregateStatement:
 
 #### New `xmss_sign`
 
+*[New in PQ:EIP8530]*
+
 ```python
 def xmss_sign(privkey: Bytes32, leaf_index: Uint64, message: Bytes32) -> XMSSSignature:
     """
@@ -999,6 +1115,8 @@ def xmss_sign(privkey: Bytes32, leaf_index: Uint64, message: Bytes32) -> XMSSSig
 ```
 
 #### New `xmss_verify`
+
+*[New in PQ:EIP8530]*
 
 ```python
 def xmss_verify(
@@ -1015,6 +1133,8 @@ def xmss_verify(
 
 #### New `xmss_get_leaf_index`
 
+*[New in PQ:EIP8530]*
+
 ```python
 def xmss_get_leaf_index(signature: XMSSSignature) -> Uint64:
     """
@@ -1024,6 +1144,8 @@ def xmss_get_leaf_index(signature: XMSSSignature) -> Uint64:
 ```
 
 #### New `stark_prove_aggregates`
+
+*[New in PQ:EIP8530]*
 
 ```python
 def stark_prove_aggregates(
@@ -1040,6 +1162,8 @@ def stark_prove_aggregates(
 
 #### New `stark_merge_proofs`
 
+*[New in PQ:EIP8530]*
+
 ```python
 def stark_merge_proofs(proofs: Sequence[AttestationProof]) -> AttestationProof:
     """
@@ -1050,6 +1174,8 @@ def stark_merge_proofs(proofs: Sequence[AttestationProof]) -> AttestationProof:
 ```
 
 #### New `stark_verify_aggregates`
+
+*[New in PQ:EIP8530]*
 
 ```python
 def stark_verify_aggregates(
@@ -1069,6 +1195,8 @@ def stark_verify_aggregates(
 
 #### New `compute_legacy_xmss_pubkey`
 
+*[New in PQ:EIP8530]*
+
 ```python
 def compute_legacy_xmss_pubkey(pubkey: Bytes48) -> XMSSPubkey:
     """
@@ -1079,6 +1207,8 @@ def compute_legacy_xmss_pubkey(pubkey: Bytes48) -> XMSSPubkey:
 
 #### New `compute_legacy_vrf_root`
 
+*[New in PQ:EIP8530]*
+
 ```python
 def compute_legacy_vrf_root(pubkey: Bytes48) -> Root:
     """
@@ -1088,6 +1218,8 @@ def compute_legacy_vrf_root(pubkey: Bytes48) -> Root:
 ```
 
 #### New `compute_deposit_pubkey`
+
+*[New in PQ:EIP8530]*
 
 ```python
 def compute_deposit_pubkey(pubkey: Bytes48) -> XMSSPubkey:
@@ -1100,6 +1232,8 @@ def compute_deposit_pubkey(pubkey: Bytes48) -> XMSSPubkey:
 ```
 
 #### New `compute_vrf_leaf`
+
+*[New in PQ:EIP8530]*
 
 *Note*: A leaf commits to its index as well as its secret, so no two leaves of a
 tree are the same, even if its secrets repeat. A validator cannot save work by
@@ -1115,6 +1249,8 @@ def compute_vrf_leaf(secret: Bytes32, index: Uint64) -> Bytes32:
 
 #### New `compute_deposit_vrf_root`
 
+*[New in PQ:EIP8530]*
+
 ```python
 def compute_deposit_vrf_root(deposit: PendingDeposit) -> Root:
     """
@@ -1126,6 +1262,8 @@ def compute_deposit_vrf_root(deposit: PendingDeposit) -> Root:
 ```
 
 #### New `compute_xmss_attestation_leaf_index`
+
+*[New in PQ:EIP8530]*
 
 *Note*: The attestation leaves follow the `XMSS_RESERVED_LEAVES` reserved
 leaves. They hold one attestation per target epoch, since a validator that
@@ -1140,6 +1278,8 @@ def compute_xmss_attestation_leaf_index(epoch: Epoch) -> Uint64:
 ```
 
 #### New `compute_xmss_leaf_index`
+
+*[New in PQ:EIP8530]*
 
 ```python
 def compute_xmss_leaf_index(slot: Slot, leaf_offset: Uint64) -> Uint64:
@@ -1157,6 +1297,8 @@ def compute_xmss_leaf_index(slot: Slot, leaf_offset: Uint64) -> Uint64:
 ```
 
 #### New `compute_aggregation_committee`
+
+*[New in PQ:EIP8530]*
 
 ```python
 def compute_aggregation_committee(
@@ -1189,6 +1331,8 @@ def compute_aggregation_committee(
 
 #### New `compute_aggregation_committees`
 
+*[New in PQ:EIP8530]*
+
 ```python
 def compute_aggregation_committees(state: BeaconState, slot: Slot) -> AggregationCommittees:
     """
@@ -1208,6 +1352,8 @@ def compute_aggregation_committees(state: BeaconState, slot: Slot) -> Aggregatio
 
 #### New `is_builder_bid_leaf_index`
 
+*[New in PQ:EIP8530]*
+
 ```python
 def is_builder_bid_leaf_index(leaf_index: Uint64) -> bool:
     """
@@ -1218,6 +1364,8 @@ def is_builder_bid_leaf_index(leaf_index: Uint64) -> bool:
 ```
 
 #### New `is_legacy_pubkey`
+
+*[New in PQ:EIP8530]*
 
 *Note*: A request made after the upgrade names 16 zero bytes followed by an XMSS
 public key. A request made before it names a compressed BLS public key, whose
@@ -1232,6 +1380,8 @@ def is_legacy_pubkey(pubkey: Bytes48) -> bool:
 ```
 
 #### New `is_valid_vrf_proof`
+
+*[New in PQ:EIP8530]*
 
 ```python
 def is_valid_vrf_proof(
@@ -1256,25 +1406,29 @@ def is_valid_vrf_proof(
 
 #### Modified `is_pending_validator`
 
+*[Modified in PQ:EIP8530]*
+
 *Note*: Deposits carry no signature, so any pending deposit for the key counts.
 
 ```python
 def is_pending_validator(
     pending_deposits: Sequence[PendingDeposit],
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     pubkey: XMSSPubkey,
 ) -> bool:
     """
     Check if a pending deposit is in the queue for the given pubkey.
     """
     for pending_deposit in pending_deposits:
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         if compute_deposit_pubkey(pending_deposit.pubkey) == pubkey:
             return True
     return False
 ```
 
 #### Modified `is_valid_indexed_attestation`
+
+*[Modified in PQ:EIP8530]*
 
 *Note*: The `proof` of an indexed attestation proves one statement, over the
 public keys of its attesting indices in order.
@@ -1291,12 +1445,12 @@ def is_valid_indexed_attestation(
     indices = indexed_attestation.attesting_indices
     if (
         len(indices) == 0
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         or len(indices) > MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT_PQ
         or list(indices) != sorted(set(indices))
     ):
         return False
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Verify the proof of the attesters' signatures
     pubkeys = [state.validators[index].pubkey for index in indices]
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, indexed_attestation.data.target.epoch)
@@ -1309,6 +1463,8 @@ def is_valid_indexed_attestation(
 ### Beacon state accessors
 
 #### Modified `get_attestation_participation_flag_indices`
+
+*[Modified in PQ:EIP8530]*
 
 *Note*: With an inclusion delay of two slots, the block that a timely
 attestation votes for may be the grandparent of the block being processed. Its
@@ -1341,7 +1497,7 @@ def get_attestation_participation_flag_indices(
         assert data.index == 0
         payload_matches = True
     else:
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         block_slot = get_latest_block_slot(state, data.slot, parent_slot)
         slot_index = block_slot % SLOTS_PER_HISTORICAL_ROOT
         payload_index = state.execution_payload_availability[slot_index]
@@ -1359,7 +1515,7 @@ def get_attestation_participation_flag_indices(
         participation_flag_indices.append(TIMELY_SOURCE_FLAG_INDEX)
     if is_matching_target:
         participation_flag_indices.append(TIMELY_TARGET_FLAG_INDEX)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     if is_matching_head and inclusion_delay == MIN_ATTESTATION_INCLUSION_DELAY_PQ:
         participation_flag_indices.append(TIMELY_HEAD_FLAG_INDEX)
 
@@ -1367,6 +1523,8 @@ def get_attestation_participation_flag_indices(
 ```
 
 #### Modified `get_attesting_indices`
+
+*[Modified in PQ:EIP8530]*
 
 *Note*: The body is unchanged, but `committee_bits` now has
 `MAX_COMMITTEES_PER_SLOT_PQ` bits, and each committee comes from the modified
@@ -1396,6 +1554,8 @@ def get_attesting_indices(state: BeaconState, attestation: Attestation) -> set[V
 
 #### Modified `get_beacon_committee`
 
+*[Modified in PQ:EIP8530]*
+
 *Note*: The body is unchanged. Committee count comes from the queried epoch's
 rotation stage when enabled, or from the static cap otherwise. Do not use the
 state's current epoch in place of the slot's epoch.
@@ -1421,6 +1581,8 @@ def get_beacon_committee(
 
 #### Modified `get_committee_count_per_slot`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 def get_committee_count_per_slot(state: BeaconState, epoch: Epoch) -> Uint64:
     """
@@ -1432,7 +1594,7 @@ def get_committee_count_per_slot(state: BeaconState, epoch: Epoch) -> Uint64:
     return max(
         Uint64(1),
         min(
-            # [Modified in PQ]
+            # [Modified in PQ:EIP8530]
             X_MAX_COMMITTEE_COUNT_PER_SLOT,
             Uint64(len(get_active_validator_indices(state, epoch)))
             // Uint64(SLOTS_PER_EPOCH)
@@ -1443,11 +1605,13 @@ def get_committee_count_per_slot(state: BeaconState, epoch: Epoch) -> Uint64:
 
 #### Modified `get_indexed_attestation`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 def get_indexed_attestation(
     state: BeaconState,
     attestation: Attestation,
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     proof: AttestationProof,
 ) -> IndexedAttestation:
     """
@@ -1459,12 +1623,14 @@ def get_indexed_attestation(
     return IndexedAttestation(
         attesting_indices=AttestingIndices(data=sorted(attesting_indices)),
         data=attestation.data,
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         proof=proof,
     )
 ```
 
 #### New `get_aggregation_committee`
+
+*[New in PQ:EIP8530]*
 
 ```python
 def get_aggregation_committee(
@@ -1487,6 +1653,8 @@ def get_aggregation_committee(
 ```
 
 #### New `get_attestation_statements`
+
+*[New in PQ:EIP8530]*
 
 *Note*: A network aggregate covers one committee, so its `proof` proves one
 statement. Statements are per committee so that the proposer can merge those
@@ -1522,6 +1690,8 @@ def get_attestation_statements(
 
 #### New `get_latest_block_slot`
 
+*[New in PQ:EIP8530]*
+
 *Note*: Block roots are only kept for `SLOTS_PER_HISTORICAL_ROOT` slots, so the
 search stops at the oldest one kept.
 
@@ -1545,6 +1715,8 @@ def get_latest_block_slot(state: BeaconState, slot: Slot, parent_slot: Slot) -> 
 
 #### New `get_validator_preregistration`
 
+*[New in PQ:EIP8205]*
+
 ```python
 def get_validator_preregistration(
     state: BeaconState,
@@ -1560,6 +1732,8 @@ def get_validator_preregistration(
 ```
 
 #### New `get_builder_preregistration`
+
+*[New in PQ:EIP8205]*
 
 ```python
 def get_builder_preregistration(
@@ -1579,6 +1753,8 @@ def get_builder_preregistration(
 
 #### Modified `queue_excess_active_balance`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 def queue_excess_active_balance(state: BeaconState, index: ValidatorIndex) -> None:
     balance = state.balances[index]
@@ -1590,11 +1766,11 @@ def queue_excess_active_balance(state: BeaconState, index: ValidatorIndex) -> No
         # and GENESIS_SLOT to distinguish from a pending deposit request
         state.pending_deposits.append(
             PendingDeposit(
-                # [Modified in PQ]
+                # [Modified in PQ:EIP8530]
                 pubkey=Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey),
                 withdrawal_credentials=validator.withdrawal_credentials,
                 amount=excess_balance,
-                # [Modified in PQ]
+                # [Modified in PQ:EIP8530]
                 signature=Bytes96(),
                 slot=GENESIS_SLOT,
             )
@@ -1602,6 +1778,8 @@ def queue_excess_active_balance(state: BeaconState, index: ValidatorIndex) -> No
 ```
 
 #### Modified `initiate_validator_exit`
+
+*[Modified in PQ:EIP8530]*
 
 *Note*: PQ removes the PQ registrations from the state, so an exit no longer
 removes one.
@@ -1625,6 +1803,8 @@ def initiate_validator_exit(state: BeaconState, index: ValidatorIndex) -> None:
 ```
 
 #### Modified `initiate_validator_consolidation`
+
+*[Modified in PQ:EIP8530]*
 
 *Note*: PQ removes the PQ registrations from the state, so a consolidation no
 longer removes one.
@@ -1653,6 +1833,8 @@ def initiate_validator_consolidation(
 
 #### Modified `initiate_builder_exit`
 
+*[Modified in PQ:EIP8530]*
+
 *Note*: PQ removes the PQ registrations from the state, so an exit no longer
 removes one.
 
@@ -1667,6 +1849,8 @@ def initiate_builder_exit(state: BeaconState, builder_index: BuilderIndex) -> No
 ```
 
 #### New `remove_validator_preregistration`
+
+*[New in PQ:EIP8205]*
 
 *Note*: Removal preserves the order of the remaining records, which the state
 root commits to.
@@ -1687,6 +1871,8 @@ def remove_validator_preregistration(state: BeaconState, pubkey: XMSSPubkey) -> 
 
 #### New `remove_builder_preregistration`
 
+*[New in PQ:EIP8205]*
+
 ```python
 def remove_builder_preregistration(state: BeaconState, pubkey: XMSSPubkey) -> None:
     """
@@ -1705,13 +1891,15 @@ def remove_builder_preregistration(state: BeaconState, pubkey: XMSSPubkey) -> No
 
 ### Modified `verify_block_signature`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 def verify_block_signature(state: BeaconState, signed_block: SignedBeaconBlock) -> bool:
     proposer = state.validators[signed_block.message.proposer_index]
     signing_root = compute_signing_root(
         signed_block.message, get_domain(state, DOMAIN_BEACON_PROPOSER)
     )
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(signed_block.message.slot, LEAF_OFFSET_BEACON_PROPOSER)
     return xmss_verify(proposer.pubkey, leaf_index, signing_root, signed_block.signature)
 ```
@@ -1719,6 +1907,8 @@ def verify_block_signature(state: BeaconState, signed_block: SignedBeaconBlock) 
 ### Epoch processing
 
 #### Modified `process_epoch`
+
+*[Modified in PQ:EIP8205:EIP8530]*
 
 ```python
 def process_epoch(state: BeaconState) -> None:
@@ -1736,17 +1926,19 @@ def process_epoch(state: BeaconState) -> None:
     process_randao_mixes_reset(state)
     process_historical_summaries_update(state)
     process_participation_flag_updates(state)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `process_sync_committee_updates`
     process_proposer_lookahead(state)
     process_ptc_window(state)
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     process_aggregation_committee_window(state)
     # [New in PQ:EIP8205]
     process_preregistration_expiry(state)
 ```
 
 #### New `process_aggregation_committee_window`
+
+*[New in PQ:EIP8530]*
 
 ```python
 def process_aggregation_committee_window(state: BeaconState) -> None:
@@ -1768,6 +1960,8 @@ def process_aggregation_committee_window(state: BeaconState) -> None:
 ```
 
 #### New `process_preregistration_expiry`
+
+*[New in PQ:EIP8205]*
 
 *Note*: Expiry is evaluated against the epoch of the latest payload, since its
 execution requests are not applied until the next block. This keeps a
@@ -1795,6 +1989,8 @@ def process_preregistration_expiry(state: BeaconState) -> None:
 
 #### Modified `apply_pending_deposit`
 
+*[Modified in PQ:EIP8530]*
+
 *Note*: Deposits carry no signature, so a deposit for a new validator is not
 verified. The validator of a legacy deposit is exited at once without consuming
 exit churn, since it was never active, and becomes withdrawable after
@@ -1805,21 +2001,21 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     """
     Applies ``deposit`` to the ``state``.
     """
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     pubkey = compute_deposit_pubkey(deposit.pubkey)
     validator_pubkeys = [validator.pubkey for validator in state.validators]
     if pubkey not in validator_pubkeys:
-        # [New in PQ]
+        # [New in PQ:EIP8530]
         index = get_index_for_new_validator(state)
         add_validator_to_registry(
             state,
             pubkey,
-            # [New in PQ]
+            # [New in PQ:EIP8530]
             compute_deposit_vrf_root(deposit),
             deposit.withdrawal_credentials,
             deposit.amount,
         )
-        # [New in PQ]
+        # [New in PQ:EIP8530]
         if is_legacy_pubkey(deposit.pubkey):
             epoch = get_current_epoch(state)
             validator = state.validators[index]
@@ -1831,6 +2027,8 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 ```
 
 #### Modified `process_pending_deposits`
+
+*[Modified in PQ:EIP8530]*
 
 ```python
 def process_pending_deposits(state: BeaconState) -> None:
@@ -1855,7 +2053,7 @@ def process_pending_deposits(state: BeaconState) -> None:
         # Read validator state
         is_validator_exited = False
         is_validator_withdrawn = False
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         pubkey = compute_deposit_pubkey(deposit.pubkey)
         validator_pubkeys = [validator.pubkey for validator in state.validators]
         if pubkey in validator_pubkeys:
@@ -1863,7 +2061,7 @@ def process_pending_deposits(state: BeaconState) -> None:
             is_validator_exited = validator.exit_epoch < FAR_FUTURE_EPOCH
             is_validator_withdrawn = validator.withdrawable_epoch < next_epoch
 
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         if is_validator_withdrawn or is_legacy_pubkey(deposit.pubkey):
             # Deposited balance will never become active. Increase balance but do not consume churn
             apply_pending_deposit(state, deposit)
@@ -1896,6 +2094,8 @@ def process_pending_deposits(state: BeaconState) -> None:
 
 #### Modified `process_block`
 
+*[Modified in PQ:EIP8530]*
+
 *Note*: Without sync aggregates, the sync committee rewards are no longer
 issued, which lowers issuance by `SYNC_REWARD_WEIGHT / WEIGHT_DENOMINATOR`.
 
@@ -1909,11 +2109,13 @@ def process_block(state: BeaconState, block: BeaconBlock) -> None:
     process_randao(state, block.body)
     process_eth1_data(state, block.body)
     process_operations(state, block.body, parent_slot)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `process_sync_aggregate`
 ```
 
 #### Modified `process_randao`
+
+*[Modified in PQ:EIP8530]*
 
 *Note*: The reveal is the proposer's VRF proof for the slot, and the secret it
 reveals is mixed in. The proposer committed to its secrets when it registered
@@ -1923,7 +2125,7 @@ with BLS.
 ```python
 def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:
     epoch = get_current_epoch(state)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Verify RANDAO reveal
     assert is_valid_vrf_proof(
         state,
@@ -1931,7 +2133,7 @@ def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:
         state.slot,
         body.randao_reveal,
     )
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Mix in RANDAO reveal
     prev_randao = get_randao_mix(state, epoch)
     mix = sha256(prev_randao + body.randao_reveal[0] + DOMAIN_RANDAO)
@@ -1941,6 +2143,8 @@ def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:
 #### Execution payload
 
 ##### Modified `get_execution_requests_list`
+
+*[Modified in PQ:EIP8205:EIP8530:EIPXXXX]*
 
 *Note*: Encodes execution requests as defined by
 [EIP-7685](https://eips.ethereum.org/EIPS/eip-7685).
@@ -1953,15 +2157,15 @@ def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequen
         (CONSOLIDATION_REQUEST_TYPE, execution_requests.consolidations),
         (BUILDER_DEPOSIT_REQUEST_TYPE, execution_requests.builder_deposits),
         (BUILDER_EXIT_REQUEST_TYPE, execution_requests.builder_exits),
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         # Removed `VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE`
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         # Removed `BUILDER_PQ_REGISTRATION_REQUEST_TYPE`
         # [New in PQ:EIP8205]
         (VALIDATOR_PREREGISTRATION_REQUEST_TYPE, execution_requests.validator_preregistrations),
         # [New in PQ:EIP8205]
         (BUILDER_PREREGISTRATION_REQUEST_TYPE, execution_requests.builder_preregistrations),
-        # [New in PQ]
+        # [New in PQ:EIPXXXX]
         (VOLUNTARY_EXIT_REQUEST_TYPE, execution_requests.voluntary_exits),
     ]
 
@@ -1973,6 +2177,8 @@ def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequen
 ```
 
 ##### Modified `verify_execution_payload_envelope_signature`
+
+*[Modified in PQ:EIP8530]*
 
 ```python
 def verify_execution_payload_envelope_signature(
@@ -1989,7 +2195,7 @@ def verify_execution_payload_envelope_signature(
     signing_root = compute_signing_root(
         signed_envelope.message, get_domain(state, DOMAIN_BEACON_BUILDER)
     )
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(
         state.latest_block_header.slot, LEAF_OFFSET_EXECUTION_PAYLOAD_ENVELOPE
     )
@@ -2000,6 +2206,8 @@ def verify_execution_payload_envelope_signature(
 
 ##### Modified `verify_execution_payload_bid_signature`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 def verify_execution_payload_bid_signature(
     state: BeaconState,
@@ -2009,7 +2217,7 @@ def verify_execution_payload_bid_signature(
     signing_root = compute_signing_root(
         signed_bid.message, get_domain(state, DOMAIN_BEACON_BUILDER)
     )
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     leaf_index = xmss_get_leaf_index(signed_bid.signature)
     if not is_builder_bid_leaf_index(leaf_index):
         return False
@@ -2017,6 +2225,8 @@ def verify_execution_payload_bid_signature(
 ```
 
 ##### Modified `process_execution_payload_bid`
+
+*[Modified in PQ:EIP8530]*
 
 ```python
 def process_execution_payload_bid(
@@ -2030,7 +2240,7 @@ def process_execution_payload_bid(
     # For self-builds, amount must be zero regardless of withdrawal credential prefix
     if builder_index == BUILDER_INDEX_SELF_BUILD:
         assert amount == 0
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         assert signed_bid.signature == XMSSSignature()
     else:
         # Verify that the builder is active
@@ -2081,6 +2291,8 @@ def process_execution_payload_bid(
 
 ##### Modified `process_operations`
 
+*[Modified in PQ:EIP8530:EIPXXXX]*
+
 ```python
 def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: Slot) -> None:
     assert len(body.deposits) == 0
@@ -2091,29 +2303,31 @@ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: S
 
     assert len(body.proposer_slashings) <= MAX_PROPOSER_SLASHINGS
     assert len(body.attester_slashings) <= MAX_ATTESTER_SLASHINGS_ELECTRA
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     assert len(body.attestations) <= MAX_ATTESTATIONS_PQ
-    # [Modified in PQ]
+    # [Modified in PQ:EIPXXXX]
     # Removed the voluntary exit limit
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed the BLS to execution change limit
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed the payload attestation limit
 
     for_ops(body.proposer_slashings, process_proposer_slashing)
     for_ops(body.attester_slashings, process_attester_slashing)
     for_ops(body.attestations, process_attestation, parent_slot)
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     process_stark(state, body)
-    # [Modified in PQ]
+    # [Modified in PQ:EIPXXXX]
     # Removed `process_voluntary_exit`
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `process_bls_to_execution_change`
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `process_payload_attestation`
 ```
 
 ##### New `process_stark`
+
+*[New in PQ:EIP8530]*
 
 ```python
 def process_stark(state: BeaconState, body: BeaconBlockBody) -> None:
@@ -2124,6 +2338,8 @@ def process_stark(state: BeaconState, body: BeaconBlockBody) -> None:
 ```
 
 ##### Modified `process_proposer_slashing`
+
+*[Modified in PQ:EIP8530]*
 
 *Note*: Both headers are signed at the same leaf, which exposes that leaf of the
 proposer's key. The leaf belongs to a past slot and the proposer is slashed.
@@ -2148,7 +2364,7 @@ def process_proposer_slashing(state: BeaconState, proposer_slashing: ProposerSla
             state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(signed_header.message.slot)
         )
         signing_root = compute_signing_root(signed_header.message, domain)
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         leaf_index = compute_xmss_leaf_index(
             signed_header.message.slot, LEAF_OFFSET_BEACON_PROPOSER
         )
@@ -2160,6 +2376,8 @@ def process_proposer_slashing(state: BeaconState, proposer_slashing: ProposerSla
 ##### Attestations
 
 ###### Modified `process_attestation`
+
+*[Modified in PQ:EIP8530]*
 
 *Note*: An attestation no longer carries a signature, so `process_stark`
 verifies the signatures of all attestations in the block instead.
@@ -2173,7 +2391,7 @@ def process_attestation(
     data = attestation.data
     assert data.target.epoch in (get_previous_epoch(state), get_current_epoch(state))
     assert data.target.epoch == compute_epoch_at_slot(data.slot)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     assert data.slot + MIN_ATTESTATION_INCLUSION_DELAY_PQ <= state.slot
 
     assert data.index < 2
@@ -2246,10 +2464,13 @@ def process_attestation(
 
 ###### Modified `process_deposit_request`
 
+*[Modified in PQ:EIP8205:EIP8530]*
+
 ```python
 def process_deposit_request(state: BeaconState, deposit_request: DepositRequest) -> None:
-    # [New in PQ:EIP8205]
+    # [New in PQ:EIP8530]
     pubkey = compute_deposit_pubkey(deposit_request.pubkey)
+    # [New in PQ:EIP8205]
     preregistration = get_validator_preregistration(state, pubkey)
     if preregistration is not None:
         if deposit_request.withdrawal_credentials != preregistration.withdrawal_credentials:
@@ -2271,18 +2492,20 @@ def process_deposit_request(state: BeaconState, deposit_request: DepositRequest)
 
 ###### Modified `get_validator_from_deposit`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 def get_validator_from_deposit(
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     pubkey: XMSSPubkey,
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     vrf_root: Root,
     withdrawal_credentials: Bytes32,
     amount: Gwei,
 ) -> Validator:
     validator = Validator(
         pubkey=pubkey,
-        # [New in PQ]
+        # [New in PQ:EIP8530]
         vrf_root=vrf_root,
         withdrawal_credentials=withdrawal_credentials,
         effective_balance=Gwei(0),
@@ -2303,18 +2526,20 @@ def get_validator_from_deposit(
 
 ###### Modified `add_validator_to_registry`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 def add_validator_to_registry(
     state: BeaconState,
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     pubkey: XMSSPubkey,
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     vrf_root: Root,
     withdrawal_credentials: Bytes32,
     amount: Gwei,
 ) -> None:
     index = get_index_for_new_validator(state)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     validator = get_validator_from_deposit(pubkey, vrf_root, withdrawal_credentials, amount)
     set_or_append_list(state.validators, index, validator)
     set_or_append_list(state.balances, index, amount)
@@ -2327,10 +2552,12 @@ def add_validator_to_registry(
 
 ###### Modified `add_builder_to_registry`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 def add_builder_to_registry(
     state: BeaconState,
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     pubkey: XMSSPubkey,
     version: Uint8,
     execution_address: ExecutionAddress,
@@ -2353,6 +2580,8 @@ def add_builder_to_registry(
 
 ###### Modified `process_builder_deposit_request`
 
+*[Modified in PQ:EIP8205:EIP8530]*
+
 *Note*: Builder deposits carry no signature, so a deposit for a new builder is
 not verified. A builder has no VRF root, so `request.signature` is ignored. The
 builder of a legacy deposit initiates its exit at once, so the builder sweep
@@ -2364,7 +2593,7 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
     if not is_builder_withdrawal_credential(request.withdrawal_credentials):
         return
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     pubkey = compute_deposit_pubkey(request.pubkey)
     # [New in PQ:EIP8205]
     preregistration = get_builder_preregistration(state, pubkey)
@@ -2375,7 +2604,7 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
 
     builder_pubkeys = [builder.pubkey for builder in state.builders]
     if pubkey not in builder_pubkeys:
-        # [New in PQ]
+        # [New in PQ:EIP8530]
         builder_index = get_index_for_new_builder(state)
         add_builder_to_registry(
             state,
@@ -2385,7 +2614,7 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
             request.amount,
             state.slot,
         )
-        # [New in PQ]
+        # [New in PQ:EIP8530]
         if is_legacy_pubkey(request.pubkey):
             initiate_builder_exit(state, builder_index)
     else:
@@ -2405,9 +2634,11 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
 
 ###### Modified `process_builder_exit_request`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 def process_builder_exit_request(state: BeaconState, request: BuilderExitRequest) -> None:
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     pubkey = XMSSPubkey(request.pubkey[16:])
     builder_pubkeys = [builder.pubkey for builder in state.builders]
     if pubkey not in builder_pubkeys:
@@ -2430,9 +2661,11 @@ def process_builder_exit_request(state: BeaconState, request: BuilderExitRequest
 
 ###### Modified `process_withdrawal_request`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 def process_withdrawal_request(state: BeaconState, withdrawal_request: WithdrawalRequest) -> None:
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     # Ignore requests that name a BLS public key
     if is_legacy_pubkey(withdrawal_request.validator_pubkey):
         return
@@ -2448,7 +2681,7 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
         return
 
     validator_pubkeys = [validator.pubkey for validator in state.validators]
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Verify pubkey exists
     request_pubkey = XMSSPubkey(withdrawal_request.validator_pubkey[16:])
     if request_pubkey not in validator_pubkeys:
@@ -2510,6 +2743,8 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
 
 ###### Modified `is_valid_switch_to_compounding_request`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 def is_valid_switch_to_compounding_request(
     state: BeaconState,
@@ -2519,7 +2754,7 @@ def is_valid_switch_to_compounding_request(
     if consolidation_request.source_pubkey != consolidation_request.target_pubkey:
         return False
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Verify pubkey exists
     source_pubkey = XMSSPubkey(consolidation_request.source_pubkey[16:])
     validator_pubkeys = [validator.pubkey for validator in state.validators]
@@ -2550,12 +2785,14 @@ def is_valid_switch_to_compounding_request(
 
 ###### Modified `process_consolidation_request`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 def process_consolidation_request(
     state: BeaconState,
     consolidation_request: ConsolidationRequest,
 ) -> None:
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     # Ignore requests that name a BLS public key
     if is_legacy_pubkey(consolidation_request.source_pubkey):
         return
@@ -2564,7 +2801,7 @@ def process_consolidation_request(
 
     if is_valid_switch_to_compounding_request(state, consolidation_request):
         validator_pubkeys = [validator.pubkey for validator in state.validators]
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         request_source_pubkey = XMSSPubkey(consolidation_request.source_pubkey[16:])
         source_index = ValidatorIndex(validator_pubkeys.index(request_source_pubkey))
         switch_to_compounding_validator(state, source_index)
@@ -2581,7 +2818,7 @@ def process_consolidation_request(
         return
 
     validator_pubkeys = [validator.pubkey for validator in state.validators]
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Verify pubkeys exists
     request_source_pubkey = XMSSPubkey(consolidation_request.source_pubkey[16:])
     request_target_pubkey = XMSSPubkey(consolidation_request.target_pubkey[16:])
@@ -2631,6 +2868,8 @@ def process_consolidation_request(
 
 ###### New `process_validator_preregistration_request`
 
+*[New in PQ:EIP8205]*
+
 ```python
 def process_validator_preregistration_request(
     state: BeaconState,
@@ -2659,6 +2898,8 @@ def process_validator_preregistration_request(
 
 ###### New `process_builder_preregistration_request`
 
+*[New in PQ:EIP8205]*
+
 ```python
 def process_builder_preregistration_request(
     state: BeaconState,
@@ -2684,6 +2925,8 @@ def process_builder_preregistration_request(
 
 ###### New `process_voluntary_exit_request`
 
+*[New in PQ:EIPXXXX]*
+
 ```python
 def process_voluntary_exit_request(state: BeaconState, request: VoluntaryExitRequest) -> None:
     validator_pubkeys = [validator.pubkey for validator in state.validators]
@@ -2708,6 +2951,8 @@ def process_voluntary_exit_request(state: BeaconState, request: VoluntaryExitReq
 
 ##### Modified `apply_parent_execution_payload`
 
+*[Modified in PQ:EIP8205:EIP8530:EIPXXXX]*
+
 *Note*: This function queues the builder payment, processes the parent's
 execution requests, updates payload availability, and updates the latest block
 hash. It is called by `process_parent_execution_payload` during block processing
@@ -2726,7 +2971,7 @@ def apply_parent_execution_payload(
     assert len(requests.consolidations) <= MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD
     assert len(requests.builder_deposits) <= MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD
     assert len(requests.builder_exits) <= MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed the validator and builder PQ registration request limits
     # [New in PQ:EIP8205]
     assert (
@@ -2737,7 +2982,7 @@ def apply_parent_execution_payload(
     assert (
         len(requests.builder_preregistrations) <= MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD
     )
-    # [New in PQ]
+    # [New in PQ:EIPXXXX]
     assert len(requests.voluntary_exits) <= MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD
 
     # Settle the builder payment before the requests so that a builder exit
@@ -2770,15 +3015,15 @@ def apply_parent_execution_payload(
     for_ops(requests.consolidations, process_consolidation_request)
     for_ops(requests.builder_deposits, process_builder_deposit_request)
     for_ops(requests.builder_exits, process_builder_exit_request)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `process_validator_pq_registration_request`
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `process_builder_pq_registration_request`
     # [New in PQ:EIP8205]
     for_ops(requests.validator_preregistrations, process_validator_preregistration_request)
     # [New in PQ:EIP8205]
     for_ops(requests.builder_preregistrations, process_builder_preregistration_request)
-    # [New in PQ]
+    # [New in PQ:EIPXXXX]
     for_ops(requests.voluntary_exits, process_voluntary_exit_request)
 
     # Update parent payload availability and latest block hash
@@ -2787,6 +3032,8 @@ def apply_parent_execution_payload(
 ```
 
 ##### Modified `process_parent_execution_payload`
+
+*[Modified in PQ:EIP8530]*
 
 *Note*: PQ's `ExecutionRequests` has no PQ registration request lists, so every
 full parent's execution requests are verified against the PQ type.
@@ -2802,7 +3049,7 @@ def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> 
         assert requests == ExecutionRequests.empty()
         return
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Parent was FULL -- verify the bid commitment and apply the payload
     assert hash_tree_root(requests) == parent_bid.execution_requests_root
     apply_parent_execution_payload(state, requests)

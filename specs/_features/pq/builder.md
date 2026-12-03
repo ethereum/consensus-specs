@@ -81,13 +81,15 @@ followed by its XMSS public key.
 
 ### Constructing the `SignedExecutionPayloadBid`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 def get_execution_payload_bid_signature(
     state: BeaconState,
     bid: ExecutionPayloadBid,
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     privkey: Bytes32,
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     leaf_index: Uint64,
 ) -> XMSSSignature:
     domain = compute_domain(
@@ -96,11 +98,13 @@ def get_execution_payload_bid_signature(
         state.genesis_validators_root,
     )
     signing_root = compute_signing_root(bid, domain)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
 
 ### Constructing the `SignedExecutionPayloadEnvelope`
+
+*[Modified in PQ:EIP8530]*
 
 *Note*: The envelope is signed at the leaf of the slot of its beacon block,
 which is `state.latest_block_header.slot` when `state` is the post-state of that
@@ -111,12 +115,12 @@ envelope for at most one of them.
 def get_execution_payload_envelope_signature(
     state: BeaconState,
     envelope: ExecutionPayloadEnvelope,
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     privkey: Bytes32,
 ) -> XMSSSignature:
     domain = get_domain(state, DOMAIN_BEACON_BUILDER, compute_epoch_at_slot(state.slot))
     signing_root = compute_signing_root(envelope, domain)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     leaf_index = compute_xmss_leaf_index(
         state.latest_block_header.slot, LEAF_OFFSET_EXECUTION_PAYLOAD_ENVELOPE
     )

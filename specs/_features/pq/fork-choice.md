@@ -27,6 +27,8 @@ longer carry a signature, so `on_attestation` no longer checks one.
 
 ### Modified `on_block`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
     """
@@ -78,7 +80,7 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
     store.payload_timeliness_vote[block_root] = [None] * PTC_SIZE
     store.payload_data_availability_vote[block_root] = [None] * PTC_SIZE
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `notify_ptc_messages`
 
     record_block_timeliness(store, block_root)
@@ -92,6 +94,8 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
 ```
 
 ### Modified `on_attestation`
+
+*[Modified in PQ:EIP8530]*
 
 *Note*: An attestation carries no signature. Gossip validation checks the
 signature or `proof` of an attestation from the wire, and `process_stark` proves
@@ -112,16 +116,18 @@ def on_attestation(store: Store, attestation: Attestation, is_from_block: bool =
 
     # Get state at the `target` to fully validate attestation
     target_state = store.checkpoint_states[attestation.data.target]
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     attesting_indices = sorted(get_attesting_indices(target_state, attestation))
     assert len(attesting_indices) > 0
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Update latest messages for attesting indices
     update_latest_messages(store, attesting_indices, attestation)
 ```
 
 ### Modified `on_payload_attestation_message`
+
+*[Modified in PQ:EIP8530]*
 
 *Note*: A payload attestation message now always comes from the wire, so its
 slot and signature are always checked. The signature is checked with
@@ -131,7 +137,7 @@ slot and signature are always checked. The signature is checked with
 def on_payload_attestation_message(
     store: Store,
     ptc_message: PayloadAttestationMessage,
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `is_from_block`
 ) -> None:
     """
@@ -157,7 +163,7 @@ def on_payload_attestation_message(
     # Check that the attester is from the PTC
     assert len(ptc_indices) > 0
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Check that the attestation is for the current slot
     assert data.slot == get_current_slot(store)
     # Verify the signature
@@ -179,21 +185,25 @@ def on_payload_attestation_message(
 
 ### Modified `get_aggregate_due_ms`
 
+*[Modified in PQ:EIP8530]*
+
 ```python
 def get_aggregate_due_ms(
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     position: Uint64,
 ) -> Uint64:
     """
     Return how many milliseconds into the slot the aggregator at ``position``
     in its aggregation committee broadcasts its aggregate.
     """
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     delay_ms = position * get_slot_component_duration_ms(AGGREGATOR_DELAY_BPS)
     return get_slot_component_duration_ms(AGGREGATE_DUE_BPS_PQ) + delay_ms
 ```
 
 ### New `get_aggregation_cutoff_ms`
+
+*[New in PQ:EIP8530]*
 
 ```python
 def get_aggregation_cutoff_ms(position: Uint64) -> Uint64:
