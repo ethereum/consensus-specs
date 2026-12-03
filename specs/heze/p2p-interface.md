@@ -18,12 +18,15 @@
   - [Topics and messages](#topics-and-messages)
     - [Global topics](#global-topics)
       - [Modified `execution_payload_bid`](#modified-execution_payload_bid)
+      - [Modified `execution_payload`](#modified-execution_payload)
       - [New `inclusion_list`](#new-inclusion_list)
 - [The Req/Resp domain](#the-reqresp-domain)
   - [Messages](#messages)
     - [BeaconBlocksByRange v2](#beaconblocksbyrange-v2)
     - [BeaconBlocksByRoot v2](#beaconblocksbyroot-v2)
     - [BeaconBlocksByHead v1](#beaconblocksbyhead-v1)
+    - [ExecutionPayloadEnvelopesByRange v1](#executionpayloadenvelopesbyrange-v1)
+    - [ExecutionPayloadEnvelopesByRoot v1](#executionpayloadenvelopesbyroot-v1)
     - [InclusionListsByIndices v1](#inclusionlistsbyindices-v1)
 
 <!-- mdformat-toc end -->
@@ -41,7 +44,7 @@ specifications of previous upgrades, and assumes them as pre-requisite.
 
 | Name                                         | Value                         |
 | -------------------------------------------- | ----------------------------- |
-| `MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_HEZE` | `Uint64(196934)` (= ~192 KiB) |
+| `MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_HEZE` | `Uint64(196966)` (= ~192 KiB) |
 | `MAX_SIGNED_INCLUSION_LIST_SIZE`             | `Uint64(41112)` (= ~40 KiB)   |
 
 ## Configs
@@ -161,7 +164,8 @@ def verify_block_body_operation_limits(body: BeaconBlockBody) -> None:
 
 ### Topics and messages
 
-The `execution_payload_bid` topic is modified to support Heze bids.
+The `execution_payload_bid` and `execution_payload` topics are modified to
+support Heze bids and envelopes.
 
 The new topics along with the type of the `data` field of a gossipsub message
 are given in this table:
@@ -326,6 +330,126 @@ def validate_execution_payload_bid_gossip(
     seen.best_execution_payload_bid[best_bid_key] = bid.value
 ```
 
+##### Modified `execution_payload`
+
+```python
+def validate_execution_payload_envelope_gossip(
+    seen: Seen,
+    store: Store,
+    signed_execution_payload_envelope: SignedExecutionPayloadEnvelope,
+) -> None:
+    """
+    Validate a SignedExecutionPayloadEnvelope for gossip propagation.
+    Raises GossipIgnore or GossipReject on validation failure.
+    """
+    envelope = signed_execution_payload_envelope.message
+    payload = envelope.payload
+    block_root = envelope.beacon_block_root
+
+    # [IGNORE] The node has not seen another valid envelope for this block root from this builder
+    envelope_key = (block_root, envelope.builder_index)
+    if envelope_key in seen.execution_payload_envelopes:
+        raise GossipIgnore("already seen envelope for this block root from this builder")
+
+    # [IGNORE] The envelope's block root has been seen (via gossip or non-gossip sources)
+    # (MAY be queued until block is retrieved)
+    if block_root not in store.blocks:
+        raise GossipIgnore("envelope's block has not been seen")
+
+    # [REJECT] The envelope's block passes validation
+    if block_root not in store.block_states:
+        raise GossipReject("envelope's block failed validation")
+
+    state = store.block_states[block_root]
+
+    # [IGNORE] The envelope is from a slot greater than or equal to the latest finalized slot
+    finalized_slot = compute_start_slot_at_epoch(store.finalized_checkpoint.epoch)
+    if payload.slot_number < finalized_slot:
+        raise GossipIgnore("envelope is from a slot before the latest finalized slot")
+
+    block = store.blocks[block_root]
+    bid = block.body.signed_execution_payload_bid.message
+
+    # [REJECT] The block's slot matches the payload's slot number
+    if block.slot != payload.slot_number:
+        raise GossipReject("block's slot does not match payload's slot number")
+
+    # [REJECT] The envelope's parent beacon block root matches the block's parent root
+    if envelope.parent_beacon_block_root != block.parent_root:
+        raise GossipReject("envelope's parent beacon block root does not match the block's")
+
+    # [REJECT] The envelope is from the builder committed to by the bid
+    if envelope.builder_index != bid.builder_index:
+        raise GossipReject("envelope's builder index does not match the bid's builder index")
+
+    # [REJECT] The payload's previous randao matches the bid's previous randao
+    if payload.prev_randao != bid.prev_randao:
+        raise GossipReject("payload's previous randao does not match the bid's previous randao")
+
+    # [REJECT] The payload's gas limit matches the bid's gas limit
+    if payload.gas_limit != bid.gas_limit:
+        raise GossipReject("payload's gas limit does not match the bid's gas limit")
+
+    # [REJECT] The payload's block hash matches the bid's block hash
+    if payload.block_hash != bid.block_hash:
+        raise GossipReject("payload's block hash does not match the bid's block hash")
+
+    # [REJECT] The envelope's execution requests root matches the bid's execution requests root
+    if hash_tree_root(envelope.execution_requests) != bid.execution_requests_root:
+        raise GossipReject("envelope's execution requests root does not match the bid's")
+
+    # [New in Heze:EIP7805]
+    # [REJECT] The envelope's omission claims root matches the bid's omission claims root
+    if hash_tree_root(envelope.omission_claims) != bid.omission_claims_root:
+        raise GossipReject("envelope's omission claims root does not match the bid's")
+
+    # [REJECT] The execution request counts are within their limits
+    verify_execution_requests_limits(envelope.execution_requests)
+
+    # [REJECT] The number of withdrawals is within the limit
+    if len(payload.withdrawals) > MAX_WITHDRAWALS_PER_PAYLOAD:
+        raise GossipReject("too many withdrawals")
+
+    # [REJECT] The number of transactions is within the limit implied by the parent payload's gas limit
+    max_gas_limit = get_max_payload_gas_limit(store, block)
+    max_payload_transactions = max_gas_limit // MIN_TRANSACTION_GAS
+    if len(payload.transactions) > max_payload_transactions:
+        raise GossipReject("too many transactions")
+
+    # [REJECT] The payload builds on the execution head of the block's post-state
+    if payload.parent_hash != state.latest_block_hash:
+        raise GossipReject("payload's parent hash does not match the latest block hash")
+
+    # [REJECT] The payload's timestamp is correct with respect to the slot
+    if payload.timestamp != compute_time_at_slot(state.genesis_time, block.slot):
+        raise GossipReject("incorrect execution payload timestamp")
+
+    # [REJECT] The payload contains no empty transactions
+    if any(len(transaction) == 0 for transaction in payload.transactions):
+        raise GossipReject("payload contains an empty transaction")
+
+    # [REJECT] The payload's withdrawals match the withdrawals expected by the block's post-state
+    if hash_tree_root(payload.withdrawals) != hash_tree_root(state.payload_expected_withdrawals):
+        raise GossipReject("payload's withdrawals do not match the expected withdrawals")
+
+    # [REJECT] The payload's block hash is computed correctly
+    block_hash = compute_execution_block_hash(
+        payload,
+        envelope.parent_beacon_block_root,
+        envelope.execution_requests,
+    )
+    if payload.block_hash != block_hash:
+        raise GossipReject("payload's block hash is not computed correctly")
+
+    # [REJECT] The envelope signature is valid
+    if not verify_execution_payload_envelope_signature(state, signed_execution_payload_envelope):
+        raise GossipReject("invalid envelope signature")
+
+    # Mark this envelope as seen and store its payload
+    seen.execution_payload_envelopes.add(envelope_key)
+    seen.execution_payloads[payload.block_hash] = payload
+```
+
 ##### New `inclusion_list`
 
 This topic is used to propagate signed inclusion list.
@@ -469,6 +593,35 @@ block type.
 | `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
 | `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
 | `HEZE_FORK_VERSION`      | `heze.SignedBeaconBlock`      |
+
+#### ExecutionPayloadEnvelopesByRange v1
+
+**Protocol ID:**
+`/eth2/beacon_chain/req/execution_payload_envelopes_by_range/1/`
+
+The Heze fork-digest is introduced to the `context` enum to specify Heze
+execution payload envelope type.
+
+<!-- eth_consensus_specs: skip -->
+
+| `fork_version`       | Chunk SSZ type                         |
+| -------------------- | -------------------------------------- |
+| `GLOAS_FORK_VERSION` | `gloas.SignedExecutionPayloadEnvelope` |
+| `HEZE_FORK_VERSION`  | `heze.SignedExecutionPayloadEnvelope`  |
+
+#### ExecutionPayloadEnvelopesByRoot v1
+
+**Protocol ID:** `/eth2/beacon_chain/req/execution_payload_envelopes_by_root/1/`
+
+The Heze fork-digest is introduced to the `context` enum to specify Heze
+execution payload envelope type.
+
+<!-- eth_consensus_specs: skip -->
+
+| `fork_version`       | Chunk SSZ type                         |
+| -------------------- | -------------------------------------- |
+| `GLOAS_FORK_VERSION` | `gloas.SignedExecutionPayloadEnvelope` |
+| `HEZE_FORK_VERSION`  | `heze.SignedExecutionPayloadEnvelope`  |
 
 #### InclusionListsByIndices v1
 

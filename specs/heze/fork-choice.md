@@ -18,6 +18,7 @@
   - [New `record_payload_inclusion_list_satisfaction`](#new-record_payload_inclusion_list_satisfaction)
   - [New `is_payload_inclusion_list_satisfied`](#new-is_payload_inclusion_list_satisfied)
   - [Modified `should_extend_payload`](#modified-should_extend_payload)
+  - [Modified `verify_execution_payload_envelope`](#modified-verify_execution_payload_envelope)
   - [New `get_inclusion_list_due_ms`](#new-get_inclusion_list_due_ms)
 - [Handlers](#handlers)
   - [New `on_inclusion_list`](#new-on_inclusion_list)
@@ -54,24 +55,25 @@ used to implement it with an external execution engine.
 def is_inclusion_list_satisfied(
     self: ExecutionEngine,
     execution_payload: ExecutionPayload,
-    inclusion_list_transactions: Sequence[Transaction],
+    inclusion_lists: Sequence[Sequence[Transaction]],
+    omission_claims: OmissionClaims,
 ) -> bool:
     """
-    Return ``True`` if and only if ``execution_payload`` satisfies the inclusion
-    list constraints with respect to ``inclusion_list_transactions``.
+    Return ``True`` if and only if ``execution_payload`` satisfies the inclusion list
+    constraints with respect to ``inclusion_lists`` and ``omission_claims``.
     """
 ```
 
 #### Modified `notify_forkchoice_updated`
 
 *Note*: The only change made is to the `PayloadAttributes` container through the
-addition of `inclusion_list_transactions`. Otherwise,
-`notify_forkchoice_updated` inherits all prior functionality.
+addition of `inclusion_lists`. Otherwise, `notify_forkchoice_updated` inherits
+all prior functionality.
 
-*Note*: If the `inclusion_list_transactions` field of `payload_attributes` is
+*Note*: If any list in the `inclusion_lists` field of `payload_attributes` is
 not empty, the payload build process MUST produce an execution payload that
-satisfies the inclusion list constraints with respect to
-`inclusion_list_transactions`.
+satisfies the inclusion list constraints with respect to `inclusion_lists` and
+return any omission claims.
 
 ```python
 def notify_forkchoice_updated(
@@ -88,7 +90,7 @@ def notify_forkchoice_updated(
 
 ### Modified `PayloadAttributes`
 
-`PayloadAttributes` is extended with the `inclusion_list_transactions` field.
+`PayloadAttributes` is extended with the `inclusion_lists` field.
 
 ```python
 @dataclass
@@ -101,7 +103,7 @@ class PayloadAttributes:
     slot_number: Uint64
     target_gas_limit: Uint64
     # [New in Heze:EIP7805]
-    inclusion_list_transactions: Sequence[Transaction]
+    inclusion_lists: Sequence[Sequence[Transaction]]
 ```
 
 ### Modified `Store`
@@ -188,15 +190,12 @@ def record_payload_inclusion_list_satisfaction(
     store: Store,
     root: Root,
     payload: ExecutionPayload,
+    inclusion_lists: Sequence[Sequence[Transaction]],
+    omission_claims: OmissionClaims,
     execution_engine: ExecutionEngine,
 ) -> None:
-    slot = store.blocks[root].slot - 1
-    dependent_root = get_shuffling_dependent_root(store, root, compute_epoch_at_slot(slot))
-    inclusion_list_transactions = get_inclusion_list_transactions(
-        get_inclusion_list_store(), slot, dependent_root, only_timely=True
-    )
     is_inclusion_list_satisfied = execution_engine.is_inclusion_list_satisfied(
-        payload, inclusion_list_transactions
+        payload, inclusion_lists, omission_claims
     )
     store.payload_inclusion_list_satisfaction[root] = is_inclusion_list_satisfied
 ```
@@ -241,6 +240,57 @@ def should_extend_payload(store: Store, root: Root) -> bool:
         or proposer_root == Root()
         or store.blocks[proposer_root].parent_root != root
         or is_parent_node_full(store, store.blocks[proposer_root])
+    )
+```
+
+### Modified `verify_execution_payload_envelope`
+
+```python
+def verify_execution_payload_envelope(
+    state: BeaconState,
+    signed_envelope: SignedExecutionPayloadEnvelope,
+    execution_engine: ExecutionEngine,
+) -> None:
+    envelope = signed_envelope.message
+    payload = envelope.payload
+
+    # Verify signature
+    assert verify_execution_payload_envelope_signature(state, signed_envelope)
+
+    # Verify consistency with the beacon block
+    header = state.latest_block_header.copy()
+    header.state_root = hash_tree_root(state)
+    assert envelope.beacon_block_root == hash_tree_root(header)
+    assert envelope.parent_beacon_block_root == state.latest_block_header.parent_root
+
+    # Verify consistency with the committed bid
+    bid = state.latest_execution_payload_bid
+    assert envelope.builder_index == bid.builder_index
+    assert payload.prev_randao == bid.prev_randao
+    assert payload.gas_limit == bid.gas_limit
+    assert payload.block_hash == bid.block_hash
+    assert hash_tree_root(envelope.execution_requests) == bid.execution_requests_root
+    # [New in Heze:EIP7805]
+    assert hash_tree_root(envelope.omission_claims) == bid.omission_claims_root
+
+    # Verify the execution payload is valid
+    assert payload.slot_number == state.slot
+    assert payload.parent_hash == state.latest_block_hash
+    assert payload.timestamp == compute_time_at_slot(state.genesis_time, state.slot)
+    assert hash_tree_root(payload.withdrawals) == hash_tree_root(state.payload_expected_withdrawals)
+
+    # Compute versioned hashes
+    versioned_hashes = VersionedHashes()
+    for commitment in bid.blob_kzg_commitments:
+        versioned_hashes.append(kzg_commitment_to_versioned_hash(commitment))
+
+    assert execution_engine.verify_and_notify_new_payload(
+        NewPayloadRequest(
+            execution_payload=payload,
+            versioned_hashes=versioned_hashes,
+            parent_beacon_block_root=envelope.parent_beacon_block_root,
+            execution_requests=envelope.execution_requests,
+        )
     )
 ```
 
@@ -343,8 +393,24 @@ def on_execution_payload_envelope(
     # [New in Heze:EIP7805]
     # Check if this payload satisfies the inclusion list constraints
     # If not, add this payload to the store as inclusion list constraints unsatisfied
+    slot = store.blocks[envelope.beacon_block_root].slot - 1
+    dependent_root = get_shuffling_dependent_root(
+        store, envelope.beacon_block_root, compute_epoch_at_slot(slot)
+    )
+    inclusion_lists = get_inclusion_lists(
+        get_inclusion_list_store(),
+        get_inclusion_list_committee(state, slot),
+        slot,
+        dependent_root,
+        only_timely=True,
+    )
     record_payload_inclusion_list_satisfaction(
-        store, envelope.beacon_block_root, envelope.payload, EXECUTION_ENGINE
+        store,
+        envelope.beacon_block_root,
+        envelope.payload,
+        inclusion_lists,
+        envelope.omission_claims,
+        EXECUTION_ENGINE,
     )
 
     # Add execution payload envelope to the store

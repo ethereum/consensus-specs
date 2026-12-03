@@ -11,6 +11,7 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_deneb,
     is_post_electra,
     is_post_gloas,
+    is_post_heze,
 )
 from eth_consensus_specs.test.helpers.keys import builder_privkeys, privkeys
 from eth_consensus_specs.test.helpers.withdrawals import get_expected_withdrawals
@@ -255,7 +256,7 @@ def build_empty_post_gloas_execution_payload_bid(spec, state):
     # is_parent_node_full correctly return False
     empty_payload_hash = spec.Hash32(b"\x01" + b"\x00" * 31)
     prev_randao = spec.get_randao_mix(state, spec.get_current_epoch(state))
-    return spec.ExecutionPayloadBid(
+    bid = spec.ExecutionPayloadBid(
         parent_block_hash=state.latest_block_hash,
         parent_block_root=parent_block_root,
         block_hash=empty_payload_hash,
@@ -268,6 +269,9 @@ def build_empty_post_gloas_execution_payload_bid(spec, state):
         blob_kzg_commitments=spec.BlobKZGCommitments(data=kzg_list),
         execution_requests_root=spec.hash_tree_root(spec.ExecutionRequests()),
     )
+    if is_post_heze(spec):
+        bid.omission_claims_root = spec.hash_tree_root(spec.OmissionClaims())
+    return bid
 
 
 def sign_execution_payload_bid(spec, state, bid):
@@ -529,7 +533,7 @@ def compute_execution_payload_bid(spec, state, payload, execution_requests=None)
     kzg_list = spec.BlobKZGCommitments()
     # Use self-build: builder_index is the same as the beacon proposer index
     builder_index = spec.BUILDER_INDEX_SELF_BUILD
-    return spec.ExecutionPayloadBid(
+    bid = spec.ExecutionPayloadBid(
         parent_block_hash=payload.parent_hash,
         parent_block_root=parent_block_root,
         block_hash=payload.block_hash,
@@ -542,6 +546,9 @@ def compute_execution_payload_bid(spec, state, payload, execution_requests=None)
         blob_kzg_commitments=spec.BlobKZGCommitments(data=kzg_list),
         execution_requests_root=spec.hash_tree_root(execution_requests),
     )
+    if is_post_heze(spec):
+        bid.omission_claims_root = spec.hash_tree_root(spec.OmissionClaims())
+    return bid
 
 
 def compute_and_sign_execution_payload_bid(spec, state, payload, execution_requests=None):
