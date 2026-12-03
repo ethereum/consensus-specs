@@ -8,6 +8,7 @@ from eth_consensus_specs.test.helpers.deposits import (
     run_pending_deposit_applying,
 )
 from eth_consensus_specs.test.helpers.forks import is_post_gloas
+from eth_consensus_specs.test.helpers.keys import pubkeys
 from eth_consensus_specs.test.helpers.state import next_epoch_via_block
 from eth_consensus_specs.test.helpers.withdrawals import (
     set_parent_block_full,
@@ -59,7 +60,10 @@ def test_apply_pending_deposit_over_min_activation_next_increment(spec, state):
     # set deposit amount to the next effective balance increment over the limit
     # the validator's effective balance should be set to pre-electra MAX_EFFECTIVE_BALANCE
     amount = spec.MAX_EFFECTIVE_BALANCE + spec.EFFECTIVE_BALANCE_INCREMENT
-    pending_deposit = prepare_pending_deposit(spec, validator_index, amount, signed=True)
+    withdrawal_credentials = spec.BLS_WITHDRAWAL_PREFIX + spec.sha256(pubkeys[validator_index])[1:]
+    pending_deposit = prepare_pending_deposit(
+        spec, validator_index, amount, withdrawal_credentials=withdrawal_credentials, signed=True
+    )
 
     yield from run_pending_deposit_applying(spec, state, pending_deposit, validator_index)
 

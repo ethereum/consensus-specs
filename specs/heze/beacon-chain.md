@@ -24,16 +24,23 @@
 - [Helpers](#helpers)
   - [Predicates](#predicates)
     - [New `is_valid_inclusion_list_signature`](#new-is_valid_inclusion_list_signature)
+    - [Modified `is_eligible_for_activation`](#modified-is_eligible_for_activation)
+    - [New `is_activation_gated_validator`](#new-is_activation_gated_validator)
   - [Beacon state accessors](#beacon-state-accessors)
     - [New `get_inclusion_list_committee`](#new-get_inclusion_list_committee)
+  - [Beacon state mutators](#beacon-state-mutators)
+    - [Modified `switch_to_compounding_validator`](#modified-switch_to_compounding_validator)
+    - [New `exit_gated_validator`](#new-exit_gated_validator)
 - [Beacon chain state transition function](#beacon-chain-state-transition-function)
   - [Epoch processing](#epoch-processing)
-    - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
     - [Modified `process_epoch`](#modified-process_epoch)
   - [Block processing](#block-processing)
     - [Modified `process_block`](#modified-process_block)
     - [Operations](#operations)
       - [Modified `process_operations`](#modified-process_operations)
+      - [Modified `process_voluntary_exit`](#modified-process_voluntary_exit)
+      - [Modified `process_withdrawal_request`](#modified-process_withdrawal_request)
+      - [Modified `is_valid_switch_to_compounding_request`](#modified-is_valid_switch_to_compounding_request)
 
 <!-- mdformat-toc end -->
 
@@ -45,8 +52,8 @@ Heze is a consensus-layer upgrade containing a number of features. Including:
   Fork-choice enforced Inclusion Lists (FOCIL)
 - [EIP-8015](https://github.com/ethereum/EIPs/blob/0ebff04bf89b696d51ebf2ff9d029940ef3ed693/EIPS/eip-8015.md):
   Remove `deposit` and `eth1data` fields
-- [EIP-8365](https://github.com/ethereum/EIPs/blob/718595d75a86eafcf6f005c2b79e23ef941381e5/EIPS/eip-8365.md):
-  Disallow new `0x00` validators
+- [EIP-8365](https://github.com/ethereum/EIPs/blob/4212e50a3a9e06b0dc46f8d7278777bd3bc3c797/EIPS/eip-8365.md):
+  Gate activation of `0x00` and `0x01` validators
 
 *Note*: These EIPs are in draft and may change or be removed. Each link above
 points to the specific version targeted by this specification, which may differ
@@ -256,6 +263,42 @@ def is_valid_inclusion_list_signature(
     return bls.Verify(pubkey, signing_root, signed_inclusion_list.signature)
 ```
 
+#### Modified `is_eligible_for_activation`
+
+*Note*: Validators with BLS or ETH1 withdrawal credentials are not activated.
+This includes validators created from deposits submitted before Heze. Validators
+that are already active or already assigned an activation epoch are unaffected.
+
+```python
+def is_eligible_for_activation(state: BeaconState, validator: Validator) -> bool:
+    """
+    Check if ``validator`` is eligible for activation.
+    """
+    return (
+        # Placement in queue is finalized
+        validator.activation_eligibility_epoch <= state.finalized_checkpoint.epoch
+        # Has not yet been activated
+        and validator.activation_epoch == FAR_FUTURE_EPOCH
+        # [New in Heze:EIP8365]
+        # Does not have BLS or ETH1 withdrawal credentials
+        and validator.withdrawal_credentials[:1]
+        not in (BLS_WITHDRAWAL_PREFIX, ETH1_ADDRESS_WITHDRAWAL_PREFIX)
+    )
+```
+
+#### New `is_activation_gated_validator`
+
+```python
+def is_activation_gated_validator(validator: Validator) -> bool:
+    """
+    Check if ``validator`` has never been assigned an activation epoch and has
+    BLS or ETH1 withdrawal credentials.
+    """
+    return validator.activation_epoch == FAR_FUTURE_EPOCH and validator.withdrawal_credentials[
+        :1
+    ] in (BLS_WITHDRAWAL_PREFIX, ETH1_ADDRESS_WITHDRAWAL_PREFIX)
+```
+
 ### Beacon state accessors
 
 #### New `get_inclusion_list_committee`
@@ -277,38 +320,55 @@ def get_inclusion_list_committee(state: BeaconState, slot: Slot) -> InclusionLis
     )
 ```
 
+### Beacon state mutators
+
+#### Modified `switch_to_compounding_validator`
+
+*Note*: A validator that switches to compounding credentials before it is
+activated has its balance queued as a pending deposit, so that it becomes active
+only through the activation churn.
+
+```python
+def switch_to_compounding_validator(state: BeaconState, index: ValidatorIndex) -> None:
+    validator = state.validators[index]
+    validator.withdrawal_credentials = Bytes32(
+        COMPOUNDING_WITHDRAWAL_PREFIX + validator.withdrawal_credentials[1:]
+    )
+    # [New in Heze:EIP8365]
+    if validator.activation_epoch == FAR_FUTURE_EPOCH:
+        balance = state.balances[index]
+        state.balances[index] = Gwei(0)
+        validator.effective_balance = Gwei(0)
+        validator.activation_eligibility_epoch = FAR_FUTURE_EPOCH
+        state.pending_deposits.append(
+            PendingDeposit(
+                pubkey=validator.pubkey,
+                withdrawal_credentials=validator.withdrawal_credentials,
+                amount=balance,
+                signature=G2_POINT_AT_INFINITY,
+                slot=GENESIS_SLOT,
+            )
+        )
+    else:
+        queue_excess_active_balance(state, index)
+```
+
+#### New `exit_gated_validator`
+
+*Note*: A gated validator has never been part of the active set, so its exit
+does not consume exit churn and it is withdrawable immediately.
+
+```python
+def exit_gated_validator(state: BeaconState, index: ValidatorIndex) -> None:
+    validator = state.validators[index]
+    current_epoch = get_current_epoch(state)
+    validator.exit_epoch = current_epoch
+    validator.withdrawable_epoch = current_epoch
+```
+
 ## Beacon chain state transition function
 
 ### Epoch processing
-
-#### Modified `apply_pending_deposit`
-
-*Note*: Deposits that would create new validators with BLS withdrawal
-credentials are skipped without a refund, including deposits submitted before
-Heze. Top-ups to existing validators are unaffected.
-
-```python
-def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
-    """
-    Applies ``deposit`` to the ``state`` without creating validators with BLS withdrawal credentials.
-    """
-    validator_pubkeys = [validator.pubkey for validator in state.validators]
-    if deposit.pubkey not in validator_pubkeys:
-        # [New in Heze:EIP8365]
-        # Do not create validators with BLS withdrawal credentials
-        if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
-            return
-        # Verify the deposit signature (proof of possession) which is not checked by the deposit contract
-        if is_valid_deposit_signature(
-            deposit.pubkey, deposit.withdrawal_credentials, deposit.amount, deposit.signature
-        ):
-            add_validator_to_registry(
-                state, deposit.pubkey, deposit.withdrawal_credentials, deposit.amount
-            )
-    else:
-        validator_index = ValidatorIndex(validator_pubkeys.index(deposit.pubkey))
-        increase_balance(state, validator_index, deposit.amount)
-```
 
 #### Modified `process_epoch`
 
@@ -382,4 +442,160 @@ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: S
     for_ops(body.voluntary_exits, process_voluntary_exit)
     for_ops(body.bls_to_execution_changes, process_bls_to_execution_change)
     for_ops(body.payload_attestations, process_payload_attestation)
+```
+
+##### Modified `process_voluntary_exit`
+
+```python
+def process_voluntary_exit(state: BeaconState, signed_voluntary_exit: SignedVoluntaryExit) -> None:
+    voluntary_exit = signed_voluntary_exit.message
+    validator = state.validators[voluntary_exit.validator_index]
+    # [New in Heze:EIP8365]
+    is_gated = is_activation_gated_validator(validator)
+    # [Modified in Heze:EIP8365]
+    # Verify the validator is active or gated
+    assert is_gated or is_active_validator(validator, get_current_epoch(state))
+    # Verify exit has not been initiated
+    assert validator.exit_epoch == FAR_FUTURE_EPOCH
+    # Exits must specify an epoch when they become valid; they are not valid before then
+    assert get_current_epoch(state) >= voluntary_exit.epoch
+    # [Modified in Heze:EIP8365]
+    # Verify the validator has been active long enough, unless it is gated
+    assert is_gated or (
+        get_current_epoch(state) >= validator.activation_epoch + SHARD_COMMITTEE_PERIOD
+    )
+    # Only exit validator if it has no pending withdrawals in the queue
+    assert get_pending_balance_to_withdraw(state, voluntary_exit.validator_index) == 0
+    # Verify signature
+    domain = compute_domain(
+        DOMAIN_VOLUNTARY_EXIT, CAPELLA_FORK_VERSION, state.genesis_validators_root
+    )
+    signing_root = compute_signing_root(voluntary_exit, domain)
+    assert bls.Verify(validator.pubkey, signing_root, signed_voluntary_exit.signature)
+    # [Modified in Heze:EIP8365]
+    # Initiate exit
+    if is_gated:
+        exit_gated_validator(state, voluntary_exit.validator_index)
+    else:
+        initiate_validator_exit(state, voluntary_exit.validator_index)
+```
+
+##### Modified `process_withdrawal_request`
+
+```python
+def process_withdrawal_request(state: BeaconState, withdrawal_request: WithdrawalRequest) -> None:
+    amount = withdrawal_request.amount
+    is_full_exit_request = amount == FULL_EXIT_REQUEST_AMOUNT
+
+    # If partial withdrawal queue is full, only full exits are processed
+    if (
+        len(state.pending_partial_withdrawals) == PENDING_PARTIAL_WITHDRAWALS_LIMIT
+        and not is_full_exit_request
+    ):
+        return
+
+    validator_pubkeys = [validator.pubkey for validator in state.validators]
+    # Verify pubkey exists
+    request_pubkey = withdrawal_request.validator_pubkey
+    if request_pubkey not in validator_pubkeys:
+        return
+    index = ValidatorIndex(validator_pubkeys.index(request_pubkey))
+    validator = state.validators[index]
+
+    # Verify withdrawal credentials
+    has_correct_credential = has_execution_withdrawal_credential(validator)
+    is_correct_source_address = (
+        validator.withdrawal_credentials[12:] == withdrawal_request.source_address
+    )
+    if not (has_correct_credential and is_correct_source_address):
+        return
+    # [New in Heze:EIP8365]
+    # Exit a gated validator on a full exit request
+    if is_activation_gated_validator(validator):
+        if is_full_exit_request and validator.exit_epoch == FAR_FUTURE_EPOCH:
+            exit_gated_validator(state, index)
+        return
+    # Verify the validator is active
+    if not is_active_validator(validator, get_current_epoch(state)):
+        return
+    # Verify exit has not been initiated
+    if validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return
+    # Verify the validator has been active long enough
+    if get_current_epoch(state) < validator.activation_epoch + SHARD_COMMITTEE_PERIOD:
+        return
+
+    pending_balance_to_withdraw = get_pending_balance_to_withdraw(state, index)
+
+    if is_full_exit_request:
+        # Only exit validator if it has no pending withdrawals in the queue
+        if pending_balance_to_withdraw == 0:
+            initiate_validator_exit(state, index)
+        return
+
+    has_sufficient_effective_balance = validator.effective_balance >= MIN_ACTIVATION_BALANCE
+    has_excess_balance = (
+        state.balances[index] > MIN_ACTIVATION_BALANCE + pending_balance_to_withdraw
+    )
+
+    # Only allow partial withdrawals with compounding withdrawal credentials
+    if (
+        has_compounding_withdrawal_credential(validator)
+        and has_sufficient_effective_balance
+        and has_excess_balance
+    ):
+        to_withdraw = min(
+            state.balances[index] - MIN_ACTIVATION_BALANCE - pending_balance_to_withdraw, amount
+        )
+        exit_queue_epoch = compute_exit_epoch_and_update_churn(state, to_withdraw)
+        withdrawable_epoch = exit_queue_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+        state.pending_partial_withdrawals.append(
+            PendingPartialWithdrawal(
+                validator_index=index,
+                amount=to_withdraw,
+                withdrawable_epoch=withdrawable_epoch,
+            )
+        )
+```
+
+##### Modified `is_valid_switch_to_compounding_request`
+
+```python
+def is_valid_switch_to_compounding_request(
+    state: BeaconState, consolidation_request: ConsolidationRequest
+) -> bool:
+    # Switch to compounding requires source and target be equal
+    if consolidation_request.source_pubkey != consolidation_request.target_pubkey:
+        return False
+
+    # Verify pubkey exists
+    source_pubkey = consolidation_request.source_pubkey
+    validator_pubkeys = [validator.pubkey for validator in state.validators]
+    if source_pubkey not in validator_pubkeys:
+        return False
+
+    source_validator = state.validators[ValidatorIndex(validator_pubkeys.index(source_pubkey))]
+
+    # Verify request has been authorized
+    if source_validator.withdrawal_credentials[12:] != consolidation_request.source_address:
+        return False
+
+    # Verify source withdrawal credentials
+    if not has_eth1_withdrawal_credential(source_validator):
+        return False
+
+    # [Modified in Heze:EIP8365]
+    # Verify the source is active or has never been activated
+    current_epoch = get_current_epoch(state)
+    if (
+        not is_active_validator(source_validator, current_epoch)
+        and source_validator.activation_epoch != FAR_FUTURE_EPOCH
+    ):
+        return False
+
+    # Verify exit for source has not been initiated
+    if source_validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return False
+
+    return True
 ```

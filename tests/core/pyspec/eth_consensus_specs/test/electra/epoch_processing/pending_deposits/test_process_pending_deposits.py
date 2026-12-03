@@ -15,7 +15,7 @@ from eth_consensus_specs.test.helpers.churn import get_activation_churn_limit
 from eth_consensus_specs.test.helpers.constants import ELECTRA, HEZE, MINIMAL
 from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
-from eth_consensus_specs.test.helpers.forks import is_post_heze
+from eth_consensus_specs.test.helpers.forks import is_post_eip8148, is_post_heze
 from eth_consensus_specs.test.helpers.state import (
     advance_finality_to,
     next_epoch_with_full_participation,
@@ -67,6 +67,13 @@ def _prepare_eth1_bridge_deprecation(spec, state, eth1_bridge_flags):
     return state, new_pending_deposits
 
 
+def _get_expected_withdrawal_credentials(spec, deposit):
+    validator = spec.Validator(withdrawal_credentials=deposit.withdrawal_credentials)
+    if is_post_eip8148(spec) and spec.has_compounding_withdrawal_credential(validator):
+        spec.set_sweep_threshold(validator, spec.get_sweep_threshold(validator))
+    return validator.withdrawal_credentials
+
+
 def _check_pending_deposits_induced_new_validators(
     spec, state, pre_validator_count, applied_pending_deposits
 ):
@@ -83,7 +90,9 @@ def _check_pending_deposits_induced_new_validators(
         assert validator.pubkey == deposit.pubkey
         # Effective balance is updated after pending deposits by process_effective_balance_updates
         assert validator.effective_balance == spec.Gwei(0)
-        assert validator.withdrawal_credentials == deposit.withdrawal_credentials
+        assert validator.withdrawal_credentials == _get_expected_withdrawal_credentials(
+            spec, deposit
+        )
 
     # then deposit requests go
     for index, deposit in enumerate(deposit_requests):
@@ -91,7 +100,9 @@ def _check_pending_deposits_induced_new_validators(
         validator = state.validators[validator_index]
         assert state.balances[validator_index] == deposit.amount
         assert validator.pubkey == deposit.pubkey
-        assert validator.withdrawal_credentials == deposit.withdrawal_credentials
+        assert validator.withdrawal_credentials == _get_expected_withdrawal_credentials(
+            spec, deposit
+        )
         # Validators induced from deposit requests get instant update of the EB
         assert validator.effective_balance == deposit.amount
 
