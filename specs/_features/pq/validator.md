@@ -645,6 +645,10 @@ def get_aggregate_stark(
     aggregate: Attestation,
     signatures: Sequence[XMSSSignature],
 ) -> AttestationProof:
+    """
+    Return the proof of ``signatures``, the signatures of the attesters of
+    ``aggregate`` in committee order.
+    """
     statements = get_attestation_statements(state, aggregate)
     return stark_prove_aggregates(statements, [signatures])
 ```

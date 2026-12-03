@@ -1439,7 +1439,8 @@ def is_valid_indexed_attestation(
     indexed_attestation: IndexedAttestation,
 ) -> bool:
     """
-    Check if ``indexed_attestation`` is not empty, has sorted and unique indices and has a valid stark proof.
+    Check if ``indexed_attestation`` is not empty, has sorted and unique
+    indices and has a valid stark proof.
     """
     indices = indexed_attestation.attesting_indices
     if (
@@ -1532,7 +1533,8 @@ def get_attestation_participation_flag_indices(
 ```python
 def get_attesting_indices(state: BeaconState, attestation: Attestation) -> set[ValidatorIndex]:
     """
-    Return the set of attesting indices corresponding to ``aggregation_bits`` and ``committee_bits``.
+    Return the set of attesting indices corresponding to ``aggregation_bits``
+    and ``committee_bits``.
     """
     output: set[ValidatorIndex] = set()
     # [Modified in PQ:EIP8530]
@@ -1671,8 +1673,8 @@ def get_attestation_statements(
     attestation: Attestation,
 ) -> Sequence[XMSSAggregateStatement]:
     """
-    Return, for each committee of ``attestation`` in order, the statement that the
-    signatures of its attesters in that committee prove.
+    Return, for each committee of ``attestation`` in order, the statement
+    that the signatures of its attesters in that committee prove.
     """
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, attestation.data.target.epoch)
     message = compute_signing_root(attestation.data, domain)
@@ -1968,6 +1970,9 @@ requests checked against it, even across empty epochs.
 
 ```python
 def process_preregistration_expiry(state: BeaconState) -> None:
+    """
+    Remove the validator and builder preregistrations that have expired.
+    """
     latest_payload_epoch = compute_epoch_at_slot(state.latest_execution_payload_bid.slot)
     state.validator_preregistrations = ValidatorPreregistrations(
         data=[
@@ -2314,6 +2319,9 @@ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: S
 
 ```python
 def process_stark(state: BeaconState, body: BeaconBlockBody) -> None:
+    """
+    Verify ``body.proof`` over the signatures of the block's attestations.
+    """
     statements = []
     for attestation in body.attestations:
         statements.extend(get_attestation_statements(state, attestation))
@@ -2826,6 +2834,11 @@ def process_validator_preregistration_request(
     state: BeaconState,
     request: ValidatorPreregistrationRequest,
 ) -> None:
+    """
+    Preregister ``request.pubkey`` with its withdrawal credentials and VRF
+    root, unless the preregistrations are full or the key is already
+    preregistered, a validator, or in a pending deposit.
+    """
     if len(state.validator_preregistrations) >= PREREGISTRATIONS_LIMIT:
         return
     if get_validator_preregistration(state, request.pubkey) is not None:
@@ -2856,6 +2869,10 @@ def process_builder_preregistration_request(
     state: BeaconState,
     request: BuilderPreregistrationRequest,
 ) -> None:
+    """
+    Preregister ``request.pubkey`` with its withdrawal credentials, unless the
+    preregistrations are full or the key is already preregistered or a builder.
+    """
     if len(state.builder_preregistrations) >= PREREGISTRATIONS_LIMIT:
         return
     if get_builder_preregistration(state, request.pubkey) is not None:
@@ -2880,6 +2897,9 @@ def process_builder_preregistration_request(
 
 ```python
 def process_voluntary_exit_request(state: BeaconState, request: VoluntaryExitRequest) -> None:
+    """
+    Initiate the exit of the validator with ``request.pubkey`` if it can exit.
+    """
     validator_pubkeys = [validator.pubkey for validator in state.validators]
     if request.pubkey not in validator_pubkeys:
         return

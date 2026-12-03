@@ -90,7 +90,8 @@ that an attestation has attesters.
 ```python
 def on_attestation(store: Store, attestation: Attestation, is_from_block: bool = False) -> None:
     """
-    Run ``on_attestation`` upon receiving a new attestation from either within a block or directly on the wire.
+    Run ``on_attestation`` upon receiving a new attestation from either within
+    a block or directly on the wire.
 
     An ``attestation`` that is asserted as invalid may be valid at a later time,
     consider scheduling it for later processing in such case.
@@ -124,7 +125,8 @@ def on_payload_attestation_message(
     # Removed `is_from_block`
 ) -> None:
     """
-    Run ``on_payload_attestation_message`` upon receiving a new payload attestation message.
+    Run ``on_payload_attestation_message`` upon receiving a new payload
+    attestation message.
     """
     data = ptc_message.data
 

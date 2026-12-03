@@ -140,6 +140,11 @@ def get_builder_pq_registrations(
 
 ```python
 def compute_validators(pre: eip8483.BeaconState) -> Validators:
+    """
+    Return the validators with their XMSS public keys and VRF roots. An
+    unregistered validator gets keys derived from its BLS public key and is
+    exited.
+    """
     epoch = eip8483.get_current_epoch(pre)
     registered = {
         registration.validator_index: registration.pq_data
@@ -186,6 +191,10 @@ def compute_validators(pre: eip8483.BeaconState) -> Validators:
 
 ```python
 def compute_builders(pre: eip8483.BeaconState) -> Builders:
+    """
+    Return the builders with their XMSS public keys. An unregistered builder
+    gets a key derived from its BLS public key and is exited.
+    """
     epoch = eip8483.get_current_epoch(pre)
     registered = {
         registration.builder_pubkey: registration.pq_data
@@ -218,6 +227,10 @@ def compute_builders(pre: eip8483.BeaconState) -> Builders:
 
 ```python
 def compute_pending_deposits(pre: eip8483.BeaconState, validators: Validators) -> PendingDeposits:
+    """
+    Return the pending deposits, with those for existing validators updated to
+    their XMSS public keys.
+    """
     validator_pubkeys = [validator.pubkey for validator in pre.validators]
     pending_deposits = PendingDeposits()
     for deposit in pre.pending_deposits:
@@ -246,6 +259,10 @@ def compute_pending_deposits(pre: eip8483.BeaconState, validators: Validators) -
 def compute_builder_pending_withdrawals(
     pre: eip8483.BeaconState,
 ) -> BuilderPendingWithdrawals:
+    """
+    Return the builder pending withdrawals, with the pending payments of
+    unregistered builders that reached the quorum appended.
+    """
     builder_pubkeys = [
         registration.builder_pubkey for registration in get_builder_pq_registrations(pre)
     ]
@@ -268,6 +285,10 @@ def compute_builder_pending_withdrawals(
 
 ```python
 def compute_builder_pending_payments(pre: eip8483.BeaconState) -> BuilderPendingPayments:
+    """
+    Return the builder pending payments, with those of unregistered builders
+    cleared.
+    """
     builder_pubkeys = [
         registration.builder_pubkey for registration in get_builder_pq_registrations(pre)
     ]
@@ -323,6 +344,9 @@ because the state stores only the commitment.
 
 ```python
 def upgrade_to_pq(pre: eip8483.BeaconState) -> BeaconState:
+    """
+    Upgrade the ``pre`` state to PQ.
+    """
     epoch = eip8483.get_current_epoch(pre)
     validators = compute_validators(pre)
 
