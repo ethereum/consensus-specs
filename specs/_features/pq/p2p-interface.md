@@ -264,7 +264,7 @@ field, because sync committees are removed.
 
 ### Topics and messages
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8530:EIPXXXX]*
 
 Topics follow the same specification as in prior upgrades. Every topic whose
 message holds a validator or builder signature is updated to the modified type,
