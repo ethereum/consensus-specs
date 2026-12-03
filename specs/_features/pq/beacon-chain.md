@@ -85,6 +85,7 @@
     - [New `compute_xmss_leaf_index`](#new-compute_xmss_leaf_index)
     - [New `compute_aggregation_committee`](#new-compute_aggregation_committee)
     - [New `compute_aggregation_committees`](#new-compute_aggregation_committees)
+    - [New `compute_pre_fork_execution_requests_root`](#new-compute_pre_fork_execution_requests_root)
   - [Predicates](#predicates)
     - [New `is_builder_bid_leaf_index`](#new-is_builder_bid_leaf_index)
     - [New `is_legacy_pubkey`](#new-is_legacy_pubkey)
@@ -859,21 +860,24 @@ class DepositRequest(Container):
 
 #### `ExecutionRequests`
 
-*[Modified in PQ:EIP8205:EIP8530:EIPXXXX]*
+*[Modified in PQ:EIP8205:EIPXXXX]*
+
+*Note*: The PQ registration request lists are kept but no longer processed. They
+let the first PQ block carry the requests of a full parent from before the fork,
+and are empty for every later parent, since the execution layer no longer
+produces them.
 
 ```python
 class ExecutionRequests(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=10, gaps=(5, 6))
+    ACTIVE_FIELDS = active_fields(width=10)
 
     deposits: DepositRequests
     withdrawals: WithdrawalRequests
     consolidations: ConsolidationRequests
     builder_deposits: BuilderDepositRequests
     builder_exits: BuilderExitRequests
-    # [Modified in PQ:EIP8530]
-    # Removed `validator_pq_registrations`
-    # [Modified in PQ:EIP8530]
-    # Removed `builder_pq_registrations`
+    validator_pq_registrations: ValidatorPQRegistrationRequests
+    builder_pq_registrations: BuilderPQRegistrationRequests
     # [New in PQ:EIP8205]
     validator_preregistrations: ValidatorPreregistrationRequests
     # [New in PQ:EIP8205]
@@ -1347,6 +1351,37 @@ def compute_aggregation_committees(state: BeaconState, slot: Slot) -> Aggregatio
             compute_aggregation_committee(state, slot, CommitteeIndex(index))
             for index in range(committees_per_slot)
         ]
+    )
+```
+
+#### New `compute_pre_fork_execution_requests_root`
+
+*[New in PQ:EIP8530]*
+
+*Note*: PQ modifies the other request containers without changing their layout,
+so each of those lists is moved to the pre-fork type by serializing and
+deserializing it.
+
+```python
+def compute_pre_fork_execution_requests_root(requests: ExecutionRequests) -> Root:
+    """
+    Return the root of ``requests`` as the pre-fork ``ExecutionRequests``.
+    """
+    deposits = ssz_serialize(requests.deposits)
+    withdrawals = ssz_serialize(requests.withdrawals)
+    consolidations = ssz_serialize(requests.consolidations)
+    builder_deposits = ssz_serialize(requests.builder_deposits)
+    builder_exits = ssz_serialize(requests.builder_exits)
+    return hash_tree_root(
+        eip8483.ExecutionRequests(
+            deposits=ssz_deserialize(eip8483.DepositRequests, deposits),
+            withdrawals=ssz_deserialize(eip8483.WithdrawalRequests, withdrawals),
+            consolidations=ssz_deserialize(eip8483.ConsolidationRequests, consolidations),
+            builder_deposits=ssz_deserialize(eip8483.BuilderDepositRequests, builder_deposits),
+            builder_exits=ssz_deserialize(eip8483.BuilderExitRequests, builder_exits),
+            validator_pq_registrations=requests.validator_pq_registrations,
+            builder_pq_registrations=requests.builder_pq_registrations,
+        )
     )
 ```
 
@@ -2150,7 +2185,7 @@ def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:
 
 ##### Modified `get_execution_requests_list`
 
-*[Modified in PQ:EIP8205:EIP8530:EIPXXXX]*
+*[Modified in PQ:EIP8205:EIPXXXX]*
 
 *Note*: Encodes execution requests as defined by
 [EIP-7685](https://eips.ethereum.org/EIPS/eip-7685).
@@ -2163,10 +2198,8 @@ def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequen
         (CONSOLIDATION_REQUEST_TYPE, execution_requests.consolidations),
         (BUILDER_DEPOSIT_REQUEST_TYPE, execution_requests.builder_deposits),
         (BUILDER_EXIT_REQUEST_TYPE, execution_requests.builder_exits),
-        # [Modified in PQ:EIP8530]
-        # Removed `VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE`
-        # [Modified in PQ:EIP8530]
-        # Removed `BUILDER_PQ_REGISTRATION_REQUEST_TYPE`
+        (VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.validator_pq_registrations),
+        (BUILDER_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.builder_pq_registrations),
         # [New in PQ:EIP8205]
         (VALIDATOR_PREREGISTRATION_REQUEST_TYPE, execution_requests.validator_preregistrations),
         # [New in PQ:EIP8205]
@@ -2951,8 +2984,13 @@ def apply_parent_execution_payload(
     assert len(requests.consolidations) <= MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD
     assert len(requests.builder_deposits) <= MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD
     assert len(requests.builder_exits) <= MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD
-    # [Modified in PQ:EIP8530]
-    # Removed the validator and builder PQ registration request limits
+    assert (
+        len(requests.validator_pq_registrations)
+        <= MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
+    )
+    assert (
+        len(requests.builder_pq_registrations) <= MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
+    )
     # [New in PQ:EIP8205]
     assert (
         len(requests.validator_preregistrations)
@@ -3006,10 +3044,11 @@ def apply_parent_execution_payload(
 
 ##### Modified `process_parent_execution_payload`
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8205:EIP8530:EIPXXXX]*
 
-*Note*: PQ's `ExecutionRequests` has no PQ registration request lists, so every
-full parent's execution requests are verified against the PQ type.
+*Note*: The bid of a full parent from before the fork commits to the pre-fork
+`ExecutionRequests`, so the parent's execution requests are checked against that
+type.
 
 ```python
 def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> None:
@@ -3022,6 +3061,16 @@ def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> 
         return
 
     # [Modified in PQ:EIP8530]
-    assert hash_tree_root(requests) == parent_bid.execution_requests_root
+    if compute_epoch_at_slot(parent_bid.slot) < PQ_FORK_EPOCH:
+        # [New in PQ:EIP8205]
+        assert len(requests.validator_preregistrations) == 0
+        assert len(requests.builder_preregistrations) == 0
+        # [New in PQ:EIPXXXX]
+        assert len(requests.voluntary_exits) == 0
+        # [Modified in PQ:EIP8530]
+        requests_root = compute_pre_fork_execution_requests_root(requests)
+    else:
+        requests_root = hash_tree_root(requests)
+    assert requests_root == parent_bid.execution_requests_root
     apply_parent_execution_payload(state, requests)
 ```

@@ -37,6 +37,7 @@
       - [BLS to execution changes](#bls-to-execution-changes)
       - [Payload attestations](#payload-attestations)
       - [Signed execution payload bid](#signed-execution-payload-bid)
+      - [Parent execution requests](#parent-execution-requests)
       - [Execution requests](#execution-requests)
     - [Packaging into a `SignedBeaconBlock`](#packaging-into-a-signedbeaconblock)
       - [State root](#state-root)
@@ -431,13 +432,23 @@ For self-builds, the signature MUST be the empty `XMSSSignature()`, which is all
 zero bytes, and the `bid.value` MUST be zero. All other conditions on
 `signed_execution_payload_bid` are unchanged.
 
+##### Parent execution requests
+
+*[Modified in PQ:EIP8530]*
+
+When building on a full parent from before the fork,
+`store.payloads[head.root].execution_requests` has the EIP-8483
+`ExecutionRequests` type. The proposer converts it to the PQ type by copying its
+request lists and leaving the preregistration and voluntary exit request lists
+empty, both for `parent_execution_requests` and for the call to
+`apply_parent_execution_payload` in `prepare_execution_payload`.
+
 ##### Execution requests
 
-*[Modified in PQ:EIP8205:EIP8530:EIPXXXX]*
+*[Modified in PQ:EIP8205:EIPXXXX]*
 
-*Note*: The function `get_execution_requests` is modified to no longer parse PQ
-registration requests and to parse validator preregistration, builder
-preregistration, and voluntary exit requests.
+*Note*: The function `get_execution_requests` is modified to parse validator
+preregistration, builder preregistration, and voluntary exit requests.
 
 ```python
 def get_execution_requests(execution_requests_list: Sequence[bytes]) -> ExecutionRequests:
@@ -446,6 +457,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
     consolidations = ConsolidationRequests()
     builder_deposits = BuilderDepositRequests()
     builder_exits = BuilderExitRequests()
+    validator_pq_registrations = ValidatorPQRegistrationRequests()
+    builder_pq_registrations = BuilderPQRegistrationRequests()
     # [New in PQ:EIP8205]
     validator_preregistrations = ValidatorPreregistrationRequests()
     # [New in PQ:EIP8205]
@@ -459,10 +472,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         CONSOLIDATION_REQUEST_TYPE,
         BUILDER_DEPOSIT_REQUEST_TYPE,
         BUILDER_EXIT_REQUEST_TYPE,
-        # [Modified in PQ:EIP8530]
-        # Removed `VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE`
-        # [Modified in PQ:EIP8530]
-        # Removed `BUILDER_PQ_REGISTRATION_REQUEST_TYPE`
+        VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
+        BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
         # [New in PQ:EIP8205]
         VALIDATOR_PREREGISTRATION_REQUEST_TYPE,
         # [New in PQ:EIP8205]
@@ -490,6 +501,12 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
             builder_deposits = ssz_deserialize(BuilderDepositRequests, request_data)
         elif request_type == BUILDER_EXIT_REQUEST_TYPE:
             builder_exits = ssz_deserialize(BuilderExitRequests, request_data)
+        elif request_type == VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE:
+            validator_pq_registrations = ssz_deserialize(
+                ValidatorPQRegistrationRequests, request_data
+            )
+        elif request_type == BUILDER_PQ_REGISTRATION_REQUEST_TYPE:
+            builder_pq_registrations = ssz_deserialize(BuilderPQRegistrationRequests, request_data)
         # [New in PQ:EIP8205]
         elif request_type == VALIDATOR_PREREGISTRATION_REQUEST_TYPE:
             validator_preregistrations = ssz_deserialize(
@@ -508,10 +525,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         consolidations=consolidations,
         builder_deposits=builder_deposits,
         builder_exits=builder_exits,
-        # [Modified in PQ:EIP8530]
-        # Removed `validator_pq_registrations`
-        # [Modified in PQ:EIP8530]
-        # Removed `builder_pq_registrations`
+        validator_pq_registrations=validator_pq_registrations,
+        builder_pq_registrations=builder_pq_registrations,
         # [New in PQ:EIP8205]
         validator_preregistrations=validator_preregistrations,
         # [New in PQ:EIP8205]

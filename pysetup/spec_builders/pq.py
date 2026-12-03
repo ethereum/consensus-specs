@@ -17,7 +17,6 @@ from eth_consensus_specs.utils.ssz.bytes import Bytes16
     @classmethod
     def deprecate_constants(cls) -> set[str]:
         return {
-            "BUILDER_PQ_REGISTRATION_REQUEST_TYPE",
             "CURRENT_SYNC_COMMITTEE_GINDEX_GLOAS",
             "DOMAIN_BLS_TO_EXECUTION_CHANGE",
             "DOMAIN_CONTRIBUTION_AND_PROOF",
@@ -30,7 +29,6 @@ from eth_consensus_specs.utils.ssz.bytes import Bytes16
             "SYNC_COMMITTEE_SUBNET_COUNT",
             "TARGET_AGGREGATORS_PER_COMMITTEE",
             "TARGET_AGGREGATORS_PER_SYNC_SUBCOMMITTEE",
-            "VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE",
         }
 
     @classmethod
@@ -40,12 +38,10 @@ from eth_consensus_specs.utils.ssz.bytes import Bytes16
             "MAX_ATTESTATIONS_ELECTRA",
             "MAX_ATTESTER_SLASHING_SIZE",
             "MAX_BLS_TO_EXECUTION_CHANGES",
-            "MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD",
             "MAX_COMMITTEES_PER_SLOT",
             "MAX_PAYLOAD_ATTESTATIONS",
             "MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE",
             "MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE",
-            "MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD",
             "MAX_VOLUNTARY_EXITS",
             "MIN_ATTESTATION_INCLUSION_DELAY",
             "MIN_SYNC_COMMITTEE_PARTICIPANTS",
@@ -67,8 +63,6 @@ from eth_consensus_specs.utils.ssz.bytes import Bytes16
             "BLSToExecutionChange",
             "BLSToExecutionChanges",
             "BuilderPQRegistration",
-            "BuilderPQRegistrationRequest",
-            "BuilderPQRegistrationRequests",
             "BuilderPQRegistrations",
             "ContributionAndProof",
             "CurrentSyncCommitteeBranch",
@@ -100,8 +94,6 @@ from eth_consensus_specs.utils.ssz.bytes import Bytes16
             "SyncSubcommitteeBits",
             "Syncnets",
             "ValidatorPQRegistration",
-            "ValidatorPQRegistrationRequest",
-            "ValidatorPQRegistrationRequests",
             "ValidatorPQRegistrations",
             "VoluntaryExit",
             "VoluntaryExits",

@@ -160,7 +160,7 @@ def verify_block_body_operation_limits(body: BeaconBlockBody) -> None:
 
 ### Modified `verify_execution_requests_limits`
 
-*[Modified in PQ:EIP8205:EIP8530:EIPXXXX]*
+*[Modified in PQ:EIP8205:EIPXXXX]*
 
 *Note*: These checks MAY be performed when deserializing `ExecutionRequests`.
 
@@ -186,8 +186,15 @@ def verify_execution_requests_limits(execution_requests: ExecutionRequests) -> N
     if len(execution_requests.builder_exits) > MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD:
         raise GossipReject("too many builder exit requests")
 
-    # [Modified in PQ:EIP8530]
-    # Removed the validator and builder PQ registration request limits
+    # [REJECT] The validator PQ registration request count is within the limit
+    validator_pq_registrations = execution_requests.validator_pq_registrations
+    if len(validator_pq_registrations) > MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD:
+        raise GossipReject("too many validator PQ registration requests")
+
+    # [REJECT] The builder PQ registration request count is within the limit
+    builder_pq_registrations = execution_requests.builder_pq_registrations
+    if len(builder_pq_registrations) > MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD:
+        raise GossipReject("too many builder PQ registration requests")
 
     # [New in PQ:EIP8205]
     # [REJECT] The validator preregistration request count is within the limit
