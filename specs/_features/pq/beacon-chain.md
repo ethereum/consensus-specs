@@ -2038,6 +2038,14 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 
 *[Modified in PQ:EIP8530]*
 
+*Note*: A legacy deposit consumes churn like any other deposit. This holds even
+when it creates a validator, which is exited at once and never becomes active,
+so that one rule covers all deposits. Such a deposit is refunded only after the
+queue reaches it, which for a deposit pending at the fork is when it would have
+been processed anyway. Exempting legacy deposits from churn would let anyone
+make a regular deposit for the XMSS public key derived from a BLS public key,
+then top up that active validator with legacy deposits without consuming churn.
+
 ```python
 def process_pending_deposits(state: BeaconState) -> None:
     next_epoch = get_current_epoch(state) + 1
@@ -2067,8 +2075,7 @@ def process_pending_deposits(state: BeaconState) -> None:
             is_validator_exited = validator.exit_epoch < FAR_FUTURE_EPOCH
             is_validator_withdrawn = validator.withdrawable_epoch < next_epoch
 
-        # [Modified in PQ:EIP8530]
-        if is_validator_withdrawn or is_legacy_pubkey(deposit.pubkey):
+        if is_validator_withdrawn:
             apply_pending_deposit(state, deposit)
         elif is_validator_exited:
             deposits_to_postpone.append(deposit)

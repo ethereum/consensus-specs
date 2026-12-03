@@ -89,3 +89,64 @@ def test_legacy_deposit_is_exited(spec, state):
     assert state.balances[index] == amount
     assert len(state.pending_deposits) == 0
     assert state.deposit_balance_to_consume == 0
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_legacy_deposit_consumes_churn(spec, state):
+    pre_validator_count = len(state.validators)
+    bls_pubkey = pubkeys[pre_validator_count]
+    churn = spec.get_activation_churn_limit(state)
+    deposit = prepare_pending_deposit(spec, bls_pubkey, churn + spec.EFFECTIVE_BALANCE_INCREMENT)
+    state.pending_deposits.append(deposit)
+    state.deposit_balance_to_consume = 0
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert len(state.validators) == pre_validator_count
+    assert len(state.pending_deposits) == 1
+    assert state.pending_deposits[0] == deposit
+    assert state.deposit_balance_to_consume == churn
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_legacy_top_up_active_validator_consumes_churn(spec, state):
+    validator_index = 0
+    bls_pubkey = pubkeys[len(state.validators)]
+    state.validators[validator_index].pubkey = spec.compute_legacy_xmss_pubkey(bls_pubkey)
+    pre_balance = state.balances[validator_index]
+    churn = spec.get_activation_churn_limit(state)
+    deposit = prepare_pending_deposit(spec, bls_pubkey, churn + spec.EFFECTIVE_BALANCE_INCREMENT)
+    state.pending_deposits.append(deposit)
+    state.deposit_balance_to_consume = 0
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert state.balances[validator_index] == pre_balance
+    assert len(state.pending_deposits) == 1
+    assert state.pending_deposits[0] == deposit
+    assert state.deposit_balance_to_consume == churn
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_legacy_top_up_exited_validator_postponed(spec, state):
+    validator_index = 0
+    bls_pubkey = pubkeys[len(state.validators)]
+    validator = state.validators[validator_index]
+    validator.pubkey = spec.compute_legacy_xmss_pubkey(bls_pubkey)
+    validator.exit_epoch = spec.get_current_epoch(state)
+    validator.withdrawable_epoch = (
+        spec.get_current_epoch(state) + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    )
+    pre_balance = state.balances[validator_index]
+    deposit = prepare_pending_deposit(spec, bls_pubkey, spec.EFFECTIVE_BALANCE_INCREMENT)
+    state.pending_deposits.append(deposit)
+    state.deposit_balance_to_consume = 0
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert state.balances[validator_index] == pre_balance
+    assert len(state.pending_deposits) == 1
+    assert state.pending_deposits[0] == deposit
