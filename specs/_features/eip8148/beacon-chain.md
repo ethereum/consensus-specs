@@ -40,6 +40,8 @@
     - [Operations](#operations)
       - [New `process_set_sweep_threshold_request`](#new-process_set_sweep_threshold_request)
     - [Parent execution payload](#parent-execution-payload)
+      - [New `get_parent_execution_requests_root`](#new-get_parent_execution_requests_root)
+      - [Modified `process_parent_execution_payload`](#modified-process_parent_execution_payload)
       - [Modified `apply_parent_execution_payload`](#modified-apply_parent_execution_payload)
 
 <!-- mdformat-toc end -->
@@ -430,6 +432,54 @@ def process_set_sweep_threshold_request(
 ```
 
 #### Parent execution payload
+
+##### New `get_parent_execution_requests_root`
+
+*Note*: A bid from before the upgrade commits to the pre-fork
+`ExecutionRequests` type, whose root differs from the extended type even when
+both are empty. The first block after the upgrade carries the requests of such a
+bid in the extended type, so its commitment is checked against the pre-fork
+type. A pre-fork payload cannot contain set sweep threshold requests.
+
+```python
+def get_parent_execution_requests_root(state: BeaconState, requests: ExecutionRequests) -> Root:
+    """
+    Return the root of ``requests`` as committed to by ``state.latest_execution_payload_bid``.
+    """
+    parent_bid = state.latest_execution_payload_bid
+    if compute_epoch_at_slot(parent_bid.slot) >= state.fork.epoch:
+        return hash_tree_root(requests)
+
+    assert len(requests.sweep_thresholds) == 0
+    return hash_tree_root(
+        heze.ExecutionRequests(
+            deposits=requests.deposits,
+            withdrawals=requests.withdrawals,
+            consolidations=requests.consolidations,
+            builder_deposits=requests.builder_deposits,
+            builder_exits=requests.builder_exits,
+        )
+    )
+```
+
+##### Modified `process_parent_execution_payload`
+
+```python
+def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> None:
+    bid = block.body.signed_execution_payload_bid.message
+    parent_bid = state.latest_execution_payload_bid
+    requests = block.body.parent_execution_requests
+
+    if bid.parent_block_hash != parent_bid.block_hash:
+        # Parent was EMPTY -- no execution requests expected
+        assert requests == ExecutionRequests.empty()
+        return
+
+    # Parent was FULL -- verify the bid commitment and apply the payload
+    # [Modified in EIP8148]
+    assert get_parent_execution_requests_root(state, requests) == parent_bid.execution_requests_root
+    apply_parent_execution_payload(state, requests)
+```
 
 ##### Modified `apply_parent_execution_payload`
 
