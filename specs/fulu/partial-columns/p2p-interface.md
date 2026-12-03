@@ -206,6 +206,15 @@ def verify_cell_kzg_proof_batch(
 
 ## The gossip domain: gossipsub
 
+Partial columns rely on gossipsub's
+[Partial Message Extension](https://github.com/libp2p/specs/blob/master/pubsub/gossipsub/partial-messages.md),
+which peers negotiate with the Extensions control message of
+[gossipsub v1.3](https://github.com/libp2p/specs/blob/master/pubsub/gossipsub/gossipsub-v1.3.md).
+Nodes that support partial columns MUST support gossipsub v1.3, protocol ID
+`/meshsub/1.3.0`, and MAY fall back to the `/meshsub/1.1.0` protocol ID of the
+[Phase 0 networking specification](../../phase0/p2p-interface.md) with peers
+that do not.
+
 ### Blob subnets
 
 #### New `data_column_sidecar_{subnet_id}` (partial messages)

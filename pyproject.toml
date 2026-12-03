@@ -84,7 +84,7 @@ pythonpath = ["."]
 testpaths = ["tests"]
 
 [tool.codespell]
-skip = "docs,site"
+skip = "docs,site,reftests"
 
 [tool.ruff]
 line-length = 100
