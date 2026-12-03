@@ -226,6 +226,15 @@ top of a `state` MUST take the following actions in order to construct the
   - The `bid.parent_block_root` equals the current block's `parent_root`.
   - The `bid.prev_randao` equals
     `get_randao_mix(state, get_current_epoch(state))`.
+  - For external builders, regardless of how the `signed_execution_payload_bid`
+    was obtained, `bid.fee_recipient` equals the proposer's fee recipient for
+    the proposal slot and `bid.gas_limit` satisfies
+    `is_gas_limit_target_compatible(parent_gas_limit, bid.gas_limit, target_gas_limit)`
+    for the proposer's `target_gas_limit`, where `parent_gas_limit` is the
+    `gas_limit` of the execution payload with block hash
+    `bid.parent_block_hash`. If the proposer broadcast
+    `SignedProposerPreferences` for the proposal slot, these are the
+    `fee_recipient` and `target_gas_limit` in it.
 - Select one bid and set
   `block.body.signed_execution_payload_bid = signed_execution_payload_bid`.
 
