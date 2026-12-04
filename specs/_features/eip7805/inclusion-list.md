@@ -1,4 +1,4 @@
-# Heze -- Inclusion List
+# EIP-7805 -- Inclusion List
 
 *Note*: This document is a work-in-progress for researchers and implementers.
 
@@ -20,7 +20,7 @@
 
 ## Introduction
 
-These are the inclusion list specifications to implement Heze.
+These are the inclusion list specifications to implement EIP-7805.
 
 ## Containers
 

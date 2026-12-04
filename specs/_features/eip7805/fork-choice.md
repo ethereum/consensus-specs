@@ -1,4 +1,4 @@
-# Heze -- Fork Choice
+# EIP-7805 -- Fork Choice
 
 *Note*: This document is a work-in-progress for researchers and implementers.
 
@@ -27,7 +27,7 @@
 
 ## Introduction
 
-This is the modification of the fork choice accompanying the Heze upgrade.
+This is the modification of the fork choice accompanying EIP-7805.
 
 ## Configs
 
@@ -100,7 +100,7 @@ class PayloadAttributes:
     parent_beacon_block_root: Root
     slot_number: Uint64
     target_gas_limit: Uint64
-    # [New in Heze:EIP7805]
+    # [New in EIP7805]
     inclusion_list_transactions: Sequence[Transaction]
 ```
 
@@ -129,7 +129,7 @@ class Store:
     payloads: dict[Root, ExecutionPayloadEnvelope]
     payload_timeliness_vote: dict[Root, list[Boolean | None]]
     payload_data_availability_vote: dict[Root, list[Boolean | None]]
-    # [New in Heze:EIP7805]
+    # [New in EIP7805]
     payload_inclusion_list_satisfaction: dict[Root, bool]
 ```
 
@@ -161,7 +161,7 @@ def get_forkchoice_store(anchor_state: BeaconState, anchor_block: BeaconBlock) -
         payloads={},
         payload_timeliness_vote={anchor_root: [None] * PTC_SIZE},
         payload_data_availability_vote={anchor_root: [None] * PTC_SIZE},
-        # [New in Heze:EIP7805]
+        # [New in EIP7805]
         payload_inclusion_list_satisfaction={anchor_root: True},
     )
 ```
@@ -230,7 +230,7 @@ def should_extend_payload(store: Store, root: Root) -> bool:
     assert store.blocks[root].slot + 1 == get_current_slot(store)
     if not is_payload_verified(store, root):
         return False
-    # [New in Heze:EIP7805]
+    # [New in EIP7805]
     if not is_payload_inclusion_list_satisfied(store, root):
         return False
     proposer_root = store.proposer_boost_root
@@ -323,7 +323,7 @@ def on_execution_payload_envelope(
     """
     envelope = signed_envelope.message
 
-    # [New in Heze:EIP7805]
+    # [New in EIP7805]
     # Return early if the payload is already known
     if is_payload_verified(store, envelope.beacon_block_root):
         return
@@ -340,7 +340,7 @@ def on_execution_payload_envelope(
     # Verify the execution payload envelope
     verify_execution_payload_envelope(state, signed_envelope, EXECUTION_ENGINE)
 
-    # [New in Heze:EIP7805]
+    # [New in EIP7805]
     # Check if this payload satisfies the inclusion list constraints
     # If not, add this payload to the store as inclusion list constraints unsatisfied
     record_payload_inclusion_list_satisfaction(

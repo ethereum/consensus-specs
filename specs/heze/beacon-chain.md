@@ -5,27 +5,10 @@
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
 
 - [Introduction](#introduction)
-- [Types](#types)
-  - [New `InclusionListBits`](#new-inclusionlistbits)
-  - [New `InclusionListCommittee`](#new-inclusionlistcommittee)
-- [Constants](#constants)
-  - [Domains](#domains)
-- [Presets](#presets)
-  - [Inclusion list committee](#inclusion-list-committee)
 - [Containers](#containers)
-  - [New containers](#new-containers)
-    - [`InclusionList`](#inclusionlist)
-    - [`SignedInclusionList`](#signedinclusionlist)
   - [Modified containers](#modified-containers)
-    - [`ExecutionPayloadBid`](#executionpayloadbid)
-    - [`SignedExecutionPayloadBid`](#signedexecutionpayloadbid)
     - [`BeaconBlockBody`](#beaconblockbody)
     - [`BeaconState`](#beaconstate)
-- [Helpers](#helpers)
-  - [Predicates](#predicates)
-    - [New `is_valid_inclusion_list_signature`](#new-is_valid_inclusion_list_signature)
-  - [Beacon state accessors](#beacon-state-accessors)
-    - [New `get_inclusion_list_committee`](#new-get_inclusion_list_committee)
 - [Beacon chain state transition function](#beacon-chain-state-transition-function)
   - [Epoch processing](#epoch-processing)
     - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
@@ -41,8 +24,6 @@
 
 Heze is a consensus-layer upgrade containing a number of features. Including:
 
-- [EIP-7805](https://github.com/ethereum/EIPs/blob/9a345f96c2295a678b0ce33e94d41276ddb3fdef/EIPS/eip-7805.md):
-  Fork-choice enforced Inclusion Lists (FOCIL)
 - [EIP-8015](https://github.com/ethereum/EIPs/blob/0ebff04bf89b696d51ebf2ff9d029940ef3ed693/EIPS/eip-8015.md):
   Remove `deposit` and `eth1data` fields
 - [EIP-8365](https://github.com/ethereum/EIPs/blob/718595d75a86eafcf6f005c2b79e23ef941381e5/EIPS/eip-8365.md):
@@ -52,101 +33,9 @@ Heze is a consensus-layer upgrade containing a number of features. Including:
 points to the specific version targeted by this specification, which may differ
 from the latest published version of the EIPs.
 
-## Types
-
-### New `InclusionListBits`
-
-```python
-class InclusionListBits(BitVector):
-    """
-    A bitfield over the inclusion list committee, one bit per member in
-    committee order.
-    """
-
-    LENGTH = INCLUSION_LIST_COMMITTEE_SIZE
-```
-
-### New `InclusionListCommittee`
-
-```python
-class InclusionListCommittee(Vector[ValidatorIndex]):
-    """
-    The inclusion list committee of a slot.
-    """
-
-    LENGTH = INCLUSION_LIST_COMMITTEE_SIZE
-```
-
-## Constants
-
-### Domains
-
-| Name                              | Value                      |
-| --------------------------------- | -------------------------- |
-| `DOMAIN_INCLUSION_LIST_COMMITTEE` | `DomainType("0x10000000")` |
-
-## Presets
-
-### Inclusion list committee
-
-| Name                            | Value                 |
-| ------------------------------- | --------------------- |
-| `INCLUSION_LIST_COMMITTEE_SIZE` | `Uint64(2**4)` (= 16) |
-
 ## Containers
 
-### New containers
-
-#### `InclusionList`
-
-```python
-class InclusionList(Container):
-    slot: Slot
-    validator_index: ValidatorIndex
-    dependent_root: Root
-    transactions: Transactions
-```
-
-#### `SignedInclusionList`
-
-```python
-class SignedInclusionList(Container):
-    message: InclusionList
-    signature: BLSSignature
-```
-
 ### Modified containers
-
-#### `ExecutionPayloadBid`
-
-```python
-class ExecutionPayloadBid(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=13)
-
-    parent_block_hash: Hash32
-    parent_block_root: Root
-    block_hash: Hash32
-    prev_randao: Bytes32
-    fee_recipient: ExecutionAddress
-    gas_limit: Uint64
-    builder_index: BuilderIndex
-    slot: Slot
-    value: Gwei
-    execution_payment: Gwei
-    blob_kzg_commitments: BlobKZGCommitments
-    execution_requests_root: Root
-    # [New in Heze:EIP7805]
-    inclusion_list_bits: InclusionListBits
-```
-
-#### `SignedExecutionPayloadBid`
-
-```python
-class SignedExecutionPayloadBid(Container):
-    # [Modified in Heze:EIP7805]
-    message: ExecutionPayloadBid
-    signature: BLSSignature
-```
 
 #### `BeaconBlockBody`
 
@@ -166,7 +55,6 @@ class BeaconBlockBody(ProgressiveContainer):
     voluntary_exits: VoluntaryExits
     sync_aggregate: SyncAggregate
     bls_to_execution_changes: BLSToExecutionChanges
-    # [Modified in Heze:EIP7805]
     signed_execution_payload_bid: SignedExecutionPayloadBid
     payload_attestations: PayloadAttestations
     parent_execution_requests: ExecutionRequests
@@ -225,56 +113,9 @@ class BeaconState(ProgressiveContainer):
     execution_payload_availability: ExecutionPayloadAvailability
     builder_pending_payments: BuilderPendingPayments
     builder_pending_withdrawals: BuilderPendingWithdrawals
-    # [Modified in Heze:EIP7805]
     latest_execution_payload_bid: ExecutionPayloadBid
     payload_expected_withdrawals: Withdrawals
     ptc_window: PayloadTimelinessCommitteeWindow
-```
-
-## Helpers
-
-### Predicates
-
-#### New `is_valid_inclusion_list_signature`
-
-```python
-def is_valid_inclusion_list_signature(
-    state: BeaconState, signed_inclusion_list: SignedInclusionList
-) -> bool:
-    """
-    Check if ``signed_inclusion_list`` has a valid signature.
-    """
-    message = signed_inclusion_list.message
-    index = message.validator_index
-    pubkey = state.validators[index].pubkey
-    domain = compute_domain(
-        DOMAIN_INCLUSION_LIST_COMMITTEE,
-        compute_fork_version(compute_epoch_at_slot(message.slot)),
-        state.genesis_validators_root,
-    )
-    signing_root = compute_signing_root(message, domain)
-    return bls.Verify(pubkey, signing_root, signed_inclusion_list.signature)
-```
-
-### Beacon state accessors
-
-#### New `get_inclusion_list_committee`
-
-```python
-def get_inclusion_list_committee(state: BeaconState, slot: Slot) -> InclusionListCommittee:
-    """
-    Get the inclusion list committee for the given ``slot``.
-    """
-    epoch = compute_epoch_at_slot(slot)
-    indices: list[ValidatorIndex] = []
-    # Concatenate all committees for this slot in order
-    committees_per_slot = get_committee_count_per_slot(state, epoch)
-    for i in range(committees_per_slot):
-        committee = get_beacon_committee(state, slot, CommitteeIndex(i))
-        indices.extend(committee)
-    return InclusionListCommittee(
-        data=[indices[index % len(indices)] for index in range(INCLUSION_LIST_COMMITTEE_SIZE)]
-    )
 ```
 
 ## Beacon chain state transition function

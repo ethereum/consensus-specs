@@ -1,4 +1,4 @@
-# Heze -- Honest Builder
+# EIP-7805 -- Honest Builder
 
 *Note*: This document is a work-in-progress for researchers and implementers.
 
@@ -13,7 +13,7 @@
 ## Introduction
 
 This document represents the changes to be made in the code of an "honest
-builder" to implement Heze.
+builder" to implement EIP-7805.
 
 ## Builder activities
 
@@ -28,4 +28,4 @@ comprises all valid and non-equivocating inclusion lists they have observed.
    where `inclusion_list_committee` is
    `get_inclusion_list_committee(state, slot)`, `dependent_root` is
    `get_shuffling_dependent_root(store, bid.parent_block_root, compute_epoch_at_slot(slot))`,
-   `slot` is `bid.slot - 1`, and `store` is the fork choice store.
+   `slot` is `bid.slot - 1` and `store` is the fork choice store.
