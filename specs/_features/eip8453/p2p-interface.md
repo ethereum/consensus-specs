@@ -966,12 +966,10 @@ The `attestation_{subnet_id}` topics, where each committee index maps to some
 `subnet_id`, are used to propagate FG attestations as `SingleAttestation`. FG
 attestations carry neither a slot nor a block root. Each validator may propagate
 one attestation per round, in the slot of its attestation committee. Only
-attestations for the current target of the head state, and attestations for its
-previous target whose finality pair names a pending justification of the head
-state, are propagated, as only those can be included with an effect. An
-attestation for the previous target uses its own seen key, one per validator and
-previous target, so it does not take the round of the validator's attestation
-for the current target.
+attestations for the current or the previous target of the head state are
+propagated. An attestation for the previous target uses its own seen key, one
+per validator and previous target, so it does not take the round of the
+validator's attestation for the current target.
 
 There are `ATTESTATION_SUBNET_COUNT_PQ` attestation subnets. `Attnets` keeps its
 length of `ATTESTATION_SUBNET_COUNT` bits, so `MetaData` and the `attnets` ENR
@@ -1048,10 +1046,6 @@ def validate_attestation_gossip(
         if attestation.round != compute_round_at_slot(slot):
             raise GossipIgnore("attestation round is not the round of its committee's slot")
     else:
-        # [IGNORE] The finality pair of an attestation for the previous target
-        # names a pending justification of the head state
-        if not any(pending.checkpoint == data.finality for pending in state.pending_finality):
-            raise GossipIgnore("previous-target attestation has no pending finality pair")
         # [IGNORE] No other valid attestation for the previous target seen for
         # this validator; it never takes the round of an attestation for the
         # current target
