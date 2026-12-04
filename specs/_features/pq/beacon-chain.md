@@ -23,7 +23,6 @@
   - [Misc](#misc)
   - [XMSS](#xmss)
   - [VRF](#vrf)
-  - [XMSS leaf offsets](#xmss-leaf-offsets)
   - [Deposits](#deposits)
   - [Legacy domains](#legacy-domains)
   - [Execution-layer triggered requests](#execution-layer-triggered-requests)
@@ -80,13 +79,10 @@
     - [New `compute_deposit_pubkey`](#new-compute_deposit_pubkey)
     - [New `compute_vrf_leaf`](#new-compute_vrf_leaf)
     - [New `compute_deposit_vrf_root`](#new-compute_deposit_vrf_root)
-    - [New `compute_xmss_attestation_leaf_index`](#new-compute_xmss_attestation_leaf_index)
-    - [New `compute_xmss_leaf_index`](#new-compute_xmss_leaf_index)
     - [New `compute_aggregation_committee`](#new-compute_aggregation_committee)
     - [New `compute_aggregation_committees`](#new-compute_aggregation_committees)
     - [New `compute_pre_fork_execution_requests_root`](#new-compute_pre_fork_execution_requests_root)
   - [Predicates](#predicates)
-    - [New `is_builder_bid_leaf_index`](#new-is_builder_bid_leaf_index)
     - [New `is_legacy_pubkey`](#new-is_legacy_pubkey)
     - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
     - [Modified `is_pending_validator`](#modified-is_pending_validator)
@@ -170,16 +166,10 @@ committees, whose hundreds of signatures per slot serve only light clients, and
 with them the light client protocol.
 
 XMSS is a stateful scheme. A key covers a fixed number of one-time leaves, and
-signing two different messages at the same leaf breaks the key. An honest signer
-therefore signs every validator message at a leaf derived from its slot and its
-type, see `compute_xmss_leaf_index`. An attestation instead uses the leaf of its
-target epoch, see `compute_xmss_attestation_leaf_index`. A message without a
-leaf of its own, such as a voluntary exit, instead uses any reserved leaf, one
-of the first `XMSS_RESERVED_LEAVES` leaves. A bid instead uses any leaf reserved
-for bids, see `is_builder_bid_leaf_index`. An honest signer never equivocates
-and uses each leaf it chooses at most once, so it never reuses a leaf. Each
-signature carries its leaf index, and verification accepts a signature at any
-leaf.
+signing two different messages at the same leaf breaks the key. Each signature
+carries its leaf index, and verification accepts a signature at any leaf. An
+honest signer picks its leaves so that it never reuses one, see the
+[honest validator guide](./validator.md#introduction).
 
 XMSS has no native aggregation. A STARK instead proves many XMSS signatures at
 once, such as those of attestations in an `AttestationProof`.
@@ -421,13 +411,9 @@ class AggregationCommitteeWindow(Vector[AggregationCommittees]):
 
 *[New in PQ:EIP8530]*
 
-| Name                      | Value                             |
-| ------------------------- | --------------------------------- |
-| `XMSS_SIGNATURE_SIZE`     | `Uint64(2404)`                    |
-| `XMSS_RESERVED_LEAVES`    | `Uint64(2**15)` (= 32,768)        |
-| `XMSS_ATTESTATION_LEAVES` | `Uint64(2**29)` (= 536,870,912)   |
-| `XMSS_BUILDER_BID_LEAVES` | `Uint64(2**30)` (= 1,073,741,824) |
-| `XMSS_LEAVES_PER_SLOT`    | `Uint64(2**3)` (= 8)              |
+| Name                  | Value          |
+| --------------------- | -------------- |
+| `XMSS_SIGNATURE_SIZE` | `Uint64(2404)` |
 
 ### VRF
 
@@ -437,18 +423,6 @@ class AggregationCommitteeWindow(Vector[AggregationCommittees]):
 | ----------------- | ------------- |
 | `VRF_TREE_DEPTH`  | `Uint64(31)`  |
 | `VRF_LEAF_DOMAIN` | `b"VRF_LEAF"` |
-
-### XMSS leaf offsets
-
-*[New in PQ:EIP8530]*
-
-| Name                                     | Value       |
-| ---------------------------------------- | ----------- |
-| `LEAF_OFFSET_BEACON_PROPOSER`            | `Uint64(0)` |
-| `LEAF_OFFSET_AGGREGATE_AND_PROOF`        | `Uint64(1)` |
-| `LEAF_OFFSET_PTC_ATTESTER`               | `Uint64(2)` |
-| `LEAF_OFFSET_PROPOSER_PREFERENCES`       | `Uint64(3)` |
-| `LEAF_OFFSET_EXECUTION_PAYLOAD_ENVELOPE` | `Uint64(4)` |
 
 ### Deposits
 
@@ -1245,41 +1219,6 @@ def compute_deposit_vrf_root(deposit: PendingDeposit) -> Root:
     return Root(deposit.signature[:32])
 ```
 
-#### New `compute_xmss_attestation_leaf_index`
-
-*[New in PQ:EIP8530]*
-
-*Note*: The attestation leaves follow the `XMSS_RESERVED_LEAVES` reserved
-leaves. They hold one attestation per target epoch, since a validator that
-attests twice for the same target epoch is slashed for a double vote.
-
-```python
-def compute_xmss_attestation_leaf_index(epoch: Epoch) -> Uint64:
-    """
-    Return the XMSS leaf at which an attestation is signed for target ``epoch``.
-    """
-    return Uint64(XMSS_RESERVED_LEAVES + epoch)
-```
-
-#### New `compute_xmss_leaf_index`
-
-*[New in PQ:EIP8530]*
-
-```python
-def compute_xmss_leaf_index(slot: Slot, leaf_offset: Uint64) -> Uint64:
-    """
-    Return the XMSS leaf at which a message of the type given by ``leaf_offset``
-    is signed for ``slot``.
-    """
-    return Uint64(
-        XMSS_RESERVED_LEAVES
-        + XMSS_ATTESTATION_LEAVES
-        + XMSS_BUILDER_BID_LEAVES
-        + slot * XMSS_LEAVES_PER_SLOT
-        + leaf_offset
-    )
-```
-
 #### New `compute_aggregation_committee`
 
 *[New in PQ:EIP8530]*
@@ -1364,19 +1303,6 @@ def compute_pre_fork_execution_requests_root(requests: ExecutionRequests) -> Roo
 ```
 
 ### Predicates
-
-#### New `is_builder_bid_leaf_index`
-
-*[New in PQ:EIP8530]*
-
-```python
-def is_builder_bid_leaf_index(leaf_index: Uint64) -> bool:
-    """
-    Check if ``leaf_index`` is one of the leaves reserved for builder bids.
-    """
-    start = XMSS_RESERVED_LEAVES + XMSS_ATTESTATION_LEAVES
-    return start <= leaf_index < start + XMSS_BUILDER_BID_LEAVES
-```
 
 #### New `is_legacy_pubkey`
 

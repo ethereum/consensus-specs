@@ -25,11 +25,11 @@ is the 32-byte seed from which its XMSS key is derived. As for validators, an
 XMSS key MUST NOT sign two different messages at the same leaf, because that
 exposes the leaf and lets others forge signatures at it.
 
-A builder signs each bid at a leaf reserved for bids, see
-`is_builder_bid_leaf_index`. Its signer MUST use each of these leaves at most
-once, for example by allocating them in increasing order, and its record of used
-leaves must survive restarts and move with the key. A builder that runs out of
-bid leaves exits and joins again with a new key.
+A builder SHOULD sign each bid at a leaf reserved for bids, one of the
+`XMSS_BUILDER_BID_LEAVES` leaves that follow the attestation leaves, using each
+at most once, for example by allocating them in increasing order. Its record of
+used leaves must survive restarts and move with the key. A builder that runs out
+of bid leaves exits and joins again with a new key.
 
 At the upgrade, each builder that registered an XMSS public key with a builder
 PQ registration request takes it in place of its BLS public key. A builder

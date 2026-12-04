@@ -7,12 +7,17 @@
 - [Introduction](#introduction)
 - [Constants](#constants)
   - [Misc](#misc)
+  - [XMSS](#xmss)
+  - [XMSS leaf offsets](#xmss-leaf-offsets)
 - [Configs](#configs)
   - [Time parameters](#time-parameters)
 - [Containers](#containers)
   - [Modified containers](#modified-containers)
     - [`AggregateAndProof`](#aggregateandproof)
     - [`SignedAggregateAndProof`](#signedaggregateandproof)
+- [Helpers](#helpers)
+  - [New `compute_xmss_attestation_leaf_index`](#new-compute_xmss_attestation_leaf_index)
+  - [New `compute_xmss_leaf_index`](#new-compute_xmss_leaf_index)
 - [Becoming a validator](#becoming-a-validator)
   - [Initialization](#initialization)
     - [VRF tree](#vrf-tree)
@@ -81,6 +86,29 @@ reserved leaf, see [Protection best practices](#protection-best-practices).
 | ------------------- | --------------- |
 | `VRF_SECRET_DOMAIN` | `b"VRF_SECRET"` |
 
+### XMSS
+
+*[New in PQ:EIP8530]*
+
+| Name                      | Value                             |
+| ------------------------- | --------------------------------- |
+| `XMSS_RESERVED_LEAVES`    | `Uint64(2**15)` (= 32,768)        |
+| `XMSS_ATTESTATION_LEAVES` | `Uint64(2**29)` (= 536,870,912)   |
+| `XMSS_BUILDER_BID_LEAVES` | `Uint64(2**30)` (= 1,073,741,824) |
+| `XMSS_LEAVES_PER_SLOT`    | `Uint64(2**3)` (= 8)              |
+
+### XMSS leaf offsets
+
+*[New in PQ:EIP8530]*
+
+| Name                                     | Value       |
+| ---------------------------------------- | ----------- |
+| `LEAF_OFFSET_BEACON_PROPOSER`            | `Uint64(0)` |
+| `LEAF_OFFSET_AGGREGATE_AND_PROOF`        | `Uint64(1)` |
+| `LEAF_OFFSET_PTC_ATTESTER`               | `Uint64(2)` |
+| `LEAF_OFFSET_PROPOSER_PREFERENCES`       | `Uint64(3)` |
+| `LEAF_OFFSET_EXECUTION_PAYLOAD_ENVELOPE` | `Uint64(4)` |
+
 ## Configs
 
 ### Time parameters
@@ -120,6 +148,43 @@ class SignedAggregateAndProof(Container):
     message: AggregateAndProof
     # [Modified in PQ:EIP8530]
     signature: XMSSSignature
+```
+
+## Helpers
+
+### New `compute_xmss_attestation_leaf_index`
+
+*[New in PQ:EIP8530]*
+
+*Note*: The attestation leaves follow the `XMSS_RESERVED_LEAVES` reserved
+leaves. They hold one attestation per target epoch, since a validator that
+attests twice for the same target epoch is slashed for a double vote.
+
+```python
+def compute_xmss_attestation_leaf_index(epoch: Epoch) -> Uint64:
+    """
+    Return the XMSS leaf at which an attestation is signed for target ``epoch``.
+    """
+    return Uint64(XMSS_RESERVED_LEAVES + epoch)
+```
+
+### New `compute_xmss_leaf_index`
+
+*[New in PQ:EIP8530]*
+
+```python
+def compute_xmss_leaf_index(slot: Slot, leaf_offset: Uint64) -> Uint64:
+    """
+    Return the XMSS leaf at which a message of the type given by ``leaf_offset``
+    is signed for ``slot``.
+    """
+    return Uint64(
+        XMSS_RESERVED_LEAVES
+        + XMSS_ATTESTATION_LEAVES
+        + XMSS_BUILDER_BID_LEAVES
+        + slot * XMSS_LEAVES_PER_SLOT
+        + leaf_offset
+    )
 ```
 
 ## Becoming a validator
