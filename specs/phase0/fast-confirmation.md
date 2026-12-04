@@ -64,6 +64,11 @@ by the end of that slot. Consequently, this rule provides confirmations to users
 who believe in the above assumption. If this assumption is broken, confirmed
 blocks can be reorged without any adversarial behavior and without slashing.
 
+This rule also inherits the assumption of the paper that the validator set and
+effective balances change only when Byzantine validators are slashed. Its
+thresholds do not account for other changes, such as activations, exits, rewards
+or penalties.
+
 ## Fast Confirmation Rule
 
 ### Configs
