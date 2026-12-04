@@ -119,7 +119,7 @@ and non-equivocating inclusion lists they have observed.
   where `inclusion_list_committee` is
   `get_inclusion_list_committee(state, slot)`, `slot` is `bid.slot - 1`,
   `dependent_root` is
-  `get_shuffling_dependent_root(store, bid.parent_block_root, compute_epoch_at_slot(slot))`
+  `get_shuffling_dependent_root(store, bid.parent_block_root, compute_epoch_at_slot(slot))`,
   and `store` is the fork choice store.
 
 ##### ExecutionPayload
