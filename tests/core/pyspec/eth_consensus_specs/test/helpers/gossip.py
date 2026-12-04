@@ -196,6 +196,13 @@ _MESSAGE_INFO = {
         "validation_fn": "validate_proposer_preferences_gossip",
     },
     ###########################################################################
+    # eip7805
+    ###########################################################################
+    "SignedInclusionList": {
+        "file_prefix": "inclusion_list",
+        "validation_fn": "validate_inclusion_list_gossip",
+    },
+    ###########################################################################
     # eip8025
     ###########################################################################
     "SignedExecutionProofEnvelope": {

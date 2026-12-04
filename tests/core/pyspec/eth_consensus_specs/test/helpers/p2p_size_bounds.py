@@ -1,3 +1,6 @@
+from eth_consensus_specs.test.helpers.forks import is_post_eip7805
+
+
 def build_max_size_attestation(spec):
     aggregation_bits = spec.AggregationBits(
         data=[True] * (spec.MAX_VALIDATORS_PER_COMMITTEE * spec.MAX_COMMITTEES_PER_SLOT)
@@ -51,6 +54,22 @@ def build_max_size_signed_execution_payload_bid(spec):
     return spec.SignedExecutionPayloadBid(message=bid, signature=spec.BLSSignature())
 
 
+def build_max_size_signed_inclusion_list(spec):
+    # The largest valid list: MAX_TRANSACTIONS_BYTES_PER_INCLUSION_LIST one-byte transactions,
+    # each costing its byte plus a 4-byte SSZ offset
+    transaction_count = spec.config.MAX_TRANSACTIONS_BYTES_PER_INCLUSION_LIST
+    transactions = spec.Transactions.of(
+        *[spec.Transaction(data=[0]) for _ in range(transaction_count)]
+    )
+    inclusion_list = spec.InclusionList(
+        slot=spec.Slot(0),
+        validator_index=spec.ValidatorIndex(0),
+        dependent_root=spec.Root(),
+        transactions=transactions,
+    )
+    return spec.SignedInclusionList(message=inclusion_list, signature=spec.BLSSignature())
+
+
 def build_max_size_signed_execution_proof_envelope(spec):
     return spec.SignedExecutionProofEnvelope(
         message=spec.ExecutionProofEnvelope(
@@ -72,7 +91,14 @@ def get_max_attester_slashing_size(spec):
 
 
 def get_max_signed_execution_payload_bid_size(spec):
-    return spec.MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE
+    size = spec.MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE
+    if is_post_eip7805(spec):
+        size = spec.MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_EIP7805
+    return size
+
+
+def get_max_signed_inclusion_list_size(spec):
+    return spec.MAX_SIGNED_INCLUSION_LIST_SIZE
 
 
 def get_max_signed_execution_proof_envelope_size(spec):
