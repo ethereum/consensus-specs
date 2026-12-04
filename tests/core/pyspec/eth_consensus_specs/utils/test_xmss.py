@@ -22,31 +22,23 @@ def active_xmss():
 
 
 def test_verify():
-    assert xmss.Verify(PUBKEY, LEAF_INDEX, MESSAGE, SIGNATURE)
-
-
-def test_verify_wrong_leaf_index():
-    assert not xmss.Verify(PUBKEY, LEAF_INDEX + 1, MESSAGE, SIGNATURE)
+    assert xmss.Verify(PUBKEY, MESSAGE, SIGNATURE)
 
 
 def test_verify_wrong_message():
-    assert not xmss.Verify(PUBKEY, LEAF_INDEX, b"\x00" * 32, SIGNATURE)
+    assert not xmss.Verify(PUBKEY, b"\x00" * 32, SIGNATURE)
 
 
 def test_verify_wrong_pubkey():
-    assert not xmss.Verify(OTHER_PUBKEY, LEAF_INDEX, MESSAGE, SIGNATURE)
+    assert not xmss.Verify(OTHER_PUBKEY, MESSAGE, SIGNATURE)
 
 
 def test_verify_malformed_signature():
-    assert not xmss.Verify(PUBKEY, LEAF_INDEX, MESSAGE, SIGNATURE[:-1])
-
-
-def test_get_leaf_index():
-    assert xmss.GetLeafIndex(SIGNATURE) == LEAF_INDEX
+    assert not xmss.Verify(PUBKEY, MESSAGE, SIGNATURE[:-1])
 
 
 def test_inactive_stubs():
     xmss.xmss_active = False
-    assert xmss.GetLeafIndex(xmss.Sign(1, LEAF_INDEX, MESSAGE)) == LEAF_INDEX
-    assert xmss.Verify(OTHER_PUBKEY, LEAF_INDEX, MESSAGE, SIGNATURE)
+    assert xmss.Sign(1, LEAF_INDEX, MESSAGE) == xmss.STUB_SIGNATURE
+    assert xmss.Verify(OTHER_PUBKEY, MESSAGE, SIGNATURE)
     assert xmss.SkToPk(1) == xmss.StubPk(1)

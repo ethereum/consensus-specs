@@ -14,8 +14,6 @@ import py_lean_pq as leanpq
 PUBKEY_SIZE = 32
 SIGNATURE_SIZE = 2404
 SEED_SIZE = 32
-# A signature starts with its leaf index, little-endian
-LEAF_INDEX_SIZE = 4
 
 STUB_SIGNATURE = b"\x11" * SIGNATURE_SIZE
 
@@ -70,13 +68,11 @@ def _secret_key(seed):
     return leanpq.XmssSecretKey.from_seed(seed)
 
 
-def _verify(PK, leaf_index, message, signature):
+def _verify(PK, message, signature):
     """
-    Verify one signature, including the leaf index it carries.
+    Verify one signature at the leaf it carries.
     """
     try:
-        if GetLeafIndex(signature) != leaf_index:
-            return False
         leanpq.xmss_verify(bytes(PK), bytes(message), bytes(signature))
         return True
     except (TypeError, ValueError, OverflowError, leanpq.LeanPqError):
@@ -113,19 +109,10 @@ def SkToPk(SK):
 
 def Sign(SK, leaf_index, message):
     if not xmss_active:
-        # Like a real signature, the stub starts with its leaf index
-        leaf_bytes = int(leaf_index).to_bytes(LEAF_INDEX_SIZE, "little")
-        return leaf_bytes + STUB_SIGNATURE[LEAF_INDEX_SIZE:]
+        return STUB_SIGNATURE
     return _secret_key(_sk_to_seed(SK)).sign(bytes(message), int(leaf_index))
 
 
 @only_with_xmss(alt_return=True)
-def Verify(PK, leaf_index, message, signature):
-    return _verify(PK, int(leaf_index), message, signature)
-
-
-def GetLeafIndex(signature):
-    signature = bytes(signature)
-    if len(signature) != SIGNATURE_SIZE:
-        raise ValueError(f"signature: expected {SIGNATURE_SIZE} bytes, got {len(signature)}")
-    return int.from_bytes(signature[:LEAF_INDEX_SIZE], "little")
+def Verify(PK, message, signature):
+    return _verify(PK, message, signature)

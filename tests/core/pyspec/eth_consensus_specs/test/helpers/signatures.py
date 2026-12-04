@@ -9,8 +9,8 @@ def sign(spec, privkey, signing_root, slot, leaf_name):
     of ``slot``, or the leaf offset of ``slot``.
     """
     if is_post_pq(spec):
-        # The first reserved leaf, which stubbed verification also accepts for
-        # any other message
+        # The first reserved leaf. Stubbed signing ignores the leaf, so the
+        # leaf of the message is only computed when XMSS is active
         leaf_index = 0
         if xmss.xmss_active and leaf_name != "RESERVED":
             if leaf_name == "ATTESTATION":
@@ -27,7 +27,7 @@ def get_execution_payload_bid_signature(spec, state, bid, privkey):
     Sign ``bid`` with the key of its builder.
     """
     if is_post_pq(spec):
-        # Any leaf reserved for bids passes stubbed verification
+        # The first leaf reserved for bids
         leaf_index = spec.XMSS_RESERVED_LEAVES + spec.XMSS_ATTESTATION_LEAVES
         return spec.get_execution_payload_bid_signature(state, bid, privkey, leaf_index)
     return spec.get_execution_payload_bid_signature(state, bid, privkey)

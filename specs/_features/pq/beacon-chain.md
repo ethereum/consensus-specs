@@ -71,7 +71,6 @@
   - [Crypto](#crypto)
     - [New `xmss_sign`](#new-xmss_sign)
     - [New `xmss_verify`](#new-xmss_verify)
-    - [New `xmss_get_leaf_index`](#new-xmss_get_leaf_index)
     - [New `stark_prove_aggregates`](#new-stark_prove_aggregates)
     - [New `stark_merge_proofs`](#new-stark_merge_proofs)
     - [New `stark_verify_aggregates`](#new-stark_verify_aggregates)
@@ -171,16 +170,16 @@ committees, whose hundreds of signatures per slot serve only light clients, and
 with them the light client protocol.
 
 XMSS is a stateful scheme. A key covers a fixed number of one-time leaves, and
-signing two different messages at the same leaf breaks the key. This upgrade
-therefore assigns every validator message a leaf derived from its slot and its
+signing two different messages at the same leaf breaks the key. An honest signer
+therefore signs every validator message at a leaf derived from its slot and its
 type, see `compute_xmss_leaf_index`. An attestation instead uses the leaf of its
 target epoch, see `compute_xmss_attestation_leaf_index`. A message without a
 leaf of its own, such as a voluntary exit, instead uses any reserved leaf, one
 of the first `XMSS_RESERVED_LEAVES` leaves. A bid instead uses any leaf reserved
 for bids, see `is_builder_bid_leaf_index`. An honest signer never equivocates
 and uses each leaf it chooses at most once, so it never reuses a leaf. Each
-signature carries its leaf index, and verification checks that the message may
-use it.
+signature carries its leaf index, and verification accepts a signature at any
+leaf.
 
 XMSS has no native aggregation. A STARK instead proves many XMSS signatures at
 once, such as those of attestations in an `AttestationProof`.
@@ -1024,8 +1023,7 @@ class WithdrawalRequest(Container):
 *[New in PQ:EIP8205]*
 
 *Note*: Before it emits a request, the system contract verifies that the binding
-is signed by `pubkey` at a reserved leaf. The request therefore carries no
-signature.
+is signed by `pubkey`. The request therefore carries no signature.
 
 ```python
 class ValidatorPreregistrationRequest(Container):
@@ -1055,8 +1053,7 @@ class ValidatorPreregistration(Container):
 *[New in PQ:EIP8205]*
 
 *Note*: Before it emits a request, the system contract verifies that the binding
-is signed by `pubkey` at a reserved leaf. A builder has no VRF root, so the
-binding has none.
+is signed by `pubkey`. A builder has no VRF root, so the binding has none.
 
 ```python
 class BuilderPreregistrationRequest(Container):
@@ -1080,8 +1077,7 @@ class BuilderPreregistration(Container):
 *[New in PQ:EIPXXXX]*
 
 *Note*: Before it emits a request, the system contract verifies that the exit is
-signed by `pubkey` at a reserved leaf. The request therefore carries no
-signature.
+signed by `pubkey`. The request therefore carries no signature.
 
 ```python
 class VoluntaryExitRequest(Container):
@@ -1100,7 +1096,6 @@ class VoluntaryExitRequest(Container):
 @dataclass
 class XMSSAggregateStatement:
     pubkeys: Sequence[XMSSPubkey]
-    leaf_index: Uint64
     message: Bytes32
 ```
 
@@ -1125,28 +1120,12 @@ def xmss_sign(privkey: Bytes32, leaf_index: Uint64, message: Bytes32) -> XMSSSig
 *[New in PQ:EIP8530]*
 
 ```python
-def xmss_verify(
-    pubkey: XMSSPubkey,
-    leaf_index: Uint64,
-    message: Bytes32,
-    signature: XMSSSignature,
-) -> bool:
+def xmss_verify(pubkey: XMSSPubkey, message: Bytes32, signature: XMSSSignature) -> bool:
     """
-    Return ``True`` only if ``signature`` was produced at ``leaf_index``.
+    Return ``True`` only if ``signature`` is a signature of ``message`` by
+    ``pubkey`` at the leaf that ``signature`` carries.
     """
-    return xmss.Verify(pubkey, leaf_index, message, signature)
-```
-
-#### New `xmss_get_leaf_index`
-
-*[New in PQ:EIP8530]*
-
-```python
-def xmss_get_leaf_index(signature: XMSSSignature) -> Uint64:
-    """
-    Return the leaf index that ``signature`` carries.
-    """
-    return Uint64(xmss.GetLeafIndex(signature))
+    return xmss.Verify(pubkey, message, signature)
 ```
 
 #### New `stark_prove_aggregates`
@@ -1191,8 +1170,7 @@ def stark_verify_aggregates(
     """
     Return ``True`` only if ``proof`` proves, for each of ``statements`` and
     each of its public keys, a signature that
-    ``xmss_verify(pubkey, statement.leaf_index, statement.message, signature)``
-    accepts.
+    ``xmss_verify(pubkey, statement.message, signature)`` accepts.
     """
     return stark.VerifyAggregates(statements, proof)
 ```
@@ -1491,8 +1469,7 @@ def is_valid_indexed_attestation(
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, indexed_attestation.data.target.epoch)
     signing_root = compute_signing_root(indexed_attestation.data, domain)
     # [New in PQ:EIP8530]
-    leaf_index = compute_xmss_attestation_leaf_index(indexed_attestation.data.target.epoch)
-    statement = XMSSAggregateStatement(pubkeys=pubkeys, leaf_index=leaf_index, message=signing_root)
+    statement = XMSSAggregateStatement(pubkeys=pubkeys, message=signing_root)
     # [Modified in PQ:EIP8530]
     return stark_verify_aggregates([statement], indexed_attestation.proof)
 ```
@@ -1715,7 +1692,6 @@ def get_attestation_statements(
     """
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, attestation.data.target.epoch)
     message = compute_signing_root(attestation.data, domain)
-    leaf_index = compute_xmss_attestation_leaf_index(attestation.data.target.epoch)
     statements = []
     committee_offset = 0
     for committee_index in get_committee_indices(attestation.committee_bits):
@@ -1725,9 +1701,7 @@ def get_attestation_statements(
             for i, validator_index in enumerate(committee)
             if attestation.aggregation_bits[committee_offset + i]
         ]
-        statements.append(
-            XMSSAggregateStatement(pubkeys=pubkeys, leaf_index=leaf_index, message=message)
-        )
+        statements.append(XMSSAggregateStatement(pubkeys=pubkeys, message=message))
         committee_offset += len(committee)
     return statements
 ```
@@ -1937,10 +1911,8 @@ def verify_block_signature(state: BeaconState, signed_block: SignedBeaconBlock) 
     signing_root = compute_signing_root(
         signed_block.message, get_domain(state, DOMAIN_BEACON_PROPOSER)
     )
-    # [New in PQ:EIP8530]
-    leaf_index = compute_xmss_leaf_index(signed_block.message.slot, LEAF_OFFSET_BEACON_PROPOSER)
     # [Modified in PQ:EIP8530]
-    return xmss_verify(proposer.pubkey, leaf_index, signing_root, signed_block.signature)
+    return xmss_verify(proposer.pubkey, signing_root, signed_block.signature)
 ```
 
 ### Epoch processing
@@ -2234,12 +2206,8 @@ def verify_execution_payload_envelope_signature(
     signing_root = compute_signing_root(
         signed_envelope.message, get_domain(state, DOMAIN_BEACON_BUILDER)
     )
-    # [New in PQ:EIP8530]
-    leaf_index = compute_xmss_leaf_index(
-        state.latest_block_header.slot, LEAF_OFFSET_EXECUTION_PAYLOAD_ENVELOPE
-    )
     # [Modified in PQ:EIP8530]
-    return xmss_verify(pubkey, leaf_index, signing_root, signed_envelope.signature)
+    return xmss_verify(pubkey, signing_root, signed_envelope.signature)
 ```
 
 #### Execution payload bid
@@ -2257,12 +2225,8 @@ def verify_execution_payload_bid_signature(
     signing_root = compute_signing_root(
         signed_bid.message, get_domain(state, DOMAIN_BEACON_BUILDER)
     )
-    # [New in PQ:EIP8530]
-    leaf_index = xmss_get_leaf_index(signed_bid.signature)
-    if not is_builder_bid_leaf_index(leaf_index):
-        return False
     # [Modified in PQ:EIP8530]
-    return xmss_verify(builder.pubkey, leaf_index, signing_root, signed_bid.signature)
+    return xmss_verify(builder.pubkey, signing_root, signed_bid.signature)
 ```
 
 ##### Modified `process_execution_payload_bid`
@@ -2374,9 +2338,6 @@ def process_stark(state: BeaconState, body: BeaconBlockBody) -> None:
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: Both headers are signed at the same leaf, which exposes that leaf of the
-proposer's key. The leaf belongs to a past slot and the proposer is slashed.
-
 ```python
 def process_proposer_slashing(state: BeaconState, proposer_slashing: ProposerSlashing) -> None:
     header_1 = proposer_slashing.signed_header_1.message
@@ -2392,12 +2353,8 @@ def process_proposer_slashing(state: BeaconState, proposer_slashing: ProposerSla
             state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(signed_header.message.slot)
         )
         signing_root = compute_signing_root(signed_header.message, domain)
-        # [New in PQ:EIP8530]
-        leaf_index = compute_xmss_leaf_index(
-            signed_header.message.slot, LEAF_OFFSET_BEACON_PROPOSER
-        )
         # [Modified in PQ:EIP8530]
-        assert xmss_verify(proposer.pubkey, leaf_index, signing_root, signed_header.signature)
+        assert xmss_verify(proposer.pubkey, signing_root, signed_header.signature)
 
     slash_validator(state, header_1.proposer_index)
 ```

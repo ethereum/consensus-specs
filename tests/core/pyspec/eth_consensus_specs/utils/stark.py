@@ -51,7 +51,7 @@ def VerifyAggregates(statements, proof):
             signature = proof[offset : offset + xmss.SIGNATURE_SIZE]
             if len(signature) != xmss.SIGNATURE_SIZE:
                 return False
-            if not xmss.Verify(pubkey, statement.leaf_index, statement.message, signature):
+            if not xmss.Verify(pubkey, statement.message, signature):
                 return False
             offset += xmss.SIGNATURE_SIZE
     return offset == len(proof)
