@@ -1,7 +1,7 @@
 from eth_consensus_specs.test.context import (
     always_bls,
     spec_state_test,
-    with_heze_and_later,
+    with_eip7805_and_later,
 )
 from eth_consensus_specs.test.gloas.block_processing.test_process_execution_payload_bid import (
     prepare_block_with_non_proposer_builder,
@@ -13,7 +13,7 @@ from eth_consensus_specs.test.helpers.execution_payload_bid import (
 from eth_consensus_specs.test.helpers.state import next_epoch_with_full_participation
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test
 @always_bls
 def test_process_execution_payload_bid_valid_builder_with_non_default_inclusion_list_bits(

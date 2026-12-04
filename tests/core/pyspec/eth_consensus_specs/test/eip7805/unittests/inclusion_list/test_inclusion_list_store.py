@@ -4,7 +4,7 @@ from eth_consensus_specs.test.context import (
     spec_state_test,
     spec_test,
     with_custom_state,
-    with_heze_and_later,
+    with_eip7805_and_later,
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.fork_choice import (
@@ -33,7 +33,7 @@ def advance_to_epoch_with_known_dependent_root(spec, state, forkchoice_store):
     spec.on_tick(forkchoice_store, time_ms)
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test
 def test_inclusion_list_store_transaction_uniqueness(spec, state):
     def run_func():
@@ -140,7 +140,7 @@ def test_inclusion_list_store_transaction_uniqueness(spec, state):
     run_with_inclusion_list_store(spec, run_func)
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test
 def test_inclusion_list_store_by_slot_and_dependent_root__empty_slot(spec, state):
     def run_func():
@@ -192,7 +192,7 @@ def test_inclusion_list_store_by_slot_and_dependent_root__empty_slot(spec, state
     run_with_inclusion_list_store(spec, run_func)
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test
 def test_inclusion_list_store_by_slot_and_dependent_root__different_dependent_root(spec, state):
     def run_func():
@@ -257,7 +257,7 @@ def test_inclusion_list_store_by_slot_and_dependent_root__different_dependent_ro
     run_with_inclusion_list_store(spec, run_func)
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test
 def test_inclusion_list_store_equivocation(spec, state):
     def run_func():
@@ -319,7 +319,7 @@ def test_inclusion_list_store_equivocation(spec, state):
     run_with_inclusion_list_store(spec, run_func)
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_test
 @with_custom_state(
     balances_fn=lambda spec: [spec.MAX_EFFECTIVE_BALANCE] * spec.SLOTS_PER_EPOCH * 2,
@@ -383,7 +383,7 @@ def test_inclusion_list_store_equivocation_scope(spec, state):
     run_with_inclusion_list_store(spec, run_func)
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test
 def test_inclusion_list_store_inclusion_list_due(spec, state):
     def run_func():
