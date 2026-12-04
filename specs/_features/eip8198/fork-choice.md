@@ -18,7 +18,7 @@ configuration into millisecond offsets using
 `get_slot_duration_ms(EIP8198_FORK_EPOCH)`. Later forks that change slot
 duration or duty timing MUST define their own deadline rules.
 
-*Note*: This specification is built upon [Heze](../../heze/fork-choice.md).
+*Note*: This specification is built upon [Gloas](../../gloas/fork-choice.md).
 
 ## Helpers
 
