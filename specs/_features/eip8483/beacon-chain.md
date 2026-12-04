@@ -124,7 +124,7 @@ class BuilderPQRegistrations(ProgressiveList[BuilderPQRegistration]):
 | Name                                                 | Value                     |
 | ---------------------------------------------------- | ------------------------- |
 | `MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD` | `Uint64(2**10)` (= 1,024) |
-| `MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD`   | `Uint64(2**4)` (= 16)     |
+| `MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD`   | `Uint64(2**10)` (= 1,024) |
 
 ## Containers
 
