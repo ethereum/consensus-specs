@@ -1004,12 +1004,16 @@ def record_block_timeliness(store: Store, root: Root) -> None:
 
 ```python
 def get_shuffling_dependent_root(store: Store, root: Root, epoch: Epoch) -> Root:
+    dependent_slot = compute_shuffling_dependent_slot(epoch)
+    # The dependent block may precede the anchor block of the store
+    finalized_root = store.finalized_checkpoint.root
+    if dependent_slot < store.blocks[finalized_root].slot:
+        return get_block_root_at_slot(store.block_states[finalized_root], dependent_slot)
     # [Modified in Gloas:EIP7732]
     node = ForkChoiceNode(
         root=root,
         payload_status=PAYLOAD_STATUS_PENDING,
     )
-    dependent_slot = compute_shuffling_dependent_slot(epoch)
     return get_ancestor(store, node, dependent_slot).root
 ```
 

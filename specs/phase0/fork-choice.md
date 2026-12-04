@@ -916,8 +916,12 @@ def compute_shuffling_dependent_slot(epoch: Epoch) -> Slot:
 
 ```python
 def get_shuffling_dependent_root(store: Store, root: Root, epoch: Epoch) -> Root:
-    node = ForkChoiceNode(root=root)
     dependent_slot = compute_shuffling_dependent_slot(epoch)
+    # The dependent block may precede the anchor block of the store
+    finalized_root = store.finalized_checkpoint.root
+    if dependent_slot < store.blocks[finalized_root].slot:
+        return get_block_root_at_slot(store.block_states[finalized_root], dependent_slot)
+    node = ForkChoiceNode(root=root)
     return get_ancestor(store, node, dependent_slot).root
 ```
 

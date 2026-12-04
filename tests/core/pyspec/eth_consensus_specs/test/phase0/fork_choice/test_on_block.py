@@ -1571,3 +1571,42 @@ def test_pull_up_on_tick(spec, state):
     assert store.finalized_checkpoint.epoch == 3
 
     yield "steps", test_steps
+
+
+@with_altair_and_later
+@spec_state_test
+def test_proposer_boost_recent_anchor(spec, state):
+    test_steps = []
+
+    # Use a block at the start of epoch 2 as the anchor, so that the shuffling
+    # dependent slot of the current and next epochs is below the anchor
+    next_slots(spec, state, 2 * spec.SLOTS_PER_EPOCH - 1)
+    block = build_empty_block_for_next_slot(spec, state)
+    signed_anchor = state_transition_and_sign_block(spec, state, block)
+    anchor_block = signed_anchor.message
+    anchor_state = state.copy()
+    store = spec.get_forkchoice_store(anchor_state, anchor_block)
+    yield "anchor_state", anchor_state
+    yield "anchor_block", anchor_block
+
+    # A timely child of the anchor gets the proposer boost
+    block = build_empty_block_for_next_slot(spec, state)
+    signed_block = state_transition_and_sign_block(spec, state, block)
+    block_root = spec.hash_tree_root(block)
+    time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, block.slot)
+    on_tick_and_append_step(spec, store, time_ms, test_steps)
+    yield from add_block(spec, store, signed_block, test_steps)
+    # No block follows genesis before the anchor, so genesis is the dependent block
+    assert spec.get_shuffling_dependent_root(store, block_root, 2) == anchor_block.parent_root
+    assert store.proposer_boost_root == block_root
+    check_head_against_root(spec, store, block_root)
+
+    test_steps.append(
+        {
+            "checks": {
+                "proposer_boost_root": encode_hex(store.proposer_boost_root),
+            }
+        }
+    )
+
+    yield "steps", test_steps
