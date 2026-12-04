@@ -1,5 +1,5 @@
 from eth_consensus_specs.test.helpers.attestations import get_max_committees_per_slot
-from eth_consensus_specs.test.helpers.forks import is_post_heze, is_post_pq
+from eth_consensus_specs.test.helpers.forks import is_post_eip7805, is_post_pq
 from eth_consensus_specs.test.helpers.signatures import get_dummy_signature
 
 
@@ -117,8 +117,8 @@ def get_max_attester_slashing_size(spec):
 
 def get_max_signed_execution_payload_bid_size(spec):
     size = spec.MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE
-    if is_post_heze(spec):
-        size = spec.MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_HEZE
+    if is_post_eip7805(spec):
+        size = spec.MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_EIP7805
     if is_post_pq(spec):
         size = spec.MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_PQ
     return size

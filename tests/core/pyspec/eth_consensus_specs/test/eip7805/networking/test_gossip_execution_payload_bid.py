@@ -1,6 +1,6 @@
 from eth_consensus_specs.test.context import (
     spec_state_test_with_matching_config,
-    with_heze_and_later,
+    with_eip7805_and_later,
 )
 from eth_consensus_specs.test.gloas.networking.test_gossip_execution_payload_bid import (
     _seed_bid_context,
@@ -136,7 +136,7 @@ def _run_bid_inclusion_list_bits_scenario(
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_execution_payload_bid__valid_inclusion_list_bits_inclusive(spec, state):
     """A bid whose inclusion_list_bits marks the observed timely inclusion list is valid."""
@@ -149,7 +149,7 @@ def test_gossip_execution_payload_bid__valid_inclusion_list_bits_inclusive(spec,
     )
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_execution_payload_bid__ignore_inclusion_list_bits_not_inclusive(spec, state):
     """A bid whose inclusion_list_bits omits the observed timely inclusion list is ignored."""

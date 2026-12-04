@@ -1,6 +1,6 @@
 from eth_consensus_specs.test.context import (
     spec_state_test_with_matching_config,
-    with_heze_and_later,
+    with_eip7805_and_later,
 )
 from eth_consensus_specs.test.gloas.networking.test_gossip_proposer_preferences import (
     setup_store_with_advanced_state,
@@ -32,7 +32,7 @@ def setup_store_for_inclusion_list(spec, state, target_epoch=None):
     return setup_store_with_advanced_state(spec, state, target_slot)
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__valid(spec, state):
     """A well-formed SignedInclusionList from a committee member is valid."""
@@ -74,7 +74,7 @@ def test_gossip_inclusion_list__valid(spec, state):
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__ignore_third_message_from_validator(spec, state):
     """The first two distinct messages from a validator are valid; the third is ignored."""
@@ -133,7 +133,7 @@ def test_gossip_inclusion_list__ignore_third_message_from_validator(spec, state)
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__ignore_not_current_slot(spec, state):
     """An inclusion list from an earlier slot is ignored."""
@@ -176,7 +176,7 @@ def test_gossip_inclusion_list__ignore_not_current_slot(spec, state):
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__valid_slot_at_lower_disparity(spec, state):
     """An inclusion list at the lower clock-disparity edge is valid."""
@@ -220,7 +220,7 @@ def test_gossip_inclusion_list__valid_slot_at_lower_disparity(spec, state):
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__ignore_slot_outside_lower_disparity(spec, state):
     """An inclusion list 1ms before the lower clock-disparity edge is ignored."""
@@ -266,7 +266,7 @@ def test_gossip_inclusion_list__ignore_slot_outside_lower_disparity(spec, state)
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__valid_slot_at_upper_disparity(spec, state):
     """An inclusion list at the upper clock-disparity edge is valid."""
@@ -310,7 +310,7 @@ def test_gossip_inclusion_list__valid_slot_at_upper_disparity(spec, state):
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__ignore_slot_outside_upper_disparity(spec, state):
     """An inclusion list 1ms past the upper clock-disparity edge is ignored."""
@@ -356,7 +356,7 @@ def test_gossip_inclusion_list__ignore_slot_outside_upper_disparity(spec, state)
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__ignore_transactions_empty(spec, state):
     """An inclusion list with no transactions is ignored."""
@@ -400,7 +400,7 @@ def test_gossip_inclusion_list__ignore_transactions_empty(spec, state):
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__valid_transactions_at_size_limit(spec, state):
     """An inclusion list exactly at the transaction byte limit is valid."""
@@ -448,7 +448,7 @@ def test_gossip_inclusion_list__valid_transactions_at_size_limit(spec, state):
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__reject_transactions_too_large(spec, state):
     """An inclusion list whose transactions exceed the byte limit is rejected."""
@@ -497,7 +497,7 @@ def test_gossip_inclusion_list__reject_transactions_too_large(spec, state):
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__reject_transactions_too_large_multiple_transactions(spec, state):
     """Transactions within the individual byte limit but exceeding it in total are rejected."""
@@ -551,7 +551,7 @@ def test_gossip_inclusion_list__reject_transactions_too_large_multiple_transacti
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__reject_empty_transaction(spec, state):
     """An empty transaction alongside a non-empty transaction is rejected."""
@@ -599,7 +599,7 @@ def test_gossip_inclusion_list__reject_empty_transaction(spec, state):
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__ignore_dependent_block_unseen(spec, state):
     """An inclusion list whose dependent block has not been seen is ignored."""
@@ -644,7 +644,7 @@ def test_gossip_inclusion_list__ignore_dependent_block_unseen(spec, state):
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__ignore_dependent_block_state_unavailable(spec, state):
     """An inclusion list whose dependent block has no post-state is ignored."""
@@ -707,7 +707,7 @@ def test_gossip_inclusion_list__ignore_dependent_block_state_unavailable(spec, s
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__reject_dependent_block_at_lookahead_epoch_start(spec, state):
     """A dependent block at the shuffling decision slot is too late."""
@@ -756,7 +756,7 @@ def test_gossip_inclusion_list__reject_dependent_block_at_lookahead_epoch_start(
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__valid_genesis_dependent_root_in_genesis_epoch(spec, state):
     """An inclusion list in the genesis epoch can use the genesis dependent root."""
@@ -798,7 +798,7 @@ def test_gossip_inclusion_list__valid_genesis_dependent_root_in_genesis_epoch(sp
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__reject_non_genesis_dependent_root_in_genesis_epoch(spec, state):
     """A non-genesis dependent block is too late for the genesis epoch."""
@@ -843,7 +843,7 @@ def test_gossip_inclusion_list__reject_non_genesis_dependent_root_in_genesis_epo
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__valid_genesis_dependent_root_at_lookahead_epoch(spec, state):
     """Genesis remains a valid dependent root at MIN_SEED_LOOKAHEAD."""
@@ -886,7 +886,7 @@ def test_gossip_inclusion_list__valid_genesis_dependent_root_at_lookahead_epoch(
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__reject_non_genesis_dependent_root_at_lookahead_epoch(spec, state):
     """A non-genesis dependent block is too late at MIN_SEED_LOOKAHEAD."""
@@ -933,7 +933,7 @@ def test_gossip_inclusion_list__reject_non_genesis_dependent_root_at_lookahead_e
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__ignore_dependent_block_not_possible(spec, state):
     """A dependent block superseded before the dependent slot on every branch is ignored."""
@@ -983,7 +983,7 @@ def test_gossip_inclusion_list__ignore_dependent_block_not_possible(spec, state)
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__valid_dependent_block_is_head(spec, state):
     """An inclusion list is valid when its dependent block is the head with no children."""
@@ -1035,7 +1035,7 @@ def test_gossip_inclusion_list__valid_dependent_block_is_head(spec, state):
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__valid_dependent_block_on_fork(spec, state):
     """A dependent block with a child past the dependent slot on another branch is valid."""
@@ -1097,7 +1097,7 @@ def test_gossip_inclusion_list__valid_dependent_block_on_fork(spec, state):
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__valid_dependent_block_across_empty_epochs(spec, state):
     """An old dependent state is advanced to derive the committee after two empty epochs."""
@@ -1172,7 +1172,7 @@ def test_gossip_inclusion_list__valid_dependent_block_across_empty_epochs(spec, 
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__reject_includer_not_in_committee(spec, state):
     """An inclusion list from a validator outside the committee is rejected."""
@@ -1221,7 +1221,7 @@ def test_gossip_inclusion_list__reject_includer_not_in_committee(spec, state):
     yield "messages", "meta", messages
 
 
-@with_heze_and_later
+@with_eip7805_and_later
 @spec_state_test_with_matching_config
 def test_gossip_inclusion_list__reject_invalid_signature(spec, state):
     """An inclusion list with an invalid signature is rejected."""

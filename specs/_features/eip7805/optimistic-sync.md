@@ -1,4 +1,4 @@
-# Heze -- Optimistic Sync
+# EIP-7805 -- Optimistic Sync
 
 *Note*: This document is a work-in-progress for researchers and implementers.
 
@@ -13,9 +13,9 @@
 
 ## Introduction
 
-This document specifies the Heze modifications to optimistic sync for inclusion
-list satisfaction. It extends the
-[Gloas optimistic sync specification](../gloas/optimistic-sync.md).
+This document specifies the EIP-7805 modifications to optimistic sync for
+inclusion list satisfaction. It extends the
+[Gloas optimistic sync specification](../../gloas/optimistic-sync.md).
 
 ## Mechanisms
 
