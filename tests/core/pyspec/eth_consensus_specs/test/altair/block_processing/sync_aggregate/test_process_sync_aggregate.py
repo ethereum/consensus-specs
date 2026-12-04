@@ -29,6 +29,8 @@ from eth_consensus_specs.test.helpers.state import (
 from eth_consensus_specs.test.helpers.sync_committee import (
     compute_aggregate_sync_committee_signature,
     compute_committee_indices,
+    compute_sync_committee_inclusion_reward,
+    compute_sync_committee_proposer_reward,
     compute_sync_committee_signature,
     run_successful_sync_committee_test,
     run_sync_committee_processing,
@@ -562,6 +564,65 @@ def test_proposer_in_committee_without_participation(spec, state):
         raise AssertionError(
             "failed to find a proposer in the sync committee set; check test setup"
         )
+
+
+@with_altair_and_later
+@spec_state_test
+@always_bls
+@with_presets([MINIMAL], reason="prefer short search to find matching proposer")
+def test_proposer_in_committee_without_participation__zero_balance(spec, state):
+    committee_indices = compute_committee_indices(state, state.current_sync_committee)
+
+    # NOTE: seem to reliably be getting a matching proposer in the first epoch w/ ``MINIMAL`` preset.
+    for _ in range(spec.SLOTS_PER_EPOCH):
+        block = build_empty_block_for_next_slot(spec, state)
+        proposer_index = block.proposer_index
+        # The proposer must miss a seat that comes after a participating seat,
+        # so that its balance is rewarded, then penalized, then rewarded again.
+        if proposer_index in committee_indices[1:] and committee_indices[0] != proposer_index:
+            break
+        state_transition_and_sign_block(spec, state, block)
+    else:
+        raise AssertionError(
+            "failed to find a proposer in the sync committee set; check test setup"
+        )
+
+    # The penalty of the proposer's seat is applied to the proposer rewards
+    # of the earlier seats only, and the balance cannot go below zero.
+    # The balance does not change the proposer, but it changes the parent root.
+    state.balances[proposer_index] = 0
+    block = build_empty_block_for_next_slot(spec, state)
+    assert block.proposer_index == proposer_index
+
+    participation = [index != proposer_index for index in committee_indices]
+    participants = [index for index in committee_indices if index != proposer_index]
+    block.body.sync_aggregate = spec.SyncAggregate(
+        sync_committee_bits=spec.SyncCommitteeBits(data=participation),
+        sync_committee_signature=compute_aggregate_sync_committee_signature(
+            spec,
+            state,
+            block.slot - 1,
+            participants,
+            block_root=block.parent_root,
+        ),
+    )
+
+    proposer_reward = compute_sync_committee_proposer_reward(spec, state, committee_indices, [True])
+    participant_reward = compute_sync_committee_inclusion_reward(spec, state)
+
+    # Compute the expected balance of the proposer seat by seat, in committee order.
+    expected_balance = 0
+    for index, bit in zip(committee_indices, participation, strict=True):
+        if bit:
+            expected_balance += proposer_reward
+        elif index == proposer_index:
+            expected_balance = max(expected_balance, participant_reward) - participant_reward
+
+    yield from run_sync_committee_processing(spec, state, block, skip_reward_validation=True)
+
+    assert state.balances[proposer_index] == expected_balance
+    # The penalty takes part of the proposer rewards of the earlier seats.
+    assert expected_balance < len(participants) * proposer_reward
 
 
 @with_altair_and_later
