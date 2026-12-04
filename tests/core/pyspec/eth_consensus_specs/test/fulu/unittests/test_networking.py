@@ -305,6 +305,25 @@ def test_get_validators_custody_requirement__multiple_validators(spec, state):
     assert result == expected
 
 
+@with_fulu_and_later
+@spec_state_test
+@single_phase
+def test_get_validators_custody_requirement__unknown_validator_index(spec, state):
+    unknown_index = len(state.validators)
+    validator_indices = list(range(10)) + [unknown_index]
+
+    for validator_index in range(10):
+        state.validators[
+            validator_index
+        ].effective_balance = spec.config.BALANCE_PER_ADDITIONAL_CUSTODY_GROUP
+
+    result = spec.get_validators_custody_requirement(state, validator_indices)
+
+    # The unknown index contributes no balance
+    assert result == spec.get_validators_custody_requirement(state, range(10))
+    assert result == 10
+
+
 def _run_get_validators_custody_requirement__maximum(spec, state, validator_indices):
     # This will force count to be more than NUMBER_OF_CUSTODY_GROUPS
     for validator_index in validator_indices:
