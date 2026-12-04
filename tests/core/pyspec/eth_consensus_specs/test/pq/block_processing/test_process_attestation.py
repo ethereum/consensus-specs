@@ -1,4 +1,9 @@
-from eth_consensus_specs.test.context import spec_state_test, with_phases, with_presets
+from eth_consensus_specs.test.context import (
+    spec_configured_state_test,
+    spec_state_test,
+    with_phases,
+    with_presets,
+)
 from eth_consensus_specs.test.helpers.attestations import (
     get_valid_attestation,
     run_attestation_processing,
@@ -6,7 +11,7 @@ from eth_consensus_specs.test.helpers.attestations import (
 )
 from eth_consensus_specs.test.helpers.block import apply_empty_block
 from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
-from eth_consensus_specs.test.helpers.state import next_slot, next_slots
+from eth_consensus_specs.test.helpers.state import next_slot, next_slots, transition_to
 
 
 def run_grandparent_attestation(spec, state, block_available, other_available):
@@ -82,3 +87,44 @@ def test_attested_block_older_than_block_roots(spec, state):
     assert attestation.data.beacon_block_root == state.latest_block_header.parent_root
 
     yield from run_attestation_processing(spec, state, attestation)
+
+
+@with_phases([PQ])
+@with_presets([MINIMAL], reason="committee counts fit the minimal validator set")
+@spec_configured_state_test({"X_COMMITTEE_COUNTS": (2, 1)}, activate_at_genesis=True)
+def test_previous_stage_attestation_uses_its_committee_count(spec, state):
+    """
+    Test that an attestation from the last slot of epoch 7, with two committees
+    per slot, is valid when processed in epoch 8, which has one committee per
+    slot, because the count comes from the attestation's epoch.
+    """
+    attestation_slot = spec.compute_start_slot_at_epoch(8) - 1
+    transition_to(spec, state, attestation_slot)
+    attestation = get_valid_attestation(spec, state, index=1, signed=True)
+    transition_to(spec, state, attestation_slot + spec.MIN_ATTESTATION_INCLUSION_DELAY_PQ)
+
+    assert spec.get_committee_count_per_slot(state, spec.get_previous_epoch(state)) == 2
+    assert spec.get_committee_count_per_slot(state, spec.get_current_epoch(state)) == 1
+
+    yield from run_attestation_processing(spec, state, attestation)
+
+    committee = spec.get_beacon_committee(state, attestation_slot, spec.CommitteeIndex(1))
+    assert len(attestation.aggregation_bits) == len(committee)
+
+
+@with_phases([PQ])
+@with_presets([MINIMAL], reason="committee counts fit the minimal validator set")
+@spec_configured_state_test({"X_COMMITTEE_COUNTS": (2, 1)}, activate_at_genesis=True)
+def test_invalid_committee_index_beyond_current_stage_count(spec, state):
+    """
+    Test that an attestation from epoch 8, which has one committee per slot, is
+    invalid for committee index 1, which was valid in epoch 7.
+    """
+    attestation_slot = spec.compute_start_slot_at_epoch(8)
+    transition_to(spec, state, attestation_slot)
+    attestation = get_valid_attestation(spec, state, index=0)
+    attestation.committee_bits[0] = False
+    attestation.committee_bits[1] = True
+    transition_to(spec, state, attestation_slot + spec.MIN_ATTESTATION_INCLUSION_DELAY_PQ)
+
+    yield from run_attestation_processing(spec, state, attestation, valid=False)
