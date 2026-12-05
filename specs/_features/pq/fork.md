@@ -74,6 +74,12 @@ validator sweep refunds its balance after the withdrawability delay.
 The proposer lookahead and the PTC window are kept, so the slots and votes they
 assign to validators that did not register are missed.
 
+Validators that did not register exit at the fork without the exit churn. The
+weak subjectivity period assumes that the validator set changes only within the
+churn, so it does not cover this change. A node that syncs across the fork
+should therefore start from a weak subjectivity checkpoint finalized after the
+fork.
+
 *TODO*: Prevent registrations from stealing new deposits. A deposit for a new
 validator or builder that is applied after the fork looks for the XMSS public
 key `keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN)` of its BLS public key.
