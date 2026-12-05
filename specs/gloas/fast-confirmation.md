@@ -8,6 +8,7 @@
     - [Modified `get_node_for_root`](#modified-get_node_for_root)
   - [LMD-GHOST helpers](#lmd-ghost-helpers)
     - [Modified `compute_empty_slot_support_discount`](#modified-compute_empty_slot_support_discount)
+    - [Modified `is_one_confirmed`](#modified-is_one_confirmed)
 - [Safe execution block](#safe-execution-block)
   - [Modified `get_safe_execution_block_hash`](#modified-get_safe_execution_block_hash)
 
@@ -72,6 +73,26 @@ def compute_empty_slot_support_discount(
         return parent_support_in_empty_slots - adversarial_weight
     else:
         return Gwei(0)
+```
+
+#### Modified `is_one_confirmed`
+
+*Note*: The function is unchanged. From Gloas, `is_optimistic` takes a
+`ForkChoiceNode`, so the payload status requirement reads the node that
+`get_node_for_root` returns. The function **MUST** return `False` if
+`is_optimistic(opt_store, get_node_for_root(block_root))` is `True` according to
+the [Optimistic sync](./optimistic-sync.md) specification, that is, if the
+payload that the block builds on is not `VALID`. This is the payload whose hash
+`get_safe_execution_block_hash` returns.
+
+```python
+def is_one_confirmed(store: Store, balance_source: BeaconState, block_root: Root) -> bool:
+    """
+    Return ``True`` if and only if the block is LMD-GHOST safe.
+    """
+    support = get_attestation_score(store, get_node_for_root(block_root), balance_source)
+    safety_threshold = compute_safety_threshold(store, block_root, balance_source)
+    return support > safety_threshold
 ```
 
 ## Safe execution block
