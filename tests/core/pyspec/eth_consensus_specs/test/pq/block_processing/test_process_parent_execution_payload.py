@@ -200,3 +200,27 @@ def test_invalid_too_many_voluntary_exit_requests(spec, state):
     )
 
     yield from run_parent_execution_payload_processing(spec, state, requests, valid=False)
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_invalid_validator_pq_registration_request(spec, state):
+    requests = spec.ExecutionRequests(
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests(
+            data=[spec.ValidatorPQRegistrationRequest()]
+        ),
+    )
+
+    yield from run_parent_execution_payload_processing(spec, state, requests, valid=False)
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_invalid_builder_pq_registration_request(spec, state):
+    requests = spec.ExecutionRequests(
+        builder_pq_registrations=spec.BuilderPQRegistrationRequests(
+            data=[spec.BuilderPQRegistrationRequest()]
+        ),
+    )
+
+    yield from run_parent_execution_payload_processing(spec, state, requests, valid=False)
