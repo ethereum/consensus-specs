@@ -104,6 +104,8 @@ def upgrade_to_eip7716(pre: heze.BeaconState) -> BeaconState:
         latest_execution_payload_bid=pre.latest_execution_payload_bid,
         payload_expected_withdrawals=pre.payload_expected_withdrawals,
         ptc_window=pre.ptc_window,
+        validator_pq_registrations=pre.validator_pq_registrations,
+        builder_pq_registrations=pre.builder_pq_registrations,
         # [New in EIP7716]
         smoothed_offline_balance=Gwei(0),
     )

@@ -4,7 +4,7 @@ from eth_consensus_specs.test.context import (
     with_state,
 )
 from eth_consensus_specs.test.helpers.constants import (
-    EIP8483,
+    HEZE,
     PQ,
 )
 from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
@@ -23,7 +23,7 @@ from eth_consensus_specs.test.helpers.state import (
 from eth_consensus_specs.test.utils import with_meta_tags
 
 
-@with_phases(phases=[EIP8483], other_phases=[PQ])
+@with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
@@ -42,7 +42,7 @@ def test_fork_all_registered(spec, phases, state):
         assert builder.withdrawable_epoch == post_spec.FAR_FUTURE_EPOCH
 
 
-@with_phases(phases=[EIP8483], other_phases=[PQ])
+@with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
@@ -57,7 +57,7 @@ def test_fork_builders_not_registered(spec, phases, state):
         assert builder.withdrawable_epoch != post_spec.FAR_FUTURE_EPOCH
 
 
-@with_phases(phases=[EIP8483], other_phases=[PQ])
+@with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
@@ -72,7 +72,7 @@ def test_fork_no_builders(spec, phases, state):
         assert payment == post_spec.BuilderPendingPayment()
 
 
-@with_phases(phases=[EIP8483], other_phases=[PQ])
+@with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
@@ -89,7 +89,7 @@ def test_fork_builder_shares_validator_pubkey(spec, phases, state):
     assert post_state.builders[0].withdrawable_epoch == post_spec.FAR_FUTURE_EPOCH
 
 
-@with_phases(phases=[EIP8483], other_phases=[PQ])
+@with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
@@ -106,7 +106,7 @@ def test_fork_no_registrations(spec, phases, state):
         assert not post_spec.is_active_validator(validator, epoch)
 
 
-@with_phases(phases=[EIP8483], other_phases=[PQ])
+@with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
@@ -121,7 +121,7 @@ def test_fork_partially_registered(spec, phases, state):
         assert (validator.exit_epoch == post_spec.FAR_FUTURE_EPOCH) == is_registered
 
 
-@with_phases(phases=[EIP8483], other_phases=[PQ])
+@with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
@@ -138,7 +138,7 @@ def test_fork_slashed_validator_not_registered(spec, phases, state):
     assert validator.withdrawable_epoch == pre_withdrawable_epoch
 
 
-@with_phases(phases=[EIP8483], other_phases=[PQ])
+@with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
@@ -158,7 +158,7 @@ def test_fork_exiting_validator_not_registered(spec, phases, state):
     )
 
 
-@with_phases(phases=[EIP8483], other_phases=[PQ])
+@with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
@@ -170,7 +170,7 @@ def test_fork_pending_top_up_deposit(spec, phases, state):
     yield from run_fork_test(phases[PQ], state)
 
 
-@with_phases(phases=[EIP8483], other_phases=[PQ])
+@with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
@@ -181,7 +181,7 @@ def test_fork_pending_top_up_deposit_not_registered(spec, phases, state):
     yield from run_fork_test(phases[PQ], state)
 
 
-@with_phases(phases=[EIP8483], other_phases=[PQ])
+@with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
@@ -196,7 +196,7 @@ def test_fork_pending_new_validator_deposit(spec, phases, state):
 
 def register_legacy_xmss_pubkey(spec, post_spec, state, index, bls_pubkey):
     """
-    Add an EIP-8483 registration of the XMSS public key derived from
+    Add a PQ registration of the XMSS public key derived from
     ``bls_pubkey`` for the validator at ``index``.
     """
     legacy_pubkey = post_spec.compute_legacy_xmss_pubkey(bls_pubkey)
@@ -208,7 +208,7 @@ def register_legacy_xmss_pubkey(spec, post_spec, state, index, bls_pubkey):
     )
 
 
-@with_phases(phases=[EIP8483], other_phases=[PQ])
+@with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
@@ -226,7 +226,7 @@ def test_fork_registration_of_unregistered_validator_legacy_pubkey(spec, phases,
         assert validator.exit_epoch != post_spec.FAR_FUTURE_EPOCH
 
 
-@with_phases(phases=[EIP8483], other_phases=[PQ])
+@with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
@@ -243,7 +243,7 @@ def test_fork_registration_of_registered_validator_legacy_pubkey(spec, phases, s
     assert validator.exit_epoch != post_spec.FAR_FUTURE_EPOCH
 
 
-@with_phases(phases=[EIP8483], other_phases=[PQ])
+@with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
@@ -281,7 +281,7 @@ def test_fork_registration_of_builder_legacy_pubkey(spec, phases, state):
     assert post_state.builder_pending_payments[0] == post_spec.BuilderPendingPayment()
 
 
-@with_phases(phases=[EIP8483], other_phases=[PQ])
+@with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
@@ -291,7 +291,7 @@ def test_fork_next_epoch(spec, phases, state):
     yield from run_fork_test(phases[PQ], state)
 
 
-@with_phases(phases=[EIP8483], other_phases=[PQ])
+@with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)

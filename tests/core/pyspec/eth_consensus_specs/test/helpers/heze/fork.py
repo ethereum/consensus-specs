@@ -69,6 +69,9 @@ def run_fork_test(post_spec, pre_state):
     for field in modified_fields:
         assert getattr(pre_state, field) != getattr(post_state, field)
 
+    assert len(post_state.validator_pq_registrations) == 0
+    assert len(post_state.builder_pq_registrations) == 0
+
     assert len(pre_state.validators) == len(post_state.validators)
     for pre_validator, post_validator in zip(
         pre_state.validators, post_state.validators, strict=False

@@ -26,7 +26,7 @@
 This document describes the process of the PQ upgrade.
 
 Before the fork, validators register their XMSS public key and VRF root, and
-builders their XMSS public key, through [EIP-8483](../eip8483/beacon-chain.md)
+builders their XMSS public key, through [Heze](../../heze/beacon-chain.md) PQ
 registrations. At the fork, each validator and builder that registered takes its
 XMSS public key in place of its BLS public key, and each validator its VRF root.
 Validators and builders keep their indices.
@@ -80,8 +80,8 @@ key `keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN)` of its BLS public key.
 Anyone who sees the deposit before the fork, whether pending or still on the
 execution layer, can register that key for their own validator or builder. The
 deposit then tops up theirs instead of creating the depositor's. One option is
-for the EIP-8483 system contracts to require a proof of possession of each
-registered XMSS public key.
+for the PQ registration system contracts to require a proof of possession of
+each registered XMSS public key.
 
 ## Configs
 
@@ -100,8 +100,8 @@ Warning: this configuration is not definitive.
 
 ```python
 def get_validator_pq_registrations(
-    pre: eip8483.BeaconState,
-) -> Sequence[eip8483.ValidatorPQRegistration]:
+    pre: heze.BeaconState,
+) -> Sequence[heze.ValidatorPQRegistration]:
     """
     Return the validator registrations, except those whose XMSS public key is
     derived from the BLS public key of a validator.
@@ -120,8 +120,8 @@ def get_validator_pq_registrations(
 
 ```python
 def get_builder_pq_registrations(
-    pre: eip8483.BeaconState,
-) -> Sequence[eip8483.BuilderPQRegistration]:
+    pre: heze.BeaconState,
+) -> Sequence[heze.BuilderPQRegistration]:
     """
     Return the builder registrations, except those whose XMSS public key is
     derived from the BLS public key of a builder.
@@ -139,13 +139,13 @@ def get_builder_pq_registrations(
 *[New in PQ:EIP8530]*
 
 ```python
-def compute_validators(pre: eip8483.BeaconState) -> Validators:
+def compute_validators(pre: heze.BeaconState) -> Validators:
     """
     Return the validators with their XMSS public keys and VRF roots. An
     unregistered validator gets keys derived from its BLS public key and is
     exited.
     """
-    epoch = eip8483.get_current_epoch(pre)
+    epoch = heze.get_current_epoch(pre)
     registered = {
         registration.validator_index: registration.pq_data
         for registration in get_validator_pq_registrations(pre)
@@ -190,12 +190,12 @@ def compute_validators(pre: eip8483.BeaconState) -> Validators:
 *[New in PQ:EIP8530]*
 
 ```python
-def compute_builders(pre: eip8483.BeaconState) -> Builders:
+def compute_builders(pre: heze.BeaconState) -> Builders:
     """
     Return the builders with their XMSS public keys. An unregistered builder
     gets a key derived from its BLS public key and is exited.
     """
-    epoch = eip8483.get_current_epoch(pre)
+    epoch = heze.get_current_epoch(pre)
     registered = {
         registration.builder_pubkey: registration.pq_data
         for registration in get_builder_pq_registrations(pre)
@@ -226,7 +226,7 @@ def compute_builders(pre: eip8483.BeaconState) -> Builders:
 *[New in PQ:EIP8530]*
 
 ```python
-def compute_pending_deposits(pre: eip8483.BeaconState, validators: Validators) -> PendingDeposits:
+def compute_pending_deposits(pre: heze.BeaconState, validators: Validators) -> PendingDeposits:
     """
     Return the pending deposits, with those for existing validators updated to
     their XMSS public keys.
@@ -257,7 +257,7 @@ def compute_pending_deposits(pre: eip8483.BeaconState, validators: Validators) -
 
 ```python
 def compute_builder_pending_withdrawals(
-    pre: eip8483.BeaconState,
+    pre: heze.BeaconState,
 ) -> BuilderPendingWithdrawals:
     """
     Return the builder pending withdrawals, with the pending payments of
@@ -266,7 +266,7 @@ def compute_builder_pending_withdrawals(
     builder_pubkeys = [
         registration.builder_pubkey for registration in get_builder_pq_registrations(pre)
     ]
-    quorum = eip8483.get_builder_payment_quorum_threshold(pre)
+    quorum = heze.get_builder_payment_quorum_threshold(pre)
     withdrawals = pre.builder_pending_withdrawals.copy()
     for payment in pre.builder_pending_payments:
         if payment.withdrawal.amount == 0:
@@ -282,7 +282,7 @@ def compute_builder_pending_withdrawals(
 *[New in PQ:EIP8530]*
 
 ```python
-def compute_builder_pending_payments(pre: eip8483.BeaconState) -> BuilderPendingPayments:
+def compute_builder_pending_payments(pre: heze.BeaconState) -> BuilderPendingPayments:
     """
     Return the builder pending payments, with those of unregistered builders
     cleared.
@@ -344,11 +344,11 @@ from the PQ type even for identical content. The upgrade cannot recompute it
 because the state stores only the commitment.
 
 ```python
-def upgrade_to_pq(pre: eip8483.BeaconState) -> BeaconState:
+def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
     """
     Upgrade the ``pre`` state to PQ.
     """
-    epoch = eip8483.get_current_epoch(pre)
+    epoch = heze.get_current_epoch(pre)
     validators = compute_validators(pre)
 
     post = BeaconState(

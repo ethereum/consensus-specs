@@ -502,11 +502,11 @@ zero bytes, and the `bid.value` MUST be zero. All other conditions on
 *[Modified in PQ:EIP8530]*
 
 When building on a full parent from before the fork,
-`store.payloads[head.root].execution_requests` has the EIP-8483
-`ExecutionRequests` type. The proposer converts it to the PQ type by copying its
-request lists and leaving the preregistration and voluntary exit request lists
-empty, both for `parent_execution_requests` and for the call to
-`apply_parent_execution_payload` in `prepare_execution_payload`.
+`store.payloads[head.root].execution_requests` has the Heze `ExecutionRequests`
+type. The proposer converts it to the PQ type by copying its request lists and
+leaving the preregistration and voluntary exit request lists empty, both for
+`parent_execution_requests` and for the call to `apply_parent_execution_payload`
+in `prepare_execution_payload`.
 
 ##### Execution requests
 

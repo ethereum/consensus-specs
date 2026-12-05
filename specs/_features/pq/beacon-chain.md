@@ -185,13 +185,12 @@ Aggregators no longer select themselves. Each beacon committee has an
 aggregation committee, sampled by effective balance and kept in
 `aggregation_committee_window`.
 
-A validator's record carries the XMSS public key and VRF root it registered with
-EIP-8483 before the fork in place of its BLS public key, and a builder's record
-the XMSS public key it registered. Validators that did not register are exited
-at the fork and become withdrawable
-`UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later, and builders that
-did not register are withdrawn at the fork. See [the fork document](./fork.md)
-for details.
+A validator's record carries the XMSS public key and VRF root it registered
+before the fork in place of its BLS public key, and a builder's record the XMSS
+public key it registered. Validators that did not register are exited at the
+fork and become withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`
+epochs later, and builders that did not register are withdrawn at the fork. See
+[the fork document](./fork.md) for details.
 
 Execution layer requests keep their formats. A request's 48-byte public key
 field is 16 zero bytes followed by an XMSS public key. Deposits no longer carry
@@ -233,8 +232,7 @@ the block's `proof`. A block includes attestations from at least
 `MIN_ATTESTATION_INCLUSION_DELAY_PQ` slots before it, which gives the proposer
 an extra slot to receive aggregates and merge their proofs.
 
-*Note*: This specification is built upon [EIP-8483](../eip8483/beacon-chain.md),
-which is built upon [Heze](../../heze/beacon-chain.md).
+*Note*: This specification is built upon [Heze](../../heze/beacon-chain.md).
 
 ## Types
 
@@ -1284,12 +1282,12 @@ def compute_pre_fork_execution_requests_root(requests: ExecutionRequests) -> Roo
     builder_deposits = ssz_serialize(requests.builder_deposits)
     builder_exits = ssz_serialize(requests.builder_exits)
     return hash_tree_root(
-        eip8483.ExecutionRequests(
-            deposits=ssz_deserialize(eip8483.DepositRequests, deposits),
-            withdrawals=ssz_deserialize(eip8483.WithdrawalRequests, withdrawals),
-            consolidations=ssz_deserialize(eip8483.ConsolidationRequests, consolidations),
-            builder_deposits=ssz_deserialize(eip8483.BuilderDepositRequests, builder_deposits),
-            builder_exits=ssz_deserialize(eip8483.BuilderExitRequests, builder_exits),
+        heze.ExecutionRequests(
+            deposits=ssz_deserialize(heze.DepositRequests, deposits),
+            withdrawals=ssz_deserialize(heze.WithdrawalRequests, withdrawals),
+            consolidations=ssz_deserialize(heze.ConsolidationRequests, consolidations),
+            builder_deposits=ssz_deserialize(heze.BuilderDepositRequests, builder_deposits),
+            builder_exits=ssz_deserialize(heze.BuilderExitRequests, builder_exits),
             validator_pq_registrations=requests.validator_pq_registrations,
             builder_pq_registrations=requests.builder_pq_registrations,
         )

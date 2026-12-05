@@ -112,8 +112,6 @@ def compute_fork_version(epoch: Epoch) -> Version:
         return EIP8453_FORK_VERSION
     if epoch >= PQ_FORK_EPOCH:
         return PQ_FORK_VERSION
-    if epoch >= EIP8483_FORK_EPOCH:
-        return EIP8483_FORK_VERSION
     if epoch >= HEZE_FORK_EPOCH:
         return HEZE_FORK_VERSION
     if epoch >= GLOAS_FORK_EPOCH:
@@ -1151,7 +1149,6 @@ context.
 | `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
 | `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
 | `HEZE_FORK_VERSION`      | `heze.SignedBeaconBlock`      |
-| `EIP8483_FORK_VERSION`   | `eip8483.SignedBeaconBlock`   |
 | `PQ_FORK_VERSION`        | `pq.SignedBeaconBlock`        |
 | `EIP8453_FORK_VERSION`   | `eip8453.SignedBeaconBlock`   |
 
@@ -1175,7 +1172,6 @@ context.
 | `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
 | `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
 | `HEZE_FORK_VERSION`      | `heze.SignedBeaconBlock`      |
-| `EIP8483_FORK_VERSION`   | `eip8483.SignedBeaconBlock`   |
 | `PQ_FORK_VERSION`        | `pq.SignedBeaconBlock`        |
 | `EIP8453_FORK_VERSION`   | `eip8453.SignedBeaconBlock`   |
 
@@ -1199,6 +1195,5 @@ context.
 | `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
 | `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
 | `HEZE_FORK_VERSION`      | `heze.SignedBeaconBlock`      |
-| `EIP8483_FORK_VERSION`   | `eip8483.SignedBeaconBlock`   |
 | `PQ_FORK_VERSION`        | `pq.SignedBeaconBlock`        |
 | `EIP8453_FORK_VERSION`   | `eip8453.SignedBeaconBlock`   |

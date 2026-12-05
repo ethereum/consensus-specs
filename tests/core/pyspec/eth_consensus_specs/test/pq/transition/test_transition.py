@@ -5,19 +5,19 @@ from eth_consensus_specs.test.context import (
     spec_with_config_overrides,
     with_fork_metas,
 )
-from eth_consensus_specs.test.eip8483.block_processing.test_process_validator_pq_registration_request import (
-    prepare_validator_pq_registration_request,
-)
 from eth_consensus_specs.test.helpers.block import (
     build_empty_block,
     build_empty_block_for_next_slot,
     sign_block,
 )
-from eth_consensus_specs.test.helpers.constants import EIP8483, PQ
+from eth_consensus_specs.test.helpers.constants import HEZE, PQ
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
 from eth_consensus_specs.test.helpers.fork_transition import state_transition_across_slots
 from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
+from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_registration_request import (
+    prepare_validator_pq_registration_request,
+)
 
 
 def _transition_to_pq_after_full_payload(spec, post_spec, state, fork_epoch, pre_tag, requests):
@@ -67,13 +67,13 @@ def _build_block_on_full_parent(post_spec, state, requests):
     return block
 
 
-@with_fork_metas([ForkMeta(pre_fork_name=EIP8483, post_fork_name=PQ, fork_epoch=2)])
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=2)])
 def test_transition_full_last_pre_fork_payload(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
 ):
     """
     Test that the first PQ block can build on the full payload of the last
-    EIP-8483 block, whose bid commits to the EIP-8483 ``ExecutionRequests``
+    Heze block, whose bid commits to the Heze ``ExecutionRequests``
     type.
     """
     post_spec, _ = spec_with_config_overrides(
@@ -106,13 +106,13 @@ def test_transition_full_last_pre_fork_payload(
     yield "post", state
 
 
-@with_fork_metas([ForkMeta(pre_fork_name=EIP8483, post_fork_name=PQ, fork_epoch=2)])
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=2)])
 def test_transition_full_last_pre_fork_payload_with_pq_registration(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
 ):
     """
     Test that the first PQ block can build on the full payload of the last
-    EIP-8483 block when that payload has PQ registration requests, which it
+    Heze block when that payload has PQ registration requests, which it
     carries but does not process.
     """
     post_spec, _ = spec_with_config_overrides(
@@ -148,7 +148,7 @@ def test_transition_full_last_pre_fork_payload_with_pq_registration(
     yield "post", state
 
 
-@with_fork_metas([ForkMeta(pre_fork_name=EIP8483, post_fork_name=PQ, fork_epoch=2)])
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=2)])
 def test_transition_full_last_pre_fork_payload_with_voluntary_exit(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
 ):

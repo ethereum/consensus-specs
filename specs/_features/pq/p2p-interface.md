@@ -100,8 +100,6 @@ def compute_fork_version(epoch: Epoch) -> Version:
     """
     if epoch >= PQ_FORK_EPOCH:
         return PQ_FORK_VERSION
-    if epoch >= EIP8483_FORK_EPOCH:
-        return EIP8483_FORK_VERSION
     if epoch >= HEZE_FORK_EPOCH:
         return HEZE_FORK_VERSION
     if epoch >= GLOAS_FORK_EPOCH:

@@ -37,6 +37,13 @@ If `state.slot % SLOTS_PER_EPOCH == 0` and
 `compute_epoch_at_slot(state.slot) == HEZE_FORK_EPOCH`, an irregular state
 change is made to upgrade to Heze.
 
+*Note*: `latest_execution_payload_bid` is copied unchanged. Its
+`execution_requests_root` may commit to the pre-fork `ExecutionRequests` type,
+whose root differs from the extended type even for identical content. The
+upgrade cannot recompute it because the state stores only the commitment.
+Instead, `process_parent_execution_payload` verifies the execution requests of a
+full pre-fork parent against `gloas.ExecutionRequests`.
+
 ```python
 def upgrade_to_heze(pre: gloas.BeaconState) -> BeaconState:
     epoch = gloas.get_current_epoch(pre)
@@ -97,6 +104,10 @@ def upgrade_to_heze(pre: gloas.BeaconState) -> BeaconState:
         latest_execution_payload_bid=pre.latest_execution_payload_bid,
         payload_expected_withdrawals=pre.payload_expected_withdrawals,
         ptc_window=pre.ptc_window,
+        # [New in Heze:EIP8483]
+        validator_pq_registrations=ValidatorPQRegistrations(),
+        # [New in Heze:EIP8483]
+        builder_pq_registrations=BuilderPQRegistrations(),
     )
 
     return post
