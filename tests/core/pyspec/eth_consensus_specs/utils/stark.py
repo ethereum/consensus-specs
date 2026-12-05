@@ -36,6 +36,27 @@ def MergeProofs(proofs):
     return b"".join(bytes(proof) for proof in proofs)
 
 
+def RestateAggregates(statements, proof, statement):
+    """
+    Restate ``proof`` of ``statements`` as a proof of ``statement``, by picking
+    the signature of each of its public keys and message out of ``proof``. When
+    XMSS is inactive, a stub proof is returned.
+    """
+    if not xmss.xmss_active:
+        return STUB_PROOF
+    assert VerifyAggregates(statements, proof)
+    proof = bytes(proof)
+    signatures = {}
+    offset = 0
+    for proven in statements:
+        for pubkey in proven.pubkeys:
+            key = (bytes(pubkey), bytes(proven.message))
+            signatures[key] = proof[offset : offset + xmss.SIGNATURE_SIZE]
+            offset += xmss.SIGNATURE_SIZE
+    message = bytes(statement.message)
+    return b"".join(signatures[(bytes(pubkey), message)] for pubkey in statement.pubkeys)
+
+
 def VerifyAggregates(statements, proof):
     """
     Check that ``proof`` holds, for each of ``statements`` in turn and each of

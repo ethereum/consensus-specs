@@ -72,6 +72,7 @@
     - [New `xmss_verify`](#new-xmss_verify)
     - [New `stark_prove_aggregates`](#new-stark_prove_aggregates)
     - [New `stark_merge_proofs`](#new-stark_merge_proofs)
+    - [New `stark_restate_aggregates`](#new-stark_restate_aggregates)
     - [New `stark_verify_aggregates`](#new-stark_verify_aggregates)
   - [Misc](#misc-3)
     - [New `compute_legacy_xmss_pubkey`](#new-compute_legacy_xmss_pubkey)
@@ -1122,6 +1123,28 @@ def stark_merge_proofs(proofs: Sequence[AttestationProof]) -> AttestationProof:
     that ``proofs`` prove.
     """
     return AttestationProof(data=stark.MergeProofs(proofs))
+```
+
+#### New `stark_restate_aggregates`
+
+*[New in PQ:EIP8530]*
+
+*Note*: A slasher uses this function to build the `proof` of an
+`IndexedAttestation` from the `proof` of an aggregate or of a block. Those prove
+statements per committee, in committee order. An `IndexedAttestation` needs one
+statement, over sorted indices.
+
+```python
+def stark_restate_aggregates(
+    statements: Sequence[XMSSAggregateStatement],
+    proof: AttestationProof,
+    statement: XMSSAggregateStatement,
+) -> AttestationProof:
+    """
+    Return a proof of ``statement`` from ``proof``, a proof of ``statements``.
+    Each claim of ``statement`` must be a claim of ``statements``.
+    """
+    return AttestationProof(data=stark.RestateAggregates(statements, proof, statement))
 ```
 
 #### New `stark_verify_aggregates`
