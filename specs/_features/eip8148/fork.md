@@ -41,8 +41,8 @@ validator.
 `execution_requests_root` may commit to the pre-fork `ExecutionRequests` type,
 whose root differs from the extended type even for identical content; the
 upgrade cannot recompute it because the state stores only the commitment. The
-coordinated upgrade that activates this feature must define how the first
-post-fork block validates a full pre-fork parent.
+first post-fork block validates a full pre-fork parent with
+`get_parent_execution_requests_root`.
 
 ```python
 def upgrade_to_eip8148(pre: heze.BeaconState) -> BeaconState:
