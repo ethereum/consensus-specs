@@ -55,9 +55,10 @@ otherwise.
 A registration is ignored if its XMSS public key is
 `keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN)`, where `pubkey` is the BLS
 public key of a validator, or of a builder for a builder registration. This is
-the key a validator or builder takes when it does not register, and anyone can
-compute it. Otherwise, someone could register it for their own validator or
-builder, so that two would share the same XMSS public key.
+the key a validator or builder takes when it does not register. Registering it
+would give two of them the same XMSS public key. The predeploy contracts check a
+proof of possession, which nobody can produce for such a key, so this check is
+defence in depth.
 
 Pending deposits name their validator by BLS public key. The fork renames a
 pending deposit for an existing validator to 16 zero bytes followed by that
@@ -73,15 +74,6 @@ validator sweep refunds its balance after the withdrawability delay.
 
 The proposer lookahead and the PTC window are kept, so the slots and votes they
 assign to validators that did not register are missed.
-
-*TODO*: Prevent registrations from stealing new deposits. A deposit for a new
-validator or builder that is applied after the fork looks for the XMSS public
-key `keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN)` of its BLS public key.
-Anyone who sees the deposit before the fork, whether pending or still on the
-execution layer, can register that key for their own validator or builder. The
-deposit then tops up theirs instead of creating the depositor's. One option is
-for the PQ registration system contracts to require a proof of possession of
-each registered XMSS public key.
 
 ## Configs
 
