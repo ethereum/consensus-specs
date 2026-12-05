@@ -150,3 +150,52 @@ def test_legacy_top_up_exited_validator_postponed(spec, state):
     assert state.balances[validator_index] == pre_balance
     assert len(state.pending_deposits) == 1
     assert state.pending_deposits[0] == deposit
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_legacy_deposit_does_not_top_up_validator_with_other_credentials(spec, state):
+    index = len(state.validators)
+    bls_pubkey = pubkeys[index]
+    # A regular deposit for the XMSS public key derived from ``bls_pubkey``, made
+    # with other withdrawal credentials just before the legacy deposit
+    regular = prepare_pending_deposit(
+        spec,
+        spec.XMSS_DEPOSIT_PREFIX + spec.compute_legacy_xmss_pubkey(bls_pubkey),
+        spec.EFFECTIVE_BALANCE_INCREMENT,
+    )
+    regular.withdrawal_credentials = (
+        spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x77" * 20
+    )
+    legacy = prepare_pending_deposit(spec, bls_pubkey, spec.MIN_ACTIVATION_BALANCE)
+    state.pending_deposits.append(regular)
+    state.pending_deposits.append(legacy)
+    state.deposit_balance_to_consume = regular.amount + legacy.amount
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert len(state.validators) == index + 1
+    assert state.validators[index].withdrawal_credentials == regular.withdrawal_credentials
+    assert state.balances[index] == regular.amount
+    assert len(state.pending_deposits) == 0
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_legacy_top_up_withdrawn_validator_with_same_credentials(spec, state):
+    validator_index = 0
+    bls_pubkey = pubkeys[len(state.validators)]
+    deposit = prepare_pending_deposit(spec, bls_pubkey, spec.EFFECTIVE_BALANCE_INCREMENT)
+    validator = state.validators[validator_index]
+    validator.pubkey = spec.compute_legacy_xmss_pubkey(bls_pubkey)
+    validator.withdrawal_credentials = deposit.withdrawal_credentials
+    validator.exit_epoch = spec.get_current_epoch(state)
+    validator.withdrawable_epoch = spec.get_current_epoch(state)
+    pre_balance = state.balances[validator_index]
+    state.pending_deposits.append(deposit)
+    state.deposit_balance_to_consume = 0
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert state.balances[validator_index] == pre_balance + deposit.amount
+    assert len(state.pending_deposits) == 0

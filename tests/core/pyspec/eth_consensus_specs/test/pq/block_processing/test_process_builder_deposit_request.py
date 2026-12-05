@@ -89,12 +89,41 @@ def test_legacy_builder_deposit_tops_up_unregistered_builder(spec, state):
     pre_balance = state.builders[builder_index].balance
     amount = spec.MIN_DEPOSIT_AMOUNT
     request = prepare_builder_deposit_request(spec, bls_pubkey[16:], amount, prefix=bls_pubkey[:16])
+    state.builders[builder_index].execution_address = request.withdrawal_credentials[12:]
     assert spec.is_legacy_pubkey(request.pubkey)
 
     yield from run_builder_deposit_request_processing(spec, state, request)
 
     assert len(state.builders) == pre_builder_count
     assert state.builders[builder_index].balance == pre_balance + amount
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_legacy_builder_deposit_does_not_top_up_builder_with_other_address(spec, state):
+    bls_pubkey = builder_pubkeys[len(state.builders)]
+    legacy_pubkey = spec.compute_legacy_xmss_pubkey(bls_pubkey)
+    # A regular deposit for the XMSS public key derived from ``bls_pubkey``, made
+    # with another execution address just before the legacy deposit
+    regular = prepare_builder_deposit_request(
+        spec,
+        legacy_pubkey,
+        spec.MIN_DEPOSIT_AMOUNT,
+        withdrawal_credentials=builder_preregistration_withdrawal_credentials(spec, b"\x77"),
+    )
+    spec.process_builder_deposit_request(state, regular)
+    builder_index = get_builder_index(state, legacy_pubkey)
+    pre_builder_count = len(state.builders)
+    request = prepare_builder_deposit_request(
+        spec, bls_pubkey[16:], spec.MIN_DEPOSIT_AMOUNT, prefix=bls_pubkey[:16]
+    )
+    assert spec.is_legacy_pubkey(request.pubkey)
+
+    yield from run_builder_deposit_request_processing(spec, state, request)
+
+    assert len(state.builders) == pre_builder_count
+    assert state.builders[builder_index].execution_address == regular.withdrawal_credentials[12:]
+    assert state.builders[builder_index].balance == regular.amount
 
 
 @with_phases([PQ])

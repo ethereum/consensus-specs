@@ -1925,6 +1925,10 @@ verified. The validator of a legacy deposit is exited at once without consuming
 exit churn, since it was never active, and becomes withdrawable after
 `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs, as after any exit.
 
+*Note*: Anyone can make a regular deposit for the XMSS public key derived from a
+BLS public key. So a legacy deposit tops up a validator only if their withdrawal
+credentials are equal. Otherwise, it is discarded.
+
 ```python
 def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     """
@@ -1958,6 +1962,12 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     else:
         # [Modified in PQ:EIP8530]
         validator_index = ValidatorIndex(validator_pubkeys.index(pubkey))
+        # [New in PQ:EIP8530]
+        # Do not top up a validator with other withdrawal credentials
+        if is_legacy_pubkey(deposit.pubkey):
+            validator = state.validators[validator_index]
+            if deposit.withdrawal_credentials != validator.withdrawal_credentials:
+                return
         increase_balance(state, validator_index, deposit.amount)
 ```
 
@@ -2484,7 +2494,8 @@ def add_builder_to_registry(
 *Note*: Builder deposits carry no signature, so a deposit for a new builder is
 not verified. A builder has no VRF root, so `request.signature` is ignored. The
 builder of a legacy deposit initiates its exit at once, so the builder sweep
-refunds its balance.
+refunds its balance. A legacy deposit tops up a builder only if it names the
+builder's execution address.
 
 ```python
 def process_builder_deposit_request(state: BeaconState, request: BuilderDepositRequest) -> None:
@@ -2521,6 +2532,11 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
         # [Modified in PQ:EIP8530]
         builder_index = BuilderIndex(builder_pubkeys.index(pubkey))
         builder = state.builders[builder_index]
+        # [New in PQ:EIP8530]
+        # Do not top up a builder with another execution address
+        if is_legacy_pubkey(request.pubkey):
+            if ExecutionAddress(request.withdrawal_credentials[12:]) != builder.execution_address:
+                return
 
         if builder.withdrawable_epoch != FAR_FUTURE_EPOCH and builder.balance == 0:
             epoch = get_current_epoch(state)
