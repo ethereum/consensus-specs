@@ -1378,6 +1378,11 @@ size constraints from the header.
 A reader MUST NOT read more than `max_compressed_len(n)` bytes after reading the
 SSZ length-prefix `n` from the header.
 
+When the length-prefix `n` is `0`, a writer MUST write the Snappy stream
+identifier chunk and no other chunk. A reader MUST accept this stream identifier
+as the whole payload, not as remaining bytes, and SHOULD also accept a payload
+of no bytes at all, which common Snappy framing writers produce for empty input.
+
 A reader MUST consider the following cases as invalid input:
 
 - Any remaining bytes, after having read the `n` SSZ bytes. An EOF is expected
