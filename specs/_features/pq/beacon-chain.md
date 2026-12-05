@@ -1142,8 +1142,7 @@ def stark_restate_aggregates(
 ) -> AttestationProof:
     """
     Return a proof of ``statement`` from ``proof``, a proof of ``statements``.
-    Each public key of ``statement``, with its message, must be one that
-    ``statements`` cover, at most as many times as they cover it.
+    Each claim of ``statement`` must be a claim of ``statements``.
     """
     return AttestationProof(data=stark.RestateAggregates(statements, proof, statement))
 ```

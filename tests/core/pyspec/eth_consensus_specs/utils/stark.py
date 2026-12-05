@@ -51,10 +51,10 @@ def RestateAggregates(statements, proof, statement):
     for proven in statements:
         for pubkey in proven.pubkeys:
             key = (bytes(pubkey), bytes(proven.message))
-            signatures.setdefault(key, []).append(proof[offset : offset + xmss.SIGNATURE_SIZE])
+            signatures[key] = proof[offset : offset + xmss.SIGNATURE_SIZE]
             offset += xmss.SIGNATURE_SIZE
     message = bytes(statement.message)
-    return b"".join(signatures[(bytes(pubkey), message)].pop() for pubkey in statement.pubkeys)
+    return b"".join(signatures[(bytes(pubkey), message)] for pubkey in statement.pubkeys)
 
 
 def VerifyAggregates(statements, proof):
