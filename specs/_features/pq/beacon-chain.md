@@ -2845,6 +2845,10 @@ execution requests, updates payload availability, and updates the latest block
 hash. It is called by `process_parent_execution_payload` during block processing
 and by the validator during block production before computing withdrawals.
 
+*Note*: Preregistrations are processed before deposits. A deposit for the same
+key in the same payload then has to match the binding. Otherwise, anyone who
+sees a preregistration request could void it with a deposit in the same block.
+
 ```python
 def apply_parent_execution_payload(
     state: BeaconState,
@@ -2896,6 +2900,10 @@ def apply_parent_execution_payload(
         for operation in operations:
             fn(state, operation)
 
+    # [New in PQ:EIP8205]
+    for_ops(requests.validator_preregistrations, process_validator_preregistration_request)
+    # [New in PQ:EIP8205]
+    for_ops(requests.builder_preregistrations, process_builder_preregistration_request)
     for_ops(requests.deposits, process_deposit_request)
     for_ops(requests.withdrawals, process_withdrawal_request)
     for_ops(requests.consolidations, process_consolidation_request)
@@ -2905,10 +2913,6 @@ def apply_parent_execution_payload(
     # Removed `process_validator_pq_registration_request`
     # [Modified in PQ:EIP8530]
     # Removed `process_builder_pq_registration_request`
-    # [New in PQ:EIP8205]
-    for_ops(requests.validator_preregistrations, process_validator_preregistration_request)
-    # [New in PQ:EIP8205]
-    for_ops(requests.builder_preregistrations, process_builder_preregistration_request)
     # [New in PQ:EIPXXXX]
     for_ops(requests.voluntary_exits, process_voluntary_exit_request)
 
