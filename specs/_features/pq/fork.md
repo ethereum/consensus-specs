@@ -74,6 +74,11 @@ validator sweep refunds its balance after the withdrawability delay.
 The proposer lookahead and the PTC window are kept, so the slots and votes they
 assign to validators that did not register are missed.
 
+After the fork, slashing evidence must carry XMSS signatures. So a proposer or
+attester equivocation signed with BLS can be slashed only by a block before the
+fork. This is deliberate. The fork assumes that BLS signatures can be forged, so
+BLS evidence after the fork could slash honest validators.
+
 *TODO*: Prevent registrations from stealing new deposits. A deposit for a new
 validator or builder that is applied after the fork looks for the XMSS public
 key `keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN)` of its BLS public key.
