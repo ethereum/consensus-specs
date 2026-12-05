@@ -282,13 +282,6 @@ def validate_beacon_aggregate_and_proof_gossip(
     if block_root not in store.block_states:
         raise GossipReject("block being voted for failed validation")
 
-    state = store.block_states[get_head(store).root]
-
-    # [REJECT] The committee index is within the expected range
-    committee_count = get_committee_count_per_slot(state, aggregate.data.target.epoch)
-    if index >= committee_count:
-        raise GossipReject("committee index out of range")
-
     # [IGNORE] The aggregate attestation's slot is not from a future slot
     # (MAY be queued for processing at the appropriate slot)
     if is_future_slot(store, aggregate.data.slot, current_time_ms):
@@ -302,6 +295,20 @@ def validate_beacon_aggregate_and_proof_gossip(
     # [REJECT] The aggregate attestation's epoch matches its target
     if aggregate.data.target.epoch != compute_epoch_at_slot(aggregate.data.slot):
         raise GossipReject("attestation epoch does not match target epoch")
+
+    # Resolve the committee from the target checkpoint state, advanced to the
+    # attestation's target epoch, so gossip and the fork-choice vote agree.
+    target = Checkpoint(
+        epoch=target_epoch,
+        root=get_checkpoint_block(store, block_root, target_epoch),
+    )
+    store_target_checkpoint_state(store, target)
+    state = store.checkpoint_states[target]
+
+    # [REJECT] The committee index is within the expected range
+    committee_count = get_committee_count_per_slot(state, aggregate.data.target.epoch)
+    if index >= committee_count:
+        raise GossipReject("committee index out of range")
 
     # [REJECT] The number of aggregation bits matches the committee size
     committee = get_beacon_committee(state, aggregate.data.slot, index)
@@ -481,20 +488,6 @@ def validate_beacon_attestation_gossip(
     if block_root not in store.block_states:
         raise GossipReject("block being voted for failed validation")
 
-    state = store.block_states[get_head(store).root]
-
-    # [REJECT] The committee index is within the expected range
-    committees_per_slot = get_committee_count_per_slot(state, target_epoch)
-    if committee_index >= committees_per_slot:
-        raise GossipReject("committee index out of range")
-
-    # [REJECT] The attestation is for the correct subnet
-    expected_subnet = compute_subnet_for_attestation(
-        committees_per_slot, data.slot, committee_index
-    )
-    if expected_subnet != subnet_id:
-        raise GossipReject("attestation is for wrong subnet")
-
     # [IGNORE] The attestation's slot is not from a future slot
     # (MAY be queued for processing at the appropriate slot)
     if is_future_slot(store, data.slot, current_time_ms):
@@ -508,6 +501,27 @@ def validate_beacon_attestation_gossip(
     # [REJECT] The attestation's epoch matches its target
     if target_epoch != compute_epoch_at_slot(data.slot):
         raise GossipReject("attestation epoch does not match target epoch")
+
+    # Resolve the committee from the target checkpoint state, advanced to the
+    # attestation's target epoch, so gossip and the fork-choice vote agree.
+    target = Checkpoint(
+        epoch=target_epoch,
+        root=get_checkpoint_block(store, block_root, target_epoch),
+    )
+    store_target_checkpoint_state(store, target)
+    state = store.checkpoint_states[target]
+
+    # [REJECT] The committee index is within the expected range
+    committees_per_slot = get_committee_count_per_slot(state, target_epoch)
+    if committee_index >= committees_per_slot:
+        raise GossipReject("committee index out of range")
+
+    # [REJECT] The attestation is for the correct subnet
+    expected_subnet = compute_subnet_for_attestation(
+        committees_per_slot, data.slot, committee_index
+    )
+    if expected_subnet != subnet_id:
+        raise GossipReject("attestation is for wrong subnet")
 
     # [New in Electra:EIP7549]
     # [REJECT] The attester is a member of the committee

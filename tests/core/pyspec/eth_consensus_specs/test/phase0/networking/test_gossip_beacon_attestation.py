@@ -118,6 +118,112 @@ def test_gossip_beacon_attestation__valid(spec, state):
 
 @with_all_phases
 @spec_state_test
+def test_gossip_beacon_attestation__valid_committee_from_target_after_empty_epochs(spec, state):
+    """
+    Test that an attestation several epochs after the head block is validated
+    against the committee of its target epoch, not the committee of the
+    unadvanced head state. After three empty epochs the two shufflings differ,
+    so a vote built on the correct (target-epoch) committee is only valid when
+    gossip resolves the committee from the target checkpoint state.
+    """
+    anchor_state = state.copy()
+    yield "topic", "meta", "beacon_attestation"
+    yield "state", anchor_state
+
+    seen = get_seen(spec)
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+
+    block_metas = [{"block": get_filename(signed_anchor)}]
+    yield get_filename(signed_anchor), signed_anchor
+
+    # Fill the first epoch with blocks so the RANDAO mix changes, then stop
+    # proposing, leaving the head block in epoch 0 as the clock moves on.
+    for _ in range(3):
+        block = build_empty_block_for_next_slot(spec, state)
+        signed_block = state_transition_and_sign_block(spec, state, block)
+        block_time_ms = spec.compute_time_at_slot_ms(
+            store.genesis_time_ms, signed_block.message.slot
+        )
+        spec.on_tick(store, block_time_ms)
+        spec.on_block(store, signed_block)
+        block_metas.append({"block": get_filename(signed_block)})
+        yield get_filename(signed_block), signed_block
+
+    yield "blocks", "meta", block_metas
+
+    head_root = spec.get_head(store).root
+    head_state = store.block_states[head_root]
+
+    # Vote three epochs after the head block, where the two shufflings diverge.
+    target_epoch = spec.compute_epoch_at_slot(head_state.slot) + 3
+    attestation_slot = spec.compute_start_slot_at_epoch(target_epoch)
+
+    # The committee of the target epoch comes from the head state advanced to it.
+    target_state = head_state.copy()
+    spec.process_slots(target_state, attestation_slot)
+
+    # The target committee genuinely differs from the stale head-state committee.
+    assert spec.get_beacon_committee(
+        target_state, attestation_slot, 0
+    ) != spec.get_beacon_committee(head_state, attestation_slot, 0)
+
+    attestation = get_valid_attestation(
+        spec,
+        target_state,
+        slot=attestation_slot,
+        signed=True,
+        index=0,
+        beacon_block_root=head_root,
+    )
+
+    if is_post_electra(spec):
+        attestation = to_single_attestation(spec, target_state, attestation)
+    else:
+        committee = spec.get_beacon_committee(target_state, attestation.data.slot, 0)
+        single_bit = [False] * len(committee)
+        single_bit[0] = True
+        attestation.aggregation_bits = spec.AggregationBits(data=single_bit)
+        attestation.signature = spec.get_attestation_signature(
+            target_state, attestation.data, privkeys[committee[0]]
+        )
+
+    yield get_filename(attestation), attestation
+
+    subnet_id = get_correct_subnet_for_attestation(spec, target_state, attestation)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation_slot) + 500
+
+    kwargs = {}
+    if is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        attestation=attestation,
+        current_time_ms=current_time_ms,
+        subnet_id=subnet_id,
+        **kwargs,
+    )
+    assert result == "valid"
+    assert reason is None
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "subnet_id": int(subnet_id),
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(attestation),
+                "expected": "valid",
+            }
+        ],
+    )
+
+
+@with_all_phases
+@spec_state_test
 def test_gossip_beacon_attestation__reject_committee_index_out_of_range(spec, state):
     """
     Test that an attestation with committee index out of range is rejected.
