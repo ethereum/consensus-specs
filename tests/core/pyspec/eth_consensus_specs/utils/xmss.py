@@ -12,8 +12,13 @@ import py_lean_pq as leanpq
 ################################################################################
 
 PUBKEY_SIZE = 32
-SIGNATURE_SIZE = 2404
+SIGNATURE_SIZE = 1556
 SEED_SIZE = 32
+
+# A full key hashes all 2**32 one-time keys, which takes hours, so test keys are
+# pruned to their first TEST_KEY_LEAVES leaves. Their public keys are not those
+# of the full keys of the same seeds
+TEST_KEY_LEAVES = 2**10
 
 STUB_SIGNATURE = b"\x11" * SIGNATURE_SIZE
 
@@ -61,11 +66,10 @@ def _sk_to_seed(SK):
 @lru_cache(maxsize=256)
 def _secret_key(seed):
     """
-    The leanXMSS key grown from ``seed``. Keys are kept, since a key builds its
-    top tree when it is created and the bottom tree of a leaf when it first
-    signs there.
+    The test key grown from ``seed``, pruned to its first ``TEST_KEY_LEAVES``
+    leaves.
     """
-    return leanpq.XmssSecretKey.from_seed(seed)
+    return leanpq.XmssSecretKey.from_seed_pruned(seed, 0, TEST_KEY_LEAVES - 1)
 
 
 def _verify(PK, message, signature):
@@ -108,9 +112,13 @@ def SkToPk(SK):
 
 
 def Sign(SK, leaf_index, message):
+    """
+    Sign ``message`` at ``leaf_index`` modulo ``TEST_KEY_LEAVES``, the leaves of
+    a test key. Verification accepts a signature at any leaf.
+    """
     if not xmss_active:
         return STUB_SIGNATURE
-    return _secret_key(_sk_to_seed(SK)).sign(bytes(message), int(leaf_index))
+    return _secret_key(_sk_to_seed(SK)).sign(bytes(message), int(leaf_index) % TEST_KEY_LEAVES)
 
 
 @only_with_xmss(alt_return=True)
