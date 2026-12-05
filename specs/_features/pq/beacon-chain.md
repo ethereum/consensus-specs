@@ -1215,6 +1215,10 @@ def compute_deposit_vrf_root(deposit: PendingDeposit) -> Root:
 
 *[New in PQ:EIP8530]*
 
+*Note*: Each pick shuffles the candidates. Without the shuffle, each pick scans
+the committee from its first member, and a member's chance to be picked falls
+with its position.
+
 ```python
 def compute_aggregation_committee(
     state: BeaconState,
@@ -1237,7 +1241,7 @@ def compute_aggregation_committee(
             candidates,
             sha256(seed + uint_to_bytes(Uint64(len(aggregators)))),
             size=Uint64(1),
-            shuffle_indices=False,
+            shuffle_indices=True,
         )[0]
         aggregators.append(aggregator)
         candidates = [candidate for candidate in candidates if candidate != aggregator]
