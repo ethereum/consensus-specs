@@ -31,6 +31,13 @@ registrations. At the fork, each validator and builder that registered takes its
 XMSS public key in place of its BLS public key, and each validator its VRF root.
 Validators and builders keep their indices.
 
+A registration counts only if a block before the fork processes it. The first PQ
+block carries its parent's execution requests, but does not process PQ
+registration requests. So a registration in the last pre-fork payload is
+dropped, and its validator or builder is exited at the fork. Validators and
+builders should register early, and check that the state holds their
+registration before the fork.
+
 A validator that did not register takes
 `keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN)` of its BLS public key as its
 XMSS public key, and `keccak256(pubkey + LEGACY_VRF_ROOT_DOMAIN)` as its VRF
