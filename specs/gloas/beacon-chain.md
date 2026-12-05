@@ -1628,7 +1628,10 @@ def process_slot(state: BeaconState) -> None:
 #### Modified `process_epoch`
 
 *Note*: The function `process_epoch` is modified in Gloas to call the new
-helpers `process_builder_pending_payments` and `process_ptc_window`.
+helpers `process_builder_pending_payments` and `process_ptc_window`. Since
+builders are no longer validators, `process_builder_pending_payments` does not
+affect validator effective balances and is placed at the end of epoch
+processing.
 
 ```python
 def process_epoch(state: BeaconState) -> None:
@@ -1641,8 +1644,6 @@ def process_epoch(state: BeaconState) -> None:
     # [Modified in Gloas:EIP8061]
     process_pending_deposits(state)
     process_pending_consolidations(state)
-    # [New in Gloas:EIP7732]
-    process_builder_pending_payments(state)
     process_effective_balance_updates(state)
     process_slashings_reset(state)
     process_randao_mixes_reset(state)
@@ -1652,6 +1653,8 @@ def process_epoch(state: BeaconState) -> None:
     process_proposer_lookahead(state)
     # [New in Gloas:EIP7732]
     process_ptc_window(state)
+    # [New in Gloas:EIP7732]
+    process_builder_pending_payments(state)
 ```
 
 #### Modified `process_pending_deposits`
