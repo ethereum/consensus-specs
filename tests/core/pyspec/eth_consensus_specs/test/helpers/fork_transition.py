@@ -1,5 +1,6 @@
 from enum import auto, Enum
 
+from eth_consensus_specs.test.context import get_copy_of_spec, spec_with_config_overrides
 from eth_consensus_specs.test.helpers.attestations import (
     next_slots_with_attestations,
     state_transition_with_full_block,
@@ -378,6 +379,12 @@ def run_transition_with_operation(
     The operation would be included into the block at `operation_at_slot`.
     In Gloas, execution requests are committed to in that block and applied by its child.
     """
+    # Heze checks whether a parent bid predates the fork, so the post-fork spec
+    # must know the fork epoch
+    post_spec, _ = spec_with_config_overrides(
+        get_copy_of_spec(post_spec), {f"{post_spec.fork.upper()}_FORK_EPOCH": fork_epoch}
+    )
+
     is_at_fork = operation_at_slot == spec.Uint64(fork_epoch) * spec.SLOTS_PER_EPOCH
     is_right_before_fork = operation_at_slot == spec.Uint64(fork_epoch) * spec.SLOTS_PER_EPOCH - 1
     assert is_at_fork or is_right_before_fork
