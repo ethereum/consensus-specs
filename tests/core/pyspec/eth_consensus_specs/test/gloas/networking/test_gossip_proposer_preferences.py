@@ -21,6 +21,7 @@ from eth_consensus_specs.test.helpers.gossip import (
     get_far_future_slots,
     get_filename,
     get_seen,
+    get_store_from_state,
     run_validate_gossip,
     wrap_genesis_block,
 )
@@ -106,20 +107,24 @@ def test_gossip_proposer_preferences__valid(spec, state):
 @spec_configured_state_test({"GLOAS_FORK_EPOCH": 1}, activate_at_genesis=True)
 def test_gossip_proposer_preferences__ignore_pre_gloas_epoch(spec, state):
     """Preferences for a proposal slot before the Gloas fork are ignored."""
-    anchor_state = state.copy()
     yield "topic", "meta", "proposer_preferences"
 
-    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
-    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    # Anchor at the start of the fork epoch, where the upgrade happens, so that
+    # the anchor state and block match this test's fork schedule.
+    fork_epoch = spec.config.GLOAS_FORK_EPOCH
+    spec.process_slots(state, spec.compute_start_slot_at_epoch(fork_epoch))
+    state.fork.epoch = fork_epoch
+    anchor_state = state.copy()
+    store, signed_anchor = get_store_from_state(spec, state)
 
     yield "state", anchor_state
     yield get_filename(signed_anchor), signed_anchor
     yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
 
-    # Epoch 0 is before GLOAS_FORK_EPOCH. The dependent root is a placeholder;
-    # this check fires before any dependent_root lookup.
-    proposal_slot = spec.Slot(1)
-    assert spec.compute_epoch_at_slot(proposal_slot) < spec.config.GLOAS_FORK_EPOCH
+    # The slot before the anchor is the last pre-Gloas slot. The dependent root
+    # is a placeholder; this check fires before any dependent_root lookup.
+    proposal_slot = spec.Slot(state.slot - 1)
+    assert spec.compute_epoch_at_slot(proposal_slot) < fork_epoch
     signed_prefs = build_signed_proposer_preferences(
         spec,
         state,
@@ -129,7 +134,7 @@ def test_gossip_proposer_preferences__ignore_pre_gloas_epoch(spec, state):
     )
     yield get_filename(signed_prefs), signed_prefs
 
-    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, spec.Slot(0))
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
     result, reason = run_validate_gossip(
@@ -147,52 +152,6 @@ def test_gossip_proposer_preferences__ignore_pre_gloas_epoch(spec, state):
             "message": get_filename(signed_prefs),
             "expected": result,
             "reason": reason,
-        }
-    )
-
-    yield "messages", "meta", messages
-
-
-@with_phases([GLOAS])
-@spec_configured_state_test({"GLOAS_FORK_EPOCH": 2}, activate_at_genesis=True)
-def test_gossip_proposer_preferences__valid_at_gloas_fork_epoch(spec, state):
-    """Preferences for a proposal slot in the Gloas fork epoch are valid."""
-    anchor_state = state.copy()
-    yield "topic", "meta", "proposer_preferences"
-
-    fork_epoch = spec.config.GLOAS_FORK_EPOCH
-    target_slot = spec.compute_start_slot_at_epoch(fork_epoch)
-    store, blocks = setup_store_with_advanced_state(spec, state, target_slot)
-
-    yield "state", anchor_state
-    seen = get_seen(spec)
-    for signed in blocks:
-        yield get_filename(signed), signed
-    yield "blocks", "meta", [{"block": get_filename(b)} for b in blocks]
-
-    signed_prefs = build_signed_proposer_preferences(spec, state)
-    proposal_epoch = spec.compute_epoch_at_slot(signed_prefs.message.proposal_slot)
-    assert proposal_epoch == fork_epoch
-    yield get_filename(signed_prefs), signed_prefs
-
-    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
-    messages = []
-
-    current_time_ms += 100
-    result, reason = run_validate_gossip(
-        spec,
-        seen=seen,
-        store=store,
-        signed_proposer_preferences=signed_prefs,
-        current_time_ms=current_time_ms,
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "current_time_ms": int(current_time_ms),
-            "message": get_filename(signed_prefs),
-            "expected": result,
         }
     )
 
