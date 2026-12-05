@@ -886,4 +886,6 @@ A message without a leaf of its own, such as a voluntary exit, is signed at a
 reserved leaf, one of the first `XMSS_RESERVED_LEAVES` leaves. The signer MUST
 use each reserved leaf at most once, for example by allocating them in
 increasing order. The record must include the leaf of the key's preregistration,
-which is signed before the validator exists.
+which is signed before the validator exists. It must also include leaf `0`, at
+which the key signs the proof of possession of its PQ registration before the
+fork.

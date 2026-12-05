@@ -50,7 +50,8 @@ preregisters, binding its XMSS public key to its withdrawal credentials. It
 signs the binding at a reserved leaf, one of the first `XMSS_RESERVED_LEAVES`
 leaves, and submits it with the signature to the system contract, which verifies
 the signature and emits a `BuilderPreregistrationRequest` without it. Its signer
-MUST use each reserved leaf at most once.
+MUST use each reserved leaf at most once. A key that registered before the fork
+already used leaf `0` for the proof of possession of its PQ registration.
 
 The builder waits until its binding is in `state.builder_preregistrations`, then
 submits its deposit before the binding's `expiry_epoch`. If the binding is not
