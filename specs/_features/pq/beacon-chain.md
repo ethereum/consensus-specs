@@ -1889,10 +1889,10 @@ def process_aggregation_committee_window(state: BeaconState) -> None:
 
 *[New in PQ:EIP8205]*
 
-*Note*: Expiry is evaluated against the epoch of the latest payload, since its
-execution requests are not applied until the next block. This keeps a
-preregistration until every payload before its `expiry_epoch` has had its
-requests checked against it, even across empty epochs.
+*Note*: Expiry is evaluated against the epoch of the latest bid, since the
+execution requests of its payload are not applied until the next block. This
+keeps a preregistration until every payload before its `expiry_epoch` has had
+its requests checked against it, even across empty epochs.
 
 ```python
 def process_preregistration_expiry(state: BeaconState) -> None:
