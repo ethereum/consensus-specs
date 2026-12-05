@@ -2922,7 +2922,7 @@ def apply_parent_execution_payload(
 
 *Note*: The bid of a full parent from before the fork commits to the pre-fork
 `ExecutionRequests`, so the parent's execution requests are checked against that
-type.
+type. A parent from after the fork carries no PQ registration requests.
 
 ```python
 def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> None:
@@ -2944,6 +2944,9 @@ def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> 
         # [Modified in PQ:EIP8530]
         requests_root = compute_pre_fork_execution_requests_root(requests)
     else:
+        # [New in PQ:EIP8530]
+        assert len(requests.validator_pq_registrations) == 0
+        assert len(requests.builder_pq_registrations) == 0
         requests_root = hash_tree_root(requests)
     assert requests_root == parent_bid.execution_requests_root
     apply_parent_execution_payload(state, requests)
