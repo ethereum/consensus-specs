@@ -96,6 +96,7 @@ reserved leaf, see [Protection best practices](#protection-best-practices).
 | `XMSS_ATTESTATION_LEAVES` | `Uint64(2**29)` (= 536,870,912)   |
 | `XMSS_BUILDER_BID_LEAVES` | `Uint64(2**30)` (= 1,073,741,824) |
 | `XMSS_LEAVES_PER_SLOT`    | `Uint64(2**3)` (= 8)              |
+| `XMSS_KEY_LEAVES`         | `Uint64(2**32)` (= 4,294,967,296) |
 
 ### XMSS leaf offsets
 
@@ -172,19 +173,25 @@ def compute_xmss_attestation_leaf_index(epoch: Epoch) -> Uint64:
 
 *[New in PQ:EIP8530]*
 
+*Note*: A key has `XMSS_KEY_LEAVES` leaves, so the slot leaves run out after
+slot 335,540,223, about 127 years after genesis. Before then, a validator must
+exit and join again with a new key.
+
 ```python
 def compute_xmss_leaf_index(slot: Slot, leaf_offset: Uint64) -> Uint64:
     """
     Return the XMSS leaf at which a message of the type given by ``leaf_offset``
     is signed for ``slot``.
     """
-    return Uint64(
+    leaf_index = (
         XMSS_RESERVED_LEAVES
         + XMSS_ATTESTATION_LEAVES
         + XMSS_BUILDER_BID_LEAVES
         + slot * XMSS_LEAVES_PER_SLOT
         + leaf_offset
     )
+    assert leaf_index < XMSS_KEY_LEAVES
+    return Uint64(leaf_index)
 ```
 
 ## Becoming a validator
