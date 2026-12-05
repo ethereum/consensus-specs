@@ -243,8 +243,9 @@ The response MUST consist of zero or more `response_chunk`. Each _successful_
 Peers SHOULD provide results as defined in
 [`create_light_client_update`](./full-node.md#create_light_client_update). They
 MUST respond with at least the earliest known result within the requested range,
-and MUST send results in consecutive order (by period). The response MUST NOT
-contain more than `min(MAX_REQUEST_LIGHT_CLIENT_UPDATES, count)` results.
+and MUST send results in ascending order (by period). They MAY omit periods for
+which they have no result. The response MUST NOT contain more than
+`min(MAX_REQUEST_LIGHT_CLIENT_UPDATES, count)` results.
 
 For each successful `response_chunk`, the `ForkDigest` context epoch is
 determined by `compute_epoch_at_slot(update.attested_header.beacon.slot)`. Note
