@@ -7,11 +7,7 @@
 - [Introduction](#introduction)
 - [Helpers](#helpers)
   - [Modified `compute_fork_version`](#modified-compute_fork_version)
-- [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
-  - [Topics and messages](#topics-and-messages)
-    - [Global topics](#global-topics)
-      - [Modified `beacon_block`](#modified-beacon_block)
-      - [Modified `execution_payload`](#modified-execution_payload)
+  - [Modified `verify_execution_requests_limits`](#modified-verify_execution_requests_limits)
 
 <!-- mdformat-toc end -->
 
@@ -53,30 +49,34 @@ def compute_fork_version(epoch: Epoch) -> Version:
     return GENESIS_FORK_VERSION
 ```
 
-## The gossip domain: gossipsub
+### Modified `verify_execution_requests_limits`
 
-### Topics and messages
+*Note*: These checks MAY be performed when deserializing `ExecutionRequests`.
 
-#### Global topics
+```python
+def verify_execution_requests_limits(execution_requests: ExecutionRequests) -> None:
+    """
+    Verify that each execution request count is within its limit.
+    Raises GossipReject on validation failure.
+    """
+    # [REJECT] The withdrawal request count is within the limit
+    if len(execution_requests.withdrawals) > MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD:
+        raise GossipReject("too many withdrawal requests")
 
-##### Modified `beacon_block`
+    # [REJECT] The consolidation request count is within the limit
+    if len(execution_requests.consolidations) > MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD:
+        raise GossipReject("too many consolidation requests")
 
-*[Modified in EIP8148]*
+    # [REJECT] The builder deposit request count is within the limit
+    if len(execution_requests.builder_deposits) > MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD:
+        raise GossipReject("too many builder deposit requests")
 
-**Added in EIP8148:**
+    # [REJECT] The builder exit request count is within the limit
+    if len(execution_requests.builder_exits) > MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD:
+        raise GossipReject("too many builder exit requests")
 
-- _[REJECT]_ The count of
-  `block.body.parent_execution_requests.sweep_thresholds` is within its limit --
-  i.e. validate that
-  `len(block.body.parent_execution_requests.sweep_thresholds) <= MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD`.
-
-##### Modified `execution_payload`
-
-*[Modified in EIP8148]*
-
-**Added in EIP8148:**
-
-- _[REJECT]_ The count of `execution_requests.sweep_thresholds` is within its
-  limit -- i.e. validate that
-  `len(execution_requests.sweep_thresholds) <= MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD`,
-  with the alias `execution_requests = envelope.execution_requests`.
+    # [New in EIP8148]
+    # [REJECT] The set sweep threshold request count is within the limit
+    if len(execution_requests.sweep_thresholds) > MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD:
+        raise GossipReject("too many set sweep threshold requests")
+```
