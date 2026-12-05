@@ -1070,9 +1070,7 @@ def is_valid_indexed_attestation(
     # [Modified in EIP8453]
     domain = get_domain(state, DOMAIN_FINALITY_ATTESTER, indexed_attestation.epoch)
     signing_root = compute_signing_root(indexed_attestation.data, domain)
-    # [Modified in EIP8453]
-    leaf_index = compute_xmss_attestation_leaf_index(indexed_attestation.round)
-    statement = XMSSAggregateStatement(pubkeys=pubkeys, leaf_index=leaf_index, message=signing_root)
+    statement = XMSSAggregateStatement(pubkeys=pubkeys, message=signing_root)
     return stark_verify_aggregates([statement], indexed_attestation.proof)
 ```
 
@@ -1423,7 +1421,6 @@ def get_attestation_statements(
     epoch = attestation.epoch
     domain = get_domain(state, DOMAIN_FINALITY_ATTESTER, epoch)
     message = compute_signing_root(attestation.data, domain)
-    leaf_index = compute_xmss_attestation_leaf_index(attestation.round)
     statements = []
     committee_offset = 0
     for committee_index in get_committee_indices(attestation.committee_bits):
@@ -1433,9 +1430,7 @@ def get_attestation_statements(
             for i, validator_index in enumerate(committee)
             if attestation.aggregation_bits[committee_offset + i]
         ]
-        statements.append(
-            XMSSAggregateStatement(pubkeys=pubkeys, leaf_index=leaf_index, message=message)
-        )
+        statements.append(XMSSAggregateStatement(pubkeys=pubkeys, message=message))
         committee_offset += len(committee)
     return statements
 ```
@@ -1452,11 +1447,10 @@ def get_head_vote_statement(state: BeaconState, vote: HeadVote) -> XMSSAggregate
     data = vote.data
     domain = get_domain(state, DOMAIN_HEAD_VOTE, compute_epoch_at_slot(data.slot))
     message = compute_signing_root(data, domain)
-    leaf_index = compute_xmss_leaf_index(data.slot, LEAF_OFFSET_HEAD_VOTE)
     pubkeys = [
         state.validators[credential.validator_index].pubkey for credential in vote.credentials
     ]
-    return XMSSAggregateStatement(pubkeys=pubkeys, leaf_index=leaf_index, message=message)
+    return XMSSAggregateStatement(pubkeys=pubkeys, message=message)
 ```
 
 #### New `get_current_round`
