@@ -281,6 +281,10 @@ is removed, because voluntary exits are execution layer requests.
 
 *[Modified in PQ:EIP8530]*
 
+*Note*: The proposer's XMSS public key exists only in a state that went through
+the fork. So the block is checked on its parent state advanced to its slot. The
+head state is still from before the fork when the first PQ block arrives.
+
 ```python
 def validate_beacon_block_gossip(
     seen: Seen,
@@ -327,7 +331,13 @@ def validate_beacon_block_gossip(
     if block.parent_root not in store.block_states:
         raise GossipReject("block's parent is invalid")
 
-    state = store.block_states[get_head(store).root]
+    # [REJECT] The block is from a higher slot than its parent
+    if block.slot <= store.blocks[block.parent_root].slot:
+        raise GossipReject("block is not from a higher slot than its parent")
+
+    # [Modified in PQ:EIP8530]
+    state = store.block_states[block.parent_root].copy()
+    process_slots(state, block.slot)
 
     # [REJECT] The proposer index is a valid validator index
     if block.proposer_index >= len(state.validators):
@@ -347,10 +357,6 @@ def validate_beacon_block_gossip(
         if not is_payload_verified(store, block.parent_root):
             raise GossipIgnore("parent payload is not verified")
 
-    # [REJECT] The block is from a higher slot than its parent
-    if block.slot <= store.blocks[block.parent_root].slot:
-        raise GossipReject("block is not from a higher slot than its parent")
-
     # [REJECT] The current finalized checkpoint is an ancestor of the block
     finalized_epoch = store.finalized_checkpoint.epoch
     finalized_checkpoint_block = get_checkpoint_block(store, block.parent_root, finalized_epoch)
@@ -367,15 +373,13 @@ def validate_beacon_block_gossip(
         raise GossipReject("bid's parent does not equal block's parent")
 
     # [REJECT] The block is proposed by the expected proposer for the slot
-    parent_state = store.block_states[block.parent_root].copy()
-    process_slots(parent_state, block.slot)
-    expected_proposer = get_beacon_proposer_index(parent_state)
+    expected_proposer = get_beacon_proposer_index(state)
     if block.proposer_index != expected_proposer:
         raise GossipReject("block proposer_index does not match expected proposer")
 
     # [REJECT] If the parent is not full, the bid builds on the parent's execution head
     if not is_parent_node_full(store, block):
-        if bid.parent_block_hash != parent_state.latest_block_hash:
+        if bid.parent_block_hash != state.latest_block_hash:
             raise GossipReject("bid does not build on the parent's execution head")
 
     seen.proposer_slots.add(proposer_slot_key)
@@ -454,7 +458,10 @@ def validate_beacon_aggregate_and_proof_gossip(
     state = store.block_states[block_root]
 
     # [New in PQ:EIP8530]
-    if get_current_epoch(state) + MIN_SEED_LOOKAHEAD < attestation_epoch:
+    if (
+        get_current_epoch(state) + MIN_SEED_LOOKAHEAD < attestation_epoch
+        or get_current_epoch(state) < PQ_FORK_EPOCH <= attestation_epoch
+    ):
         state = state.copy()
         start_slot = compute_start_slot_at_epoch(attestation_epoch)
         process_slots(state, start_slot)
@@ -553,6 +560,11 @@ def validate_proposer_slashing_gossip(
 
     state = store.block_states[get_head(store).root]
 
+    # [New in PQ:EIP8530]
+    # [IGNORE] The head state is from after the fork
+    if get_current_epoch(state) < PQ_FORK_EPOCH:
+        raise GossipIgnore("head state is from before the fork")
+
     # [REJECT] The proposer index is a valid validator index
     if proposer_index >= len(state.validators):
         raise GossipReject("proposer index out of range")
@@ -623,7 +635,8 @@ def validate_payload_attestation_message_gossip(
     if store.blocks[data.beacon_block_root].slot != data.slot:
         raise GossipIgnore("payload attestation's block is not at the assigned slot")
 
-    state = store.block_states[get_head(store).root]
+    # [Modified in PQ:EIP8530]
+    state = store.block_states[data.beacon_block_root]
 
     # [REJECT] The validator index is valid
     if validator_index >= len(state.validators):
@@ -934,7 +947,10 @@ def validate_beacon_attestation_gossip(
     state = store.block_states[block_root]
 
     # [New in PQ:EIP8530]
-    if get_current_epoch(state) + MIN_SEED_LOOKAHEAD < attestation_epoch:
+    if (
+        get_current_epoch(state) + MIN_SEED_LOOKAHEAD < attestation_epoch
+        or get_current_epoch(state) < PQ_FORK_EPOCH <= attestation_epoch
+    ):
         state = state.copy()
         start_slot = compute_start_slot_at_epoch(attestation_epoch)
         process_slots(state, start_slot)
