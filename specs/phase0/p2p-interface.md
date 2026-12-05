@@ -579,6 +579,10 @@ computed from the message data:
   concatenation of `MESSAGE_DOMAIN_INVALID_SNAPPY` with the raw message data,
   i.e. `SHA256(MESSAGE_DOMAIN_INVALID_SNAPPY + message.data)[:20]`.
 
+`message.data` does not have a valid snappy decompression when the uncompressed
+length in its snappy header exceeds `MAX_PAYLOAD_SIZE`, so computing the
+`message-id` never decompresses more than `MAX_PAYLOAD_SIZE` bytes.
+
 Where relevant, clients MUST reject messages with `message-id` sizes other than
 20 bytes.
 

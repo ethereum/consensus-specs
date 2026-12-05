@@ -182,6 +182,9 @@ of the `Message` Protobuf, and interpreted as empty byte strings if missing. The
   byte string, and the raw message data: i.e.
   `SHA256(MESSAGE_DOMAIN_INVALID_SNAPPY + uint_to_bytes(Uint64(len(message.topic))) + message.topic + message.data)[:20]`.
 
+As in Phase 0, `message.data` does not have a valid snappy decompression when
+the uncompressed length in its snappy header exceeds `MAX_PAYLOAD_SIZE`.
+
 Implementations may need to carefully handle the function that computes the
 `message-id`. In particular, messages on topics with the Phase 0 fork digest
 should use the `message-id` procedure specified in the Phase 0 document.
