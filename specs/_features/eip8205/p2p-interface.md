@@ -90,6 +90,16 @@ def verify_execution_requests_limits(execution_requests: ExecutionRequests) -> N
     if len(execution_requests.builder_exits) > MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD:
         raise GossipReject("too many builder exit requests")
 
+    # [REJECT] The validator PQ registration request count is within the limit
+    validator_pq_registrations = execution_requests.validator_pq_registrations
+    if len(validator_pq_registrations) > MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD:
+        raise GossipReject("too many validator PQ registration requests")
+
+    # [REJECT] The builder PQ registration request count is within the limit
+    builder_pq_registrations = execution_requests.builder_pq_registrations
+    if len(builder_pq_registrations) > MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD:
+        raise GossipReject("too many builder PQ registration requests")
+
     # [New in EIP8205]
     # [REJECT] The validator preregistration request count is within the limit
     if len(execution_requests.preregistrations) > MAX_PREREGISTRATION_REQUESTS_PER_PAYLOAD:

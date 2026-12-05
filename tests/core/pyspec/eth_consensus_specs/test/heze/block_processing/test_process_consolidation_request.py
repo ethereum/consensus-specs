@@ -4,20 +4,20 @@ from eth_consensus_specs.test.context import (
     single_phase,
     spec_test,
     with_custom_state,
-    with_phases,
+    with_heze_and_later,
     with_presets,
-)
-from eth_consensus_specs.test.eip8483.block_processing.test_process_validator_pq_registration_request import (
-    prepare_validator_pq_registration_request,
 )
 from eth_consensus_specs.test.electra.block_processing.test_process_consolidation_request import (
     run_consolidation_processing,
 )
-from eth_consensus_specs.test.helpers.constants import EIP8483, MINIMAL
+from eth_consensus_specs.test.helpers.constants import MINIMAL
 from eth_consensus_specs.test.helpers.withdrawals import set_compounding_withdrawal_credential
+from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_registration_request import (
+    prepare_validator_pq_registration_request,
+)
 
 
-@with_phases([EIP8483])
+@with_heze_and_later
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,

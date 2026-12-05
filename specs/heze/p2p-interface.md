@@ -8,11 +8,14 @@
 - [Helpers](#helpers)
   - [Modified `compute_fork_version`](#modified-compute_fork_version)
   - [Modified `verify_block_body_operation_limits`](#modified-verify_block_body_operation_limits)
+  - [Modified `verify_execution_requests_limits`](#modified-verify_execution_requests_limits)
 - [The Req/Resp domain](#the-reqresp-domain)
   - [Messages](#messages)
     - [BeaconBlocksByRange v2](#beaconblocksbyrange-v2)
     - [BeaconBlocksByRoot v2](#beaconblocksbyroot-v2)
     - [BeaconBlocksByHead v1](#beaconblocksbyhead-v1)
+    - [ExecutionPayloadEnvelopesByRange v1](#executionpayloadenvelopesbyrange-v1)
+    - [ExecutionPayloadEnvelopesByRoot v1](#executionpayloadenvelopesbyroot-v1)
 
 <!-- mdformat-toc end -->
 
@@ -87,6 +90,45 @@ def verify_block_body_operation_limits(body: BeaconBlockBody) -> None:
         raise GossipReject("too many payload attestations")
 ```
 
+### Modified `verify_execution_requests_limits`
+
+*Note*: These checks MAY be performed when deserializing `ExecutionRequests`.
+
+```python
+def verify_execution_requests_limits(execution_requests: ExecutionRequests) -> None:
+    """
+    Verify that each execution request count is within its limit.
+    Raises GossipReject on validation failure.
+    """
+    # [REJECT] The withdrawal request count is within the limit
+    if len(execution_requests.withdrawals) > MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD:
+        raise GossipReject("too many withdrawal requests")
+
+    # [REJECT] The consolidation request count is within the limit
+    if len(execution_requests.consolidations) > MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD:
+        raise GossipReject("too many consolidation requests")
+
+    # [REJECT] The builder deposit request count is within the limit
+    if len(execution_requests.builder_deposits) > MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD:
+        raise GossipReject("too many builder deposit requests")
+
+    # [REJECT] The builder exit request count is within the limit
+    if len(execution_requests.builder_exits) > MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD:
+        raise GossipReject("too many builder exit requests")
+
+    # [New in Heze:EIP8483]
+    # [REJECT] The validator PQ registration request count is within the limit
+    validator_pq_registrations = execution_requests.validator_pq_registrations
+    if len(validator_pq_registrations) > MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD:
+        raise GossipReject("too many validator PQ registration requests")
+
+    # [New in Heze:EIP8483]
+    # [REJECT] The builder PQ registration request count is within the limit
+    builder_pq_registrations = execution_requests.builder_pq_registrations
+    if len(builder_pq_registrations) > MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD:
+        raise GossipReject("too many builder PQ registration requests")
+```
+
 ## The Req/Resp domain
 
 ### Messages
@@ -153,3 +195,25 @@ block type.
 | `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
 | `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
 | `HEZE_FORK_VERSION`      | `heze.SignedBeaconBlock`      |
+
+#### ExecutionPayloadEnvelopesByRange v1
+
+**Protocol ID:**
+`/eth2/beacon_chain/req/execution_payload_envelopes_by_range/1/`
+
+Heze changes the SSZ type of `SignedExecutionPayloadEnvelope` through the
+`execution_requests` field. Per `fork_version = compute_fork_version(epoch)`:
+
+<!-- eth_consensus_specs: skip -->
+
+| `fork_version`       | Chunk SSZ type                         |
+| -------------------- | -------------------------------------- |
+| `GLOAS_FORK_VERSION` | `gloas.SignedExecutionPayloadEnvelope` |
+| `HEZE_FORK_VERSION`  | `heze.SignedExecutionPayloadEnvelope`  |
+
+#### ExecutionPayloadEnvelopesByRoot v1
+
+**Protocol ID:** `/eth2/beacon_chain/req/execution_payload_envelopes_by_root/1/`
+
+The response context table is identical to
+[ExecutionPayloadEnvelopesByRange v1](#executionpayloadenvelopesbyrange-v1).
