@@ -311,7 +311,8 @@ class XMSSPubkey(Bytes32):
 ```python
 class XMSSSignature(ByteVector):
     """
-    A leanXMSS signature, the leaf index followed by one signature per layer.
+    A leanXMSS signature: the leaf index, the randomizer, the chain values, then
+    the authentication path.
     """
 
     LENGTH = XMSS_SIGNATURE_SIZE
@@ -427,7 +428,7 @@ class AggregationCommitteeWindow(Vector[AggregationCommittees]):
 
 | Name                  | Value          |
 | --------------------- | -------------- |
-| `XMSS_SIGNATURE_SIZE` | `Uint64(2404)` |
+| `XMSS_SIGNATURE_SIZE` | `Uint64(1556)` |
 
 ### VRF
 
