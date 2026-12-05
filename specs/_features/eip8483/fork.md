@@ -37,11 +37,11 @@ that sets `state.slot` equal to `EIP8483_FORK_EPOCH * SLOTS_PER_EPOCH`.
 whose root differs from the extended type even for identical content. The
 upgrade cannot recompute it because the state stores only the commitment.
 Instead, `process_parent_execution_payload` verifies the execution requests of a
-full pre-fork parent against `gloas.ExecutionRequests`.
+full pre-fork parent against `heze.ExecutionRequests`.
 
 ```python
-def upgrade_to_eip8483(pre: gloas.BeaconState) -> BeaconState:
-    epoch = gloas.get_current_epoch(pre)
+def upgrade_to_eip8483(pre: heze.BeaconState) -> BeaconState:
+    epoch = heze.get_current_epoch(pre)
 
     post = BeaconState(
         genesis_time=pre.genesis_time,
@@ -57,9 +57,6 @@ def upgrade_to_eip8483(pre: gloas.BeaconState) -> BeaconState:
         block_roots=pre.block_roots,
         state_roots=pre.state_roots,
         historical_roots=pre.historical_roots,
-        eth1_data=pre.eth1_data,
-        eth1_data_votes=pre.eth1_data_votes,
-        eth1_deposit_index=pre.eth1_deposit_index,
         validators=pre.validators,
         balances=pre.balances,
         randao_mixes=pre.randao_mixes,
@@ -77,7 +74,6 @@ def upgrade_to_eip8483(pre: gloas.BeaconState) -> BeaconState:
         next_withdrawal_index=pre.next_withdrawal_index,
         next_withdrawal_validator_index=pre.next_withdrawal_validator_index,
         historical_summaries=pre.historical_summaries,
-        deposit_requests_start_index=pre.deposit_requests_start_index,
         deposit_balance_to_consume=pre.deposit_balance_to_consume,
         exit_balance_to_consume=pre.exit_balance_to_consume,
         earliest_exit_epoch=pre.earliest_exit_epoch,

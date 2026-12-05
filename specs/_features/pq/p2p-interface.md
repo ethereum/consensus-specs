@@ -102,6 +102,8 @@ def compute_fork_version(epoch: Epoch) -> Version:
         return PQ_FORK_VERSION
     if epoch >= EIP8483_FORK_EPOCH:
         return EIP8483_FORK_VERSION
+    if epoch >= HEZE_FORK_EPOCH:
+        return HEZE_FORK_VERSION
     if epoch >= GLOAS_FORK_EPOCH:
         return GLOAS_FORK_VERSION
     if epoch >= FULU_FORK_EPOCH:
@@ -143,10 +145,6 @@ def verify_block_body_operation_limits(body: BeaconBlockBody) -> None:
     # [REJECT] The attestation count is within the limit
     if len(body.attestations) > MAX_ATTESTATIONS_PQ:
         raise GossipReject("too many attestations")
-
-    # [REJECT] The block contains no deposits
-    if len(body.deposits) != 0:
-        raise GossipReject("block must not contain deposits")
 
     # [Modified in PQ:EIPXXXX]
     # Removed the voluntary exit limit

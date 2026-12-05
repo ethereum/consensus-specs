@@ -29,7 +29,7 @@ All validator responsibilities remain unchanged other than those noted below.
 ##### Parent execution requests
 
 *Note*: When building on a full parent from before the fork,
-`store.payloads[head.root].execution_requests` has the Gloas `ExecutionRequests`
+`store.payloads[head.root].execution_requests` has the Heze `ExecutionRequests`
 type. The proposer converts it to the new type by copying its fields and leaving
 the PQ registration request lists empty, both for `parent_execution_requests`
 and for the call to `apply_parent_execution_payload` in

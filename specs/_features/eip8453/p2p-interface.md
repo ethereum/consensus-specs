@@ -114,6 +114,8 @@ def compute_fork_version(epoch: Epoch) -> Version:
         return PQ_FORK_VERSION
     if epoch >= EIP8483_FORK_EPOCH:
         return EIP8483_FORK_VERSION
+    if epoch >= HEZE_FORK_EPOCH:
+        return HEZE_FORK_VERSION
     if epoch >= GLOAS_FORK_EPOCH:
         return GLOAS_FORK_VERSION
     if epoch >= FULU_FORK_EPOCH:
@@ -199,10 +201,6 @@ def verify_block_body_operation_limits(body: BeaconBlockBody) -> None:
     # [REJECT] The attestation count is within the limit
     if len(body.attestations) > MAX_ATTESTATIONS_PQ:
         raise GossipReject("too many attestations")
-
-    # [REJECT] The block contains no deposits
-    if len(body.deposits) != 0:
-        raise GossipReject("block must not contain deposits")
 
     # [New in EIP8453]
     # [REJECT] The head vote count is within the limit
@@ -1152,6 +1150,7 @@ context.
 | `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
 | `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
 | `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
+| `HEZE_FORK_VERSION`      | `heze.SignedBeaconBlock`      |
 | `EIP8483_FORK_VERSION`   | `eip8483.SignedBeaconBlock`   |
 | `PQ_FORK_VERSION`        | `pq.SignedBeaconBlock`        |
 | `EIP8453_FORK_VERSION`   | `eip8453.SignedBeaconBlock`   |
@@ -1175,6 +1174,7 @@ context.
 | `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
 | `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
 | `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
+| `HEZE_FORK_VERSION`      | `heze.SignedBeaconBlock`      |
 | `EIP8483_FORK_VERSION`   | `eip8483.SignedBeaconBlock`   |
 | `PQ_FORK_VERSION`        | `pq.SignedBeaconBlock`        |
 | `EIP8453_FORK_VERSION`   | `eip8453.SignedBeaconBlock`   |
@@ -1198,6 +1198,7 @@ context.
 | `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
 | `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
 | `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
+| `HEZE_FORK_VERSION`      | `heze.SignedBeaconBlock`      |
 | `EIP8483_FORK_VERSION`   | `eip8483.SignedBeaconBlock`   |
 | `PQ_FORK_VERSION`        | `pq.SignedBeaconBlock`        |
 | `EIP8453_FORK_VERSION`   | `eip8453.SignedBeaconBlock`   |

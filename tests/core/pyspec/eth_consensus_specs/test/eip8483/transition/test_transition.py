@@ -13,7 +13,7 @@ from eth_consensus_specs.test.helpers.block import (
     build_empty_block_for_next_slot,
     sign_block,
 )
-from eth_consensus_specs.test.helpers.constants import EIP8483, GLOAS
+from eth_consensus_specs.test.helpers.constants import EIP8483, HEZE
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
 from eth_consensus_specs.test.helpers.fork_transition import state_transition_across_slots
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
@@ -60,13 +60,13 @@ def _build_block_on_full_parent(post_spec, state, requests):
     return block
 
 
-@with_fork_metas([ForkMeta(pre_fork_name=GLOAS, post_fork_name=EIP8483, fork_epoch=2)])
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=EIP8483, fork_epoch=2)])
 def test_transition_full_last_pre_fork_payload(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
 ):
     """
     Test that the first EIP-8483 block can build on the full payload of the
-    last Gloas block, whose bid commits to the Gloas ``ExecutionRequests`` type.
+    last Heze block, whose bid commits to the Heze ``ExecutionRequests`` type.
     """
     post_spec, _ = spec_with_config_overrides(
         get_copy_of_spec(post_spec), {"EIP8483_FORK_EPOCH": fork_epoch}
@@ -95,7 +95,7 @@ def test_transition_full_last_pre_fork_payload(
     yield "post", state
 
 
-@with_fork_metas([ForkMeta(pre_fork_name=GLOAS, post_fork_name=EIP8483, fork_epoch=2)])
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=EIP8483, fork_epoch=2)])
 def test_transition_full_last_pre_fork_payload_with_pq_registration(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
 ):

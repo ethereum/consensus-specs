@@ -234,7 +234,7 @@ the block's `proof`. A block includes attestations from at least
 an extra slot to receive aggregates and merge their proofs.
 
 *Note*: This specification is built upon [EIP-8483](../eip8483/beacon-chain.md),
-which is built upon [Gloas](../../gloas/beacon-chain.md).
+which is built upon [Heze](../../heze/beacon-chain.md).
 
 ## Types
 
@@ -671,16 +671,14 @@ class Attestation(ProgressiveContainer):
 
 ```python
 class BeaconBlockBody(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=14, gaps=(7, 8, 9, 11))
+    ACTIVE_FIELDS = active_fields(width=14, gaps=(1, 6, 7, 8, 9, 11))
 
     # [Modified in PQ:EIP8530]
     randao_reveal: VRFProof
-    eth1_data: Eth1Data
     graffiti: Bytes32
     proposer_slashings: ProposerSlashings
     attester_slashings: AttesterSlashings
     attestations: Attestations
-    deposits: Deposits
     # [Modified in PQ:EIPXXXX]
     # Removed `voluntary_exits`
     # [Modified in PQ:EIP8530]
@@ -701,7 +699,7 @@ class BeaconBlockBody(ProgressiveContainer):
 
 ```python
 class BeaconState(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=51, gaps=(22, 23, 46, 47))
+    ACTIVE_FIELDS = active_fields(width=51, gaps=(8, 9, 10, 22, 23, 28, 46, 47))
 
     genesis_time: Uint64
     genesis_validators_root: Root
@@ -711,9 +709,6 @@ class BeaconState(ProgressiveContainer):
     block_roots: BlockRoots
     state_roots: StateRoots
     historical_roots: HistoricalRoots
-    eth1_data: Eth1Data
-    eth1_data_votes: Eth1DataVotes
-    eth1_deposit_index: Uint64
     validators: Validators
     balances: Balances
     randao_mixes: RandaoMixes
@@ -733,7 +728,6 @@ class BeaconState(ProgressiveContainer):
     next_withdrawal_index: WithdrawalIndex
     next_withdrawal_validator_index: ValidatorIndex
     historical_summaries: HistoricalSummaries
-    deposit_requests_start_index: Uint64
     deposit_balance_to_consume: Gwei
     exit_balance_to_consume: Gwei
     earliest_exit_epoch: Epoch
@@ -1854,7 +1848,6 @@ def process_epoch(state: BeaconState) -> None:
     process_rewards_and_penalties(state)
     process_registry_updates(state)
     process_slashings(state)
-    process_eth1_data_reset(state)
     process_pending_deposits(state)
     process_pending_consolidations(state)
     process_builder_pending_payments(state)
@@ -1937,13 +1930,16 @@ exit churn, since it was never active, and becomes withdrawable after
 ```python
 def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     """
-    Applies ``deposit`` to the ``state``.
+    Applies ``deposit`` to the ``state`` without creating validators with BLS withdrawal credentials.
     """
     # [New in PQ:EIP8530]
     pubkey = compute_deposit_pubkey(deposit.pubkey)
     validator_pubkeys = [validator.pubkey for validator in state.validators]
     # [Modified in PQ:EIP8530]
     if pubkey not in validator_pubkeys:
+        # Do not create validators with BLS withdrawal credentials
+        if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
+            return
         # [New in PQ:EIP8530]
         index = get_index_for_new_validator(state)
         add_validator_to_registry(
@@ -2047,7 +2043,6 @@ def process_block(state: BeaconState, block: BeaconBlock) -> None:
     process_withdrawals(state)
     process_execution_payload_bid(state, block.body.signed_execution_payload_bid)
     process_randao(state, block.body)
-    process_eth1_data(state, block.body)
     process_operations(state, block.body, parent_slot)
     # [Modified in PQ:EIP8530]
     # Removed `process_sync_aggregate`
@@ -2215,8 +2210,6 @@ def process_execution_payload_bid(
 
 ```python
 def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: Slot) -> None:
-    assert len(body.deposits) == 0
-
     def for_ops(operations: Sequence[Any], fn: Callable[..., None], *args: Any) -> None:
         for operation in operations:
             fn(state, operation, *args)

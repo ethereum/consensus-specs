@@ -68,7 +68,7 @@ exit, after which that validator or builder cannot register again. These state
 fields are temporary and will be removed after the migration to post-quantum
 signatures.
 
-*Note*: This specification is built upon [Gloas](../../gloas/beacon-chain.md).
+*Note*: This specification is built upon [Heze](../../heze/beacon-chain.md).
 
 ## Types
 
@@ -134,7 +134,7 @@ class BuilderPQRegistrations(ProgressiveList[BuilderPQRegistration]):
 
 ```python
 class BeaconState(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=48)
+    ACTIVE_FIELDS = active_fields(width=48, gaps=(8, 9, 10, 28))
 
     genesis_time: Uint64
     genesis_validators_root: Root
@@ -144,9 +144,6 @@ class BeaconState(ProgressiveContainer):
     block_roots: BlockRoots
     state_roots: StateRoots
     historical_roots: HistoricalRoots
-    eth1_data: Eth1Data
-    eth1_data_votes: Eth1DataVotes
-    eth1_deposit_index: Uint64
     validators: Validators
     balances: Balances
     randao_mixes: RandaoMixes
@@ -164,7 +161,6 @@ class BeaconState(ProgressiveContainer):
     next_withdrawal_index: WithdrawalIndex
     next_withdrawal_validator_index: ValidatorIndex
     historical_summaries: HistoricalSummaries
-    deposit_requests_start_index: Uint64
     deposit_balance_to_consume: Gwei
     exit_balance_to_consume: Gwei
     earliest_exit_epoch: Epoch
@@ -538,7 +534,7 @@ def apply_parent_execution_payload(
 ##### Modified `process_parent_execution_payload`
 
 *Note*: The first block after the fork may build on a full parent from before
-the fork, whose bid commits to the Gloas `ExecutionRequests` type. Its execution
+the fork, whose bid commits to the Heze `ExecutionRequests` type. Its execution
 requests are verified against that type and cannot include PQ registration
 requests.
 
@@ -555,11 +551,11 @@ def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> 
 
     # [New in EIP8483]
     if compute_epoch_at_slot(parent_bid.slot) < EIP8483_FORK_EPOCH:
-        # Parent was FULL before the fork -- its bid commits to the Gloas type
+        # Parent was FULL before the fork -- its bid commits to the Heze type
         assert len(requests.validator_pq_registrations) == 0
         assert len(requests.builder_pq_registrations) == 0
         requests_root = hash_tree_root(
-            gloas.ExecutionRequests(
+            heze.ExecutionRequests(
                 deposits=requests.deposits,
                 withdrawals=requests.withdrawals,
                 consolidations=requests.consolidations,
