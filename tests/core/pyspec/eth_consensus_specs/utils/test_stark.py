@@ -5,6 +5,8 @@ import pytest
 from . import stark, xmss
 from .test_xmss import MESSAGE, OTHER_PUBKEY, PUBKEY, SIGNATURE
 
+OTHER_MESSAGE = b"\x22" * 32
+
 
 @dataclass
 class Statement:
@@ -36,7 +38,13 @@ def test_verify_merged_proofs():
     proof_2 = stark.ProveAggregates([statement_2], [[SIGNATURE, SIGNATURE]])
     proof = stark.MergeProofs([proof_1, proof_2])
     assert stark.VerifyAggregates([statement_1, statement_2], proof)
-    assert not stark.VerifyAggregates([statement_2, statement_1], stark.MergeProofs([proof_1]))
+
+
+def test_verify_aggregates_ignores_order_and_duplicates():
+    statement_1 = Statement([PUBKEY], MESSAGE)
+    statement_2 = Statement([PUBKEY, PUBKEY], MESSAGE)
+    proof = stark.ProveAggregates([statement_1], [[SIGNATURE]])
+    assert stark.VerifyAggregates([statement_2, statement_1], proof)
 
 
 def test_verify_aggregates_empty():
@@ -49,13 +57,31 @@ def test_verify_aggregates_wrong_pubkey():
     assert not stark.VerifyAggregates(statements, proof)
 
 
-def test_verify_aggregates_missing_signature():
+def test_verify_aggregates_missing_claim():
     statements = [
         Statement([PUBKEY], MESSAGE),
-        Statement([PUBKEY], MESSAGE),
+        Statement([PUBKEY], OTHER_MESSAGE),
     ]
     proof = stark.ProveAggregates(statements[:1], [[SIGNATURE]])
     assert not stark.VerifyAggregates(statements, proof)
+
+
+def test_verify_aggregates_extra_claim():
+    statements = [
+        Statement([PUBKEY], MESSAGE),
+        Statement([PUBKEY], OTHER_MESSAGE),
+    ]
+    proof = stark.ProveAggregates(statements, [[SIGNATURE], [SIGNATURE]])
+    assert not stark.VerifyAggregates(statements[:1], proof)
+
+
+def test_verify_aggregates_unsorted_claims():
+    statement_1 = Statement([PUBKEY], MESSAGE)
+    statement_2 = Statement([PUBKEY], OTHER_MESSAGE)
+    proof_1 = stark.ProveAggregates([statement_1], [[SIGNATURE]])
+    proof_2 = stark.ProveAggregates([statement_2], [[SIGNATURE]])
+    unsorted = max(proof_1, proof_2) + min(proof_1, proof_2)
+    assert not stark.VerifyAggregates([statement_1, statement_2], unsorted)
 
 
 def test_verify_aggregates_trailing_bytes():
