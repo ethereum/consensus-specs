@@ -1,15 +1,14 @@
-from eth_consensus_specs.test.context import spec_state_test, with_phases
-from eth_consensus_specs.test.eip8483.block_processing.test_process_validator_pq_registration_request import (
-    prepare_validator_pq_registration_request,
-)
+from eth_consensus_specs.test.context import spec_state_test, with_heze_and_later
 from eth_consensus_specs.test.electra.block_processing.test_process_withdrawal_request import (
     run_withdrawal_request_processing,
 )
-from eth_consensus_specs.test.helpers.constants import EIP8483
 from eth_consensus_specs.test.helpers.withdrawals import set_compounding_withdrawal_credential
+from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_registration_request import (
+    prepare_validator_pq_registration_request,
+)
 
 
-@with_phases([EIP8483])
+@with_heze_and_later
 @spec_state_test
 def test_process_withdrawal_request__full_exit_removes_pq_registration(spec, state):
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit

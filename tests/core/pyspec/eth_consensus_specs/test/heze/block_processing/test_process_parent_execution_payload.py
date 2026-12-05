@@ -5,15 +5,9 @@ from eth_consensus_specs.test.context import (
     spec_state_test,
     spec_test,
     with_custom_state,
+    with_heze_and_later,
     with_matching_spec_config,
-    with_phases,
     with_presets,
-)
-from eth_consensus_specs.test.eip8483.block_processing.test_process_builder_pq_registration_request import (
-    prepare_builder_pq_registration_request,
-)
-from eth_consensus_specs.test.eip8483.block_processing.test_process_validator_pq_registration_request import (
-    prepare_validator_pq_registration_request,
 )
 from eth_consensus_specs.test.gloas.block_processing.test_process_parent_execution_payload import (
     run_parent_execution_payload_processing,
@@ -22,7 +16,7 @@ from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_sl
 from eth_consensus_specs.test.helpers.builder_deposit_requests import (
     prepare_process_builder_deposit_request,
 )
-from eth_consensus_specs.test.helpers.constants import EIP8483, MINIMAL
+from eth_consensus_specs.test.helpers.constants import MINIMAL
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
 from eth_consensus_specs.test.helpers.keys import pubkeys
 from eth_consensus_specs.test.helpers.withdrawals import (
@@ -30,6 +24,12 @@ from eth_consensus_specs.test.helpers.withdrawals import (
     set_compounding_withdrawal_credential,
     set_eth1_withdrawal_credential_with_balance,
     set_parent_block_full,
+)
+from eth_consensus_specs.test.heze.block_processing.test_process_builder_pq_registration_request import (
+    prepare_builder_pq_registration_request,
+)
+from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_registration_request import (
+    prepare_validator_pq_registration_request,
 )
 
 
@@ -48,7 +48,7 @@ def run_parent_execution_requests_processing(spec, state, requests):
     yield from run_parent_execution_payload_processing(spec, state, block)
 
 
-@with_phases([EIP8483])
+@with_heze_and_later
 @spec_state_test
 def test_process_parent_execution_payload__switch_to_compounding_and_pq_registration(spec, state):
     """
@@ -80,7 +80,7 @@ def test_process_parent_execution_payload__switch_to_compounding_and_pq_registra
     ]
 
 
-@with_phases([EIP8483])
+@with_heze_and_later
 @spec_state_test
 def test_process_parent_execution_payload__full_exit_and_pq_registration(spec, state):
     """
@@ -104,7 +104,7 @@ def test_process_parent_execution_payload__full_exit_and_pq_registration(spec, s
     assert len(state.validator_pq_registrations) == 0
 
 
-@with_phases([EIP8483])
+@with_heze_and_later
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
@@ -146,7 +146,7 @@ def test_process_parent_execution_payload__consolidation_and_source_pq_registrat
     assert len(state.validator_pq_registrations) == 0
 
 
-@with_phases([EIP8483])
+@with_heze_and_later
 @spec_state_test
 def test_process_parent_execution_payload__deposit_and_pq_registration(spec, state):
     """
@@ -183,7 +183,7 @@ def test_process_parent_execution_payload__deposit_and_pq_registration(spec, sta
     assert len(state.validator_pq_registrations) == 0
 
 
-@with_phases([EIP8483])
+@with_heze_and_later
 @spec_state_test
 def test_process_parent_execution_payload__pq_registrations_with_same_pq_data(spec, state):
     """
@@ -206,7 +206,7 @@ def test_process_parent_execution_payload__pq_registrations_with_same_pq_data(sp
     ]
 
 
-@with_phases([EIP8483])
+@with_heze_and_later
 @spec_state_test
 def test_process_parent_execution_payload__builder_deposit_and_pq_registration(spec, state):
     """
@@ -235,7 +235,7 @@ def test_process_parent_execution_payload__builder_deposit_and_pq_registration(s
     ]
 
 
-@with_phases([EIP8483])
+@with_heze_and_later
 @spec_state_test
 def test_process_parent_execution_payload__builder_exit_and_pq_registration(spec, state):
     """
