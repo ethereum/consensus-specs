@@ -113,7 +113,7 @@ def test_transition_full_last_pre_fork_payload_with_pq_registration(
     """
     Test that the first PQ block can build on the full payload of the last
     Heze block when that payload has PQ registration requests, which it
-    carries but does not process.
+    carries but does not process, so the registration is dropped.
     """
     post_spec, _ = spec_with_config_overrides(
         get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
@@ -143,6 +143,7 @@ def test_transition_full_last_pre_fork_payload_with_pq_registration(
 
     assert state.latest_block_hash == post_spec.Hash32(b"\x42" * 32)
     assert len(state.pending_deposits) == pre_pending_deposits_len + 1
+    assert state.validators[0].pubkey != post_spec.XMSSPubkey(b"\x33" * 32)
 
     yield "blocks", blocks
     yield "post", state
