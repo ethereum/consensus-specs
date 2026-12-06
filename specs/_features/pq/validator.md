@@ -266,6 +266,7 @@ def compute_vrf_proof(vrf_seed: Bytes32, slot: Slot) -> VRFProof:
     Return the secret for ``slot`` of the VRF tree derived from ``vrf_seed``,
     followed by the Merkle branch of the leaf at index ``slot``.
     """
+    assert slot < 2**VRF_TREE_DEPTH
     branch = [
         compute_vrf_node(vrf_seed, Uint64(height), Uint64((slot // 2**height) ^ 1))
         for height in range(VRF_TREE_DEPTH)
