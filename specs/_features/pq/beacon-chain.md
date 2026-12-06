@@ -1368,7 +1368,8 @@ def is_pending_validator(
 *[Modified in PQ:EIP8530]*
 
 *Note*: The `proof` of an indexed attestation proves one statement, over the
-public keys of its attesting indices in order.
+public keys of its attesting indices. The proof of the network aggregate it
+comes from proves the same claims.
 
 ```python
 def is_valid_indexed_attestation(
