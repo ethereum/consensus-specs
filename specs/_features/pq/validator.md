@@ -140,8 +140,9 @@ class XMSSLeafCounter:
 *[New in PQ:EIP8530]*
 
 *Note*: This function is a minimal example of leaf management. Validator clients
-must make sure a leaf is never used twice, even across restarts, crashes,
-concurrent signing requests, and migrations between clients.
+MUST make sure a leaf is never used twice, even across restarts, crashes,
+concurrent signing requests, and migrations between clients, see
+[Protection best practices](#protection-best-practices).
 
 ```python
 def get_next_xmss_leaf_index(counter: XMSSLeafCounter) -> Uint64:
@@ -837,8 +838,25 @@ def get_payload_attestation_message_signature(
 
 An XMSS key MUST NOT sign two different messages at the same leaf, because that
 exposes the leaf and lets others forge signatures at it. A validator client
-SHOULD therefore sign each message at a new leaf, for example one from
-`get_next_xmss_leaf_index`, and record that the leaf is used before releasing
-the signature. Like the slashing protection database, this record must survive
-restarts and move with the key. It covers every message the key signs, including
-its preregistration, which is signed before the validator exists.
+therefore signs each message at a new leaf, for example one from
+`get_next_xmss_leaf_index`, and keeps a record of the leaves each key has used.
+
+- A validator client MUST record a leaf durably, written and flushed to stable
+  storage, before it releases the signature made at that leaf. Like the slashing
+  protection database, this record MUST survive restarts and crashes and move
+  with the key. It covers every message the key signs, including its
+  preregistration, which is signed before the validator exists.
+- Two processes MUST NOT sign with the same key at the same time, unless they
+  sign at disjoint ranges of leaves. A validator client SHOULD hold an exclusive
+  lock on the leaf record of a key while it can sign with that key.
+- A key added while the validator client runs, for example through a key
+  manager, MUST NOT sign before its leaf record is durable. A key whose used
+  leaves are unknown MUST NOT sign until its leaf record covers every leaf the
+  key may have used.
+- Doppelganger detection, when enabled, MUST hold back every message the key
+  would sign during the detection window, not only slashable ones, because
+  proposer preferences and payload attestations also use leaves.
+
+Slashing protection still applies. Two attestations whose votes surround each
+other are signed at different leaves, so the leaf record alone does not prevent
+a surround vote.
