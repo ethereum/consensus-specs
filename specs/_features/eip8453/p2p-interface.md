@@ -414,8 +414,7 @@ def validate_beacon_block_gossip(
     proposer = parent_state.validators[block.proposer_index]
     domain = get_domain(parent_state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))
     signing_root = compute_signing_root(block, domain)
-    leaf_index = compute_xmss_leaf_index(block.slot, LEAF_OFFSET_BEACON_PROPOSER)
-    if not xmss_verify(proposer.pubkey, leaf_index, signing_root, signed_beacon_block.signature):
+    if not xmss_verify(proposer.pubkey, signing_root, signed_beacon_block.signature):
         raise GossipReject("invalid proposer signature")
 
     # [IGNORE] If the parent block is full, the parent payload is valid
@@ -646,10 +645,7 @@ def validate_proposer_slashing_gossip(
             state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(signed_header.message.slot)
         )
         signing_root = compute_signing_root(signed_header.message, domain)
-        leaf_index = compute_xmss_leaf_index(
-            signed_header.message.slot, LEAF_OFFSET_BEACON_PROPOSER
-        )
-        if not xmss_verify(proposer.pubkey, leaf_index, signing_root, signed_header.signature):
+        if not xmss_verify(proposer.pubkey, signing_root, signed_header.signature):
             raise GossipReject("invalid proposer slashing signature")
 
     # Mark this proposer slashing as seen
@@ -713,10 +709,7 @@ def validate_payload_attestation_message_gossip(
     validator = state.validators[validator_index]
     domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(data.slot))
     signing_root = compute_signing_root(data, domain)
-    leaf_index = compute_xmss_leaf_index(data.slot, LEAF_OFFSET_PTC_ATTESTER)
-    if not xmss_verify(
-        validator.pubkey, leaf_index, signing_root, payload_attestation_message.signature
-    ):
+    if not xmss_verify(validator.pubkey, signing_root, payload_attestation_message.signature):
         raise GossipReject("invalid payload attestation signature")
 
     # Mark this payload_attestation as seen
@@ -866,10 +859,6 @@ def validate_execution_payload_bid_gossip(
 
 ##### Modified `proposer_preferences`
 
-*Note*: A proposer signs its preferences for a slot at the same leaf, so it must
-not sign preferences for the same proposal slot under two different dependent
-roots, even though this topic accepts one message per dependent root.
-
 ```python
 def validate_proposer_preferences_gossip(
     seen: Seen,
@@ -938,12 +927,7 @@ def validate_proposer_preferences_gossip(
         state.genesis_validators_root,
     )
     signing_root = compute_signing_root(preferences, domain)
-    leaf_index = compute_xmss_leaf_index(
-        preferences.proposal_slot, LEAF_OFFSET_PROPOSER_PREFERENCES
-    )
-    if not xmss_verify(
-        validator.pubkey, leaf_index, signing_root, signed_proposer_preferences.signature
-    ):
+    if not xmss_verify(validator.pubkey, signing_root, signed_proposer_preferences.signature):
         raise GossipReject("invalid proposer preferences signature")
 
     # Mark these preferences as seen
@@ -1039,8 +1023,7 @@ def validate_attestation_gossip(
         if seen_key in seen.attestation_validator_rounds:
             raise GossipIgnore("already seen attestation for this round and validator")
         # [New in EIP8453]
-        # [IGNORE] The attestation is signed at the leaf of the round of its
-        # committee's slot
+        # [IGNORE] The attestation is for the round of its committee's slot
         if attestation.round != compute_round_at_slot(slot):
             raise GossipIgnore("attestation round is not the round of its committee's slot")
     else:
@@ -1055,8 +1038,8 @@ def validate_attestation_gossip(
         if previous_key in seen.attestation_validator_previous_targets:
             raise GossipIgnore("already seen previous-target attestation for this validator")
         # [New in EIP8453]
-        # [IGNORE] The attestation, cast in an earlier slot, is not signed at
-        # the leaf of a later round
+        # [IGNORE] The attestation, cast in an earlier slot, is not for a later
+        # round
         if attestation.round > compute_round_at_slot(slot):
             raise GossipIgnore("attestation round is after the round of its committee's slot")
 
@@ -1076,8 +1059,7 @@ def validate_attestation_gossip(
     attester = state.validators[attester_index]
     domain = get_domain(state, DOMAIN_FINALITY_ATTESTER, epoch)
     signing_root = compute_signing_root(data, domain)
-    leaf_index = compute_xmss_attestation_leaf_index(attestation.round)
-    if not xmss_verify(attester.pubkey, leaf_index, signing_root, attestation.signature):
+    if not xmss_verify(attester.pubkey, signing_root, attestation.signature):
         raise GossipReject("invalid attestation signature")
 
     # Mark this attestation as seen

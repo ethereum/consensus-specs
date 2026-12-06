@@ -103,9 +103,7 @@ def prepare_signed_payload_attestation(
         signatures = []
         for validator_index in attesting_indices:
             if validator_index < len(privkeys):
-                signature = sign(
-                    spec, privkeys[validator_index], signing_root, slot, "LEAF_OFFSET_PTC_ATTESTER"
-                )
+                signature = sign(spec, privkeys[validator_index], signing_root)
                 signatures.append(signature)
 
         if signatures:

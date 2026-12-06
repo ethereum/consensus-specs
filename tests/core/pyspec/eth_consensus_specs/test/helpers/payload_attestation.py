@@ -13,6 +13,7 @@ from eth_consensus_specs.test.helpers.fork_choice import (
 )
 from eth_consensus_specs.test.helpers.forks import is_post_pq
 from eth_consensus_specs.test.helpers.keys import privkeys
+from eth_consensus_specs.test.helpers.signatures import get_payload_attestation_message_signature
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
 
@@ -110,8 +111,8 @@ def vote_via_child_block(
             ptc_message = spec.PayloadAttestationMessage(
                 validator_index=spec.ValidatorIndex(position), data=data
             )
-            ptc_message.signature = spec.get_payload_attestation_message_signature(
-                parent_state, ptc_message, privkeys[position]
+            ptc_message.signature = get_payload_attestation_message_signature(
+                spec, parent_state, ptc_message, privkeys[position]
             )
             yield from add_payload_attestation_message(spec, store, ptc_message, test_steps)
     else:

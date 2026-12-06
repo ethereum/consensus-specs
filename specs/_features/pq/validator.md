@@ -7,8 +7,6 @@
 - [Introduction](#introduction)
 - [Constants](#constants)
   - [Misc](#misc)
-  - [XMSS](#xmss)
-  - [XMSS leaf offsets](#xmss-leaf-offsets)
 - [Configs](#configs)
   - [Time parameters](#time-parameters)
 - [Containers](#containers)
@@ -16,8 +14,8 @@
     - [`AggregateAndProof`](#aggregateandproof)
     - [`SignedAggregateAndProof`](#signedaggregateandproof)
 - [Helpers](#helpers)
-  - [New `compute_xmss_attestation_leaf_index`](#new-compute_xmss_attestation_leaf_index)
-  - [New `compute_xmss_leaf_index`](#new-compute_xmss_leaf_index)
+  - [New `XMSSLeafCounter`](#new-xmssleafcounter)
+  - [New `get_next_xmss_leaf_index`](#new-get_next_xmss_leaf_index)
 - [Becoming a validator](#becoming-a-validator)
   - [Initialization](#initialization)
     - [VRF tree](#vrf-tree)
@@ -69,12 +67,10 @@
 This document represents the changes to be made in the code of an "honest
 validator" to implement PQ.
 
-Validators sign with leanXMSS instead of BLS. Every message is signed at the
-leaf that `compute_xmss_leaf_index` assigns to its slot and type, except an
-attestation, which is signed at the leaf that
-`compute_xmss_attestation_leaf_index` assigns to its target epoch, and a message
-without a leaf of its own, such as a voluntary exit, which is signed at a
-reserved leaf, see [Protection best practices](#protection-best-practices).
+Validators sign with leanXMSS instead of BLS. Each signing function takes the
+leaf to sign at, `leaf_index`, which the validator chooses so that it never
+signs at the same leaf twice, see
+[Protection best practices](#protection-best-practices).
 
 ## Constants
 
@@ -85,29 +81,6 @@ reserved leaf, see [Protection best practices](#protection-best-practices).
 | Name                | Value           |
 | ------------------- | --------------- |
 | `VRF_SECRET_DOMAIN` | `b"VRF_SECRET"` |
-
-### XMSS
-
-*[New in PQ:EIP8530]*
-
-| Name                      | Value                             |
-| ------------------------- | --------------------------------- |
-| `XMSS_RESERVED_LEAVES`    | `Uint64(2**15)` (= 32,768)        |
-| `XMSS_ATTESTATION_LEAVES` | `Uint64(2**29)` (= 536,870,912)   |
-| `XMSS_BUILDER_BID_LEAVES` | `Uint64(2**30)` (= 1,073,741,824) |
-| `XMSS_LEAVES_PER_SLOT`    | `Uint64(2**3)` (= 8)              |
-
-### XMSS leaf offsets
-
-*[New in PQ:EIP8530]*
-
-| Name                                     | Value       |
-| ---------------------------------------- | ----------- |
-| `LEAF_OFFSET_BEACON_PROPOSER`            | `Uint64(0)` |
-| `LEAF_OFFSET_AGGREGATE_AND_PROOF`        | `Uint64(1)` |
-| `LEAF_OFFSET_PTC_ATTESTER`               | `Uint64(2)` |
-| `LEAF_OFFSET_PROPOSER_PREFERENCES`       | `Uint64(3)` |
-| `LEAF_OFFSET_EXECUTION_PAYLOAD_ENVELOPE` | `Uint64(4)` |
 
 ## Configs
 
@@ -152,39 +125,32 @@ class SignedAggregateAndProof(Container):
 
 ## Helpers
 
-### New `compute_xmss_attestation_leaf_index`
+### New `XMSSLeafCounter`
 
 *[New in PQ:EIP8530]*
 
-*Note*: The attestation leaves follow the `XMSS_RESERVED_LEAVES` reserved
-leaves. They hold one attestation per target epoch, since a validator that
-attests twice for the same target epoch is slashed for a double vote.
-
 ```python
-def compute_xmss_attestation_leaf_index(epoch: Epoch) -> Uint64:
-    """
-    Return the XMSS leaf at which an attestation is signed for target ``epoch``.
-    """
-    return Uint64(XMSS_RESERVED_LEAVES + epoch)
+@dataclass
+class XMSSLeafCounter:
+    next_leaf_index: Uint64
 ```
 
-### New `compute_xmss_leaf_index`
+### New `get_next_xmss_leaf_index`
 
 *[New in PQ:EIP8530]*
 
+*Note*: This function is a minimal example of leaf management. Validator clients
+must make sure a leaf is never used twice, even across restarts, crashes,
+concurrent signing requests, and migrations between clients.
+
 ```python
-def compute_xmss_leaf_index(slot: Slot, leaf_offset: Uint64) -> Uint64:
+def get_next_xmss_leaf_index(counter: XMSSLeafCounter) -> Uint64:
     """
-    Return the XMSS leaf at which a message of the type given by ``leaf_offset``
-    is signed for ``slot``.
+    Return the next unused leaf of an XMSS key and advance ``counter`` past it.
     """
-    return Uint64(
-        XMSS_RESERVED_LEAVES
-        + XMSS_ATTESTATION_LEAVES
-        + XMSS_BUILDER_BID_LEAVES
-        + slot * XMSS_LEAVES_PER_SLOT
-        + leaf_offset
-    )
+    leaf_index = counter.next_leaf_index
+    counter.next_leaf_index += 1
+    return leaf_index
 ```
 
 ## Becoming a validator
@@ -290,8 +256,8 @@ A deposit carries no signature, so anyone who sees the first deposit for a new
 XMSS public key before it is included could get in first with a deposit of their
 own withdrawal credentials and VRF root. To prevent this, a validator first
 preregisters, binding its XMSS public key to its withdrawal credentials and VRF
-root. It signs the binding at a reserved leaf and submits it with the signature
-to the system contract, which verifies the signature and emits a
+root. It signs the binding at a new leaf and submits it with the signature to
+the system contract, which verifies the signature and emits a
 `ValidatorPreregistrationRequest` without it.
 
 The validator waits until its binding is in `state.validator_preregistrations`,
@@ -367,10 +333,6 @@ All validator responsibilities remain unchanged other than those noted below.
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: Preferences for a proposal slot are always signed at the same leaf. A
-validator MUST NOT sign two different preferences for the same proposal slot,
-even if the dependent root changes.
-
 ```python
 def get_signed_proposer_preferences(
     store: Store,
@@ -382,6 +344,8 @@ def get_signed_proposer_preferences(
     target_gas_limit: Uint64,
     # [Modified in PQ:EIP8530]
     privkey: Bytes32,
+    # [New in PQ:EIP8530]
+    leaf_index: Uint64,
 ) -> SignedProposerPreferences:
     proposal_epoch = compute_epoch_at_slot(proposal_slot)
     dependent_root = get_shuffling_dependent_root(store, head_root, proposal_epoch)
@@ -398,8 +362,6 @@ def get_signed_proposer_preferences(
         state.genesis_validators_root,
     )
     signing_root = compute_signing_root(preferences, domain)
-    # [New in PQ:EIP8530]
-    leaf_index = compute_xmss_leaf_index(proposal_slot, LEAF_OFFSET_PROPOSER_PREFERENCES)
     # [Modified in PQ:EIP8530]
     signature = xmss_sign(privkey, leaf_index, signing_root)
     return SignedProposerPreferences(message=preferences, signature=signature)
@@ -463,10 +425,9 @@ then proves the statements that `process_stark` checks.
 *[Modified in PQ:EIPXXXX]*
 
 The block body no longer has `voluntary_exits`. To exit, a validator signs its
-exit at a reserved leaf and submits it with the signature to the system
-contract, which verifies the signature and emits a `VoluntaryExitRequest`
-without it. Anyone can submit a signed exit, not only the validator's withdrawal
-address.
+exit at a new leaf and submits it with the signature to the system contract,
+which verifies the signature and emits a `VoluntaryExitRequest` without it.
+Anyone can submit a signed exit, not only the validator's withdrawal address.
 
 ##### Sync committee
 
@@ -629,11 +590,11 @@ def get_block_signature(
     block: BeaconBlock,
     # [Modified in PQ:EIP8530]
     privkey: Bytes32,
+    # [New in PQ:EIP8530]
+    leaf_index: Uint64,
 ) -> XMSSSignature:
     domain = get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))
     signing_root = compute_signing_root(block, domain)
-    # [New in PQ:EIP8530]
-    leaf_index = compute_xmss_leaf_index(block.slot, LEAF_OFFSET_BEACON_PROPOSER)
     # [Modified in PQ:EIP8530]
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
@@ -655,11 +616,11 @@ def get_attestation_signature(
     attestation_data: AttestationData,
     # [Modified in PQ:EIP8530]
     privkey: Bytes32,
+    # [New in PQ:EIP8530]
+    leaf_index: Uint64,
 ) -> XMSSSignature:
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, attestation_data.target.epoch)
     signing_root = compute_signing_root(attestation_data, domain)
-    # [New in PQ:EIP8530]
-    leaf_index = compute_xmss_attestation_leaf_index(attestation_data.target.epoch)
     # [Modified in PQ:EIP8530]
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
@@ -831,14 +792,14 @@ def get_aggregate_and_proof_signature(
     aggregate_and_proof: AggregateAndProof,
     # [Modified in PQ:EIP8530]
     privkey: Bytes32,
+    # [New in PQ:EIP8530]
+    leaf_index: Uint64,
 ) -> XMSSSignature:
     aggregate = aggregate_and_proof.aggregate
     domain = get_domain(
         state, DOMAIN_AGGREGATE_AND_PROOF, compute_epoch_at_slot(aggregate.data.slot)
     )
     signing_root = compute_signing_root(aggregate_and_proof, domain)
-    # [New in PQ:EIP8530]
-    leaf_index = compute_xmss_leaf_index(aggregate.data.slot, LEAF_OFFSET_AGGREGATE_AND_PROOF)
     # [Modified in PQ:EIP8530]
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
@@ -861,11 +822,11 @@ def get_payload_attestation_message_signature(
     attestation: PayloadAttestationMessage,
     # [Modified in PQ:EIP8530]
     privkey: Bytes32,
+    # [New in PQ:EIP8530]
+    leaf_index: Uint64,
 ) -> XMSSSignature:
     domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(attestation.data.slot))
     signing_root = compute_signing_root(attestation.data, domain)
-    # [New in PQ:EIP8530]
-    leaf_index = compute_xmss_leaf_index(attestation.data.slot, LEAF_OFFSET_PTC_ATTESTER)
     # [Modified in PQ:EIP8530]
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
@@ -876,14 +837,8 @@ def get_payload_attestation_message_signature(
 
 An XMSS key MUST NOT sign two different messages at the same leaf, because that
 exposes the leaf and lets others forge signatures at it. A validator client
-SHOULD therefore extend its slashing protection to every message it signs. It
-keeps a local record of the signing root signed at each leaf, refuses to sign a
-different signing root at a recorded leaf, and records each new signing root
-before signing it. Like the slashing protection database, this record must
-survive restarts and move with the key.
-
-A message without a leaf of its own, such as a voluntary exit, is signed at a
-reserved leaf, one of the first `XMSS_RESERVED_LEAVES` leaves. The signer MUST
-use each reserved leaf at most once, for example by allocating them in
-increasing order. The record must include the leaf of the key's preregistration,
-which is signed before the validator exists.
+SHOULD therefore sign each message at a new leaf, for example one from
+`get_next_xmss_leaf_index`, and record that the leaf is used before releasing
+the signature. Like the slashing protection database, this record must survive
+restarts and move with the key. It covers every message the key signs, including
+its preregistration, which is signed before the validator exists.

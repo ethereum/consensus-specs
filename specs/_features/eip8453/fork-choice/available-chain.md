@@ -1097,7 +1097,6 @@ def is_valid_head_vote_opening(state: BeaconState, message: HeadVoteMessage) -> 
 def is_valid_head_vote_signature(state: BeaconState, message: HeadVoteMessage) -> bool:
     domain = get_domain(state, DOMAIN_HEAD_VOTE, compute_epoch_at_slot(message.data.slot))
     signing_root = compute_signing_root(message.data, domain)
-    leaf_index = compute_xmss_leaf_index(message.data.slot, LEAF_OFFSET_HEAD_VOTE)
     pubkey = state.validators[message.validator_index].pubkey
-    return xmss_verify(pubkey, leaf_index, signing_root, message.signature)
+    return xmss_verify(pubkey, signing_root, message.signature)
 ```

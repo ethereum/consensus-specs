@@ -22,7 +22,7 @@ def compute_sync_committee_signature(spec, state, slot, privkey, block_root=None
         else:
             block_root = spec.get_block_root_at_slot(state, slot)
     signing_root = spec.compute_signing_root(block_root, domain)
-    return sign(spec, privkey, signing_root, slot, "LEAF_OFFSET_SYNC_COMMITTEE")
+    return sign(spec, privkey, signing_root)
 
 
 def compute_aggregate_sync_committee_signature(

@@ -42,7 +42,10 @@ from eth_consensus_specs.test.helpers.proposer_slashings import (
     get_valid_proposer_slashings,
 )
 from eth_consensus_specs.test.helpers.registry import get_builders, get_validators
-from eth_consensus_specs.test.helpers.signatures import get_execution_payload_bid_signature
+from eth_consensus_specs.test.helpers.signatures import (
+    get_execution_payload_bid_signature,
+    get_execution_payload_envelope_signature,
+)
 from eth_consensus_specs.test.helpers.state import (
     next_epoch,
     next_epoch_with_full_participation,
@@ -144,7 +147,7 @@ def _attempt_payload_with_withdrawals(spec, state, withdrawals):
         privkey = privkeys[test_state.latest_block_header.proposer_index]
     else:
         privkey = get_builder_privkey(spec, envelope.builder_index)
-    signature = spec.get_execution_payload_envelope_signature(test_state, envelope, privkey)
+    signature = get_execution_payload_envelope_signature(spec, test_state, envelope, privkey)
 
     signed_envelope = spec.SignedExecutionPayloadEnvelope(
         message=envelope,
