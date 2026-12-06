@@ -4,6 +4,8 @@
 # ---------------------------------------------------------------
 # [customized] 2**2 (= 4) committees
 MAX_COMMITTEES_PER_SLOT_PQ: 4
+# [customized] 2**3 (= 8) validators
+PTC_SIZE_PQ: 8
 
 # Time parameters
 # ---------------------------------------------------------------

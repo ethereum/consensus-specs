@@ -12,6 +12,7 @@ from eth_consensus_specs.test.helpers.deposits import (
     prepare_deposit_request,
 )
 from eth_consensus_specs.test.helpers.forks import is_post_pq
+from eth_consensus_specs.test.helpers.gloas.state import get_ptc_size
 from eth_consensus_specs.test.helpers.keys import get_deposit_pubkey
 from eth_consensus_specs.test.helpers.registry import get_balances, get_validators
 from eth_consensus_specs.test.helpers.signatures import get_placeholder_signature
@@ -567,7 +568,7 @@ def test_switch_to_compounding_across_epoch_boundary(spec, state):
     expected_ptc_window_len = spec.Uint64(2 + spec.MIN_SEED_LOOKAHEAD) * spec.SLOTS_PER_EPOCH
     assert len(state.ptc_window) == expected_ptc_window_len
     for ptc_slice in state.ptc_window:
-        assert len(ptc_slice) == spec.PTC_SIZE
+        assert len(ptc_slice) == get_ptc_size(spec)
         for member_index in ptc_slice:
             assert member_index < len(state.validators)
 

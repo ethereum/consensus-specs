@@ -18,6 +18,7 @@ from eth_consensus_specs.utils.ssz.bytes import Bytes16
     def deprecate_constants(cls) -> set[str]:
         return {
             "CURRENT_SYNC_COMMITTEE_GINDEX_GLOAS",
+            "DATA_AVAILABILITY_TIMELY_THRESHOLD",
             "DOMAIN_BLS_TO_EXECUTION_CHANGE",
             "DOMAIN_CONTRIBUTION_AND_PROOF",
             "DOMAIN_SYNC_COMMITTEE",
@@ -26,6 +27,7 @@ from eth_consensus_specs.utils.ssz.bytes import Bytes16
             "G2_POINT_AT_INFINITY",
             "MAX_REQUEST_LIGHT_CLIENT_UPDATES",
             "NEXT_SYNC_COMMITTEE_GINDEX_GLOAS",
+            "PAYLOAD_TIMELY_THRESHOLD",
             "SYNC_COMMITTEE_SUBNET_COUNT",
             "TARGET_AGGREGATORS_PER_COMMITTEE",
             "TARGET_AGGREGATORS_PER_SYNC_SUBCOMMITTEE",
@@ -45,6 +47,7 @@ from eth_consensus_specs.utils.ssz.bytes import Bytes16
             "MAX_VOLUNTARY_EXITS",
             "MIN_ATTESTATION_INCLUSION_DELAY",
             "MIN_SYNC_COMMITTEE_PARTICIPANTS",
+            "PTC_SIZE",
             "SYNC_COMMITTEE_SIZE",
             "UPDATE_TIMEOUT",
         }
