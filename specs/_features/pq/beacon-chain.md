@@ -498,8 +498,9 @@ class AggregationCommitteeWindow(Vector[AggregationCommittees]):
 | `MAX_STARK_PROOF_SIZE` | `Uint64(2**20)` (= 1,048,576) |
 
 *Note*: `MAX_STARK_PROOF_SIZE` is a placeholder for the size of a STARK proof.
-The reference concatenation fits at most
-`MAX_STARK_PROOF_SIZE // XMSS_SIGNATURE_SIZE` signatures in a proof.
+The reference stand-in stores each claim, 64 bytes, with its signature, so it
+fits at most `MAX_STARK_PROOF_SIZE // (64 + XMSS_SIGNATURE_SIZE)` claims in a
+proof.
 
 ### Max operations per block
 
@@ -1075,6 +1076,10 @@ class VoluntaryExitRequest(Container):
 
 *[New in PQ:EIP8530]*
 
+*Note*: A statement makes one claim per public key: that the key signed the
+message. A STARK proves a set of claims, so their order and repetition across
+statements do not matter.
+
 ```python
 @dataclass
 class XMSSAggregateStatement:
@@ -1135,8 +1140,7 @@ def stark_prove_aggregates(
 ```python
 def stark_merge_proofs(proofs: Sequence[AttestationProof]) -> AttestationProof:
     """
-    Return one proof of the concatenation, in order, of the lists of statements
-    that ``proofs`` prove.
+    Return one proof of the union of the claims that ``proofs`` prove.
     """
     return AttestationProof(data=stark.MergeProofs(proofs))
 ```
@@ -1151,8 +1155,8 @@ def stark_verify_aggregates(
     proof: AttestationProof,
 ) -> bool:
     """
-    Return ``True`` only if ``proof`` proves, for each of ``statements`` and
-    each of its public keys, a signature that
+    Return ``True`` only if ``proof`` proves exactly the claims of
+    ``statements``, each by a signature that
     ``xmss_verify(pubkey, statement.message, signature)`` accepts.
     """
     return stark.VerifyAggregates(statements, proof)
@@ -1410,7 +1414,8 @@ def is_pending_validator(
 *[Modified in PQ:EIP8530]*
 
 *Note*: The `proof` of an indexed attestation proves one statement, over the
-public keys of its attesting indices in order.
+public keys of its attesting indices. The proof of the network aggregate it
+comes from proves the same claims.
 
 ```python
 def is_valid_indexed_attestation(
