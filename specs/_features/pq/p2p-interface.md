@@ -580,19 +580,6 @@ def validate_proposer_slashing_gossip(
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: The checks run cheapest first, so that a message is ignored or rejected
-before any STARK proof is verified whenever a cheaper check decides it. The
-verdict is the same as in prior upgrades; only the reason can differ.
-
-*Note*: A message that passes every cheaper check can still carry two invalid
-STARK proofs. Clients SHOULD:
-
-- verify attester slashing proofs apart from block and aggregate processing,
-  with bounded concurrency;
-- penalize a peer in proportion to the verification cost of its rejected
-  messages;
-- skip messages queued from a peer that has since disconnected.
-
 ```python
 def validate_attester_slashing_gossip(
     seen: Seen,
@@ -629,17 +616,23 @@ def validate_attester_slashing_gossip(
     if any(index >= len(state.validators) for index in attestation_2.attesting_indices):
         raise GossipReject("validator index out of range in indexed attestation 2")
 
-    # [New in PQ:EIP8530]
-    # [REJECT] Each indexed attestation has between one and the maximum number of
-    # indices, sorted and unique
     for number, indexed_attestation in enumerate((attestation_1, attestation_2), start=1):
         indices = indexed_attestation.attesting_indices
-        if (
-            len(indices) == 0
-            or len(indices) > MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT_PQ
-            or list(indices) != sorted(set(indices))
-        ):
-            raise GossipReject(f"invalid indexed attestation {number}")
+
+        # [New in PQ:EIP8530]
+        # [REJECT] The indexed attestation has at least one index
+        if len(indices) == 0:
+            raise GossipReject(f"indexed attestation {number} has no indices")
+
+        # [New in PQ:EIP8530]
+        # [REJECT] The indexed attestation does not exceed the maximum number of indices
+        if len(indices) > MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT_PQ:
+            raise GossipReject(f"indexed attestation {number} has too many indices")
+
+        # [New in PQ:EIP8530]
+        # [REJECT] The indexed attestation indices are sorted and unique
+        if list(indices) != sorted(set(indices)):
+            raise GossipReject(f"indexed attestation {number} indices are not sorted and unique")
 
     # [Modified in PQ:EIP8530]
     # [REJECT] At least one validator in the intersection is slashable

@@ -1,0 +1,134 @@
+from eth_consensus_specs.test.context import (
+    spec_state_test,
+    with_phases,
+)
+from eth_consensus_specs.test.helpers.attester_slashings import (
+    get_valid_attester_slashing,
+)
+from eth_consensus_specs.test.helpers.constants import PQ
+from eth_consensus_specs.test.helpers.gossip import (
+    get_filename,
+    get_seen,
+    get_store_from_state,
+    run_validate_gossip,
+)
+
+
+def run_reject_attesting_indices(spec, state, number, make_indices, expected_reason):
+    """
+    Replace the attesting indices of one indexed attestation and expect a rejection.
+    """
+    yield "topic", "meta", "attester_slashing"
+    yield "state", state
+
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    seen = get_seen(spec)
+
+    attester_slashing = get_valid_attester_slashing(spec, state, signed_1=True, signed_2=True)
+    indexed_attestation = (attester_slashing.attestation_1, attester_slashing.attestation_2)[
+        number - 1
+    ]
+    indices = [int(index) for index in indexed_attestation.attesting_indices]
+    assert len(indices) >= 2
+    indexed_attestation.attesting_indices = spec.AttestingIndices(data=make_indices(spec, indices))
+
+    yield get_filename(attester_slashing), attester_slashing
+
+    result, reason = run_validate_gossip(
+        spec, seen=seen, store=store, attester_slashing=attester_slashing
+    )
+    assert result == "reject"
+    assert reason == expected_reason
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "message": get_filename(attester_slashing),
+                "expected": "reject",
+                "reason": reason,
+            }
+        ],
+    )
+
+
+def too_many_indices(spec, indices):
+    return [indices[0]] * (spec.MAX_VALIDATORS_PER_COMMITTEE * spec.MAX_COMMITTEES_PER_SLOT_PQ + 1)
+
+
+def unsorted_indices(spec, indices):
+    return indices[::-1]
+
+
+def duplicate_indices(spec, indices):
+    return [indices[0], *indices]
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_gossip_attester_slashing__reject_too_many_indices_1(spec, state):
+    """
+    Test that attestation_1 with more than the maximum number of indices is rejected.
+    """
+    yield from run_reject_attesting_indices(
+        spec, state, 1, too_many_indices, "indexed attestation 1 has too many indices"
+    )
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_gossip_attester_slashing__reject_too_many_indices_2(spec, state):
+    """
+    Test that attestation_2 with more than the maximum number of indices is rejected.
+    """
+    yield from run_reject_attesting_indices(
+        spec, state, 2, too_many_indices, "indexed attestation 2 has too many indices"
+    )
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_gossip_attester_slashing__reject_unsorted_indices_1(spec, state):
+    """
+    Test that attestation_1 with unsorted indices is rejected.
+    """
+    yield from run_reject_attesting_indices(
+        spec, state, 1, unsorted_indices, "indexed attestation 1 indices are not sorted and unique"
+    )
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_gossip_attester_slashing__reject_unsorted_indices_2(spec, state):
+    """
+    Test that attestation_2 with unsorted indices is rejected.
+    """
+    yield from run_reject_attesting_indices(
+        spec, state, 2, unsorted_indices, "indexed attestation 2 indices are not sorted and unique"
+    )
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_gossip_attester_slashing__reject_duplicate_indices_1(spec, state):
+    """
+    Test that attestation_1 with a duplicate index is rejected.
+    """
+    yield from run_reject_attesting_indices(
+        spec, state, 1, duplicate_indices, "indexed attestation 1 indices are not sorted and unique"
+    )
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_gossip_attester_slashing__reject_duplicate_indices_2(spec, state):
+    """
+    Test that attestation_2 with a duplicate index is rejected.
+    """
+    yield from run_reject_attesting_indices(
+        spec, state, 2, duplicate_indices, "indexed attestation 2 indices are not sorted and unique"
+    )
