@@ -628,7 +628,8 @@ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: S
 withdrawal credentials cannot register, and must switch to `0x02` credentials
 before registering. Pending and active validators can register PQ material, as
 long as the request comes from their withdrawal address and the first 32 bytes
-of its PQ data are not already registered. Exited validators cannot register.
+of its PQ data are not registered by another validator. Exited validators cannot
+register.
 
 *Note*: The first 32 bytes of the PQ data are intended for a PQ public key.
 Before accepting a request, the predeploy contract checks a proof of possession
@@ -658,9 +659,12 @@ def process_validator_pq_registration_request(
     if validator.withdrawal_credentials[12:] != request.source_address:
         return
 
-    # Verify the first 32 bytes of the PQ data are not already registered
+    # Verify the first 32 bytes of the PQ data are not registered by another validator
     for registration in state.validator_pq_registrations:
-        if registration.pq_data[:32] == request.pq_data[:32]:
+        if (
+            registration.validator_index != validator_index
+            and registration.pq_data[:32] == request.pq_data[:32]
+        ):
             return
 
     # Overwrite an existing registration for this validator
