@@ -2291,6 +2291,10 @@ def process_stark(state: BeaconState, body: BeaconBlockBody) -> None:
     """
     Verify ``body.proof`` over the signatures of the block's attestations.
     """
+    # A STARK cannot prove an empty set of claims
+    if len(body.attestations) == 0:
+        assert body.proof == AttestationProof()
+        return
     statements = []
     for attestation in body.attestations:
         statements.extend(get_attestation_statements(state, attestation))
