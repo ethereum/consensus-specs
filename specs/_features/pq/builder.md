@@ -44,7 +44,8 @@ deposit of their own withdrawal credentials. To prevent this, a builder first
 preregisters, binding its XMSS public key to its withdrawal credentials. It
 signs the binding at a new leaf and submits it with the signature to the system
 contract, which verifies the signature and emits a
-`BuilderPreregistrationRequest` without it.
+`BuilderPreregistrationRequest` without it. A key that registered before the
+fork already used leaf `0` for the proof of possession of its registration.
 
 The builder waits until its binding is in `state.builder_preregistrations`, then
 submits its deposit before the binding's `expiry_epoch`. If the binding is not

@@ -841,4 +841,6 @@ SHOULD therefore sign each message at a new leaf, for example one from
 `get_next_xmss_leaf_index`, and record that the leaf is used before releasing
 the signature. Like the slashing protection database, this record must survive
 restarts and move with the key. It covers every message the key signs, including
-its preregistration, which is signed before the validator exists.
+its preregistration, which is signed before the validator exists. It also covers
+leaf `0`, at which the key signs the proof of possession of its registration
+before the fork.
