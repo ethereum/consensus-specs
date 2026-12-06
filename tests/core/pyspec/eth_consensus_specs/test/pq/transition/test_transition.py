@@ -77,7 +77,8 @@ def test_transition_full_last_pre_fork_payload(
     type.
     """
     post_spec, _ = spec_with_config_overrides(
-        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
+        get_copy_of_spec(post_spec),
+        {"HEZE_FORK_EPOCH": spec.GENESIS_EPOCH, "PQ_FORK_EPOCH": fork_epoch},
     )
     yield "pre", state
 
@@ -116,7 +117,8 @@ def test_transition_full_last_pre_fork_payload_with_pq_registration(
     carries but does not process.
     """
     post_spec, _ = spec_with_config_overrides(
-        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
+        get_copy_of_spec(post_spec),
+        {"HEZE_FORK_EPOCH": spec.GENESIS_EPOCH, "PQ_FORK_EPOCH": fork_epoch},
     )
     yield "pre", state
 
@@ -157,7 +159,8 @@ def test_transition_full_last_pre_fork_payload_with_voluntary_exit(
     requests of a full pre-fork parent, since its bid does not commit to them.
     """
     post_spec, _ = spec_with_config_overrides(
-        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
+        get_copy_of_spec(post_spec),
+        {"HEZE_FORK_EPOCH": spec.GENESIS_EPOCH, "PQ_FORK_EPOCH": fork_epoch},
     )
     yield "pre", state
 

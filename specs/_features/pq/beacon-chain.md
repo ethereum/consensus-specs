@@ -1315,18 +1315,29 @@ def compute_aggregation_committees(state: BeaconState, slot: Slot) -> Aggregatio
 
 *Note*: PQ modifies the other request containers without changing their layout,
 so each of those lists is moved to the pre-fork type by serializing and
-deserializing it.
+deserializing it. A parent from before Heze commits to the Gloas type, which has
+no PQ registration requests.
 
 ```python
-def compute_pre_fork_execution_requests_root(requests: ExecutionRequests) -> Root:
+def compute_pre_fork_execution_requests_root(requests: ExecutionRequests, slot: Slot) -> Root:
     """
-    Return the root of ``requests`` as the pre-fork ``ExecutionRequests``.
+    Return the root of ``requests`` as the ``ExecutionRequests`` of the fork at ``slot``.
     """
     deposits = ssz_serialize(requests.deposits)
     withdrawals = ssz_serialize(requests.withdrawals)
     consolidations = ssz_serialize(requests.consolidations)
     builder_deposits = ssz_serialize(requests.builder_deposits)
     builder_exits = ssz_serialize(requests.builder_exits)
+    if compute_epoch_at_slot(slot) < HEZE_FORK_EPOCH:
+        return hash_tree_root(
+            gloas.ExecutionRequests(
+                deposits=ssz_deserialize(gloas.DepositRequests, deposits),
+                withdrawals=ssz_deserialize(gloas.WithdrawalRequests, withdrawals),
+                consolidations=ssz_deserialize(gloas.ConsolidationRequests, consolidations),
+                builder_deposits=ssz_deserialize(gloas.BuilderDepositRequests, builder_deposits),
+                builder_exits=ssz_deserialize(gloas.BuilderExitRequests, builder_exits),
+            )
+        )
     return hash_tree_root(
         heze.ExecutionRequests(
             deposits=ssz_deserialize(heze.DepositRequests, deposits),
@@ -2987,8 +2998,12 @@ def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> 
         assert len(requests.builder_preregistrations) == 0
         # [New in PQ:EIPXXXX]
         assert len(requests.voluntary_exits) == 0
+        # [New in PQ:EIP8530]
+        if compute_epoch_at_slot(parent_bid.slot) < HEZE_FORK_EPOCH:
+            assert len(requests.validator_pq_registrations) == 0
+            assert len(requests.builder_pq_registrations) == 0
         # [Modified in PQ:EIP8530]
-        requests_root = compute_pre_fork_execution_requests_root(requests)
+        requests_root = compute_pre_fork_execution_requests_root(requests, parent_bid.slot)
     else:
         requests_root = hash_tree_root(requests)
     assert requests_root == parent_bid.execution_requests_root
