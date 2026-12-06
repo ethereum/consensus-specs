@@ -1,5 +1,6 @@
 from eth_consensus_specs.test.context import (
     expect_assertion_error,
+    spec_configured_state_test,
     spec_state_test,
     with_phases,
 )
@@ -40,6 +41,67 @@ def run_parent_execution_payload_processing(spec, state, requests, valid=True):
 
     spec.process_parent_execution_payload(state, block)
     yield "post", state
+
+
+def run_gloas_parent_execution_payload_processing(spec, state, requests, valid=True):
+    """
+    Commit ``requests`` as the Gloas ``ExecutionRequests`` to a full parent in the
+    last slot before Heze and PQ, and process them through the first PQ block.
+    """
+    spec.process_slots(state, spec.compute_start_slot_at_epoch(spec.config.PQ_FORK_EPOCH) - 1)
+    state.latest_execution_payload_bid.slot = state.slot
+    set_parent_block_full(spec, state)
+    gloas_requests = spec.gloas.ExecutionRequests(
+        deposits=spec.ssz_deserialize(
+            spec.gloas.DepositRequests, spec.ssz_serialize(requests.deposits)
+        ),
+    )
+    state.latest_execution_payload_bid.execution_requests_root = spec.hash_tree_root(gloas_requests)
+
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.parent_execution_requests = requests
+    spec.process_slots(state, block.slot)
+
+    yield "pre", state
+    yield "block", block
+
+    if not valid:
+        expect_assertion_error(lambda: spec.process_parent_execution_payload(state, block))
+        yield "post", None
+        return
+
+    spec.process_parent_execution_payload(state, block)
+    yield "post", state
+
+
+@with_phases([PQ])
+@spec_configured_state_test({"HEZE_FORK_EPOCH": 1, "PQ_FORK_EPOCH": 1}, activate_at_genesis=True)
+def test_parent_payload_from_gloas(spec, state):
+    # A top-up for an existing validator
+    deposit_request = spec.DepositRequest(
+        pubkey=spec.XMSS_DEPOSIT_PREFIX + state.validators[0].pubkey,
+        withdrawal_credentials=state.validators[0].withdrawal_credentials,
+        amount=spec.EFFECTIVE_BALANCE_INCREMENT,
+        index=len(state.validators),
+    )
+    requests = spec.ExecutionRequests(deposits=spec.DepositRequests(data=[deposit_request]))
+    pre_pending_deposits = len(state.pending_deposits)
+
+    yield from run_gloas_parent_execution_payload_processing(spec, state, requests)
+
+    assert len(state.pending_deposits) == pre_pending_deposits + 1
+
+
+@with_phases([PQ])
+@spec_configured_state_test({"HEZE_FORK_EPOCH": 1, "PQ_FORK_EPOCH": 1}, activate_at_genesis=True)
+def test_invalid_parent_payload_from_gloas_with_pq_registration(spec, state):
+    requests = spec.ExecutionRequests(
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests(
+            data=[spec.ValidatorPQRegistrationRequest()]
+        ),
+    )
+
+    yield from run_gloas_parent_execution_payload_processing(spec, state, requests, valid=False)
 
 
 @with_phases([PQ])
