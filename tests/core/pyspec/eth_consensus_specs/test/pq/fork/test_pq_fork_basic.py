@@ -194,6 +194,27 @@ def test_fork_pending_new_validator_deposit(spec, phases, state):
     yield from run_fork_test(phases[PQ], state)
 
 
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_pending_deposit_with_xmss_prefix(spec, phases, state):
+    register_xmss_pubkeys(spec, state)
+    new_index = len(state.validators)
+    xmss_deposit_pubkey = phases[PQ].XMSS_DEPOSIT_PREFIX + xmss_pubkeys[new_index]
+    state.pending_deposits.append(
+        prepare_pending_deposit(
+            spec, new_index, spec.MIN_ACTIVATION_BALANCE, pubkey=xmss_deposit_pubkey
+        )
+    )
+    state.pending_deposits.append(
+        prepare_pending_deposit(spec, new_index, spec.MIN_ACTIVATION_BALANCE, signed=True)
+    )
+    post_state = yield from run_fork_test(phases[PQ], state)
+    assert len(post_state.pending_deposits) == 1
+    assert post_state.pending_deposits[0].pubkey == state.pending_deposits[1].pubkey
+
+
 def register_legacy_xmss_pubkey(spec, post_spec, state, index, bls_pubkey):
     """
     Add a PQ registration of the XMSS public key derived from

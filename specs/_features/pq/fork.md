@@ -66,10 +66,15 @@ validator that did not register is postponed until the validator is
 withdrawable, as for any exiting validator, and is then applied without
 consuming churn, so the validator sweep withdraws it.
 
-A pending deposit for a new validator is kept as is. It names a BLS public key,
-so it is a legacy deposit. Its validator takes the XMSS public key and VRF root
-that a validator that did not register takes, and it is exited at once, so the
-validator sweep refunds its balance after the withdrawability delay.
+A pending deposit whose public key starts with 16 zero bytes names no BLS public
+key, so no signature verifies for it and Heze would drop it. The fork drops it
+too. Kept, it would be read as a deposit for an XMSS public key, and would
+create a validator that is not exited, without a preregistration of its key.
+
+Any other pending deposit for a new validator is kept as is, as a legacy
+deposit. Its validator takes the XMSS public key and VRF root that a validator
+that did not register takes, and it is exited at once, so the validator sweep
+refunds its balance after the withdrawability delay.
 
 The proposer lookahead and the PTC window are kept, so the slots and votes they
 assign to validators that did not register are missed. Each committee in the PTC
@@ -231,11 +236,13 @@ def compute_builders(pre: heze.BeaconState) -> Builders:
 def compute_pending_deposits(pre: heze.BeaconState, validators: Validators) -> PendingDeposits:
     """
     Return the pending deposits, with those for existing validators updated to
-    their XMSS public keys.
+    their XMSS public keys, and those that name no BLS public key dropped.
     """
     validator_pubkeys = [validator.pubkey for validator in pre.validators]
     pending_deposits = PendingDeposits()
     for deposit in pre.pending_deposits:
+        if not is_legacy_pubkey(deposit.pubkey):
+            continue
         if deposit.pubkey in validator_pubkeys:
             validator = validators[validator_pubkeys.index(deposit.pubkey)]
             pubkey = Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey)

@@ -127,12 +127,16 @@ def run_fork_test(post_spec, pre_state):
                     + post_spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY,
                 )
 
-    # Each pending deposit for an existing validator names its XMSS public key
+    # A pending deposit that names no BLS public key is dropped, and each one
+    # for an existing validator names its XMSS public key
     pre_pubkeys = [validator.pubkey for validator in pre_state.validators]
-    assert len(post_state.pending_deposits) == len(pre_state.pending_deposits)
-    for pre_deposit, post_deposit in zip(
-        pre_state.pending_deposits, post_state.pending_deposits, strict=True
-    ):
+    pre_deposits = [
+        deposit
+        for deposit in pre_state.pending_deposits
+        if post_spec.is_legacy_pubkey(deposit.pubkey)
+    ]
+    assert len(post_state.pending_deposits) == len(pre_deposits)
+    for pre_deposit, post_deposit in zip(pre_deposits, post_state.pending_deposits, strict=True):
         assert post_deposit.withdrawal_credentials == pre_deposit.withdrawal_credentials
         assert post_deposit.amount == pre_deposit.amount
         assert post_deposit.signature == pre_deposit.signature
