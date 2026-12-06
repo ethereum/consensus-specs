@@ -113,7 +113,8 @@ alias `data = attestation.data`, the validator should set this field as follows:
 ### Sync Committee participations
 
 Sync committee duties are not changed for validators, however the submission
-deadline is changed with `SYNC_MESSAGE_DUE_BPS_GLOAS`.
+deadlines are changed with `SYNC_MESSAGE_DUE_BPS_GLOAS` for sync committee
+messages and `CONTRIBUTION_DUE_BPS_GLOAS` for contributions.
 
 ### Block and sidecar proposal
 
@@ -212,15 +213,28 @@ top of a `state` MUST take the following actions in order to construct the
   - For self-builds, set `bid.builder_index` to `BUILDER_INDEX_SELF_BUILD`.
   - For self-builds, the signature MUST be `bls.G2_POINT_AT_INFINITY` and the
     `bid.value` MUST be zero.
+  - For external builders, the builder is active and is a payload builder.
   - The builder balance can cover the `bid.value`.
+  - The number of `bid.blob_kzg_commitments` is within the blob limit of the
+    current epoch.
   - The `bid.slot` is for the proposal block slot.
   - The `bid.parent_block_hash` equals
     `state.latest_execution_payload_bid.block_hash` if
     `should_build_on_full(store, head, state.slot)` is true, otherwise
     `state.latest_execution_payload_bid.parent_block_hash`.
+  - The `bid.block_hash` differs from `bid.parent_block_hash`.
   - The `bid.parent_block_root` equals the current block's `parent_root`.
   - The `bid.prev_randao` equals
     `get_randao_mix(state, get_current_epoch(state))`.
+  - For external builders, regardless of how the `signed_execution_payload_bid`
+    was obtained, `bid.fee_recipient` equals the proposer's fee recipient for
+    the proposal slot and `bid.gas_limit` satisfies
+    `is_gas_limit_target_compatible(parent_gas_limit, bid.gas_limit, target_gas_limit)`
+    for the proposer's `target_gas_limit`, where `parent_gas_limit` is the
+    `gas_limit` of the execution payload with block hash
+    `bid.parent_block_hash`. If the proposer broadcast
+    `SignedProposerPreferences` for the proposal slot, these are the
+    `fee_recipient` and `target_gas_limit` in it.
 - Select one bid and set
   `block.body.signed_execution_payload_bid = signed_execution_payload_bid`.
 
@@ -244,6 +258,9 @@ construct the `payload_attestations` field in `BeaconBlockBody`:
   `aggregation_bits` field by using the relative position of the validator
   indices with respect to the PTC that is obtained from
   `get_ptc(state, Slot(block_slot - 1))`.
+- The proposer aggregates the signatures of a `PayloadAttestation` with
+  `bls_aggregate_signatures`. If it returns `None`, the proposer MUST NOT
+  include the `PayloadAttestation`.
 
 ##### Parent execution requests
 

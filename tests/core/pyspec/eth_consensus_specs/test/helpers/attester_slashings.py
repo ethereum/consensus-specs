@@ -54,13 +54,6 @@ def get_indexed_attestation_participants(spec, indexed_att):
     return list(indexed_att.attesting_indices)
 
 
-def set_indexed_attestation_participants(spec, indexed_att, participants):
-    """
-    Wrapper around index-attestation to return the list of participant indices, regardless of spec phase.
-    """
-    indexed_att.attesting_indices = spec.AttestingIndices(data=participants)
-
-
 def get_attestation_1_data(spec, att_slashing):
     return att_slashing.attestation_1.data
 
@@ -84,16 +77,6 @@ def check_indexed_attestation_equal(spec, new_spec, data, upgraded):
     assert list(data.attesting_indices) == list(upgraded.attesting_indices)
     assert data.data == upgraded.data
     assert data.signature == upgraded.signature
-
-
-def upgrade_indexed_attestation_to_new_spec(spec, new_spec, data):
-    upgraded = data
-
-    if needs_upgrade_to_gloas(spec, new_spec):
-        upgraded = new_spec.upgrade_indexed_attestation_to_gloas(upgraded)
-        check_indexed_attestation_equal(spec, new_spec, data, upgraded)
-
-    return upgraded
 
 
 def check_attester_slashing_equal(spec, new_spec, data, upgraded):

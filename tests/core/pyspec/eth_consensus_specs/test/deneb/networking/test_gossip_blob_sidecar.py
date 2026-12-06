@@ -395,6 +395,122 @@ def test_gossip_blob_sidecar__reject_invalid_kzg_proof(spec, state):
 
 @with_all_phases_from_to(DENEB, FULU)
 @spec_state_test
+def test_gossip_blob_sidecar__reject_malformed_kzg_proof(spec, state):
+    """Test that a blob sidecar with a malformed KZG proof is rejected."""
+    yield "topic", "meta", "blob_sidecar"
+
+    state = build_state_with_complete_transition(spec, state)
+    anchor_state = state.copy()
+    yield "state", anchor_state
+
+    seen = get_seen(spec)
+    store, anchor_block = setup_store_with_anchor(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    block, blobs, _, blob_kzg_proofs = build_block_with_blobs_for_next_slot(spec, state)
+    signed_block = sign_block(spec, state, block)
+    sidecars = spec.get_blob_sidecars(signed_block, blobs, blob_kzg_proofs)
+    blob_sidecar = sidecars[0]
+    # Corrupt the KZG proof to bytes that are not a valid G1 point
+    blob_sidecar.kzg_proof = spec.KZGProof(b"\xff" * 48)
+
+    yield get_filename(blob_sidecar), blob_sidecar
+
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, blob_sidecar.signed_block_header.message.slot
+    )
+
+    subnet_id = correct_subnet(spec, blob_sidecar)
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        blob_sidecar=blob_sidecar,
+        current_time_ms=current_time_ms,
+        subnet_id=subnet_id,
+    )
+    assert result == "reject"
+    assert reason == "invalid blob kzg proof"
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "subnet_id": int(subnet_id),
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(blob_sidecar),
+                "expected": "reject",
+                "reason": reason,
+            }
+        ],
+    )
+
+
+@with_all_phases_from_to(DENEB, FULU)
+@spec_state_test
+def test_gossip_blob_sidecar__reject_malformed_blob(spec, state):
+    """Test that a blob sidecar with a non-canonical blob is rejected."""
+    yield "topic", "meta", "blob_sidecar"
+
+    state = build_state_with_complete_transition(spec, state)
+    anchor_state = state.copy()
+    yield "state", anchor_state
+
+    seen = get_seen(spec)
+    store, anchor_block = setup_store_with_anchor(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    block, blobs, _, blob_kzg_proofs = build_block_with_blobs_for_next_slot(spec, state)
+    signed_block = sign_block(spec, state, block)
+    sidecars = spec.get_blob_sidecars(signed_block, blobs, blob_kzg_proofs)
+    blob_sidecar = sidecars[0]
+    # Corrupt the first field element of the blob to a value above the modulus
+    blob = bytes(blob_sidecar.blob)
+    bad_field_element = b"\xff" * spec.BYTES_PER_FIELD_ELEMENT
+    blob_sidecar.blob = spec.Blob(bad_field_element + blob[spec.BYTES_PER_FIELD_ELEMENT :])
+
+    yield get_filename(blob_sidecar), blob_sidecar
+
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, blob_sidecar.signed_block_header.message.slot
+    )
+
+    subnet_id = correct_subnet(spec, blob_sidecar)
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        blob_sidecar=blob_sidecar,
+        current_time_ms=current_time_ms,
+        subnet_id=subnet_id,
+    )
+    assert result == "reject"
+    assert reason == "invalid blob kzg proof"
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "subnet_id": int(subnet_id),
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(blob_sidecar),
+                "expected": "reject",
+                "reason": reason,
+            }
+        ],
+    )
+
+
+@with_all_phases_from_to(DENEB, FULU)
+@spec_state_test
 def test_gossip_blob_sidecar__ignore_future_slot(spec, state):
     """Test that a blob sidecar from a future slot is ignored."""
     yield "topic", "meta", "blob_sidecar"

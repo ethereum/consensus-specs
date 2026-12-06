@@ -98,10 +98,10 @@ jobs:
           - fulu
           - gloas
           - heze
+          - eip7805
           - eip8025
           - eip8148
           - eip8205
-          - eip8321
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

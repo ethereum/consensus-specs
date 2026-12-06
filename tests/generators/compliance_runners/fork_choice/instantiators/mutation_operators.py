@@ -10,17 +10,6 @@ def mut_shift_(tv, idx, delta):
         return idx
 
 
-def mut_shift(tv, rnd: random.Random):
-    idx = rnd.choice(range(len(tv)))
-    idx_time = tv[idx][0]
-    dir = rnd.randint(0, 1)
-    if idx_time == 0 or dir:
-        time_shift = rnd.randint(0, 6) * 3
-    else:
-        time_shift = -rnd.randint(0, idx_time // 3)
-    return mut_shift_(tv, idx, time_shift)
-
-
 def mut_late_arrival_(tv, idx, new_time):
     _, event = tv[idx]
     return sorted(tv[:idx] + tv[idx + 1 :] + [(new_time, event)], key=lambda x: x[0])
