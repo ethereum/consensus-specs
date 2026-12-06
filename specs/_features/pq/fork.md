@@ -7,8 +7,6 @@
 - [Introduction](#introduction)
 - [Configs](#configs)
 - [Helpers](#helpers)
-  - [New `get_validator_pq_registrations`](#new-get_validator_pq_registrations)
-  - [New `get_builder_pq_registrations`](#new-get_builder_pq_registrations)
   - [New `compute_validators`](#new-compute_validators)
   - [New `compute_builders`](#new-compute_builders)
   - [New `compute_pending_deposits`](#new-compute_pending_deposits)
@@ -52,13 +50,6 @@ the rest of its balance to its execution address. Its unsettled payments are
 settled at the fork if they have reached the payment quorum, and dropped
 otherwise.
 
-A registration is ignored if its XMSS public key is
-`keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN)`, where `pubkey` is the BLS
-public key of a validator, or of a builder for a builder registration. This is
-the key a validator or builder takes when it does not register, and anyone can
-compute it. Otherwise, someone could register it for their own validator or
-builder, so that two would share the same XMSS public key.
-
 Pending deposits name their validator by BLS public key. The fork renames a
 pending deposit for an existing validator to 16 zero bytes followed by that
 validator's XMSS public key, so it still tops up that validator. A top-up for a
@@ -76,15 +67,6 @@ assign to validators that did not register are missed. Each committee in the PTC
 window keeps only its first `PTC_SIZE_PQ` members, which are the members that
 `compute_ptc` selects for the smaller committee.
 
-*TODO*: Prevent registrations from stealing new deposits. A deposit for a new
-validator or builder that is applied after the fork looks for the XMSS public
-key `keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN)` of its BLS public key.
-Anyone who sees the deposit before the fork, whether pending or still on the
-execution layer, can register that key for their own validator or builder. The
-deposit then tops up theirs instead of creating the depositor's. One option is
-for the PQ registration system contracts to require a proof of possession of
-each registered XMSS public key.
-
 ## Configs
 
 Warning: this configuration is not definitive.
@@ -95,46 +77,6 @@ Warning: this configuration is not definitive.
 | `PQ_FORK_EPOCH`   | `Epoch(18446744073709551615)` **TBD** |
 
 ## Helpers
-
-### New `get_validator_pq_registrations`
-
-*[New in PQ:EIP8530]*
-
-```python
-def get_validator_pq_registrations(
-    pre: heze.BeaconState,
-) -> Sequence[heze.ValidatorPQRegistration]:
-    """
-    Return the validator registrations, except those whose XMSS public key is
-    derived from the BLS public key of a validator.
-    """
-    legacy_pubkeys = [compute_legacy_xmss_pubkey(validator.pubkey) for validator in pre.validators]
-    return [
-        registration
-        for registration in pre.validator_pq_registrations
-        if XMSSPubkey(registration.pq_data[:32]) not in legacy_pubkeys
-    ]
-```
-
-### New `get_builder_pq_registrations`
-
-*[New in PQ:EIP8530]*
-
-```python
-def get_builder_pq_registrations(
-    pre: heze.BeaconState,
-) -> Sequence[heze.BuilderPQRegistration]:
-    """
-    Return the builder registrations, except those whose XMSS public key is
-    derived from the BLS public key of a builder.
-    """
-    legacy_pubkeys = [compute_legacy_xmss_pubkey(builder.pubkey) for builder in pre.builders]
-    return [
-        registration
-        for registration in pre.builder_pq_registrations
-        if XMSSPubkey(registration.pq_data) not in legacy_pubkeys
-    ]
-```
 
 ### New `compute_validators`
 
@@ -150,7 +92,7 @@ def compute_validators(pre: heze.BeaconState) -> Validators:
     epoch = heze.get_current_epoch(pre)
     registered = {
         registration.validator_index: registration.pq_data
-        for registration in get_validator_pq_registrations(pre)
+        for registration in pre.validator_pq_registrations
     }
     validators = Validators()
     for index, validator in enumerate(pre.validators):
@@ -200,7 +142,7 @@ def compute_builders(pre: heze.BeaconState) -> Builders:
     epoch = heze.get_current_epoch(pre)
     registered = {
         registration.builder_pubkey: registration.pq_data
-        for registration in get_builder_pq_registrations(pre)
+        for registration in pre.builder_pq_registrations
     }
     builders = Builders()
     for builder in pre.builders:
@@ -265,9 +207,7 @@ def compute_builder_pending_withdrawals(
     Return the builder pending withdrawals, with the pending payments of
     unregistered builders that reached the quorum appended.
     """
-    builder_pubkeys = [
-        registration.builder_pubkey for registration in get_builder_pq_registrations(pre)
-    ]
+    builder_pubkeys = [registration.builder_pubkey for registration in pre.builder_pq_registrations]
     quorum = heze.get_builder_payment_quorum_threshold(pre)
     withdrawals = pre.builder_pending_withdrawals.copy()
     for payment in pre.builder_pending_payments:
@@ -289,9 +229,7 @@ def compute_builder_pending_payments(pre: heze.BeaconState) -> BuilderPendingPay
     Return the builder pending payments, with those of unregistered builders
     cleared.
     """
-    builder_pubkeys = [
-        registration.builder_pubkey for registration in get_builder_pq_registrations(pre)
-    ]
+    builder_pubkeys = [registration.builder_pubkey for registration in pre.builder_pq_registrations]
     payments = []
     for payment in pre.builder_pending_payments:
         if payment.withdrawal.amount == 0:
