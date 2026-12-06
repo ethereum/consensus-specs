@@ -45,12 +45,12 @@ quantum-safe way to set one.
 
 A builder that did not register takes
 `keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN)` of its BLS public key as its
-XMSS public key, as a validator does, so a legacy deposit for it still tops it
-up. It becomes withdrawable at the fork. Builder withdrawals pay its settled
-builder payments to their fee recipients, and the builder sweep then withdraws
-the rest of its balance to its execution address. Its unsettled payments are
-settled at the fork if they have reached the payment quorum, and dropped
-otherwise.
+XMSS public key, as a validator does, so a legacy deposit that names its
+execution address still tops it up. It becomes withdrawable at the fork. Builder
+withdrawals pay its settled builder payments to their fee recipients, and the
+builder sweep then withdraws the rest of its balance to its execution address.
+Its unsettled payments are settled at the fork if they have reached the payment
+quorum, and dropped otherwise.
 
 A registration is ignored if its XMSS public key is
 `keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN)`, where `pubkey` is the BLS
@@ -76,14 +76,15 @@ assign to validators that did not register are missed. Each committee in the PTC
 window keeps only its first `PTC_SIZE_PQ` members, which are the members that
 `compute_ptc` selects for the smaller committee.
 
-*TODO*: Prevent registrations from stealing new deposits. A deposit for a new
+*TODO*: Prevent registrations from discarding new deposits. A deposit for a new
 validator or builder that is applied after the fork looks for the XMSS public
 key `keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN)` of its BLS public key.
 Anyone who sees the deposit before the fork, whether pending or still on the
 execution layer, can register that key for their own validator or builder. The
-deposit then tops up theirs instead of creating the depositor's. One option is
-for the PQ registration system contracts to require a proof of possession of
-each registered XMSS public key.
+deposit is then discarded instead of creating the depositor's, unless it names
+the same withdrawal credentials (for a builder, the same execution address), in
+which case it tops up theirs. One option is for the PQ registration system
+contracts to require a proof of possession of each registered XMSS public key.
 
 ## Configs
 
