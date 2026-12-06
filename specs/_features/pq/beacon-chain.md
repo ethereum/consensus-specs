@@ -1316,6 +1316,10 @@ def is_legacy_pubkey(pubkey: Bytes48) -> bool:
 
 *[New in PQ:EIP8530]*
 
+*Note*: The path to the root follows only the low `VRF_TREE_DEPTH` bits of
+`slot`, but the leaf commits to the whole slot. No proof is valid from slot
+`2**VRF_TREE_DEPTH`, about 816 years after genesis, so no block is valid either.
+
 ```python
 def is_valid_vrf_proof(
     state: BeaconState,
