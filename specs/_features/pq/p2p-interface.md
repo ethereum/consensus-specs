@@ -790,10 +790,6 @@ def validate_execution_payload_bid_gossip(
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: A proposer signs its preferences for a slot at the same leaf, so it must
-not sign preferences for the same proposal slot under two different dependent
-roots, even though this topic accepts one message per dependent root.
-
 ```python
 def validate_proposer_preferences_gossip(
     seen: Seen,

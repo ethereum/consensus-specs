@@ -58,9 +58,7 @@ def build_payload_attestation_message(
     if valid_signature:
         domain = spec.get_domain(state, spec.DOMAIN_PTC_ATTESTER, spec.compute_epoch_at_slot(slot))
         signing_root = spec.compute_signing_root(data, domain)
-        message.signature = sign(
-            spec, privkeys[validator_index], signing_root, slot, "LEAF_OFFSET_PTC_ATTESTER"
-        )
+        message.signature = sign(spec, privkeys[validator_index], signing_root)
     return message
 
 

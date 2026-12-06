@@ -15,6 +15,7 @@ from eth_consensus_specs.test.helpers.forks import (
 from eth_consensus_specs.test.helpers.keys import get_builder_privkey, privkeys
 from eth_consensus_specs.test.helpers.signatures import (
     get_execution_payload_bid_signature,
+    get_execution_payload_envelope_signature,
     get_placeholder_signature,
 )
 from eth_consensus_specs.test.helpers.withdrawals import get_expected_withdrawals
@@ -446,7 +447,7 @@ def sign_execution_payload_envelope(spec, state, signed_block, envelope):
         privkey = privkeys[signed_block.message.proposer_index]
     else:
         privkey = get_builder_privkey(spec, envelope.builder_index)
-    signature = spec.get_execution_payload_envelope_signature(state, envelope, privkey)
+    signature = get_execution_payload_envelope_signature(spec, state, envelope, privkey)
 
     return spec.SignedExecutionPayloadEnvelope(
         message=envelope,

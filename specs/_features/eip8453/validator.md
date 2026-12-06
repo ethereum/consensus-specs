@@ -51,12 +51,10 @@
 This document represents the changes to be made in the code of an "honest
 validator" to implement EIP8453.
 
-Validators sign with leanXMSS instead of BLS. Every message is signed at the
-leaf that `compute_xmss_leaf_index` assigns to its slot and type, except an
-attestation, which is signed at the leaf that
-`compute_xmss_attestation_leaf_index` assigns to its round, and a message
-without a leaf of its own, such as a voluntary exit, which is signed at a
-reserved leaf, see [Protection best practices](#protection-best-practices).
+Validators sign with leanXMSS instead of BLS. Each signing function takes the
+leaf to sign at, `leaf_index`, which the validator chooses so that it never
+signs at the same leaf twice, see
+[Protection best practices](#protection-best-practices).
 
 ## Constants
 
@@ -80,8 +78,7 @@ round. In every slot, a head vote committee casts head votes.
 
 *TODO*: Specify the containers that carry an aggregate and the proof of its
 signatures on the wire. `AggregateAndProof` and `SignedAggregateAndProof` are
-deprecated, and the leaf offset `LEAF_OFFSET_AGGREGATE_AND_PROOF` stays reserved
-for their replacement.
+deprecated.
 
 ## Helpers
 
@@ -100,8 +97,6 @@ class FinalitySigningRecord:
     targets: dict[Height, Root]
     timeouts: dict[Height, set[Root]]
     finality_locks: dict[Height, Root]
-    # [New in PQ]
-    rounds: set[Round]
 ```
 
 The fields are initialized empty for a validator with no prior FG signing
@@ -110,9 +105,6 @@ history:
 - `targets[h]`: the first target voted for at height `h`.
 - `timeouts[h]`: the targets named by timeouts signed at height `h`.
 - `finality_locks[h]`: the block named by a finality vote at height `h`.
-- `rounds`: rounds in which an attestation was signed. An attestation is signed
-  at the XMSS leaf of its round, so a second attestation in a round would reuse
-  the leaf.
 
 *Note*: Finality signing locks do not expire and are distinct from the temporary
 AC locks maintained by fork choice.
@@ -347,15 +339,14 @@ The validator creates `head_vote_message` as a
 - Set `head_vote_message.validator_index = validator_index`.
 - Set `head_vote_message.data = head_vote_data`.
 - Set `head_vote_message.signature` to
-  `get_head_vote_signature(state, head_vote_data, privkey)`.
+  `get_head_vote_signature(state, head_vote_data, privkey, leaf_index)`.
 
 ```python
 def get_head_vote_signature(
-    state: BeaconState, data: HeadVoteData, privkey: Bytes32
+    state: BeaconState, data: HeadVoteData, privkey: Bytes32, leaf_index: Uint64
 ) -> XMSSSignature:
     domain = get_domain(state, DOMAIN_HEAD_VOTE, compute_epoch_at_slot(data.slot))
     signing_root = compute_signing_root(data, domain)
-    leaf_index = compute_xmss_leaf_index(data.slot, LEAF_OFFSET_HEAD_VOTE)
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
 
@@ -481,20 +472,13 @@ def get_finality_attestation_data(
 
 ##### Record attestation
 
-Before signing, the validator records the selected `attestation_data` and the
-round of its assigned slot. If it has already signed an attestation in that
-round, it sends no new attestation:
+Before signing, the validator records the selected `attestation_data`:
 
 ```python
 def record_finality_attestation(
     record: FinalitySigningRecord,
     data: AttestationData,
-    # [New in PQ]
-    round: Round,
 ) -> None:
-    # [New in PQ]
-    assert round not in record.rounds
-    record.rounds.add(round)
     height, root = data.target.height, data.target.root
     if data.finality != HeightCheckpoint.empty():
         record.finality_locks[data.finality.height] = data.finality.root
@@ -521,7 +505,7 @@ fields:
 - Set `attestation.data = attestation_data`.
 - Set `attestation.round` to the round of the assigned slot.
 - Set `attestation.signature` to
-  `get_attestation_signature(source_state, attestation_data, epoch, attestation.round, privkey)`,
+  `get_attestation_signature(source_state, attestation_data, epoch, privkey, leaf_index)`,
   where `epoch = get_attestation_epoch(source_state, attestation_data)`, the
   epoch of the target.
 
@@ -531,23 +515,19 @@ def get_attestation_signature(
     attestation_data: AttestationData,
     # [New in EIP8453]
     epoch: Epoch,
-    # [New in PQ]
-    round: Round,
     # [Modified in PQ]
     privkey: Bytes32,
+    # [New in PQ]
+    leaf_index: Uint64,
 ) -> XMSSSignature:
     # [Modified in EIP8453]
     domain = get_domain(state, DOMAIN_FINALITY_ATTESTER, epoch)
     signing_root = compute_signing_root(attestation_data, domain)
-    # [Modified in PQ]
-    leaf_index = compute_xmss_attestation_leaf_index(round)
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
 
 The signature covers `attestation.data`, but not `attestation.round` or
-`attestation.committee_index`. It is signed at the leaf of `attestation.round`,
-so a validator MUST NOT sign two different attestations in the same round (see
-`FinalitySigningRecord.rounds`).
+`attestation.committee_index`.
 
 *Note*: `source_state.target_slot` is the slot of the target block, so every
 validator signing for the same target uses the same epoch. The target is current
@@ -578,8 +558,8 @@ def compute_subnet_for_attestation(
 ### Attestation aggregation
 
 Validators aggregate head votes and FG attestations separately. The messages
-passed to the helpers below must have valid signatures under the same domain and
-leaf, and valid committee assignments for `state`.
+passed to the helpers below must have valid signatures under the same domain,
+and valid committee assignments for `state`.
 
 *Note*: The helpers aggregate individual messages, and prove their signatures
 with an `AttestationProof` in place of an aggregate signature.
@@ -643,8 +623,8 @@ Construct `aggregate_attestation` using `get_aggregate_attestation` with
 individual attestations for the same data and round, where `state` is a state
 whose target is the target of that data, such as the aggregator's source state.
 Attestations cast in different epochs can be aggregated together, but
-attestations cast in different rounds cannot, since their signers sign at
-different XMSS leaves. They are aggregated per round.
+attestations cast in different rounds cannot, since an aggregate holds the
+signatures of one round. They are aggregated per round.
 
 ```python
 def get_aggregate_attestation(
@@ -737,19 +717,11 @@ inclusion rules for live votes and recent duties.
 
 An XMSS key MUST NOT sign two different messages at the same leaf, because that
 exposes the leaf and lets others forge signatures at it. A validator client
-SHOULD therefore extend its slashing protection to every message it signs. It
-keeps a local record of the signing root signed at each leaf, refuses to sign a
-different signing root at a recorded leaf, and records each new signing root
-before signing it. Like the slashing protection database, this record must
-survive restarts and move with the key.
+SHOULD therefore sign each message at a new leaf, for example one from
+`get_next_xmss_leaf_index`, and record that the leaf is used before releasing
+the signature. Like the slashing protection database, this record must survive
+restarts and move with the key. It covers every message the key signs, including
+its preregistration, which is signed before the validator exists.
 
-An attestation is signed at the leaf of its round, and a head vote at a leaf of
-its slot. The finality signing record and the selected head must be persisted
-before signing, so that an interrupted duty is not signed again with different
-data.
-
-A message without a leaf of its own, such as a voluntary exit, is signed at a
-reserved leaf, one of the first `XMSS_RESERVED_LEAVES` leaves. The signer MUST
-use each reserved leaf at most once, for example by allocating them in
-increasing order. The record must include the leaf of the key's preregistration,
-which is signed before the validator exists.
+The finality signing record and the selected head must be persisted before
+signing, so that an interrupted duty is not signed again with different data.

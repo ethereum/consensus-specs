@@ -319,7 +319,7 @@ def test_invalid_incorrect_block_sig(spec, state):
     signing_root = spec.compute_signing_root(block, domain)
     invalid_signed_block = spec.SignedBeaconBlock(
         message=block,
-        signature=sign(spec, 123456, signing_root, block.slot, "LEAF_OFFSET_BEACON_PROPOSER"),
+        signature=sign(spec, 123456, signing_root),
     )
     expect_assertion_error(lambda: spec.state_transition(state, invalid_signed_block))
 

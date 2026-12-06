@@ -169,7 +169,7 @@ XMSS is a stateful scheme. A key covers a fixed number of one-time leaves, and
 signing two different messages at the same leaf breaks the key. Each signature
 carries its leaf index, and verification accepts a signature at any leaf. An
 honest signer picks its leaves so that it never reuses one, see the
-[honest validator guide](./validator.md#introduction).
+[honest validator guide](./validator.md#protection-best-practices).
 
 XMSS has no native aggregation. A STARK instead proves many XMSS signatures at
 once, such as those of attestations in an `AttestationProof`.
