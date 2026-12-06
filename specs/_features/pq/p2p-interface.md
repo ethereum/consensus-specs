@@ -25,6 +25,8 @@
       - [Removed `voluntary_exit`](#removed-voluntary_exit)
       - [Modified `proposer_slashing`](#modified-proposer_slashing)
       - [Removed `sync_committee_contribution_and_proof`](#removed-sync_committee_contribution_and_proof)
+      - [Removed `light_client_finality_update`](#removed-light_client_finality_update)
+      - [Removed `light_client_optimistic_update`](#removed-light_client_optimistic_update)
       - [Modified `payload_attestation_message`](#modified-payload_attestation_message)
       - [Modified `execution_payload_bid`](#modified-execution_payload_bid)
       - [Modified `proposer_preferences`](#modified-proposer_preferences)
@@ -34,6 +36,10 @@
 - [The Req/Resp domain](#the-reqresp-domain)
   - [Messages](#messages)
     - [GetMetaData v4](#getmetadata-v4)
+    - [Removed `GetLightClientBootstrap`](#removed-getlightclientbootstrap)
+    - [Removed `LightClientUpdatesByRange`](#removed-lightclientupdatesbyrange)
+    - [Removed `GetLightClientFinalityUpdate`](#removed-getlightclientfinalityupdate)
+    - [Removed `GetLightClientOptimisticUpdate`](#removed-getlightclientoptimisticupdate)
 - [The discovery domain: discv5](#the-discovery-domain-discv5)
   - [ENR structure](#enr-structure)
     - [Sync committee bitfield](#sync-committee-bitfield)
@@ -579,6 +585,16 @@ def validate_proposer_slashing_gossip(
 
 Sync committees are removed in PQ, so this topic is no longer used.
 
+##### Removed `light_client_finality_update`
+
+Sync committees are removed in PQ, and with them the light client protocol, so
+this topic is no longer used.
+
+##### Removed `light_client_optimistic_update`
+
+Sync committees are removed in PQ, and with them the light client protocol, so
+this topic is no longer used.
+
 ##### Modified `payload_attestation_message`
 
 *[Modified in PQ:EIP8530]*
@@ -1007,6 +1023,34 @@ Requests the MetaData of a peer, using the new `MetaData` definition given above
 that removes `syncnets`. Other conditions for the `GetMetaData` protocol are
 unchanged from the Altair p2p networking document.
 
+Versions 1 to 3 keep being served with their own `MetaData` containers. In
+versions 2 and 3, `syncnets` is all zeros, because the node subscribes to no
+sync committee subnet.
+
+#### Removed `GetLightClientBootstrap`
+
+**Protocol ID:** `/eth2/beacon_chain/req/light_client_bootstrap/1/`
+
+Sync committees are removed in PQ, so this method is no longer used.
+
+#### Removed `LightClientUpdatesByRange`
+
+**Protocol ID:** `/eth2/beacon_chain/req/light_client_updates_by_range/1/`
+
+Sync committees are removed in PQ, so this method is no longer used.
+
+#### Removed `GetLightClientFinalityUpdate`
+
+**Protocol ID:** `/eth2/beacon_chain/req/light_client_finality_update/1/`
+
+Sync committees are removed in PQ, so this method is no longer used.
+
+#### Removed `GetLightClientOptimisticUpdate`
+
+**Protocol ID:** `/eth2/beacon_chain/req/light_client_optimistic_update/1/`
+
+Sync committees are removed in PQ, so this method is no longer used.
+
 ## The discovery domain: discv5
 
 ### ENR structure
@@ -1016,4 +1060,4 @@ unchanged from the Altair p2p networking document.
 *[Modified in PQ:EIP8530]*
 
 Sync committees are removed in PQ, so nodes no longer include the `syncnets`
-field in their ENR after `PQ_FORK_EPOCH`.
+field in their ENR from `PQ_FORK_EPOCH`.
