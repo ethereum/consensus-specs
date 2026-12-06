@@ -39,6 +39,9 @@ def test_validators(spec, state):
     check_bound(
         spec.config.MIN_GENESIS_ACTIVE_VALIDATOR_COUNT, spec.TARGET_COMMITTEE_SIZE, UINT64_MAX
     )
+    if is_post_pq(spec):
+        # The fork cuts each committee of the PTC window to its first `PTC_SIZE_PQ` members
+        check_bound(spec.PTC_SIZE_PQ, 1, spec.PTC_SIZE)
 
 
 @with_all_phases
