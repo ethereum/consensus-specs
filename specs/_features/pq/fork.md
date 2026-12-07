@@ -50,7 +50,7 @@ not register and is exited at the upgrade, such as one with `0x00` credentials,
 stays active in that epoch. A registered validator that was pending activation
 joins the reserve and is paid for that epoch. A registered validator's
 activation eligibility epoch becomes the upgrade epoch, which marks it to fill a
-place that exits free. A validator that did not register keeps its earlier
+seat that exits free. A validator that did not register keeps its earlier
 eligibility epoch, so it is never activated.
 
 A builder that did not register has no key to bid with. It keeps its balance and
@@ -110,7 +110,7 @@ def compute_validators(pre: heze.BeaconState) -> Validators:
         if ValidatorIndex(index) in signers:
             pass
         elif ValidatorIndex(index) in registered:
-            # Reserve, marked to fill places freed after the fork
+            # Reserve, marked to fill seats freed after the fork
             validator.activation_eligibility_epoch = epoch
             validator.activation_epoch = FAR_FUTURE_EPOCH
         elif (

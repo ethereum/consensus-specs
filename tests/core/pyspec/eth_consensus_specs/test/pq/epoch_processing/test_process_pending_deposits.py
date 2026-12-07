@@ -209,9 +209,9 @@ def test_xmss_deposit_replaces_smallest_active_validator(spec, state):
     assert not spec.is_active_validator(replaced, activation_epoch)
     assert spec.is_reserve_validator(replaced, activation_epoch)
     assert spec.is_active_validator(entrant, activation_epoch)
-    # The entrant holds the place from now on, and the active set stays at the cap
-    assert spec.holds_place(entrant, current_epoch)
-    assert not spec.holds_place(replaced, current_epoch)
+    # The entrant holds the seat from now on, and the active set stays at the cap
+    assert spec.has_seat_validator(entrant, current_epoch)
+    assert not spec.has_seat_validator(replaced, current_epoch)
     assert len(spec.get_active_validator_indices(state, activation_epoch)) == CAP
 
 

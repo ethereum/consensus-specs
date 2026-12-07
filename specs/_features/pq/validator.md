@@ -198,8 +198,8 @@ state, and a client does not reuse a shuffling it cached for them before the
 upgrade. The proposer lookahead and the PTC window are carried over unchanged.
 
 A validator in the reserve has no duties. A registered one can be activated into
-a place that exits free at any finalized epoch, with no action of its own, so
-its client should keep running and watch for its activation.
+a seat that exits free at any finalized epoch, with no action of its own, so its
+client should keep running and watch for its activation.
 
 ## Beacon chain responsibilities
 

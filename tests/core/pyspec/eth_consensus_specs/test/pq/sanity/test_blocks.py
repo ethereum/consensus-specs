@@ -38,7 +38,7 @@ def test_reserve_paid_and_refilled_over_epochs(spec, state):
     """
     Blocks with full attestations over several epochs after the fork: the
     reserve is paid every epoch, two validators exit, and the two largest
-    registered validators in the reserve fill their places.
+    registered validators in the reserve fill their seats.
     """
     set_fork_in_past(spec, state)
     inactive = [1, 2, 3, 4]
@@ -63,7 +63,7 @@ def test_reserve_paid_and_refilled_over_epochs(spec, state):
     current_epoch = spec.get_current_epoch(state)
     for index in inactive:
         assert int(state.balances[index]) > pre_balances[index]
-    # 3 (40 ETH) and then 1 (lower index) fill the two places; 4 never does
+    # 3 (40 ETH) and then 1 (lower index) fill the two seats; 4 never does
     assert state.validators[3].activation_epoch < spec.FAR_FUTURE_EPOCH
     assert state.validators[1].activation_epoch < spec.FAR_FUTURE_EPOCH
     assert state.validators[2].activation_epoch == spec.FAR_FUTURE_EPOCH

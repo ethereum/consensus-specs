@@ -68,7 +68,7 @@ def test_refill_largest_balance_first(spec, state):
 def test_refill_waits_for_exit_epoch(spec, state):
     inactive = [1, 2, 3, 4]
     setup_full_active_set(spec, state, inactive)
-    # Exiting, but not yet exited: its place is still taken
+    # Exiting, but not yet exited: its seat is still taken
     state.validators[10].exit_epoch = spec.get_current_epoch(state) + 1
     state.validators[10].withdrawable_epoch = spec.get_current_epoch(state) + 2
 
@@ -154,7 +154,7 @@ def test_refill_counts_scheduled_validators(spec, state):
     inactive = [1, 2, 3, 4]
     setup_full_active_set(spec, state, inactive)
     free_places(spec, state, [10])
-    # 1 is already scheduled into the freed place
+    # 1 is already scheduled into the freed seat
     state.validators[1].activation_epoch = spec.compute_activation_exit_epoch(
         spec.get_current_epoch(state)
     )
@@ -197,7 +197,7 @@ def test_refill_returns_replaced_validator(spec, state):
     assert spec.is_replaced_validator(state.validators[20])
     assert spec.is_reserve_validator(state.validators[20], current_epoch)
     assert spec.is_refill_candidate(state, state.validators[20])
-    # Its place is held by the validator that replaced it
+    # Its seat is held by the validator that replaced it
     free_places(spec, state, [10])
     state.validators[1].activation_epoch = current_epoch - 1
 
