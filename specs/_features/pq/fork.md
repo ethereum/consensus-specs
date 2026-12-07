@@ -35,16 +35,17 @@ quantum-safe way to set one.
 
 The registered validators that are active at the upgrade stay active up to
 `MAX_ACTIVE_VALIDATORS`, by effective balance, ties broken by the lower index.
-No registered validator is exiting, since Heze removes the registration of a
-validator that initiates an exit. Every other validator that stays joins the
-inactive set: a registered validator beyond the cap or not yet active, and a
-validator that did not register but was active and not exiting, with an
-execution withdrawal address. The upgrade sets its activation, exit and
-withdrawable epochs to `FAR_FUTURE_EPOCH`, so it keeps its balance and is paid a
-share of an active validator's reward until its withdrawal address asks for a
-full exit, see [`is_in_inactive_set`](./beacon-chain.md#new-is_in_inactive_set).
-It is not active in the epoch before the upgrade either, so that epoch's votes
-are weighed, in justification and rewards, without the inactive set. A validator
+No registered validator is exiting or slashed, since Heze removes the
+registration of a validator that initiates an exit or a consolidation, and
+slashing initiates an exit. Every other validator that stays joins the inactive
+set: a registered validator beyond the cap or not yet active, and a validator
+that did not register but was active and not exiting, with an execution
+withdrawal address. The upgrade sets its activation, exit and withdrawable
+epochs to `FAR_FUTURE_EPOCH`, so it keeps its balance and is paid a share of an
+active validator's reward until its withdrawal address asks for a full exit, see
+[`is_in_inactive_set`](./beacon-chain.md#new-is_in_inactive_set). It is not
+active in the epoch before the upgrade either, so that epoch's votes are
+weighed, in justification and rewards, without the inactive set. A validator
 that did not register and is exited at the upgrade, such as one with `0x00`
 credentials, stays active in that epoch. A registered validator that was pending
 activation joins the inactive set and is paid for that epoch. A registered
@@ -87,13 +88,15 @@ Warning: this configuration is not definitive.
 ```python
 def compute_validators(pre: heze.BeaconState) -> Validators:
     """
-    Return the validators, with those that did not register exited, and those
-    that stay but do not sign moved to the inactive set.
+    Return the validators, with those that stay but do not sign moved to the
+    inactive set, and the other validators that did not register exited.
     """
     epoch = heze.get_current_epoch(pre)
+    # A registered validator is not exiting or slashed and has compounding
+    # withdrawal credentials, since Heze removes the registration on an exit
     registered = {registration.validator_index for registration in pre.validator_pq_registrations}
-    # The registered validators that are active are ranked for the places,
-    # largest effective balance first and ties by lowest index
+    # The registered validators that are active sign, up to the cap, largest
+    # effective balance first and ties by lowest index
     ranked = sorted(
         [index for index in registered if heze.is_active_validator(pre.validators[index], epoch)],
         key=lambda index: (
@@ -105,30 +108,27 @@ def compute_validators(pre: heze.BeaconState) -> Validators:
     validators = Validators()
     for index, validator in enumerate(pre.validators):
         validator = validator.copy()
-        if ValidatorIndex(index) not in registered:
+        if ValidatorIndex(index) in signers:
+            pass
+        elif ValidatorIndex(index) in registered:
+            # Inactive set, marked to fill places freed after the fork
+            validator.activation_eligibility_epoch = epoch
+            validator.activation_epoch = FAR_FUTURE_EPOCH
+        elif (
+            heze.is_active_validator(validator, epoch)
+            and validator.exit_epoch == FAR_FUTURE_EPOCH
+            and heze.has_execution_withdrawal_credential(validator)
+        ):
+            # Inactive set, never activated
+            validator.activation_epoch = FAR_FUTURE_EPOCH
+        else:
+            # Exited
             validator.exit_epoch = min(validator.exit_epoch, epoch)
             if not validator.slashed:
                 validator.withdrawable_epoch = min(
                     validator.withdrawable_epoch,
                     Epoch(epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY),
                 )
-        # Inactive set: not yet active, from the epoch before the fork, and not
-        # exiting
-        if (
-            pre.validators[index].exit_epoch == FAR_FUTURE_EPOCH
-            and heze.has_execution_withdrawal_credential(validator)
-            and (
-                ValidatorIndex(index) in registered
-                or heze.is_active_validator(pre.validators[index], epoch)
-            )
-            and ValidatorIndex(index) not in signers
-        ):
-            # Only a registered validator fills places freed after the fork
-            if ValidatorIndex(index) in registered:
-                validator.activation_eligibility_epoch = epoch
-            validator.activation_epoch = FAR_FUTURE_EPOCH
-            validator.exit_epoch = FAR_FUTURE_EPOCH
-            validator.withdrawable_epoch = FAR_FUTURE_EPOCH
         validators.append(validator)
     return validators
 ```
