@@ -172,7 +172,6 @@ def setup_replacement(spec, state, smallest=5, smallest_eth=31):
     state.validators[smallest].effective_balance = smallest_eth * spec.EFFECTIVE_BALANCE_INCREMENT
     state.balances[smallest] = smallest_eth * spec.EFFECTIVE_BALANCE_INCREMENT
     state.deposit_balance_to_consume = 2048 * spec.EFFECTIVE_BALANCE_INCREMENT
-    assert spec.get_smallest_active_validator(state) == smallest
 
 
 @with_phases([PQ])
@@ -309,3 +308,33 @@ def test_top_up_to_refill_candidate_frozen_below_smallest(spec, state):
     spec.process_effective_balance_updates(state)
     assert state.validators[1].effective_balance == pre_effective_balance
     assert spec.is_partially_withdrawable_validator(validator, state.balances[1])
+
+
+@with_phases([PQ])
+@spec_configured_state_test(
+    {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
+)
+def test_xmss_deposit_exited_when_every_active_validator_exits(spec, state):
+    """
+    When every active validator is exiting, none can be replaced, so a new
+    validator does not enter even with churn to spare, and is exited at once.
+    """
+    setup_replacement(spec, state)
+    current_epoch = spec.get_current_epoch(state)
+    for index in spec.get_active_validator_indices(state, current_epoch):
+        state.validators[index].exit_epoch = current_epoch + 10
+        state.validators[index].withdrawable_epoch = current_epoch + 20
+    assert spec.get_consolidation_churn_limit(state) > spec.MIN_ACTIVATION_BALANCE
+    index = len(state.validators)
+    state.pending_deposits.append(prepare_xmss_deposit(spec, state, index, 64))
+    pre_registrations = len(state.validator_pq_registrations)
+    pre_earliest = state.earliest_consolidation_epoch
+
+    yield from run_process_pending_deposits(spec, state)
+
+    entrant = state.validators[index]
+    assert entrant.activation_epoch == spec.FAR_FUTURE_EPOCH
+    assert entrant.exit_epoch == spec.get_current_epoch(state)
+    assert len(state.validator_pq_registrations) == pre_registrations
+    assert state.earliest_consolidation_epoch == pre_earliest
+    assert not any(spec.is_replaced_validator(validator) for validator in state.validators)

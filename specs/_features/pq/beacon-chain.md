@@ -65,7 +65,6 @@
     - [New `get_reserve_validator_indices`](#new-get_reserve_validator_indices)
     - [New `get_total_reserve_balance`](#new-get_total_reserve_balance)
     - [New `get_attestation_signature_count`](#new-get_attestation_signature_count)
-    - [New `get_smallest_active_validator`](#new-get_smallest_active_validator)
     - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
   - [Beacon state mutators](#beacon-state-mutators)
     - [Modified `initiate_validator_exit`](#modified-initiate_validator_exit)
@@ -1060,30 +1059,6 @@ def get_attestation_signature_count(body: BeaconBlockBody) -> Uint64:
     )
 ```
 
-#### New `get_smallest_active_validator`
-
-*[New in PQ]*
-
-*Note*: Only an active validator that is neither exiting nor replaced can be
-replaced. Of those with the smallest effective balance, the one with the highest
-index is replaced, as the upgrade keeps lower indices.
-
-```python
-def get_smallest_active_validator(state: BeaconState) -> ValidatorIndex:
-    """
-    Return the index of the validator that an entering validator would replace.
-    """
-    current_epoch = get_current_epoch(state)
-    indices = [
-        ValidatorIndex(index)
-        for index, validator in enumerate(state.validators)
-        if is_active_validator(validator, current_epoch)
-        and validator.exit_epoch == FAR_FUTURE_EPOCH
-        and not is_replaced_validator(validator)
-    ]
-    return min(indices, key=lambda index: (state.validators[index].effective_balance, -index))
-```
-
 #### Modified `get_base_reward_per_increment`
 
 *[Modified in PQ]*
@@ -1193,6 +1168,11 @@ effective balances, and the weak subjectivity period still holds. As for refill,
 no validator enters while consolidations stop, when the churn is too small for a
 single validator.
 
+Only an active validator that is neither exiting nor replaced can be replaced.
+Of those with the smallest effective balance, the one with the highest index is
+replaced, as the upgrade keeps lower indices. When every active validator is
+exiting or replaced, none is, and the entering validator does not enter.
+
 ```python
 def replace_smallest_active_validator(
     state: BeaconState, index: ValidatorIndex, effective_balance: Gwei
@@ -1203,7 +1183,17 @@ def replace_smallest_active_validator(
     """
     if get_consolidation_churn_limit(state) <= MIN_ACTIVATION_BALANCE:
         return False
-    smallest = get_smallest_active_validator(state)
+    current_epoch = get_current_epoch(state)
+    indices = [
+        ValidatorIndex(index)
+        for index, validator in enumerate(state.validators)
+        if is_active_validator(validator, current_epoch)
+        and validator.exit_epoch == FAR_FUTURE_EPOCH
+        and not is_replaced_validator(validator)
+    ]
+    if len(indices) == 0:
+        return False
+    smallest = min(indices, key=lambda index: (state.validators[index].effective_balance, -index))
     if effective_balance <= state.validators[smallest].effective_balance:
         return False
     validator = state.validators[index]
