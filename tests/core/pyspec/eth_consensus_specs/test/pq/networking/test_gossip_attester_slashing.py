@@ -1,4 +1,5 @@
 from eth_consensus_specs.test.context import (
+    always_bls,
     spec_state_test,
     with_phases,
 )
@@ -42,6 +43,44 @@ def run_reject_attesting_indices(spec, state, number, make_indices, expected_rea
     )
     assert result == "reject"
     assert reason == expected_reason
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "message": get_filename(attester_slashing),
+                "expected": "reject",
+                "reason": reason,
+            }
+        ],
+    )
+
+
+def run_reject_invalid_stark(spec, state, number):
+    """
+    Leave one indexed attestation without a valid stark and expect a rejection.
+    """
+    yield "topic", "meta", "attester_slashing"
+    yield "state", state
+
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    seen = get_seen(spec)
+
+    attester_slashing = get_valid_attester_slashing(
+        spec, state, signed_1=number != 1, signed_2=number != 2
+    )
+
+    yield get_filename(attester_slashing), attester_slashing
+
+    result, reason = run_validate_gossip(
+        spec, seen=seen, store=store, attester_slashing=attester_slashing
+    )
+    assert result == "reject"
+    assert reason == f"invalid indexed attestation {number} stark"
 
     yield (
         "messages",
@@ -132,3 +171,23 @@ def test_gossip_attester_slashing__reject_duplicate_indices_2(spec, state):
     yield from run_reject_attesting_indices(
         spec, state, 2, duplicate_indices, "indexed attestation 2 indices are not sorted and unique"
     )
+
+
+@with_phases([PQ])
+@spec_state_test
+@always_bls
+def test_gossip_attester_slashing__reject_invalid_stark_1(spec, state):
+    """
+    Test that attestation_1 without a valid stark is rejected.
+    """
+    yield from run_reject_invalid_stark(spec, state, 1)
+
+
+@with_phases([PQ])
+@spec_state_test
+@always_bls
+def test_gossip_attester_slashing__reject_invalid_stark_2(spec, state):
+    """
+    Test that attestation_2 without a valid stark is rejected.
+    """
+    yield from run_reject_invalid_stark(spec, state, 2)

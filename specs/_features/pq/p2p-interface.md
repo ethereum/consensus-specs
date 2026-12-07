@@ -643,15 +643,16 @@ def validate_attester_slashing_gossip(
     ):
         raise GossipReject("no slashable validators in intersection")
 
-    # [Modified in PQ:EIP8530]
-    # [REJECT] The first indexed attestation has valid properties
-    if not is_valid_indexed_attestation(state, attestation_1):
-        raise GossipReject("invalid indexed attestation 1")
-
-    # [Modified in PQ:EIP8530]
-    # [REJECT] The second indexed attestation has valid properties
-    if not is_valid_indexed_attestation(state, attestation_2):
-        raise GossipReject("invalid indexed attestation 2")
+    for number, indexed_attestation in enumerate((attestation_1, attestation_2), start=1):
+        # [New in PQ:EIP8530]
+        # [REJECT] The indexed attestation stark is valid
+        indices = indexed_attestation.attesting_indices
+        pubkeys = [state.validators[index].pubkey for index in indices]
+        domain = get_domain(state, DOMAIN_BEACON_ATTESTER, indexed_attestation.data.target.epoch)
+        signing_root = compute_signing_root(indexed_attestation.data, domain)
+        statement = XMSSAggregateStatement(pubkeys=pubkeys, message=signing_root)
+        if not stark_verify_aggregates([statement], indexed_attestation.proof):
+            raise GossipReject(f"invalid indexed attestation {number} stark")
 
     seen.attester_slashing_indices.update(slashable_indices)
 ```

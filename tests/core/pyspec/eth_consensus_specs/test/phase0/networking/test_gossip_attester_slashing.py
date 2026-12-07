@@ -138,7 +138,7 @@ def test_gossip_attester_slashing__reject_not_slashable_data(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 @always_bls
 def test_gossip_attester_slashing__reject_invalid_attestation_1(spec, state):
@@ -178,7 +178,7 @@ def test_gossip_attester_slashing__reject_invalid_attestation_1(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 @always_bls
 def test_gossip_attester_slashing__reject_invalid_attestation_2(spec, state):
