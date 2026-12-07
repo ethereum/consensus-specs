@@ -661,10 +661,9 @@ def process_validator_pq_registration_request(
 
     # Verify the first 32 bytes of the PQ data are not registered by another validator
     for registration in state.validator_pq_registrations:
-        if (
-            registration.validator_index != validator_index
-            and registration.pq_data[:32] == request.pq_data[:32]
-        ):
+        if registration.validator_index == validator_index:
+            continue
+        if registration.pq_data[:32] == request.pq_data[:32]:
             return
 
     # Overwrite an existing registration for this validator
