@@ -1297,7 +1297,10 @@ def apply_parent_execution_payload(
 
 *Note*: The bid of a full parent from before the upgrade commits to the Heze
 `ExecutionRequests` type, so the parent's execution requests are checked against
-that type, and it cannot include voluntary exit requests.
+that type, and it cannot include voluntary exit requests. The upgrade assumes
+that `HEZE_FORK_EPOCH < PQ_FORK_EPOCH` and that the chain has a block after the
+Heze upgrade, so the bid of a full parent is never a Gloas bid. Otherwise a
+block after the upgrade can build on such a parent only as empty.
 
 ```python
 def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> None:
