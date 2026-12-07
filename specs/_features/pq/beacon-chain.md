@@ -66,6 +66,7 @@
     - [New `get_builder_xmss_pubkey`](#new-get_builder_xmss_pubkey)
     - [New `get_reserve_validator_indices`](#new-get_reserve_validator_indices)
     - [New `get_total_reserve_balance`](#new-get_total_reserve_balance)
+    - [New `get_smallest_active_validator_index`](#new-get_smallest_active_validator_index)
     - [New `get_attestation_signature_count`](#new-get_attestation_signature_count)
     - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
     - [New `get_validator_preregistration`](#new-get_validator_preregistration)
@@ -74,6 +75,7 @@
     - [Modified `initiate_validator_exit`](#modified-initiate_validator_exit)
     - [Modified `initiate_validator_consolidation`](#modified-initiate_validator_consolidation)
     - [Modified `initiate_builder_exit`](#modified-initiate_builder_exit)
+    - [New `move_to_active_validator`](#new-move_to_active_validator)
     - [New `replace_smallest_active_validator`](#new-replace_smallest_active_validator)
     - [New `remove_validator_preregistration`](#new-remove_validator_preregistration)
 - [Beacon chain state transition function](#beacon-chain-state-transition-function)
@@ -1086,6 +1088,36 @@ def get_total_reserve_balance(state: BeaconState) -> Gwei:
     )
 ```
 
+#### New `get_smallest_active_validator_index`
+
+*[New in PQ]*
+
+*Note*: Only an active validator that is neither exiting nor replaced can be
+replaced. Of those with the smallest effective balance, the one with the highest
+index is returned, as the upgrade keeps lower indices. When every active
+validator is exiting or replaced, there is none.
+
+```python
+def get_smallest_active_validator_index(state: BeaconState) -> ValidatorIndex | None:
+    """
+    Return the index of the active validator that a new validator replaces.
+    """
+    current_epoch = get_current_epoch(state)
+    replaceable_indices = [
+        ValidatorIndex(index)
+        for index, validator in enumerate(state.validators)
+        if is_active_validator(validator, current_epoch)
+        and validator.exit_epoch == FAR_FUTURE_EPOCH
+        and not is_replaced_validator(validator)
+    ]
+    if len(replaceable_indices) == 0:
+        return None
+    return min(
+        replaceable_indices,
+        key=lambda i: (state.validators[i].effective_balance, len(state.validators) - i),
+    )
+```
+
 #### New `get_attestation_signature_count`
 
 *[New in PQ]*
@@ -1250,23 +1282,41 @@ def initiate_builder_exit(state: BeaconState, builder_index: BuilderIndex) -> No
     # Removed `remove_builder_pq_registration`
 ```
 
+#### New `move_to_active_validator`
+
+*[New in PQ]*
+
+*Note*: A validator is activated at the consolidation epoch for
+`effective_balance`, which `compute_weak_subjectivity_period` counts in full, so
+the weak subjectivity period still holds. A replaced validator returns as one
+that the upgrade marked.
+
+```python
+def move_to_active_validator(
+    state: BeaconState, index: ValidatorIndex, effective_balance: Gwei
+) -> None:
+    """
+    Schedule the activation of the validator at ``index``, booked on
+    consolidation churn for ``effective_balance``.
+    """
+    validator = state.validators[index]
+    if is_replaced_validator(validator):
+        validator.activation_eligibility_epoch = PQ_FORK_EPOCH
+    validator.activation_epoch = compute_consolidation_epoch_and_update_churn(
+        state, effective_balance
+    )
+```
+
 #### New `replace_smallest_active_validator`
 
 *[New in PQ]*
 
-*Note*: The entering validator is booked on consolidation churn for its whole
-effective balance, which `compute_weak_subjectivity_period` counts in full. The
-replaced validator leaves the active set at the epoch the entering validator
-joins it, with no churn of its own. The entering validator must hold strictly
-more than the replaced validator, so the booked amount is the larger of the two
-effective balances, and the weak subjectivity period still holds. As for refill,
-no validator enters while consolidations stop, when the churn is too small for a
-single validator.
-
-Only an active validator that is neither exiting nor replaced can be replaced.
-Of those with the smallest effective balance, the one with the highest index is
-replaced, as the upgrade keeps lower indices. When every active validator is
-exiting or replaced, none is, and the entering validator does not enter.
+*Note*: The replaced validator leaves the active set at the epoch the entering
+validator joins it, with no churn of its own. The entering validator must hold
+strictly more than the replaced validator, so the amount booked for it is the
+larger of the two effective balances, and the weak subjectivity period still
+holds. As for refill, no validator enters while consolidations stop, when the
+churn is too small for a single validator.
 
 ```python
 def replace_smallest_active_validator(
@@ -1278,26 +1328,15 @@ def replace_smallest_active_validator(
     """
     if get_consolidation_churn_limit(state) <= MIN_ACTIVATION_BALANCE:
         return False
-    current_epoch = get_current_epoch(state)
-    replaceable_indices = [
-        ValidatorIndex(active_index)
-        for active_index, validator in enumerate(state.validators)
-        if is_active_validator(validator, current_epoch)
-        and validator.exit_epoch == FAR_FUTURE_EPOCH
-        and not is_replaced_validator(validator)
-    ]
-    if len(replaceable_indices) == 0:
+    smallest = get_smallest_active_validator_index(state)
+    if smallest is None:
         return False
-    smallest = min(
-        replaceable_indices,
-        key=lambda i: (state.validators[i].effective_balance, len(state.validators) - i),
-    )
     if effective_balance <= state.validators[smallest].effective_balance:
         return False
+    move_to_active_validator(state, index, effective_balance)
+    # The smallest validator is replaced: it leaves the active set when the new
+    # validator joins it
     validator = state.validators[index]
-    validator.activation_epoch = compute_consolidation_epoch_and_update_churn(
-        state, effective_balance
-    )
     state.validators[smallest].activation_eligibility_epoch = validator.activation_epoch
     return True
 ```
@@ -1449,7 +1488,7 @@ def process_registry_updates(state: BeaconState) -> None:
         return
     open_seats = MAX_ACTIVE_VALIDATORS - seats_taken
     candidates = [
-        index
+        ValidatorIndex(index)
         for index, validator in enumerate(state.validators)
         if is_refill_candidate(state, validator)
         and validator.effective_balance >= MIN_ACTIVATION_BALANCE
@@ -1461,12 +1500,7 @@ def process_registry_updates(state: BeaconState) -> None:
         )
     )
     for index in candidates[:open_seats]:
-        validator = state.validators[index]
-        validator.activation_epoch = compute_consolidation_epoch_and_update_churn(
-            state, validator.effective_balance
-        )
-        # A replaced validator returns as one that the upgrade marked
-        validator.activation_eligibility_epoch = PQ_FORK_EPOCH
+        move_to_active_validator(state, index, state.validators[index].effective_balance)
 ```
 
 #### Modified `apply_pending_deposit`
@@ -1520,9 +1554,7 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
         effective_balance = min(
             balance - balance % EFFECTIVE_BALANCE_INCREMENT, max_effective_balance
         )
-        if replace_smallest_active_validator(state, validator_index, effective_balance):
-            # A replaced validator returns as one that the upgrade marked
-            validator.activation_eligibility_epoch = PQ_FORK_EPOCH
+        replace_smallest_active_validator(state, validator_index, effective_balance)
         return
 
     # Do not create validators with BLS withdrawal credentials
