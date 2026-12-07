@@ -485,15 +485,18 @@ def add_attester_slashing(spec, store, attester_slashing, test_steps, valid=True
 
 
 def run_on_payload_attestation_message(spec, store, ptc_message, is_from_block=False, valid=True):
+    def run():
+        if is_post_pq(spec):
+            assert not is_from_block
+            spec.on_payload_attestation_message(store, ptc_message)
+        else:
+            spec.on_payload_attestation_message(store, ptc_message, is_from_block=is_from_block)
+
     if not valid:
-        expect_assertion_error(
-            lambda: spec.on_payload_attestation_message(
-                store, ptc_message, is_from_block=is_from_block
-            )
-        )
+        expect_assertion_error(run)
         return
 
-    spec.on_payload_attestation_message(store, ptc_message, is_from_block=is_from_block)
+    run()
 
 
 def add_payload_attestation_message(spec, store, ptc_message, test_steps, valid=True):

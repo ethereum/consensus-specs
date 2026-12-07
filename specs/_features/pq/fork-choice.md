@@ -105,11 +105,14 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
 
 ```python
 def on_payload_attestation_message(
-    store: Store, ptc_message: PayloadAttestationMessage, is_from_block: bool = False
+    store: Store,
+    ptc_message: PayloadAttestationMessage,
+    # [Modified in PQ]
+    # Removed `is_from_block`
 ) -> None:
     """
     Run ``on_payload_attestation_message`` upon receiving a new payload attestation message
-    from either within a block or directly on the wire.
+    directly on the wire.
     """
     data = ptc_message.data
 
@@ -131,16 +134,14 @@ def on_payload_attestation_message(
     # Check that the attester is from the PTC
     assert len(ptc_indices) > 0
 
-    # Verify the signature and check that its for the current slot if it is coming from the wire
-    if not is_from_block:
-        # Check that the attestation is for the current slot
-        assert data.slot == get_current_slot(store)
-        # Verify the signature
-        # [Modified in PQ]
-        domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(data.slot))
-        signing_root = compute_signing_root(data, domain)
-        pubkey = get_validator_xmss_pubkey(state, ptc_message.validator_index)
-        assert xmss_verify(pubkey, signing_root, ptc_message.signature)
+    # [Modified in PQ]
+    # Check that the attestation is for the current slot
+    assert data.slot == get_current_slot(store)
+    # Verify the signature
+    domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(data.slot))
+    signing_root = compute_signing_root(data, domain)
+    pubkey = get_validator_xmss_pubkey(state, ptc_message.validator_index)
+    assert xmss_verify(pubkey, signing_root, ptc_message.signature)
 
     # Update the votes for the block
     payload_timeliness_vote = store.payload_timeliness_vote[data.beacon_block_root]
