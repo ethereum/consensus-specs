@@ -637,10 +637,8 @@ def validate_attester_slashing_gossip(
     # [Modified in PQ:EIP8530]
     # [REJECT] At least one validator in the intersection is slashable
     current_epoch = get_current_epoch(state)
-    if not any(
-        is_slashable_validator(state.validators[index], current_epoch)
-        for index in slashable_indices
-    ):
+    validators = [state.validators[index] for index in slashable_indices]
+    if not any(is_slashable_validator(validator, current_epoch) for validator in validators):
         raise GossipReject("no slashable validators in intersection")
 
     for number, indexed_attestation in enumerate((attestation_1, attestation_2), start=1):
