@@ -369,17 +369,16 @@ def prepare_execution_payload(
 ) -> PayloadId | None:
     # [New in Gloas:EIP7732]
     parent_bid = state.latest_execution_payload_bid
-    # A pre-Gloas parent has its payload in the block, so it is always full
-    is_parent_pre_gloas = compute_epoch_at_slot(state.latest_block_header.slot) < GLOAS_FORK_EPOCH
-    if is_parent_pre_gloas or should_build_on_full(store, head, state.slot):
-        if is_parent_pre_gloas:
-            parent_execution_requests = ExecutionRequests.empty()
-        else:
-            parent_execution_requests = store.payloads[head.root].execution_requests
+    if state.latest_block_hash == parent_bid.block_hash:
+        # The parent is pre-Gloas and its payload is already applied
+        withdrawals = get_expected_withdrawals(state).withdrawals
+        head_block_hash = parent_bid.block_hash
+    elif should_build_on_full(store, head, state.slot):
+        envelope = store.payloads[head.root]
         # Make a copy of the state to avoid mutability issues
         state = state.copy()
         # Apply parent payload before computing withdrawals
-        apply_parent_execution_payload(state, parent_execution_requests)
+        apply_parent_execution_payload(state, envelope.execution_requests)
         withdrawals = get_expected_withdrawals(state).withdrawals
         head_block_hash = parent_bid.block_hash
     else:
