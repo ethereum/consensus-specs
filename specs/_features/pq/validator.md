@@ -1,0 +1,569 @@
+# PQ -- Honest Validator
+
+*Note*: This document is a work-in-progress for researchers and implementers.
+
+<!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
+
+- [Introduction](#introduction)
+- [Constants](#constants)
+  - [Misc](#misc)
+- [Helpers](#helpers)
+  - [New `XMSSLeafCounter`](#new-xmssleafcounter)
+  - [New `get_next_xmss_leaf_index`](#new-get_next_xmss_leaf_index)
+- [Becoming a validator](#becoming-a-validator)
+  - [Initialization](#initialization)
+    - [VRF tree](#vrf-tree)
+      - [New `compute_vrf_secret`](#new-compute_vrf_secret)
+      - [New `compute_vrf_node`](#new-compute_vrf_node)
+      - [New `compute_vrf_root`](#new-compute_vrf_root)
+      - [New `compute_vrf_proof`](#new-compute_vrf_proof)
+    - [XMSS public key](#xmss-public-key)
+- [Validator assignments](#validator-assignments)
+- [Beacon chain responsibilities](#beacon-chain-responsibilities)
+  - [Block and sidecar proposal](#block-and-sidecar-proposal)
+    - [Broadcasting `SignedProposerPreferences`](#broadcasting-signedproposerpreferences)
+    - [Constructing the `BeaconBlockBody`](#constructing-the-beaconblockbody)
+      - [Randao reveal](#randao-reveal)
+      - [Attestations](#attestations)
+      - [Voluntary exits](#voluntary-exits)
+      - [Sync committee](#sync-committee)
+      - [BLS to execution changes](#bls-to-execution-changes)
+      - [Payload attestations](#payload-attestations)
+      - [Execution requests](#execution-requests)
+    - [Packaging into a `SignedBeaconBlock`](#packaging-into-a-signedbeaconblock)
+      - [State root](#state-root)
+      - [Signature](#signature)
+  - [Attesting](#attesting)
+    - [Construct attestation](#construct-attestation)
+      - [Signature](#signature-1)
+  - [Attestation aggregation](#attestation-aggregation)
+  - [Sync committees](#sync-committees)
+  - [Payload timeliness attestation](#payload-timeliness-attestation)
+    - [Constructing the `PayloadAttestationMessage`](#constructing-the-payloadattestationmessage)
+- [Protection best practices](#protection-best-practices)
+
+<!-- mdformat-toc end -->
+
+## Introduction
+
+This document represents the changes to be made in the code of an "honest
+validator" to implement PQ.
+
+A validator signs with the XMSS key it registered in Heze, and reveals the VRF
+proofs of the VRF root it registered with it. There is no aggregation and there
+are no sync committees, so a validator has no aggregation or sync committee
+duties.
+
+## Constants
+
+### Misc
+
+*[New in PQ]*
+
+| Name                | Value           |
+| ------------------- | --------------- |
+| `VRF_SECRET_DOMAIN` | `b"VRF_SECRET"` |
+
+## Helpers
+
+### New `XMSSLeafCounter`
+
+*[New in PQ]*
+
+```python
+@dataclass
+class XMSSLeafCounter:
+    next_leaf_index: Uint64
+```
+
+### New `get_next_xmss_leaf_index`
+
+*[New in PQ]*
+
+*Note*: This function is a minimal example of leaf management. Validator clients
+must make sure a leaf is never used twice, even across restarts, crashes,
+concurrent signing requests, and migrations between clients.
+
+```python
+def get_next_xmss_leaf_index(counter: XMSSLeafCounter) -> Uint64:
+    """
+    Return the next unused leaf of an XMSS key and advance ``counter`` past it.
+    """
+    leaf_index = counter.next_leaf_index
+    counter.next_leaf_index += 1
+    return leaf_index
+```
+
+## Becoming a validator
+
+### Initialization
+
+#### VRF tree
+
+*[New in PQ]*
+
+A validator's VRF seed, `vrf_seed`, is a secret 32-byte value from which its VRF
+tree is derived. It must be securely generated and kept secret, since anyone who
+learns it can compute the validator's future RANDAO reveals.
+
+The VRF seed is independent of the validator's XMSS private key. A validator's
+VRF root cannot be changed, so the validator must keep its VRF seed for as long
+as it validates and take it along when it moves to another client. A tree
+derived from any other seed has a different root, so its proofs fail
+verification and the validator's blocks are invalid.
+
+The VRF tree is a Merkle tree of depth `VRF_TREE_DEPTH`, hashed with
+`keccak256`, with one leaf for each slot. The leaf at index `slot` commits to
+the validator's secret for the slot, `compute_vrf_secret(vrf_seed, slot)`. A
+validator's VRF root is the root of its VRF tree, `compute_vrf_root(vrf_seed)`.
+Its VRF proof for a slot, `compute_vrf_proof(vrf_seed, slot)`, is the secret for
+the slot followed by the leaf's Merkle branch. It reveals the proof as its
+RANDAO reveal when it proposes. The branch holds only commitments, so it reveals
+no other secret. The tree is fixed in advance, so a validator cannot grind its
+proofs, and nobody can predict them before they are revealed.
+
+##### New `compute_vrf_secret`
+
+*[New in PQ]*
+
+```python
+def compute_vrf_secret(vrf_seed: Bytes32, index: Uint64) -> Bytes32:
+    """
+    Return the secret for ``index`` of the VRF tree derived from ``vrf_seed``.
+    """
+    return keccak256(VRF_SECRET_DOMAIN + vrf_seed + uint_to_bytes(index))
+```
+
+##### New `compute_vrf_node`
+
+*[New in PQ]*
+
+```python
+def compute_vrf_node(vrf_seed: Bytes32, height: Uint64, index: Uint64) -> Bytes32:
+    """
+    Return the node at ``index`` among the nodes ``height`` levels above the
+    leaves of the VRF tree derived from ``vrf_seed``.
+    """
+    if height == 0:
+        return compute_vrf_leaf(compute_vrf_secret(vrf_seed, index), index)
+    left = compute_vrf_node(vrf_seed, height - 1, 2 * index)
+    right = compute_vrf_node(vrf_seed, height - 1, 2 * index + 1)
+    return keccak256(left + right)
+```
+
+##### New `compute_vrf_root`
+
+*[New in PQ]*
+
+```python
+def compute_vrf_root(vrf_seed: Bytes32) -> Root:
+    """
+    Return the root of the VRF tree derived from ``vrf_seed``.
+    """
+    return Root(compute_vrf_node(vrf_seed, VRF_TREE_DEPTH, Uint64(0)))
+```
+
+##### New `compute_vrf_proof`
+
+*[New in PQ]*
+
+```python
+def compute_vrf_proof(vrf_seed: Bytes32, slot: Slot) -> VRFProof:
+    """
+    Return the secret for ``slot`` of the VRF tree derived from ``vrf_seed``,
+    followed by the Merkle branch of the leaf at index ``slot``.
+    """
+    branch = [
+        compute_vrf_node(vrf_seed, Uint64(height), Uint64((slot // 2**height) ^ 1))
+        for height in range(VRF_TREE_DEPTH)
+    ]
+    return VRFProof(data=[compute_vrf_secret(vrf_seed, Uint64(slot))] + branch)
+```
+
+#### XMSS public key
+
+*[New in PQ]*
+
+A validator's XMSS private key, `privkey`, is a 32-byte seed from which its
+leanXMSS key is derived. It must be securely generated along with the resultant
+XMSS public key. This `privkey` must be "hot", that is, constantly available to
+sign data throughout the lifetime of the validator.
+
+## Validator assignments
+
+The upgrade changes the active set of the epoch before it and of the upgrade
+epoch, after their seeds are fixed. A validator computes its attestation duties
+for the upgrade epoch and the next from the upgraded state, not from a Heze
+state, and a client does not reuse a shuffling it cached for them before the
+upgrade. The proposer lookahead and the PTC window are carried over unchanged.
+
+A validator in the inactive set has no duties. A registered one can be activated
+into a place that exits free at any finalized epoch, with no action of its own,
+so its client should keep running and watch for its activation.
+
+## Beacon chain responsibilities
+
+All validator responsibilities remain unchanged other than those noted below.
+
+### Block and sidecar proposal
+
+#### Broadcasting `SignedProposerPreferences`
+
+*[Modified in PQ]*
+
+```python
+def get_signed_proposer_preferences(
+    store: Store,
+    state: BeaconState,
+    head_root: Root,
+    proposal_slot: Slot,
+    validator_index: ValidatorIndex,
+    fee_recipient: ExecutionAddress,
+    target_gas_limit: Uint64,
+    # [Modified in PQ]
+    privkey: Bytes32,
+    # [New in PQ]
+    leaf_index: Uint64,
+) -> SignedProposerPreferences:
+    proposal_epoch = compute_epoch_at_slot(proposal_slot)
+    dependent_root = get_shuffling_dependent_root(store, head_root, proposal_epoch)
+    preferences = ProposerPreferences(
+        dependent_root=dependent_root,
+        proposal_slot=proposal_slot,
+        validator_index=validator_index,
+        fee_recipient=fee_recipient,
+        target_gas_limit=target_gas_limit,
+    )
+    domain = compute_domain(
+        DOMAIN_PROPOSER_PREFERENCES,
+        compute_fork_version(proposal_epoch),
+        state.genesis_validators_root,
+    )
+    signing_root = compute_signing_root(preferences, domain)
+    # [Modified in PQ]
+    signature = xmss_sign(privkey, leaf_index, signing_root)
+    return SignedProposerPreferences(message=preferences, signature=signature)
+```
+
+#### Constructing the `BeaconBlockBody`
+
+##### Randao reveal
+
+*[Modified in PQ]*
+
+Set `block.body.randao_reveal` to `compute_vrf_proof(vrf_seed, block.slot)`, the
+proposer's VRF proof for `block.slot`.
+
+##### Attestations
+
+*[Modified in PQ]*
+
+Attestations are not aggregated on the network. The proposer builds the block's
+attestations from the `SingleAttestation`s it received on the attestation
+subnets, one `Attestation` for each `AttestationData`, with a bit and a
+signature for each attester in committee order. It passes the single
+attestations that are valid for inclusion in the block, in order of priority, to
+`compute_block_attestations`, which keeps the first single attestation of each
+attester for each data, skips one whose committee index is out of range, whose
+attester is not in its committee, or whose signature does not verify in the
+block's pre-state, and stops at the per-block limits. Gossip checked each
+signature against another state, which another branch can give other committees
+or public keys. A node that verified the same signature for the same public key
+and signing root need not verify it again.
+
+```python
+def compute_block_attestations(
+    state: BeaconState,
+    single_attestations: Sequence[SingleAttestation],
+) -> Sequence[Attestation]:
+    """
+    Return the attestations that ``single_attestations`` make up, in order of
+    the first single attestation with each data.
+    """
+    groups: dict[Root, dict[ValidatorIndex, SingleAttestation]] = {}
+    signature_count = 0
+    for single_attestation in single_attestations:
+        if signature_count == MAX_ATTESTATION_SIGNATURES_PER_BLOCK:
+            break
+        data = single_attestation.data
+        committee_index = single_attestation.committee_index
+        attester_index = single_attestation.attester_index
+        # Skip an attester that is not in its committee in ``state``, or whose
+        # signature does not verify against its public key in ``state``, as
+        # when its attestation was checked against another branch
+        if committee_index >= get_committee_count_per_slot(state, compute_epoch_at_slot(data.slot)):
+            continue
+        if attester_index not in get_beacon_committee(state, data.slot, committee_index):
+            continue
+        domain = get_domain(state, DOMAIN_BEACON_ATTESTER, data.target.epoch)
+        if not xmss_verify(
+            get_validator_xmss_pubkey(state, attester_index),
+            compute_signing_root(data, domain),
+            single_attestation.signature,
+        ):
+            continue
+        data_root = hash_tree_root(data)
+        if data_root not in groups:
+            if len(groups) == MAX_ATTESTATIONS_ELECTRA:
+                continue
+            groups[data_root] = {}
+        group = groups[data_root]
+        if attester_index not in group:
+            group[attester_index] = single_attestation
+            signature_count += 1
+
+    attestations = []
+    for group in groups.values():
+        data = next(iter(group.values())).data
+        committee_indices = sorted({single.committee_index for single in group.values()})
+        aggregation_bits = []
+        signature = b""
+        for committee_index in committee_indices:
+            for validator_index in get_beacon_committee(state, data.slot, committee_index):
+                single = group.get(validator_index)
+                aggregation_bits.append(single is not None)
+                if single is not None:
+                    signature += bytes(single.signature)
+        attestations.append(
+            Attestation(
+                aggregation_bits=AggregationBits(data=aggregation_bits),
+                data=data,
+                signature=XMSSSignatures(data=signature),
+                committee_bits=CommitteeBits(
+                    data=[index in committee_indices for index in range(MAX_COMMITTEES_PER_SLOT)]
+                ),
+            )
+        )
+    return attestations
+```
+
+A block holds at most `MAX_ATTESTATIONS_ELECTRA` attestations, one per data, and
+`MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures. After missed slots, the
+single attestations of several slots wait for one block and can exceed these
+limits. A signature costs the same block space whatever it earns, so the
+proposer orders the single attestations by the reward they bring:
+
+1. Those of attesters that the chain does not yet credit for the data's target
+   epoch with the flags the attestation would earn come first. Others earn
+   nothing, and the proposer leaves them out.
+2. Among those, the previous slot's come first, since only they earn the head
+   flag, then those still timely for the source flag, then the rest, those with
+   a target in the previous epoch first, since they all leave the includable
+   range at the next epoch boundary.
+3. Within a slot, data with more attesters comes first, so the attestation limit
+   leaves out the fewest signatures.
+
+##### Voluntary exits
+
+*[Modified in PQ]*
+
+The block body no longer has `voluntary_exits`. To exit, a validator signs its
+exit at a new leaf and submits it with the signature to the system contract,
+which verifies the signature and emits a `VoluntaryExitRequest` without it.
+Anyone can submit a signed exit, not only the validator's withdrawal address.
+
+##### Sync committee
+
+*[Modified in PQ]*
+
+Sync committees are removed, so the block body has no `sync_aggregate`.
+
+##### BLS to execution changes
+
+*[Modified in PQ]*
+
+`BLSToExecutionChange` is removed, so the block body has no
+`bls_to_execution_changes`.
+
+##### Payload attestations
+
+*[Modified in PQ]*
+
+The block body has no `payload_attestations`. The payload timeliness committee
+still broadcasts its votes, which fork choice uses.
+
+##### Execution requests
+
+*[Modified in PQ]*
+
+*Note*: The function `get_execution_requests` is modified to parse the voluntary
+exit requests.
+
+```python
+def get_execution_requests(execution_requests_list: Sequence[bytes]) -> ExecutionRequests:
+    deposits = DepositRequests()
+    withdrawals = WithdrawalRequests()
+    consolidations = ConsolidationRequests()
+    builder_deposits = BuilderDepositRequests()
+    builder_exits = BuilderExitRequests()
+    validator_pq_registrations = ValidatorPQRegistrationRequests()
+    builder_pq_registrations = BuilderPQRegistrationRequests()
+    # [New in PQ]
+    voluntary_exits = VoluntaryExitRequests()
+
+    request_types = [
+        DEPOSIT_REQUEST_TYPE,
+        WITHDRAWAL_REQUEST_TYPE,
+        CONSOLIDATION_REQUEST_TYPE,
+        BUILDER_DEPOSIT_REQUEST_TYPE,
+        BUILDER_EXIT_REQUEST_TYPE,
+        VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
+        BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
+        # [New in PQ]
+        VOLUNTARY_EXIT_REQUEST_TYPE,
+    ]
+
+    prev_request_type = None
+    for request in execution_requests_list:
+        request_type, request_data = request[0:1], request[1:]
+
+        # Check that the request type is valid
+        assert request_type in request_types
+        # Check that the request data is not empty
+        assert len(request_data) != 0
+        # Check that requests are in strictly ascending order
+        # Each successive type must be greater than the last with no duplicates
+        assert prev_request_type is None or prev_request_type < request_type
+        prev_request_type = request_type
+
+        if request_type == DEPOSIT_REQUEST_TYPE:
+            deposits = ssz_deserialize(DepositRequests, request_data)
+        elif request_type == WITHDRAWAL_REQUEST_TYPE:
+            withdrawals = ssz_deserialize(WithdrawalRequests, request_data)
+        elif request_type == CONSOLIDATION_REQUEST_TYPE:
+            consolidations = ssz_deserialize(ConsolidationRequests, request_data)
+        elif request_type == BUILDER_DEPOSIT_REQUEST_TYPE:
+            builder_deposits = ssz_deserialize(BuilderDepositRequests, request_data)
+        elif request_type == BUILDER_EXIT_REQUEST_TYPE:
+            builder_exits = ssz_deserialize(BuilderExitRequests, request_data)
+        elif request_type == VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE:
+            validator_pq_registrations = ssz_deserialize(
+                ValidatorPQRegistrationRequests, request_data
+            )
+        elif request_type == BUILDER_PQ_REGISTRATION_REQUEST_TYPE:
+            builder_pq_registrations = ssz_deserialize(BuilderPQRegistrationRequests, request_data)
+        # [New in PQ]
+        elif request_type == VOLUNTARY_EXIT_REQUEST_TYPE:
+            voluntary_exits = ssz_deserialize(VoluntaryExitRequests, request_data)
+
+    return ExecutionRequests(
+        deposits=deposits,
+        withdrawals=withdrawals,
+        consolidations=consolidations,
+        builder_deposits=builder_deposits,
+        builder_exits=builder_exits,
+        validator_pq_registrations=validator_pq_registrations,
+        builder_pq_registrations=builder_pq_registrations,
+        # [New in PQ]
+        voluntary_exits=voluntary_exits,
+    )
+```
+
+#### Packaging into a `SignedBeaconBlock`
+
+##### State root
+
+*[Modified in PQ]*
+
+```python
+def compute_new_state_root(state: BeaconState, block: BeaconBlock) -> Root:
+    temp_state: BeaconState = state.copy()
+    # [Modified in PQ]
+    signed_block = SignedBeaconBlock(message=block, signature=XMSSSignature())
+    state_transition(temp_state, signed_block, validate_result=False)
+    return hash_tree_root(temp_state)
+```
+
+##### Signature
+
+*[Modified in PQ]*
+
+`signed_block = SignedBeaconBlock(message=block, signature=block_signature)`,
+where `block_signature` is obtained from:
+
+```python
+def get_block_signature(
+    state: BeaconState,
+    block: BeaconBlock,
+    # [Modified in PQ]
+    privkey: Bytes32,
+    # [New in PQ]
+    leaf_index: Uint64,
+) -> XMSSSignature:
+    domain = get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))
+    signing_root = compute_signing_root(block, domain)
+    # [Modified in PQ]
+    return xmss_sign(privkey, leaf_index, signing_root)
+```
+
+### Attesting
+
+#### Construct attestation
+
+##### Signature
+
+*[Modified in PQ]*
+
+The validator broadcasts its attestation as a `SingleAttestation`, whose
+`signature` is obtained from:
+
+```python
+def get_attestation_signature(
+    state: BeaconState,
+    attestation_data: AttestationData,
+    # [Modified in PQ]
+    privkey: Bytes32,
+    # [New in PQ]
+    leaf_index: Uint64,
+) -> XMSSSignature:
+    domain = get_domain(state, DOMAIN_BEACON_ATTESTER, attestation_data.target.epoch)
+    signing_root = compute_signing_root(attestation_data, domain)
+    # [Modified in PQ]
+    return xmss_sign(privkey, leaf_index, signing_root)
+```
+
+### Attestation aggregation
+
+*[Modified in PQ]*
+
+Attestations are not aggregated. A validator is never an aggregator, and sends
+no `SignedAggregateAndProof`.
+
+### Sync committees
+
+*[Modified in PQ]*
+
+Sync committees are removed, so a validator has no sync committee duties.
+
+### Payload timeliness attestation
+
+#### Constructing the `PayloadAttestationMessage`
+
+*[Modified in PQ]*
+
+```python
+def get_payload_attestation_message_signature(
+    state: BeaconState,
+    attestation: PayloadAttestationMessage,
+    # [Modified in PQ]
+    privkey: Bytes32,
+    # [New in PQ]
+    leaf_index: Uint64,
+) -> XMSSSignature:
+    domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(attestation.data.slot))
+    signing_root = compute_signing_root(attestation.data, domain)
+    # [Modified in PQ]
+    return xmss_sign(privkey, leaf_index, signing_root)
+```
+
+## Protection best practices
+
+*[Modified in PQ]*
+
+An XMSS key MUST NOT sign two different messages at the same leaf, because that
+exposes the leaf and lets others forge signatures at it. A validator client
+SHOULD therefore sign each message at a new leaf, for example one from
+`get_next_xmss_leaf_index`, and record that the leaf is used before releasing
+the signature. Like the slashing protection database, this record must survive
+restarts and move with the key. It covers every message the key signs, including
+its voluntary exit.

@@ -1,0 +1,1655 @@
+# PQ -- The Beacon Chain
+
+*Note*: This document is a work-in-progress for researchers and implementers.
+
+<!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
+
+- [Introduction](#introduction)
+- [Types](#types)
+  - [New `XMSSPubkey`](#new-xmsspubkey)
+  - [New `XMSSSignature`](#new-xmsssignature)
+  - [New `XMSSSignatures`](#new-xmsssignatures)
+  - [New `VRFProof`](#new-vrfproof)
+  - [New `VoluntaryExitRequests`](#new-voluntaryexitrequests)
+  - [Modified `PayloadTimelinessCommittee`](#modified-payloadtimelinesscommittee)
+- [Constants](#constants)
+  - [XMSS](#xmss)
+  - [VRF](#vrf)
+  - [Execution-layer triggered requests](#execution-layer-triggered-requests)
+- [Presets](#presets)
+  - [Misc](#misc)
+  - [Max operations per block](#max-operations-per-block)
+  - [Execution](#execution)
+- [Configs](#configs)
+  - [Time parameters](#time-parameters)
+  - [Active set](#active-set)
+- [Containers](#containers)
+  - [Modified containers](#modified-containers)
+    - [`Attestation`](#attestation)
+    - [`IndexedAttestation`](#indexedattestation)
+    - [`SingleAttestation`](#singleattestation)
+    - [`BeaconBlockBody`](#beaconblockbody)
+    - [`ExecutionRequests`](#executionrequests)
+    - [`BeaconState`](#beaconstate)
+    - [`PayloadAttestationMessage`](#payloadattestationmessage)
+    - [`SignedBeaconBlock`](#signedbeaconblock)
+    - [`SignedBeaconBlockHeader`](#signedbeaconblockheader)
+    - [`SignedExecutionPayloadBid`](#signedexecutionpayloadbid)
+    - [`SignedExecutionPayloadEnvelope`](#signedexecutionpayloadenvelope)
+  - [New containers](#new-containers)
+    - [`VoluntaryExitRequest`](#voluntaryexitrequest)
+- [Helpers](#helpers)
+  - [Crypto](#crypto)
+    - [New `xmss_sign`](#new-xmss_sign)
+    - [New `xmss_verify`](#new-xmss_verify)
+  - [Misc](#misc-1)
+    - [Modified `compute_ptc`](#modified-compute_ptc)
+    - [New `compute_vrf_leaf`](#new-compute_vrf_leaf)
+  - [Predicates](#predicates)
+    - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
+    - [Modified `is_valid_indexed_attestation`](#modified-is_valid_indexed_attestation)
+    - [New `is_in_inactive_set`](#new-is_in_inactive_set)
+  - [Beacon state accessors](#beacon-state-accessors)
+    - [New `get_validator_xmss_pubkey`](#new-get_validator_xmss_pubkey)
+    - [New `get_validator_vrf_root`](#new-get_validator_vrf_root)
+    - [New `get_builder_xmss_pubkey`](#new-get_builder_xmss_pubkey)
+    - [Modified `get_indexed_attestation`](#modified-get_indexed_attestation)
+    - [New `get_inactive_set_indices`](#new-get_inactive_set_indices)
+    - [New `get_total_inactive_set_balance`](#new-get_total_inactive_set_balance)
+    - [New `get_attestation_signature_count`](#new-get_attestation_signature_count)
+    - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
+  - [Beacon state mutators](#beacon-state-mutators)
+    - [Modified `initiate_validator_exit`](#modified-initiate_validator_exit)
+    - [Modified `initiate_validator_consolidation`](#modified-initiate_validator_consolidation)
+    - [Modified `initiate_builder_exit`](#modified-initiate_builder_exit)
+- [Beacon chain state transition function](#beacon-chain-state-transition-function)
+  - [Modified `verify_block_signature`](#modified-verify_block_signature)
+  - [Epoch processing](#epoch-processing)
+    - [Modified `process_epoch`](#modified-process_epoch)
+    - [New `process_inactive_set_rewards`](#new-process_inactive_set_rewards)
+    - [Modified `process_registry_updates`](#modified-process_registry_updates)
+    - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
+  - [Block processing](#block-processing)
+    - [Modified `process_block`](#modified-process_block)
+    - [Modified `process_randao`](#modified-process_randao)
+    - [Parent execution payload](#parent-execution-payload)
+      - [Modified `apply_parent_execution_payload`](#modified-apply_parent_execution_payload)
+      - [Modified `process_parent_execution_payload`](#modified-process_parent_execution_payload)
+    - [Execution payload](#execution-payload)
+      - [Modified `get_execution_requests_list`](#modified-get_execution_requests_list)
+      - [Modified `verify_execution_payload_envelope_signature`](#modified-verify_execution_payload_envelope_signature)
+    - [Execution payload bid](#execution-payload-bid)
+      - [Modified `verify_execution_payload_bid_signature`](#modified-verify_execution_payload_bid_signature)
+      - [Modified `process_execution_payload_bid`](#modified-process_execution_payload_bid)
+    - [Operations](#operations)
+      - [Modified `process_operations`](#modified-process_operations)
+      - [Modified `process_proposer_slashing`](#modified-process_proposer_slashing)
+      - [Execution-layer withdrawal requests](#execution-layer-withdrawal-requests)
+        - [Modified `process_withdrawal_request`](#modified-process_withdrawal_request)
+      - [Voluntary exit requests](#voluntary-exit-requests)
+        - [New `process_voluntary_exit_request`](#new-process_voluntary_exit_request)
+
+<!-- mdformat-toc end -->
+
+## Introduction
+
+PQ is an emergency upgrade that moves the signatures of validators and builders
+from BLS to leanXMSS, a hash-based signature scheme that a quantum computer
+cannot break. It is the smallest change on top of Heze that does this, and
+nothing else.
+
+**Keys.** Validators and builders registered their XMSS public keys before the
+upgrade, through the EIP-8483 registrations of Heze, which stay in the state.
+From the upgrade on, every signature that a validator or builder makes is an
+XMSS signature, verified against its registered key. A validator or builder that
+did not register has no XMSS key, so it cannot sign. The BLS public key stays in
+the registry as the name of a validator or builder, so execution layer requests
+keep their formats. Registrations are no longer processed after the upgrade.
+
+**RANDAO.** XMSS signatures are not unique, so a proposer could grind a
+signature-based RANDAO reveal. A validator's registration therefore also holds
+its VRF root, the root of a Merkle tree whose leaf for a slot commits to a
+secret for that slot. Its RANDAO reveal is the secret for the slot with the
+leaf's Merkle branch, a `VRFProof`, which the proposer committed to before the
+upgrade. The branch holds only commitments, so it reveals no other secret.
+
+**Exits.** A validator signs its voluntary exit with its XMSS key, and the
+system contract verifies the signature, so the voluntary exit request it emits
+as an execution layer request carries none. Anyone can submit a signed exit. The
+block body no longer has `voluntary_exits`, since their BLS signatures could be
+forged.
+
+**Attestations.** XMSS has no aggregation. An attestation instead carries the
+XMSS signatures of its attesters concatenated, in the order of its aggregation
+bits. A block carries at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` attestation
+signatures, counting those of its attester slashings. There are no aggregators:
+the proposer builds the attestations of its block from the single attestations
+it receives.
+
+**Active set.** The active set is capped at `MAX_ACTIVE_VALIDATORS`, which
+bounds the signatures a slot needs. At the upgrade, the registered validators
+with the largest effective balances stay active, up to the cap. Every other
+validator that stays joins the inactive set: a registered validator beyond the
+cap or not yet active, and a validator that did not register but was active and
+not exiting, with an execution withdrawal address. The upgrade makes it not yet
+active, as a validator waiting for activation is. So it keeps its balance, has
+no duties, cannot be slashed and counts in no total of active stake. When exits
+free places in the active set, they go to the registered validators in the
+inactive set, largest effective balance first, at the pace of consolidation
+churn. No other validator is activated after the upgrade. A validator in the
+inactive set is paid the attestation reward of an active validator that
+attested, less `1 / INACTIVE_SET_REWARD_QUOTIENT` of it, and base rewards follow
+the curve over the active and inactive sets together. It stays in the inactive
+set until its withdrawal address asks for a full exit, which makes it leave the
+set and become withdrawable at the next epoch, or a later upgrade changes it.
+
+**Deposits.** Validator deposits stop at the upgrade. Deposit requests from
+execution payloads after the upgrade are accepted but not processed, so ETH sent
+to the deposit contract after the upgrade is not credited. Deposits already
+pending at the upgrade are applied as before, except that a deposit that creates
+a validator creates one that is exited at once, so the validator sweep refunds
+it. Builder deposits continue as before. A builder created after the upgrade has
+no XMSS key, so it cannot bid; its builder exit request still withdraws it.
+
+**Removed.** Sync committees are removed, since their aggregate signatures are
+BLS signatures, and with them the light client protocol. `BLSToExecutionChange`
+is removed, because its BLS signature could be forged. Blocks no longer carry
+payload attestations, whose aggregate signatures are BLS signatures; the payload
+timeliness committee, reduced to `PTC_SIZE_PQ` members, still broadcasts its
+votes, which fork choice uses as before.
+
+*Note*: This specification is built upon [Heze](../../heze/beacon-chain.md).
+
+## Types
+
+### New `XMSSPubkey`
+
+*[New in PQ]*
+
+```python
+class XMSSPubkey(Bytes32):
+    """
+    A leanXMSS public key.
+    """
+```
+
+### New `XMSSSignature`
+
+*[New in PQ]*
+
+```python
+class XMSSSignature(ByteVector):
+    """
+    A leanXMSS signature, which carries the index of the leaf it was made at.
+    """
+
+    LENGTH = XMSS_SIGNATURE_SIZE
+```
+
+### New `XMSSSignatures`
+
+*[New in PQ]*
+
+```python
+class XMSSSignatures(ByteList):
+    """
+    The XMSS signatures of the participants of an attestation, concatenated.
+    """
+
+    LIMIT = MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT * XMSS_SIGNATURE_SIZE
+```
+
+### New `VRFProof`
+
+*[New in PQ]*
+
+```python
+class VRFProof(Vector[Bytes32]):
+    """
+    A secret committed to by a leaf of the tree under a validator's VRF root,
+    followed by the leaf's Merkle branch.
+    """
+
+    LENGTH = VRF_TREE_DEPTH + 1
+```
+
+### New `VoluntaryExitRequests`
+
+*[New in PQ]*
+
+```python
+class VoluntaryExitRequests(ProgressiveList[VoluntaryExitRequest]):
+    """
+    The voluntary exit requests pertaining to a single execution payload.
+    """
+```
+
+### Modified `PayloadTimelinessCommittee`
+
+*[Modified in PQ]*
+
+```python
+class PayloadTimelinessCommittee(Vector[ValidatorIndex]):
+    """
+    The payload timeliness committee of a slot.
+    """
+
+    # [Modified in PQ]
+    LENGTH = PTC_SIZE_PQ
+```
+
+## Constants
+
+### XMSS
+
+*[New in PQ]*
+
+| Name                  | Value          |
+| --------------------- | -------------- |
+| `XMSS_SIGNATURE_SIZE` | `Uint64(2404)` |
+
+### VRF
+
+*[New in PQ]*
+
+| Name              | Value         |
+| ----------------- | ------------- |
+| `VRF_TREE_DEPTH`  | `Uint64(31)`  |
+| `VRF_LEAF_DOMAIN` | `b"VRF_LEAF"` |
+
+### Execution-layer triggered requests
+
+*[New in PQ]*
+
+| Name                          | Value            |
+| ----------------------------- | ---------------- |
+| `VOLUNTARY_EXIT_REQUEST_TYPE` | `Bytes1("0x09")` |
+
+## Presets
+
+### Misc
+
+*[New in PQ]*
+
+| Name          | Value                  |
+| ------------- | ---------------------- |
+| `PTC_SIZE_PQ` | `Uint64(2**7)` (= 128) |
+
+### Max operations per block
+
+*[New in PQ]*
+
+| Name                                   | Value                     |
+| -------------------------------------- | ------------------------- |
+| `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` | `Uint64(2**10)` (= 1,024) |
+
+*Note*: `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` is two slots of a full active
+set, `2 * MAX_ACTIVE_VALIDATORS // SLOTS_PER_EPOCH` on mainnet, so a block after
+a missed slot carries both slots' attestations. It bounds the attestation
+signatures of a block, those of attester slashings included, to about 2.35 MiB,
+however votes split across heads. `MAX_ATTESTATIONS_ELECTRA` attestations leave
+room for several distinct votes per slot in such a block.
+
+### Execution
+
+*[New in PQ]*
+
+| Name                                      | Value                 |
+| ----------------------------------------- | --------------------- |
+| `MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD` | `Uint64(2**4)` (= 16) |
+
+## Configs
+
+### Time parameters
+
+*[New in PQ]*
+
+| Name                                           | Value                     |
+| ---------------------------------------------- | ------------------------- |
+| `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` | `Epoch(2**14)` (= 16,384) |
+
+### Active set
+
+*[New in PQ]*
+
+| Name                           | Value                      |
+| ------------------------------ | -------------------------- |
+| `MAX_ACTIVE_VALIDATORS`        | `Uint64(2**14)` (= 16,384) |
+| `INACTIVE_SET_REWARD_QUOTIENT` | `Uint64(10)`               |
+
+*Note*: A validator in the inactive set earns the attestation reward of an
+active validator that attested, less `1 / INACTIVE_SET_REWARD_QUOTIENT` of it,
+9/10 of it with 10. Being active adds the rest, proposer rewards and execution
+layer fees.
+
+## Containers
+
+### Modified containers
+
+#### `Attestation`
+
+*[Modified in PQ]*
+
+*Note*: `signature` holds one XMSS signature for each set bit of
+`aggregation_bits`, in the same order: by committee index ascending, then by
+position in the committee.
+
+```python
+class Attestation(ProgressiveContainer):
+    ACTIVE_FIELDS = active_fields(width=4)
+
+    aggregation_bits: AggregationBits
+    data: AttestationData
+    # [Modified in PQ]
+    signature: XMSSSignatures
+    committee_bits: CommitteeBits
+```
+
+#### `IndexedAttestation`
+
+*[Modified in PQ]*
+
+*Note*: `signature` holds one XMSS signature for each of `attesting_indices`, in
+the same order.
+
+```python
+class IndexedAttestation(ProgressiveContainer):
+    ACTIVE_FIELDS = active_fields(width=3)
+
+    attesting_indices: AttestingIndices
+    data: AttestationData
+    # [Modified in PQ]
+    signature: XMSSSignatures
+```
+
+#### `SingleAttestation`
+
+*[Modified in PQ]*
+
+```python
+class SingleAttestation(Container):
+    committee_index: CommitteeIndex
+    attester_index: ValidatorIndex
+    data: AttestationData
+    # [Modified in PQ]
+    signature: XMSSSignature
+```
+
+#### `BeaconBlockBody`
+
+*[Modified in PQ]*
+
+```python
+class BeaconBlockBody(ProgressiveContainer):
+    ACTIVE_FIELDS = active_fields(width=13, gaps=(1, 6, 7, 8, 9, 11))
+
+    # [Modified in PQ]
+    randao_reveal: VRFProof
+    graffiti: Bytes32
+    proposer_slashings: ProposerSlashings
+    attester_slashings: AttesterSlashings
+    attestations: Attestations
+    # [Modified in PQ]
+    # Removed `voluntary_exits`
+    # [Modified in PQ]
+    # Removed `sync_aggregate`
+    # [Modified in PQ]
+    # Removed `bls_to_execution_changes`
+    signed_execution_payload_bid: SignedExecutionPayloadBid
+    # [Modified in PQ]
+    # Removed `payload_attestations`
+    parent_execution_requests: ExecutionRequests
+```
+
+#### `ExecutionRequests`
+
+*[Modified in PQ]*
+
+```python
+class ExecutionRequests(ProgressiveContainer):
+    ACTIVE_FIELDS = active_fields(width=8)
+
+    deposits: DepositRequests
+    withdrawals: WithdrawalRequests
+    consolidations: ConsolidationRequests
+    builder_deposits: BuilderDepositRequests
+    builder_exits: BuilderExitRequests
+    validator_pq_registrations: ValidatorPQRegistrationRequests
+    builder_pq_registrations: BuilderPQRegistrationRequests
+    # [New in PQ]
+    voluntary_exits: VoluntaryExitRequests
+```
+
+#### `BeaconState`
+
+*[Modified in PQ]*
+
+*Note*: `validator_pq_registrations` and `builder_pq_registrations` hold the
+XMSS public keys of the validators and builders that registered, which every
+signature after the upgrade is verified against, and the VRF roots of the
+validators.
+
+```python
+class BeaconState(ProgressiveContainer):
+    ACTIVE_FIELDS = active_fields(width=48, gaps=(8, 9, 10, 22, 23, 28))
+
+    genesis_time: Uint64
+    genesis_validators_root: Root
+    slot: Slot
+    fork: Fork
+    latest_block_header: BeaconBlockHeader
+    block_roots: BlockRoots
+    state_roots: StateRoots
+    historical_roots: HistoricalRoots
+    validators: Validators
+    balances: Balances
+    randao_mixes: RandaoMixes
+    slashings: Slashings
+    previous_epoch_participation: EpochParticipation
+    current_epoch_participation: EpochParticipation
+    justification_bits: JustificationBits
+    previous_justified_checkpoint: Checkpoint
+    current_justified_checkpoint: Checkpoint
+    finalized_checkpoint: Checkpoint
+    inactivity_scores: InactivityScores
+    # [Modified in PQ]
+    # Removed `current_sync_committee`
+    # [Modified in PQ]
+    # Removed `next_sync_committee`
+    latest_block_hash: Hash32
+    next_withdrawal_index: WithdrawalIndex
+    next_withdrawal_validator_index: ValidatorIndex
+    historical_summaries: HistoricalSummaries
+    deposit_balance_to_consume: Gwei
+    exit_balance_to_consume: Gwei
+    earliest_exit_epoch: Epoch
+    consolidation_balance_to_consume: Gwei
+    earliest_consolidation_epoch: Epoch
+    pending_deposits: PendingDeposits
+    pending_partial_withdrawals: PendingPartialWithdrawals
+    pending_consolidations: PendingConsolidations
+    proposer_lookahead: ProposerLookahead
+    builders: Builders
+    next_withdrawal_builder_index: BuilderIndex
+    execution_payload_availability: ExecutionPayloadAvailability
+    builder_pending_payments: BuilderPendingPayments
+    builder_pending_withdrawals: BuilderPendingWithdrawals
+    latest_execution_payload_bid: ExecutionPayloadBid
+    payload_expected_withdrawals: Withdrawals
+    ptc_window: PayloadTimelinessCommitteeWindow
+    validator_pq_registrations: ValidatorPQRegistrations
+    builder_pq_registrations: BuilderPQRegistrations
+```
+
+#### `PayloadAttestationMessage`
+
+*[Modified in PQ]*
+
+```python
+class PayloadAttestationMessage(Container):
+    validator_index: ValidatorIndex
+    data: PayloadAttestationData
+    # [Modified in PQ]
+    signature: XMSSSignature
+```
+
+#### `SignedBeaconBlock`
+
+*[Modified in PQ]*
+
+```python
+class SignedBeaconBlock(Container):
+    message: BeaconBlock
+    # [Modified in PQ]
+    signature: XMSSSignature
+```
+
+#### `SignedBeaconBlockHeader`
+
+*[Modified in PQ]*
+
+```python
+class SignedBeaconBlockHeader(Container):
+    message: BeaconBlockHeader
+    # [Modified in PQ]
+    signature: XMSSSignature
+```
+
+#### `SignedExecutionPayloadBid`
+
+*[Modified in PQ]*
+
+```python
+class SignedExecutionPayloadBid(Container):
+    message: ExecutionPayloadBid
+    # [Modified in PQ]
+    signature: XMSSSignature
+```
+
+#### `SignedExecutionPayloadEnvelope`
+
+*[Modified in PQ]*
+
+```python
+class SignedExecutionPayloadEnvelope(Container):
+    message: ExecutionPayloadEnvelope
+    # [Modified in PQ]
+    signature: XMSSSignature
+```
+
+### New containers
+
+#### `VoluntaryExitRequest`
+
+*[New in PQ]*
+
+*Note*: Before it emits a request, the system contract verifies that the exit is
+signed by `pubkey`. The request therefore carries no signature.
+
+```python
+class VoluntaryExitRequest(Container):
+    pubkey: XMSSPubkey
+```
+
+## Helpers
+
+### Crypto
+
+#### New `xmss_sign`
+
+*[New in PQ]*
+
+*Note*: An XMSS key can sign once at each leaf. A signer must never sign two
+messages at the same leaf, see the
+[honest validator guide](./validator.md#protection-best-practices).
+
+```python
+def xmss_sign(privkey: Bytes32, leaf_index: Uint64, message: Bytes32) -> XMSSSignature:
+    """
+    Return the signature of ``message`` at ``leaf_index``.
+    """
+    return XMSSSignature(xmss.Sign(privkey, leaf_index, message))
+```
+
+#### New `xmss_verify`
+
+*[New in PQ]*
+
+```python
+def xmss_verify(pubkey: XMSSPubkey, message: Bytes32, signature: XMSSSignature) -> bool:
+    """
+    Return ``True`` only if ``signature`` is a signature of ``message`` by
+    ``pubkey`` at the leaf that ``signature`` carries.
+    """
+    return xmss.Verify(pubkey, message, signature)
+```
+
+### Misc
+
+#### Modified `compute_ptc`
+
+*[Modified in PQ]*
+
+```python
+def compute_ptc(state: BeaconState, slot: Slot) -> PayloadTimelinessCommittee:
+    """
+    Get the payload timeliness committee, with possible duplicates, for the given ``slot``.
+    """
+    epoch = compute_epoch_at_slot(slot)
+    seed = sha256(get_seed(state, epoch, DOMAIN_PTC_ATTESTER) + uint_to_bytes(slot))
+    indices: list[ValidatorIndex] = []
+    # Concatenate all committees for this slot in order
+    committees_per_slot = get_committee_count_per_slot(state, epoch)
+    for i in range(committees_per_slot):
+        committee = get_beacon_committee(state, slot, CommitteeIndex(i))
+        indices.extend(committee)
+    return PayloadTimelinessCommittee(
+        data=compute_balance_weighted_selection(
+            state,
+            indices,
+            seed,
+            # [Modified in PQ]
+            size=PTC_SIZE_PQ,
+            shuffle_indices=False,
+        )
+    )
+```
+
+#### New `compute_vrf_leaf`
+
+*[New in PQ]*
+
+*Note*: A leaf commits to its index as well as its secret, so no two leaves of a
+tree are the same, even if its secrets repeat. A validator cannot save work by
+repeating a small subtree in place of computing the whole tree.
+
+```python
+def compute_vrf_leaf(secret: Bytes32, index: Uint64) -> Bytes32:
+    """
+    Return the leaf at ``index`` of a VRF tree, which commits to ``secret``.
+    """
+    return keccak256(VRF_LEAF_DOMAIN + secret + uint_to_bytes(index))
+```
+
+### Predicates
+
+#### New `is_valid_vrf_proof`
+
+*[New in PQ]*
+
+```python
+def is_valid_vrf_proof(
+    state: BeaconState,
+    validator_index: ValidatorIndex,
+    slot: Slot,
+    proof: VRFProof,
+) -> bool:
+    """
+    Check that ``proof`` reveals the secret that the leaf at index ``slot`` of
+    the tree under the VRF root of the validator at ``validator_index`` commits
+    to.
+    """
+    value = compute_vrf_leaf(proof[0], Uint64(slot))
+    for height in range(VRF_TREE_DEPTH):
+        if slot // (2**height) % 2:
+            value = keccak256(proof[height + 1] + value)
+        else:
+            value = keccak256(value + proof[height + 1])
+    return value == get_validator_vrf_root(state, validator_index)
+```
+
+#### Modified `is_valid_indexed_attestation`
+
+*[Modified in PQ]*
+
+```python
+def is_valid_indexed_attestation(
+    state: BeaconState, indexed_attestation: IndexedAttestation
+) -> bool:
+    """
+    Check if ``indexed_attestation`` is not empty, has sorted and unique indices and has a valid signature for each index.
+    """
+    # Verify indices are sorted and unique
+    indices = indexed_attestation.attesting_indices
+    if (
+        len(indices) == 0
+        or len(indices) > MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT
+        or list(indices) != sorted(set(indices))
+    ):
+        return False
+    # [Modified in PQ]
+    # Verify one signature for each index
+    if len(indexed_attestation.signature) != len(indices) * XMSS_SIGNATURE_SIZE:
+        return False
+    domain = get_domain(state, DOMAIN_BEACON_ATTESTER, indexed_attestation.data.target.epoch)
+    signing_root = compute_signing_root(indexed_attestation.data, domain)
+    for i, index in enumerate(indices):
+        signature = XMSSSignature(
+            indexed_attestation.signature[i * XMSS_SIGNATURE_SIZE : (i + 1) * XMSS_SIGNATURE_SIZE]
+        )
+        if not xmss_verify(get_validator_xmss_pubkey(state, index), signing_root, signature):
+            return False
+    return True
+```
+
+#### New `is_in_inactive_set`
+
+*[New in PQ]*
+
+*Note*: The upgrade moves a validator to the inactive set by making it not yet
+active, with no exit or withdrawable epoch, so every such validator is in the
+inactive set, until it exits or is activated into a free place. A full exit from
+the inactive set sets both epochs to the next epoch, so a validator leaves the
+set only at an epoch boundary, and the stake the base reward counts does not
+change within an epoch. Every other exit sets a withdrawable epoch later than
+the exit epoch, so a validator that was exited without ever being active, such
+as one that did not register and was pending at the upgrade, or one created
+after the upgrade, is never in the set. This relies on
+`MIN_VALIDATOR_WITHDRAWABILITY_DELAY` and
+`UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` being nonzero.
+
+```python
+def is_in_inactive_set(validator: Validator, epoch: Epoch) -> bool:
+    """
+    Check if ``validator`` is in the inactive set at ``epoch``.
+    """
+    return (
+        epoch < validator.activation_epoch
+        and epoch < validator.exit_epoch
+        and validator.exit_epoch == validator.withdrawable_epoch
+    )
+```
+
+### Beacon state accessors
+
+#### New `get_validator_xmss_pubkey`
+
+*[New in PQ]*
+
+*Note*: A validator that did not register has no XMSS public key. It gets the
+zero key, which no signature verifies against.
+
+```python
+def get_validator_xmss_pubkey(state: BeaconState, index: ValidatorIndex) -> XMSSPubkey:
+    """
+    Return the XMSS public key that the validator at ``index`` registered.
+    """
+    for registration in state.validator_pq_registrations:
+        if registration.validator_index == index:
+            return XMSSPubkey(registration.pq_data[:32])
+    return XMSSPubkey()
+```
+
+#### New `get_validator_vrf_root`
+
+*[New in PQ]*
+
+*Note*: A validator that did not register has no VRF root. It gets the zero
+root, which no proof verifies against.
+
+```python
+def get_validator_vrf_root(state: BeaconState, index: ValidatorIndex) -> Root:
+    """
+    Return the VRF root that the validator at ``index`` registered.
+    """
+    for registration in state.validator_pq_registrations:
+        if registration.validator_index == index:
+            return Root(registration.pq_data[32:])
+    return Root()
+```
+
+#### New `get_builder_xmss_pubkey`
+
+*[New in PQ]*
+
+*Note*: A builder that did not register has no XMSS public key. It gets the zero
+key, which no signature verifies against.
+
+```python
+def get_builder_xmss_pubkey(state: BeaconState, builder_index: BuilderIndex) -> XMSSPubkey:
+    """
+    Return the XMSS public key that the builder at ``builder_index`` registered.
+    """
+    builder_pubkey = state.builders[builder_index].pubkey
+    for registration in state.builder_pq_registrations:
+        if registration.builder_pubkey == builder_pubkey:
+            return XMSSPubkey(registration.pq_data)
+    return XMSSPubkey()
+```
+
+#### Modified `get_indexed_attestation`
+
+*[Modified in PQ]*
+
+*Note*: The signatures are reordered from the order of the aggregation bits to
+the order of the attesting indices. Bytes beyond the signatures of the attesters
+are kept at the end, so the length check of `is_valid_indexed_attestation`
+rejects them.
+
+```python
+def get_indexed_attestation(state: BeaconState, attestation: Attestation) -> IndexedAttestation:
+    """
+    Return the indexed attestation corresponding to ``attestation``.
+    """
+    # [New in PQ]
+    signatures: dict[ValidatorIndex, bytes] = {}
+    offset = 0
+    committee_offset = 0
+    for committee_index in get_committee_indices(attestation.committee_bits):
+        committee = get_beacon_committee(state, attestation.data.slot, committee_index)
+        for i, attester_index in enumerate(committee):
+            if attestation.aggregation_bits[committee_offset + i]:
+                signatures[attester_index] = bytes(
+                    attestation.signature[offset : offset + XMSS_SIGNATURE_SIZE]
+                )
+                offset += XMSS_SIGNATURE_SIZE
+        committee_offset += len(committee)
+    attesting_indices = sorted(signatures.keys())
+
+    return IndexedAttestation(
+        attesting_indices=AttestingIndices(data=attesting_indices),
+        data=attestation.data,
+        # [Modified in PQ]
+        signature=XMSSSignatures(
+            data=b"".join(signatures[index] for index in attesting_indices)
+            + bytes(attestation.signature[offset:])
+        ),
+    )
+```
+
+#### New `get_inactive_set_indices`
+
+*[New in PQ]*
+
+```python
+def get_inactive_set_indices(state: BeaconState, epoch: Epoch) -> Sequence[ValidatorIndex]:
+    """
+    Return the indices of the validators in the inactive set at ``epoch``.
+    """
+    return [
+        ValidatorIndex(index)
+        for index, validator in enumerate(state.validators)
+        if is_in_inactive_set(validator, epoch)
+    ]
+```
+
+#### New `get_total_inactive_set_balance`
+
+*[New in PQ]*
+
+```python
+def get_total_inactive_set_balance(state: BeaconState) -> Gwei:
+    """
+    Return the combined effective balance of the validators in the inactive set
+    at the current epoch.
+    """
+    return Gwei(
+        sum(
+            state.validators[index].effective_balance
+            for index in get_inactive_set_indices(state, get_current_epoch(state))
+        )
+    )
+```
+
+#### New `get_attestation_signature_count`
+
+*[New in PQ]*
+
+```python
+def get_attestation_signature_count(body: BeaconBlockBody) -> Uint64:
+    """
+    Return the number of attestation signatures that ``body`` carries, in its
+    attestations and its attester slashings.
+    """
+    return Uint64(
+        sum(
+            len([bit for bit in attestation.aggregation_bits if bit])
+            for attestation in body.attestations
+        )
+        + sum(
+            len(attester_slashing.attestation_1.attesting_indices)
+            + len(attester_slashing.attestation_2.attesting_indices)
+            for attester_slashing in body.attester_slashings
+        )
+    )
+```
+
+#### Modified `get_base_reward_per_increment`
+
+*[Modified in PQ]*
+
+*Note*: The base reward follows the curve over the stake of the active and
+inactive sets together, so moving a validator to the inactive set changes no
+other validator's base reward.
+
+```python
+def get_base_reward_per_increment(state: BeaconState) -> Gwei:
+    return Gwei(
+        EFFECTIVE_BALANCE_INCREMENT
+        * BASE_REWARD_FACTOR
+        # [Modified in PQ]
+        // integer_squareroot(
+            get_total_active_balance(state) + get_total_inactive_set_balance(state)
+        )
+    )
+```
+
+### Beacon state mutators
+
+#### Modified `initiate_validator_exit`
+
+*[Modified in PQ]*
+
+*Note*: The registration holds the validator's XMSS public key, which it signs
+with until it exits, and which slashing evidence against it is verified with. An
+exit no longer removes it.
+
+```python
+def initiate_validator_exit(state: BeaconState, index: ValidatorIndex) -> None:
+    """
+    Initiate the exit of the validator with index ``index``.
+    """
+    # Return if validator already initiated exit
+    validator = state.validators[index]
+    if validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return
+
+    # Compute exit queue epoch
+    exit_queue_epoch = compute_exit_epoch_and_update_churn(state, validator.effective_balance)
+
+    # Set validator exit epoch and withdrawable epoch
+    validator.exit_epoch = exit_queue_epoch
+    validator.withdrawable_epoch = validator.exit_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    # [Modified in PQ]
+    # Removed `remove_validator_pq_registration`
+```
+
+#### Modified `initiate_validator_consolidation`
+
+*[Modified in PQ]*
+
+*Note*: As for an exit, a consolidation no longer removes the source's
+registration.
+
+```python
+def initiate_validator_consolidation(
+    state: BeaconState, source_index: ValidatorIndex, target_index: ValidatorIndex
+) -> None:
+    """
+    Initiate the consolidation of the validator with index ``source_index`` into
+    the validator with index ``target_index``.
+    """
+    source_validator = state.validators[source_index]
+    source_validator.exit_epoch = compute_consolidation_epoch_and_update_churn(
+        state, source_validator.effective_balance
+    )
+    source_validator.withdrawable_epoch = (
+        source_validator.exit_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    )
+    state.pending_consolidations.append(
+        PendingConsolidation(source_index=source_index, target_index=target_index)
+    )
+    # [Modified in PQ]
+    # Removed `remove_validator_pq_registration`
+```
+
+#### Modified `initiate_builder_exit`
+
+*[Modified in PQ]*
+
+*Note*: As for a validator, an exit no longer removes the builder's
+registration.
+
+```python
+def initiate_builder_exit(state: BeaconState, builder_index: BuilderIndex) -> None:
+    """
+    Initiate the exit of the builder with index ``index``.
+    """
+    # Set builder exit epoch
+    builder = state.builders[builder_index]
+    builder.withdrawable_epoch = get_current_epoch(state) + MIN_BUILDER_WITHDRAWABILITY_DELAY
+    # [Modified in PQ]
+    # Removed `remove_builder_pq_registration`
+```
+
+## Beacon chain state transition function
+
+### Modified `verify_block_signature`
+
+*[Modified in PQ]*
+
+```python
+def verify_block_signature(state: BeaconState, signed_block: SignedBeaconBlock) -> bool:
+    proposer_index = signed_block.message.proposer_index
+    signing_root = compute_signing_root(
+        signed_block.message, get_domain(state, DOMAIN_BEACON_PROPOSER)
+    )
+    # [Modified in PQ]
+    pubkey = get_validator_xmss_pubkey(state, proposer_index)
+    return xmss_verify(pubkey, signing_root, signed_block.signature)
+```
+
+### Epoch processing
+
+#### Modified `process_epoch`
+
+*[Modified in PQ]*
+
+```python
+def process_epoch(state: BeaconState) -> None:
+    process_justification_and_finalization(state)
+    process_inactivity_updates(state)
+    process_rewards_and_penalties(state)
+    # [New in PQ]
+    process_inactive_set_rewards(state)
+    process_registry_updates(state)
+    process_slashings(state)
+    process_pending_deposits(state)
+    process_pending_consolidations(state)
+    process_builder_pending_payments(state)
+    process_effective_balance_updates(state)
+    process_slashings_reset(state)
+    process_randao_mixes_reset(state)
+    process_historical_summaries_update(state)
+    process_participation_flag_updates(state)
+    # [Modified in PQ]
+    # Removed `process_sync_committee_updates`
+    process_proposer_lookahead(state)
+    process_ptc_window(state)
+```
+
+#### New `process_inactive_set_rewards`
+
+*[New in PQ]*
+
+*Note*: A validator in the inactive set is paid each flag's reward of an active
+validator that attested in the previous epoch, on its own effective balance,
+less `1 / INACTIVE_SET_REWARD_QUOTIENT` of it. It is paid nothing in a leak or
+in the genesis epoch, and never penalized. A flag's participating balance is
+`get_total_balance`, which is at least `EFFECTIVE_BALANCE_INCREMENT` even when
+nobody attested.
+
+```python
+def process_inactive_set_rewards(state: BeaconState) -> None:
+    # No rewards are paid in the genesis epoch, as in `process_rewards_and_penalties`
+    if get_current_epoch(state) == GENESIS_EPOCH:
+        return
+    if is_in_inactivity_leak(state):
+        return
+    previous_epoch = get_previous_epoch(state)
+    active_increments = get_total_active_balance(state) // EFFECTIVE_BALANCE_INCREMENT
+    participating_increments = [
+        get_total_balance(
+            state, get_unslashed_participating_indices(state, flag_index, previous_epoch)
+        )
+        // EFFECTIVE_BALANCE_INCREMENT
+        for flag_index in range(len(PARTICIPATION_FLAG_WEIGHTS))
+    ]
+    for index in get_inactive_set_indices(state, previous_epoch):
+        base_reward = get_base_reward(state, index)
+        reward = Gwei(0)
+        for flag_index, weight in enumerate(PARTICIPATION_FLAG_WEIGHTS):
+            reward_numerator = base_reward * weight * participating_increments[flag_index]
+            reward += reward_numerator // (active_increments * WEIGHT_DENOMINATOR)
+        increase_balance(state, index, reward - reward // INACTIVE_SET_REWARD_QUOTIENT)
+```
+
+#### Modified `process_registry_updates`
+
+*[Modified in PQ]*
+
+*Note*: A place in the active set is taken by a validator that is active or due
+to be, until its exit epoch. Free places go to the validators in the inactive
+set whose `activation_eligibility_epoch` the upgrade set to `PQ_FORK_EPOCH`,
+which are the registered ones, once the upgrade epoch is finalized, largest
+effective balance first and then lowest index. As for activations before the
+upgrade, a validator needs `MIN_ACTIVATION_BALANCE`, so that it is not ejected
+once active. A validator that did not register keeps an earlier eligibility
+epoch: it has no key to sign with. Each is charged to consolidation churn, which
+`compute_weak_subjectivity_period` counts in full, so the weak subjectivity
+period still holds, and its activation epoch is the consolidation epoch.
+Activations stop while consolidations do, when the churn is too small for a
+single validator.
+
+```python
+def process_registry_updates(state: BeaconState) -> None:
+    current_epoch = get_current_epoch(state)
+
+    # Process activation eligibility and ejections
+    for index, validator in enumerate(state.validators):
+        if is_eligible_for_activation_queue(validator):
+            validator.activation_eligibility_epoch = current_epoch + 1
+        elif (
+            is_active_validator(validator, current_epoch)
+            and validator.effective_balance <= EJECTION_BALANCE
+        ):
+            initiate_validator_exit(state, ValidatorIndex(index))
+        # [Modified in PQ]
+        # Removed activations
+
+    # [New in PQ]
+    # Fill the places that exits free from the registered inactive set
+    if get_consolidation_churn_limit(state) <= MIN_ACTIVATION_BALANCE:
+        return
+    places_taken = len([
+        validator
+        for validator in state.validators
+        if validator.activation_epoch < FAR_FUTURE_EPOCH and current_epoch < validator.exit_epoch
+    ])
+    candidates = [
+        index
+        for index, validator in enumerate(state.validators)
+        if is_eligible_for_activation(state, validator)
+        and validator.activation_eligibility_epoch == PQ_FORK_EPOCH
+        and validator.exit_epoch == FAR_FUTURE_EPOCH
+        and validator.effective_balance >= MIN_ACTIVATION_BALANCE
+    ]
+    candidates.sort(
+        key=lambda index: (
+            MAX_EFFECTIVE_BALANCE_ELECTRA - state.validators[index].effective_balance,
+            index,
+        )
+    )
+    for index in candidates[: MAX_ACTIVE_VALIDATORS - min(places_taken, MAX_ACTIVE_VALIDATORS)]:
+        state.validators[index].activation_epoch = compute_consolidation_epoch_and_update_churn(
+            state, state.validators[index].effective_balance
+        )
+```
+
+#### Modified `apply_pending_deposit`
+
+*[Modified in PQ]*
+
+*Note*: No validator is activated after the upgrade, so every new validator is
+exited at once, without consuming exit churn since it was never active, and
+becomes withdrawable after `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs, as
+after any exit, so the validator sweep refunds its deposit. Otherwise it would
+join the inactive set and be paid without having been active.
+
+```python
+def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
+    """
+    Applies ``deposit`` to the ``state`` without creating validators with BLS withdrawal credentials.
+    """
+    validator_pubkeys = [validator.pubkey for validator in state.validators]
+    if deposit.pubkey not in validator_pubkeys:
+        # Do not create validators with BLS withdrawal credentials
+        if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
+            return
+        # Verify the deposit signature (proof of possession) which is not checked by the deposit contract
+        if is_valid_deposit_signature(
+            deposit.pubkey, deposit.withdrawal_credentials, deposit.amount, deposit.signature
+        ):
+            # [New in PQ]
+            index = get_index_for_new_validator(state)
+            add_validator_to_registry(
+                state, deposit.pubkey, deposit.withdrawal_credentials, deposit.amount
+            )
+            # [New in PQ]
+            # Every new validator is exited at once
+            epoch = get_current_epoch(state)
+            validator = state.validators[index]
+            validator.exit_epoch = epoch
+            validator.withdrawable_epoch = epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    else:
+        validator_index = ValidatorIndex(validator_pubkeys.index(deposit.pubkey))
+        increase_balance(state, validator_index, deposit.amount)
+```
+
+### Block processing
+
+#### Modified `process_block`
+
+*[Modified in PQ]*
+
+*Note*: Without sync aggregates, the sync committee rewards are no longer
+issued, which lowers issuance by `SYNC_REWARD_WEIGHT / WEIGHT_DENOMINATOR`.
+
+```python
+def process_block(state: BeaconState, block: BeaconBlock) -> None:
+    parent_slot = state.latest_block_header.slot
+    process_parent_execution_payload(state, block)
+    process_block_header(state, block)
+    process_withdrawals(state)
+    process_execution_payload_bid(state, block.body.signed_execution_payload_bid)
+    process_randao(state, block.body)
+    process_operations(state, block.body, parent_slot)
+    # [Modified in PQ]
+    # Removed `process_sync_aggregate`
+```
+
+#### Modified `process_randao`
+
+*[Modified in PQ]*
+
+*Note*: The reveal is the proposer's VRF proof for the slot, and the secret it
+reveals is mixed in. The proposer committed to its secrets when it registered
+its VRF root, so it cannot grind the reveal and can only withhold its block, as
+with BLS.
+
+```python
+def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:
+    epoch = get_current_epoch(state)
+    # [Modified in PQ]
+    assert is_valid_vrf_proof(
+        state,
+        get_beacon_proposer_index(state),
+        state.slot,
+        body.randao_reveal,
+    )
+    # [New in PQ]
+    prev_randao = get_randao_mix(state, epoch)
+    # [Modified in PQ]
+    mix = sha256(prev_randao + body.randao_reveal[0] + DOMAIN_RANDAO)
+    state.randao_mixes[epoch % EPOCHS_PER_HISTORICAL_VECTOR] = mix
+```
+
+#### Parent execution payload
+
+##### Modified `apply_parent_execution_payload`
+
+*[Modified in PQ]*
+
+*Note*: This function queues the builder payment, processes the parent's
+execution requests, updates payload availability, and updates the latest block
+hash. It is called by `process_parent_execution_payload` during block processing
+and by the validator during block production before computing withdrawals.
+
+*Note*: PQ registration requests are no longer processed, even those of a full
+parent from before the upgrade, so the XMSS public keys are those registered in
+the state that the upgrade starts from. Deposit requests from a payload after
+the upgrade are not processed either, so no validator joins by depositing after
+the upgrade; the first block of the upgrade still processes those of a full
+parent from before it. Both are still part of the payload's execution requests,
+whose root the bid commits to.
+
+```python
+def apply_parent_execution_payload(
+    state: BeaconState,
+    requests: ExecutionRequests,
+) -> None:
+    parent_bid = state.latest_execution_payload_bid
+    parent_slot = state.latest_block_header.slot
+    parent_epoch = compute_epoch_at_slot(parent_slot)
+
+    assert len(requests.withdrawals) <= MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD
+    assert len(requests.consolidations) <= MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD
+    assert len(requests.builder_deposits) <= MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD
+    assert len(requests.builder_exits) <= MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD
+    assert (
+        len(requests.validator_pq_registrations)
+        <= MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
+    )
+    assert (
+        len(requests.builder_pq_registrations) <= MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
+    )
+    # [New in PQ]
+    assert len(requests.voluntary_exits) <= MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD
+
+    # Settle the builder payment before the requests so that a builder exit
+    # request is rejected while the payment is pending
+    if parent_epoch == get_current_epoch(state):
+        payment_index = SLOTS_PER_EPOCH + parent_slot % SLOTS_PER_EPOCH
+        settle_builder_payment(state, payment_index)
+    elif parent_epoch == get_previous_epoch(state):
+        payment_index = parent_slot % SLOTS_PER_EPOCH
+        settle_builder_payment(state, payment_index)
+    elif parent_bid.value > 0:
+        # Parent is older than the previous epoch, its payment entry has been
+        # evicted from builder_pending_payments. Append the withdrawal directly.
+        state.builder_pending_withdrawals.append(
+            BuilderPendingWithdrawal(
+                fee_recipient=parent_bid.fee_recipient,
+                amount=parent_bid.value,
+                builder_index=parent_bid.builder_index,
+            )
+        )
+
+    # Process execution requests from parent's payload. The execution
+    # requests are processed at state.slot (child's slot), not the parent's slot.
+    def for_ops(operations: Sequence[Any], fn: Callable[[BeaconState, Any], None]) -> None:
+        for operation in operations:
+            fn(state, operation)
+
+    # [Modified in PQ]
+    # Only deposits made before the upgrade are processed
+    if parent_epoch < PQ_FORK_EPOCH:
+        for_ops(requests.deposits, process_deposit_request)
+    for_ops(requests.withdrawals, process_withdrawal_request)
+    for_ops(requests.consolidations, process_consolidation_request)
+    for_ops(requests.builder_deposits, process_builder_deposit_request)
+    for_ops(requests.builder_exits, process_builder_exit_request)
+    # [Modified in PQ]
+    # Removed `process_validator_pq_registration_request`
+    # [Modified in PQ]
+    # Removed `process_builder_pq_registration_request`
+    # [New in PQ]
+    for_ops(requests.voluntary_exits, process_voluntary_exit_request)
+
+    # Update parent payload availability and latest block hash
+    state.execution_payload_availability[parent_slot % SLOTS_PER_HISTORICAL_ROOT] = Boolean(True)
+    state.latest_block_hash = parent_bid.block_hash
+```
+
+##### Modified `process_parent_execution_payload`
+
+*[Modified in PQ]*
+
+*Note*: The bid of a full parent from before the upgrade commits to the Heze
+`ExecutionRequests` type, so the parent's execution requests are checked against
+that type, and it cannot include voluntary exit requests.
+
+```python
+def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> None:
+    bid = block.body.signed_execution_payload_bid.message
+    parent_bid = state.latest_execution_payload_bid
+    requests = block.body.parent_execution_requests
+
+    if bid.parent_block_hash != parent_bid.block_hash:
+        # Parent was EMPTY -- no execution requests expected
+        assert requests == ExecutionRequests.empty()
+        return
+
+    # [Modified in PQ]
+    if compute_epoch_at_slot(parent_bid.slot) < PQ_FORK_EPOCH:
+        # Parent was FULL before the upgrade -- its bid commits to the Heze type
+        assert len(requests.voluntary_exits) == 0
+        requests_root = hash_tree_root(
+            heze.ExecutionRequests(
+                deposits=requests.deposits,
+                withdrawals=requests.withdrawals,
+                consolidations=requests.consolidations,
+                builder_deposits=requests.builder_deposits,
+                builder_exits=requests.builder_exits,
+                validator_pq_registrations=requests.validator_pq_registrations,
+                builder_pq_registrations=requests.builder_pq_registrations,
+            )
+        )
+    else:
+        requests_root = hash_tree_root(requests)
+    # Parent was FULL -- verify the bid commitment and apply the payload
+    assert requests_root == parent_bid.execution_requests_root
+    apply_parent_execution_payload(state, requests)
+```
+
+#### Execution payload
+
+##### Modified `get_execution_requests_list`
+
+*[Modified in PQ]*
+
+*Note*: Encodes execution requests as defined by
+[EIP-7685](https://eips.ethereum.org/EIPS/eip-7685).
+
+```python
+def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequence[bytes]:
+    requests: Sequence[tuple[Bytes1, ProgressiveList]] = [
+        (DEPOSIT_REQUEST_TYPE, execution_requests.deposits),
+        (WITHDRAWAL_REQUEST_TYPE, execution_requests.withdrawals),
+        (CONSOLIDATION_REQUEST_TYPE, execution_requests.consolidations),
+        (BUILDER_DEPOSIT_REQUEST_TYPE, execution_requests.builder_deposits),
+        (BUILDER_EXIT_REQUEST_TYPE, execution_requests.builder_exits),
+        (VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.validator_pq_registrations),
+        (BUILDER_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.builder_pq_registrations),
+        # [New in PQ]
+        (VOLUNTARY_EXIT_REQUEST_TYPE, execution_requests.voluntary_exits),
+    ]
+
+    return [
+        request_type + ssz_serialize(request_data)
+        for request_type, request_data in requests
+        if len(request_data) != 0
+    ]
+```
+
+##### Modified `verify_execution_payload_envelope_signature`
+
+*[Modified in PQ]*
+
+```python
+def verify_execution_payload_envelope_signature(
+    state: BeaconState, signed_envelope: SignedExecutionPayloadEnvelope
+) -> bool:
+    builder_index = signed_envelope.message.builder_index
+    # [Modified in PQ]
+    if builder_index == BUILDER_INDEX_SELF_BUILD:
+        validator_index = state.latest_block_header.proposer_index
+        pubkey = get_validator_xmss_pubkey(state, validator_index)
+    else:
+        pubkey = get_builder_xmss_pubkey(state, builder_index)
+
+    signing_root = compute_signing_root(
+        signed_envelope.message, get_domain(state, DOMAIN_BEACON_BUILDER)
+    )
+    # [Modified in PQ]
+    return xmss_verify(pubkey, signing_root, signed_envelope.signature)
+```
+
+#### Execution payload bid
+
+##### Modified `verify_execution_payload_bid_signature`
+
+*[Modified in PQ]*
+
+```python
+def verify_execution_payload_bid_signature(
+    state: BeaconState, signed_bid: SignedExecutionPayloadBid
+) -> bool:
+    signing_root = compute_signing_root(
+        signed_bid.message, get_domain(state, DOMAIN_BEACON_BUILDER)
+    )
+    # [Modified in PQ]
+    pubkey = get_builder_xmss_pubkey(state, signed_bid.message.builder_index)
+    return xmss_verify(pubkey, signing_root, signed_bid.signature)
+```
+
+##### Modified `process_execution_payload_bid`
+
+*[Modified in PQ]*
+
+```python
+def process_execution_payload_bid(
+    state: BeaconState, signed_bid: SignedExecutionPayloadBid
+) -> None:
+    bid = signed_bid.message
+    builder_index = bid.builder_index
+    amount = bid.value
+
+    # For self-builds, amount must be zero regardless of withdrawal credential prefix
+    if builder_index == BUILDER_INDEX_SELF_BUILD:
+        assert amount == 0
+        # [Modified in PQ]
+        assert signed_bid.signature == XMSSSignature()
+    else:
+        # Verify that the builder is active
+        assert is_active_builder(state, builder_index)
+        # Verify that the builder is a payload builder
+        assert state.builders[builder_index].version == PAYLOAD_BUILDER_VERSION
+        # Verify that the builder has funds to cover the bid
+        assert can_builder_cover_bid(state, builder_index, amount)
+        # Verify that the bid signature is valid
+        assert verify_execution_payload_bid_signature(state, signed_bid)
+
+    # Verify commitments are under limit
+    assert (
+        len(bid.blob_kzg_commitments)
+        <= get_blob_parameters(get_current_epoch(state)).max_blobs_per_block
+    )
+
+    # Verify that the bid is for the current slot
+    assert bid.slot == state.slot
+    assert state.slot > GENESIS_SLOT
+    # Verify that the bid is for the right parent block
+    assert bid.parent_block_hash == state.latest_block_hash
+    # Verify that the bid's block hash differs from its parent block hash
+    assert bid.block_hash != bid.parent_block_hash
+    assert bid.parent_block_root == get_block_root_at_slot(state, state.slot - 1)
+    assert bid.prev_randao == get_randao_mix(state, get_current_epoch(state))
+
+    # Record the pending payment if there is some payment
+    if amount > 0:
+        pending_payment = BuilderPendingPayment(
+            weight=Gwei(0),
+            withdrawal=BuilderPendingWithdrawal(
+                fee_recipient=bid.fee_recipient,
+                amount=amount,
+                builder_index=builder_index,
+            ),
+            proposer_index=get_beacon_proposer_index(state),
+        )
+        state.builder_pending_payments[SLOTS_PER_EPOCH + bid.slot % SLOTS_PER_EPOCH] = (
+            pending_payment
+        )
+
+    # Cache the signed execution payload bid
+    state.latest_execution_payload_bid = bid
+```
+
+#### Operations
+
+##### Modified `process_operations`
+
+*[Modified in PQ]*
+
+```python
+def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: Slot) -> None:
+    def for_ops(operations: Sequence[Any], fn: Callable[..., None], *args: Any) -> None:
+        for operation in operations:
+            fn(state, operation, *args)
+
+    assert len(body.proposer_slashings) <= MAX_PROPOSER_SLASHINGS
+    assert len(body.attester_slashings) <= MAX_ATTESTER_SLASHINGS_ELECTRA
+    assert len(body.attestations) <= MAX_ATTESTATIONS_ELECTRA
+    # [New in PQ]
+    assert get_attestation_signature_count(body) <= MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+    # [Modified in PQ]
+    # Removed the voluntary exit limit
+    # [Modified in PQ]
+    # Removed the BLS to execution change limit
+    # [Modified in PQ]
+    # Removed the payload attestation limit
+
+    for_ops(body.proposer_slashings, process_proposer_slashing)
+    for_ops(body.attester_slashings, process_attester_slashing)
+    for_ops(body.attestations, process_attestation, parent_slot)
+    # [Modified in PQ]
+    # Removed `process_voluntary_exit`
+    # [Modified in PQ]
+    # Removed `process_bls_to_execution_change`
+    # [Modified in PQ]
+    # Removed `process_payload_attestation`
+```
+
+##### Modified `process_proposer_slashing`
+
+*[Modified in PQ]*
+
+```python
+def process_proposer_slashing(state: BeaconState, proposer_slashing: ProposerSlashing) -> None:
+    header_1 = proposer_slashing.signed_header_1.message
+    header_2 = proposer_slashing.signed_header_2.message
+
+    # Verify header slots match
+    assert header_1.slot == header_2.slot
+    # Verify header proposer indices match
+    assert header_1.proposer_index == header_2.proposer_index
+    # Verify the headers are different
+    assert header_1 != header_2
+    # Verify the proposer is slashable
+    proposer = state.validators[header_1.proposer_index]
+    assert is_slashable_validator(proposer, get_current_epoch(state))
+    # Verify signatures
+    for signed_header in (proposer_slashing.signed_header_1, proposer_slashing.signed_header_2):
+        domain = get_domain(
+            state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(signed_header.message.slot)
+        )
+        signing_root = compute_signing_root(signed_header.message, domain)
+        # [Modified in PQ]
+        pubkey = get_validator_xmss_pubkey(state, header_1.proposer_index)
+        assert xmss_verify(pubkey, signing_root, signed_header.signature)
+
+    slash_validator(state, header_1.proposer_index)
+```
+
+##### Execution-layer withdrawal requests
+
+###### Modified `process_withdrawal_request`
+
+*[Modified in PQ]*
+
+```python
+def process_withdrawal_request(state: BeaconState, withdrawal_request: WithdrawalRequest) -> None:
+    amount = withdrawal_request.amount
+    is_full_exit_request = amount == FULL_EXIT_REQUEST_AMOUNT
+
+    # If partial withdrawal queue is full, only full exits are processed
+    if (
+        len(state.pending_partial_withdrawals) == PENDING_PARTIAL_WITHDRAWALS_LIMIT
+        and not is_full_exit_request
+    ):
+        return
+
+    validator_pubkeys = [validator.pubkey for validator in state.validators]
+    # Verify pubkey exists
+    request_pubkey = withdrawal_request.validator_pubkey
+    if request_pubkey not in validator_pubkeys:
+        return
+    index = ValidatorIndex(validator_pubkeys.index(request_pubkey))
+    validator = state.validators[index]
+
+    # Verify withdrawal credentials
+    has_correct_credential = has_execution_withdrawal_credential(validator)
+    is_correct_source_address = (
+        validator.withdrawal_credentials[12:] == withdrawal_request.source_address
+    )
+    if not (has_correct_credential and is_correct_source_address):
+        return
+    # [New in PQ]
+    # A validator in the inactive set casts no votes and cannot be slashed, so
+    # its full exit consumes no churn and it is withdrawable at the next epoch,
+    # when it leaves the set. One already scheduled to fill a place is in the
+    # shuffling of its activation epoch, so it exits as an active validator
+    if (
+        is_in_inactive_set(validator, get_current_epoch(state))
+        and validator.activation_epoch == FAR_FUTURE_EPOCH
+    ):
+        if is_full_exit_request:
+            validator.exit_epoch = get_current_epoch(state) + 1
+            validator.withdrawable_epoch = get_current_epoch(state) + 1
+        return
+    # Verify the validator is active
+    if not is_active_validator(validator, get_current_epoch(state)):
+        return
+    # Verify exit has not been initiated
+    if validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return
+    # Verify the validator has been active long enough
+    if get_current_epoch(state) < validator.activation_epoch + SHARD_COMMITTEE_PERIOD:
+        return
+
+    pending_balance_to_withdraw = get_pending_balance_to_withdraw(state, index)
+
+    if is_full_exit_request:
+        # Only exit validator if it has no pending withdrawals in the queue
+        if pending_balance_to_withdraw == 0:
+            initiate_validator_exit(state, index)
+        return
+
+    has_sufficient_effective_balance = validator.effective_balance >= MIN_ACTIVATION_BALANCE
+    has_excess_balance = (
+        state.balances[index] > MIN_ACTIVATION_BALANCE + pending_balance_to_withdraw
+    )
+
+    # Only allow partial withdrawals with compounding withdrawal credentials
+    if (
+        has_compounding_withdrawal_credential(validator)
+        and has_sufficient_effective_balance
+        and has_excess_balance
+    ):
+        to_withdraw = min(
+            state.balances[index] - MIN_ACTIVATION_BALANCE - pending_balance_to_withdraw, amount
+        )
+        exit_queue_epoch = compute_exit_epoch_and_update_churn(state, to_withdraw)
+        withdrawable_epoch = exit_queue_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+        state.pending_partial_withdrawals.append(
+            PendingPartialWithdrawal(
+                validator_index=index,
+                amount=to_withdraw,
+                withdrawable_epoch=withdrawable_epoch,
+            )
+        )
+```
+
+##### Voluntary exit requests
+
+###### New `process_voluntary_exit_request`
+
+*[New in PQ]*
+
+```python
+def process_voluntary_exit_request(state: BeaconState, request: VoluntaryExitRequest) -> None:
+    """
+    Initiate the exit of the validator that registered ``request.pubkey`` if
+    it can exit.
+    """
+    validator_indices = [
+        registration.validator_index
+        for registration in state.validator_pq_registrations
+        if XMSSPubkey(registration.pq_data[:32]) == request.pubkey
+    ]
+    if len(validator_indices) == 0:
+        return
+    index = validator_indices[0]
+    validator = state.validators[index]
+
+    if not is_active_validator(validator, get_current_epoch(state)):
+        return
+    if validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return
+    if get_current_epoch(state) < validator.activation_epoch + SHARD_COMMITTEE_PERIOD:
+        return
+    if get_pending_balance_to_withdraw(state, index) != 0:
+        return
+
+    initiate_validator_exit(state, index)
+```

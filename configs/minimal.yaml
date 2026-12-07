@@ -63,6 +63,9 @@ EIP7805_FORK_EPOCH: 18446744073709551615
 # EIP8198
 EIP8198_FORK_VERSION: 0xe8198001
 EIP8198_FORK_EPOCH: 18446744073709551615
+# [customized] PQ
+PQ_FORK_VERSION: 0xef000001
+PQ_FORK_EPOCH: 18446744073709551615
 
 # Time parameters
 # ---------------------------------------------------------------
@@ -143,6 +146,14 @@ CHURN_LIMIT_QUOTIENT_GLOAS: 16
 CONSOLIDATION_CHURN_LIMIT_QUOTIENT: 32
 # [customized] 2**7 * 10**9 (= 128,000,000,000) Gwei
 MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS: 128000000000
+
+# PQ
+# 2**14 (= 16,384) epochs
+UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY: 16384
+# 2**14 (= 16,384) validators
+MAX_ACTIVE_VALIDATORS: 16384
+# A validator in the inactive set earns the attestation reward less 1/10 of it
+INACTIVE_SET_REWARD_QUOTIENT: 10
 
 # Fork choice
 # ---------------------------------------------------------------
