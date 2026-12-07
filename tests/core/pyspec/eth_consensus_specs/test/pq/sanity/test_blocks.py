@@ -1,4 +1,4 @@
-from eth_consensus_specs.test.context import spec_state_test, with_phases
+from eth_consensus_specs.test.context import never_bls, spec_state_test, with_phases
 from eth_consensus_specs.test.helpers.attestations import get_valid_attestation
 from eth_consensus_specs.test.helpers.block import (
     build_empty_block,
@@ -84,3 +84,40 @@ def test_timely_attestation_for_grandparent_uses_its_payload_availability(spec, 
         assert not spec.has_flag(
             state.current_epoch_participation[validator_index], spec.TIMELY_HEAD_FLAG_INDEX
         )
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_empty_proof_without_attestations(spec, state):
+    """
+    Test that a block without attestations and with the empty proof is valid.
+    """
+    block = build_empty_block_for_next_slot(spec, state)
+    assert len(block.body.attestations) == 0
+    block.body.proof = spec.AttestationProof()
+
+    yield "pre", state
+
+    signed_block = state_transition_and_sign_block(spec, state, block)
+
+    yield "blocks", [signed_block]
+    yield "post", state
+
+
+@with_phases([PQ])
+@spec_state_test
+@never_bls
+def test_invalid_proof_without_attestations(spec, state):
+    """
+    Test that a block without attestations must carry the empty proof, even
+    when signatures are not checked.
+    """
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.proof = spec.AttestationProof(data=b"\x00")
+
+    yield "pre", state
+
+    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=True)
+
+    yield "blocks", [signed_block]
+    yield "post", None

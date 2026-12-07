@@ -423,7 +423,8 @@ def compute_on_chain_aggregate(network_aggregates: Sequence[Attestation]) -> Att
 The proposer sets `body.proof` to `stark_merge_proofs(proofs)`, where `proofs`
 holds the `proof` of each network aggregate behind `body.attestations`, ordered
 as the attestations are and, within each, by committee index. The merged proof
-then proves the statements that `process_stark` checks.
+then proves the statements that `process_stark` checks. A block without
+attestations keeps the empty proof, `AttestationProof()`.
 
 ##### Voluntary exits
 
