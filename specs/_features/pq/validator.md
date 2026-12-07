@@ -165,9 +165,12 @@ proposer duties for the upgrade epoch and the next from the upgraded state, not
 from a Heze state, and a client does not reuse a shuffling or proposer lookahead
 it cached for them before the upgrade. The PTC window is carried over.
 
-A validator in the reserve has no duties. A registered one can be activated into
-a seat that exits free at any finalized epoch, with no action of its own, so its
-client should keep running and watch for its activation.
+A validator in the reserve does not attest. A registered one proposes in the
+slots that `state.proposer_lookahead` gives it, as an active validator does,
+until it asks to exit, and can be slashed for its proposals until it has left
+the reserve. It can also be activated into a seat that exits free at any
+finalized epoch, with no action of its own, so its client should keep running,
+propose, and watch for its activation.
 
 A replaced validator keeps its duties until the epoch at which it leaves the
 active set, its `activation_eligibility_epoch`, and can still be slashed for

@@ -72,6 +72,41 @@ def test_reserve_paid_and_refilled_over_epochs(spec, state):
 
 
 @with_phases([PQ])
+@spec_configured_state_test(
+    {"MAX_ACTIVE_VALIDATORS": 32, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
+)
+@never_bls
+def test_reserve_proposes_blocks(spec, state):
+    """
+    Blocks with full attestations over epochs after the fork, with half the
+    stake in the reserve and the active set full: validators in the reserve
+    are given slots and propose valid blocks, and stay in the reserve.
+    """
+    set_fork_in_past(spec, state)
+    inactive = list(range(1, len(state.validators), 2))
+    for index in inactive:
+        move_to_reserve(spec, state, index)
+    spec.process_slots(state, state.slot + spec.SLOTS_PER_EPOCH - state.slot % spec.SLOTS_PER_EPOCH)
+    # Skip the epochs whose proposers were drawn before the reserve was set up
+    for _ in range(spec.MIN_SEED_LOOKAHEAD + 1):
+        next_epoch_with_attestations(spec, state, fill_cur_epoch=True, fill_prev_epoch=True)
+
+    yield "pre", state
+    blocks = []
+    for _ in range(2):
+        blocks += next_epoch_with_attestations(
+            spec, state, fill_cur_epoch=True, fill_prev_epoch=True
+        )
+    yield "blocks", blocks
+    yield "post", state
+
+    assert {block.message.proposer_index for block in blocks} & set(inactive)
+    current_epoch = spec.get_current_epoch(state)
+    for index in inactive:
+        assert spec.is_reserve_validator(state.validators[index], current_epoch)
+
+
+@with_phases([PQ])
 @spec_state_test
 @never_bls
 def test_reserve_full_exit_then_attestations_same_epoch(spec, state):
@@ -122,7 +157,9 @@ def test_reserve_full_exit_then_attestations_same_epoch(spec, state):
         )
     )
     current_epoch = spec.get_current_epoch(state)
-    assert state.validators[1].exit_epoch == current_epoch + 1
+    assert state.validators[1].exit_epoch == (
+        current_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    )
     # A later block of the same epoch, with attestations
     blocks.append(
         state_transition_with_attestations(spec, state, fill_cur_epoch=True, fill_prev_epoch=False)

@@ -64,13 +64,13 @@ upgrade is.
 
 The proposer lookahead is computed again from the upgraded state, as at the Fulu
 upgrade, with the same seeds. So every proposer of the upgrade epoch and the
-next is a validator that signs, and no slot goes to a validator that did not
-register and is exited at the upgrade, or to one in the reserve. The upgrade
-needs at least one registered validator that is active, as every later epoch
-does. The PTC window is kept, so the votes it assigns to validators that did not
-register are missed. Each committee in it keeps only its first `PTC_SIZE_PQ`
-members, which are the members that `compute_ptc` selects for the smaller
-committee.
+next is a registered validator, active or in the reserve, as in every later
+epoch, and no slot goes to a validator that did not register and is exited at
+the upgrade. The upgrade needs at least one registered validator, as every later
+epoch does. The PTC window is kept, so the votes it assigns to validators that
+did not register are missed. Each committee in it keeps only its first
+`PTC_SIZE_PQ` members, which are the members that `compute_ptc` selects for the
+smaller committee.
 
 ## Configs
 

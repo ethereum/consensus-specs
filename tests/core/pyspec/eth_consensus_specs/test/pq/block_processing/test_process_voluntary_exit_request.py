@@ -221,10 +221,11 @@ def test_voluntary_exit_request_pending_withdrawal(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_voluntary_exit_request_reserve_validator_at_next_epoch(spec, state):
+def test_voluntary_exit_request_reserve_validator_after_withdrawability_delay(spec, state):
     """
-    A registered validator in the reserve exits at the next epoch, as with a
-    full exit request from its withdrawal address, without consuming churn.
+    A registered validator in the reserve exits after the withdrawability
+    delay, as with a full exit request from its withdrawal address, without
+    consuming churn.
     """
     validator_index = 1
     move_to_reserve(spec, state, validator_index)
@@ -236,10 +237,10 @@ def test_voluntary_exit_request_reserve_validator_at_next_epoch(spec, state):
     yield from run_voluntary_exit_request_processing(spec, state, voluntary_exit_request)
 
     validator = state.validators[validator_index]
-    assert validator.exit_epoch == current_epoch + 1
-    assert validator.withdrawable_epoch == current_epoch + 1
-    assert spec.is_reserve_validator(validator, current_epoch)
-    assert not spec.is_reserve_validator(validator, current_epoch + 1)
+    assert validator.exit_epoch == current_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    assert validator.withdrawable_epoch == validator.exit_epoch
+    assert spec.is_reserve_validator(validator, validator.exit_epoch - 1)
+    assert not spec.is_reserve_validator(validator, validator.exit_epoch)
     assert state.earliest_exit_epoch == pre_earliest_exit_epoch
     assert state.exit_balance_to_consume == pre_exit_balance_to_consume
 
