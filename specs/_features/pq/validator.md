@@ -7,9 +7,6 @@
 - [Introduction](#introduction)
 - [Constants](#constants)
   - [Misc](#misc)
-- [Helpers](#helpers)
-  - [New `XMSSLeafCounter`](#new-xmssleafcounter)
-  - [New `get_next_xmss_leaf_index`](#new-get_next_xmss_leaf_index)
 - [Becoming a validator](#becoming-a-validator)
   - [Initialization](#initialization)
     - [VRF tree](#vrf-tree)
@@ -64,36 +61,6 @@ duties.
 | Name                | Value           |
 | ------------------- | --------------- |
 | `VRF_SECRET_DOMAIN` | `b"VRF_SECRET"` |
-
-## Helpers
-
-### New `XMSSLeafCounter`
-
-*[New in PQ]*
-
-```python
-@dataclass
-class XMSSLeafCounter:
-    next_leaf_index: Uint64
-```
-
-### New `get_next_xmss_leaf_index`
-
-*[New in PQ]*
-
-*Note*: This function is a minimal example of leaf management. Validator clients
-must make sure a leaf is never used twice, even across restarts, crashes,
-concurrent signing requests, and migrations between clients.
-
-```python
-def get_next_xmss_leaf_index(counter: XMSSLeafCounter) -> Uint64:
-    """
-    Return the next unused leaf of an XMSS key and advance ``counter`` past it.
-    """
-    leaf_index = counter.next_leaf_index
-    counter.next_leaf_index += 1
-    return leaf_index
-```
 
 ## Becoming a validator
 
@@ -603,8 +570,7 @@ def get_payload_attestation_message_signature(
 
 An XMSS key MUST NOT sign two different messages at the same leaf, because that
 exposes the leaf and lets others forge signatures at it. A validator client
-SHOULD therefore sign each message at a new leaf, for example one from
-`get_next_xmss_leaf_index`, and record that the leaf is used before releasing
-the signature. Like the slashing protection database, this record must survive
-restarts and move with the key. It covers every message the key signs, including
-its voluntary exit.
+SHOULD therefore sign each message at a new leaf, and record that the leaf is
+used before releasing the signature. Like the slashing protection database, this
+record must survive restarts and move with the key. It covers every message the
+key signs, including its voluntary exit.
