@@ -1631,7 +1631,8 @@ def process_slot(state: BeaconState) -> None:
 helpers `process_builder_pending_payments` and `process_ptc_window`. Since
 builders are no longer validators, `process_builder_pending_payments` does not
 affect validator effective balances and is placed at the end of epoch
-processing.
+processing. Its payment quorum is therefore computed from the effective
+balances after `process_effective_balance_updates`.
 
 ```python
 def process_epoch(state: BeaconState) -> None:
