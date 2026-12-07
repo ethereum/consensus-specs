@@ -167,9 +167,13 @@ an active validator is credited. A top-up to a refill candidate makes it enter
 in the same way when its effective balance would be larger; otherwise the
 effective balance of a validator in the reserve does not grow, so the sweep
 withdraws the top-up. A replaced validator stays slashable, can exit as an
-active validator does, and returns through the refill once it has left. Builder
-deposits continue as before. A builder created after the upgrade has no XMSS
-key, so it cannot bid; its builder exit request still withdraws it.
+active validator does, and returns through the refill once it has left. A
+deposit carries no signature, so anyone who sees a deposit for a new XMSS public
+key can get a deposit for the same key with its own withdrawal credentials
+applied first; the later deposit then tops up that validator. As in EIP-8530,
+only a preregistration protects against this. Builder deposits continue as
+before. A builder created after the upgrade has no XMSS key, so it cannot bid;
+its builder exit request still withdraws it.
 
 **Removed.** Sync committees are removed, since their aggregate signatures are
 BLS signatures, and with them the light client protocol, which this upgrade does
@@ -1396,6 +1400,17 @@ becomes withdrawable after `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs, as
 after any exit, so the validator sweep refunds its deposit. A top-up to a refill
 candidate makes it replace the smallest active validator in the same way when
 its effective balance would be larger.
+
+For a top-up, the effective balance compared and booked is the one the balance
+gives, which can differ from the stored one: hysteresis can leave the stored
+effective balance up to an increment lower, and a partial withdrawal that
+matured since the last update can leave it higher. The weak subjectivity period
+still holds. The effective balance is updated in the same epoch processing,
+before the validator is activated, so the stake that joins the active set is the
+booked amount, plus deposits applied to it since, which are charged to the
+deposit churn, and rewards and hysteresis, which are not charged for any
+validator. The replaced validator's effective balance does not grow, so the
+stake that leaves is less than the booked amount.
 
 ```python
 def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:

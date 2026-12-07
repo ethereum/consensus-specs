@@ -217,7 +217,8 @@ effective balance is larger than that of the smallest active validator when the
 deposit is applied; otherwise the validator sweep refunds it. The deposit is not
 signed, so another deposit with the same public key that is applied first
 creates the validator with its own withdrawal credentials. A depositor should
-send its deposit privately, so that it is not copied first.
+preregister its key, or otherwise send its deposit privately, so that it is not
+copied first.
 
 ## Beacon chain responsibilities
 
