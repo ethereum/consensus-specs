@@ -78,9 +78,10 @@ signs at the same leaf twice, see
 
 *[New in PQ:EIP8530]*
 
-| Name                | Value           |
-| ------------------- | --------------- |
-| `VRF_SECRET_DOMAIN` | `b"VRF_SECRET"` |
+| Name                | Value                             |
+| ------------------- | --------------------------------- |
+| `VRF_SECRET_DOMAIN` | `b"VRF_SECRET"`                   |
+| `XMSS_KEY_LEAVES`   | `Uint64(2**32)` (= 4,294,967,296) |
 
 ## Configs
 
@@ -143,11 +144,15 @@ class XMSSLeafCounter:
 must make sure a leaf is never used twice, even across restarts, crashes,
 concurrent signing requests, and migrations between clients.
 
+*Note*: Once all `XMSS_KEY_LEAVES` leaves are used, the validator must rotate
+its key.
+
 ```python
 def get_next_xmss_leaf_index(counter: XMSSLeafCounter) -> Uint64:
     """
     Return the next unused leaf of an XMSS key and advance ``counter`` past it.
     """
+    assert counter.next_leaf_index < XMSS_KEY_LEAVES
     leaf_index = counter.next_leaf_index
     counter.next_leaf_index += 1
     return leaf_index
