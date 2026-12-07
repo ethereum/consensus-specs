@@ -659,7 +659,7 @@ def process_validator_pq_registration_request(
     if validator.withdrawal_credentials[12:] != request.source_address:
         return
 
-    # Verify the first 32 bytes of the PQ data are not registered by another validator
+    # Verify the first 32 bytes of the PQ data are not already registered
     for registration in state.validator_pq_registrations:
         if registration.validator_index == validator_index:
             continue
@@ -686,7 +686,7 @@ def process_validator_pq_registration_request(
 
 *Note*: Invalid requests are ignored. Pending and active builders can register
 PQ material, as long as the request comes from their execution address and its
-PQ data is not already registered. Exited builders cannot register.
+PQ data is not registered by another builder. Exited builders cannot register.
 
 ```python
 def process_builder_pq_registration_request(
