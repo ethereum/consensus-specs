@@ -115,8 +115,9 @@ def test_transition_full_last_pre_fork_payload_with_pq_registration(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
 ):
     """
-    Test that the first PQ block processes the PQ registration requests of the
-    full payload of the last Heze block, which change a registered key.
+    Test that the first PQ block ignores the PQ registration requests of the
+    full payload of the last Heze block, so the keys registered in the state
+    that the upgrade starts from are kept.
     """
     post_spec, _ = spec_with_config_overrides(
         get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
@@ -162,8 +163,11 @@ def test_transition_full_last_pre_fork_payload_with_pq_registration(
 
     assert state.latest_block_hash == post_spec.Hash32(b"\x42" * 32)
     assert len(state.pending_deposits) == pre_pending_deposits_len + 1
-    assert post_spec.get_validator_xmss_pubkey(state, validator_index) == new_pubkey
-    assert post_spec.get_validator_vrf_root(state, validator_index) == b"\x33" * 32
+    assert (
+        post_spec.get_validator_xmss_pubkey(state, validator_index)
+        == (xmss_pubkeys[validator_index])
+    )
+    assert post_spec.get_validator_vrf_root(state, validator_index) != b"\x33" * 32
 
     yield "blocks", blocks
     yield "post", state

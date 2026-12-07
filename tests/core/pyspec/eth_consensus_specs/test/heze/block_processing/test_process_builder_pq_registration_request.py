@@ -1,6 +1,10 @@
-from eth_consensus_specs.test.context import spec_state_test, with_heze_and_later
-from eth_consensus_specs.test.helpers.pq.fork import (
-    skip_pq_registrations_ignored,
+from eth_consensus_specs.test.context import (
+    spec_state_test,
+    with_all_phases_from_except,
+)
+from eth_consensus_specs.test.helpers.constants import (
+    HEZE,
+    PQ,
 )
 
 
@@ -40,10 +44,9 @@ def run_builder_pq_registration_request_processing(spec, state, request, valid=T
         assert state == pre_state
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_builder_pq_registration_request__success(spec, state):
-    skip_pq_registrations_ignored(spec)
     request = prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 32)
 
     yield from run_builder_pq_registration_request_processing(spec, state, request)
@@ -53,10 +56,9 @@ def test_process_builder_pq_registration_request__success(spec, state):
     assert state.builder_pq_registrations[0].pq_data == b"\x22" * 32
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_builder_pq_registration_request__overwrites_registration(spec, state):
-    skip_pq_registrations_ignored(spec)
     spec.process_builder_pq_registration_request(
         state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 32)
     )
@@ -68,10 +70,9 @@ def test_process_builder_pq_registration_request__overwrites_registration(spec, 
     assert state.builder_pq_registrations[0].pq_data == b"\x33" * 32
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_builder_pq_registration_request__registrations_for_two_builders(spec, state):
-    skip_pq_registrations_ignored(spec)
     spec.process_builder_pq_registration_request(
         state, prepare_builder_pq_registration_request(spec, state, 1, b"\x22" * 32)
     )
@@ -85,7 +86,7 @@ def test_process_builder_pq_registration_request__registrations_for_two_builders
     ]
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_builder_pq_registration_request__unknown_pubkey(spec, state):
     request = spec.BuilderPQRegistrationRequest(
@@ -98,7 +99,7 @@ def test_process_builder_pq_registration_request__unknown_pubkey(spec, state):
     yield from run_builder_pq_registration_request_processing(spec, state, request, valid=False)
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_builder_pq_registration_request__wrong_source_address(spec, state):
     request = prepare_builder_pq_registration_request(
@@ -108,7 +109,7 @@ def test_process_builder_pq_registration_request__wrong_source_address(spec, sta
     yield from run_builder_pq_registration_request_processing(spec, state, request, valid=False)
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_builder_pq_registration_request__pq_data_already_registered(spec, state):
     spec.process_builder_pq_registration_request(
@@ -119,10 +120,9 @@ def test_process_builder_pq_registration_request__pq_data_already_registered(spe
     yield from run_builder_pq_registration_request_processing(spec, state, request, valid=False)
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_builder_pq_registration_request__pq_data_registered_by_validator(spec, state):
-    skip_pq_registrations_ignored(spec)
     state.validator_pq_registrations.append(
         spec.ValidatorPQRegistration(validator_index=0, pq_data=b"\x22" * 32 + b"\x33" * 32)
     )
@@ -133,10 +133,9 @@ def test_process_builder_pq_registration_request__pq_data_registered_by_validato
     assert len(state.builder_pq_registrations) == 1
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_builder_pq_registration_request__builder_shares_validator_pubkey(spec, state):
-    skip_pq_registrations_ignored(spec)
     state.builders[0].pubkey = state.validators[0].pubkey
     state.validator_pq_registrations.append(
         spec.ValidatorPQRegistration(validator_index=0, pq_data=b"\x22" * 64)
@@ -150,7 +149,7 @@ def test_process_builder_pq_registration_request__builder_shares_validator_pubke
     assert state.builder_pq_registrations[0].builder_pubkey == state.validators[0].pubkey
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_builder_pq_registration_request__exited_builder(spec, state):
     spec.initiate_builder_exit(state, 0)
