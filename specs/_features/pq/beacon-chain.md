@@ -172,11 +172,12 @@ deposits continue as before. A builder created after the upgrade has no XMSS
 key, so it cannot bid; its builder exit request still withdraws it.
 
 **Removed.** Sync committees are removed, since their aggregate signatures are
-BLS signatures, and with them the light client protocol. `BLSToExecutionChange`
-is removed, because its BLS signature could be forged. Blocks no longer carry
-payload attestations, whose aggregate signatures are BLS signatures; the payload
-timeliness committee, reduced to `PTC_SIZE_PQ` members, still broadcasts its
-votes, which fork choice uses as before.
+BLS signatures, and with them the light client protocol, which this upgrade does
+not replace. `BLSToExecutionChange` is removed, because its BLS signature could
+be forged. Blocks no longer carry payload attestations, whose aggregate
+signatures are BLS signatures; the payload timeliness committee, reduced to
+`PTC_SIZE_PQ` members, still broadcasts its votes, which fork choice uses as
+before.
 
 *Note*: This specification is built upon [Heze](../../heze/beacon-chain.md).
 
