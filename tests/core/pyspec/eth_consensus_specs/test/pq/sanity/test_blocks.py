@@ -88,6 +88,24 @@ def test_timely_attestation_for_grandparent_uses_its_payload_availability(spec, 
 
 @with_phases([PQ])
 @spec_state_test
+def test_empty_proof_without_attestations(spec, state):
+    """
+    Test that a block without attestations and with the empty proof is valid.
+    """
+    block = build_empty_block_for_next_slot(spec, state)
+    assert len(block.body.attestations) == 0
+    block.body.proof = spec.AttestationProof()
+
+    yield "pre", state
+
+    signed_block = state_transition_and_sign_block(spec, state, block)
+
+    yield "blocks", [signed_block]
+    yield "post", state
+
+
+@with_phases([PQ])
+@spec_state_test
 @never_bls
 def test_invalid_proof_without_attestations(spec, state):
     """
