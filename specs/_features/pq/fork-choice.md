@@ -211,10 +211,8 @@ def payload_timeliness(store: Store, root: Root, timely: bool) -> bool:
         return not timely
 
     votes = [bool(vote) for vote in store.payload_timeliness_vote[root] if vote is not None]
-    # [New in PQ]
-    threshold = len(store.payload_timeliness_vote[root]) // 2
     # [Modified in PQ]
-    return sum(vote == timely for vote in votes) > threshold
+    return sum(vote == timely for vote in votes) > len(store.payload_timeliness_vote[root]) // 2
 ```
 
 ### Modified `payload_data_availability`
@@ -239,10 +237,11 @@ def payload_data_availability(store: Store, root: Root, available: bool) -> bool
         return not available
 
     votes = [bool(vote) for vote in store.payload_data_availability_vote[root] if vote is not None]
-    # [New in PQ]
-    threshold = len(store.payload_data_availability_vote[root]) // 2
     # [Modified in PQ]
-    return sum(vote == available for vote in votes) > threshold
+    return (
+        sum(vote == available for vote in votes)
+        > len(store.payload_data_availability_vote[root]) // 2
+    )
 ```
 
 ### New `has_payload_vote_margin`
@@ -255,10 +254,7 @@ def has_payload_vote_margin(votes: Sequence[Boolean | None]) -> bool:
     Return whether the votes in favor exceed those against by more than
     ``PROPOSER_SCORE_BOOST`` percent of ``votes``.
     """
-    score = 0
-    for vote in votes:
-        if vote is not None:
-            score += 1 if vote else -1
+    score = sum(1 if vote else -1 for vote in votes if vote is not None)
     return score > len(votes) * PROPOSER_SCORE_BOOST // 100
 ```
 
