@@ -110,7 +110,7 @@ def test_partial_withdrawal_request(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_reserve_full_exit_after_withdrawability_delay(spec, state):
+def test_reserve_full_exit_at_next_epoch(spec, state):
     validator_index = 1
     move_to_reserve(spec, state, validator_index)
     current_epoch = spec.get_current_epoch(state)
@@ -123,17 +123,17 @@ def test_reserve_full_exit_after_withdrawability_delay(spec, state):
     yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
 
     validator = state.validators[validator_index]
-    assert validator.exit_epoch == current_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-    assert validator.withdrawable_epoch == validator.exit_epoch
-    assert spec.is_reserve_validator(validator, validator.exit_epoch - 1)
-    assert not spec.is_reserve_validator(validator, validator.exit_epoch)
+    assert validator.exit_epoch == current_epoch + 1
+    assert validator.withdrawable_epoch == current_epoch + 1
+    assert spec.is_reserve_validator(validator, current_epoch)
+    assert not spec.is_reserve_validator(validator, current_epoch + 1)
     assert state.earliest_exit_epoch == pre_earliest_exit_epoch
     assert state.exit_balance_to_consume == pre_exit_balance_to_consume
 
 
 @with_phases([PQ])
 @spec_state_test
-def test_reserve_unregistered_full_exit_after_withdrawability_delay(spec, state):
+def test_reserve_unregistered_full_exit_at_next_epoch(spec, state):
     """
     A validator in the reserve that did not register has a withdrawal
     address, so its full exit works as for a registered one.
@@ -155,8 +155,8 @@ def test_reserve_unregistered_full_exit_after_withdrawability_delay(spec, state)
     yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
 
     validator = state.validators[validator_index]
-    assert validator.exit_epoch == current_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-    assert validator.withdrawable_epoch == validator.exit_epoch
+    assert validator.exit_epoch == current_epoch + 1
+    assert validator.withdrawable_epoch == current_epoch + 1
 
 
 @with_phases([PQ])

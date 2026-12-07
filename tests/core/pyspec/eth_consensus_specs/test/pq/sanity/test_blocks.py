@@ -157,9 +157,7 @@ def test_reserve_full_exit_then_attestations_same_epoch(spec, state):
         )
     )
     current_epoch = spec.get_current_epoch(state)
-    assert state.validators[1].exit_epoch == (
-        current_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-    )
+    assert state.validators[1].exit_epoch == current_epoch + 1
     # A later block of the same epoch, with attestations
     blocks.append(
         state_transition_with_attestations(spec, state, fill_cur_epoch=True, fill_prev_epoch=False)

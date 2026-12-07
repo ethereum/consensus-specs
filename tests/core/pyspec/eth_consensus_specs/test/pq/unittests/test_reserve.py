@@ -1,5 +1,4 @@
 from eth_consensus_specs.test.context import (
-    expect_assertion_error,
     spec_configured_state_test,
     spec_state_test,
     spec_test,
@@ -10,7 +9,6 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.constants import HEZE, PQ
 from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
 from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys, run_fork_test
-from eth_consensus_specs.test.helpers.proposer_slashings import get_valid_proposer_slashing
 from eth_consensus_specs.test.helpers.state import next_epoch
 
 ADDRESS = b"\x22" * 20
@@ -155,7 +153,7 @@ def test_reserve_unpaid_in_genesis_epoch(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_reserve_not_slashable_for_attestations(spec, state):
+def test_reserve_not_slashable(spec, state):
     epoch = spec.get_current_epoch(state)
     assert spec.is_slashable_validator(state.validators[1], epoch)
     move_to_reserve(spec, state, 1)
@@ -194,29 +192,29 @@ def test_reserve_full_exit(spec, state):
     )
 
     validator = state.validators[1]
-    # It may have proposed, so it stays in the reserve, slashable, for the
-    # withdrawability delay, and leaves it when it becomes withdrawable
-    exit_epoch = current_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-    assert validator.exit_epoch == exit_epoch
-    assert validator.withdrawable_epoch == exit_epoch
+    # It casts no votes, so it leaves the set and is withdrawable at the next
+    # epoch; within this one, the set and the base reward do not change
+    assert validator.exit_epoch == current_epoch + 1
+    assert validator.withdrawable_epoch == current_epoch + 1
+    assert spec.is_reserve_validator(validator, current_epoch)
     assert spec.get_total_reserve_balance(state) == pre_reserve_balance
-    assert spec.is_reserve_validator(validator, exit_epoch - 1)
-    assert not spec.is_fully_withdrawable_validator(validator, state.balances[1], exit_epoch - 1)
-    assert not spec.is_reserve_validator(validator, exit_epoch)
-    assert not spec.is_active_validator(validator, exit_epoch)
-    assert spec.is_fully_withdrawable_validator(validator, state.balances[1], exit_epoch)
+    assert not spec.is_fully_withdrawable_validator(validator, state.balances[1], current_epoch)
+    assert not spec.is_reserve_validator(validator, current_epoch + 1)
+    assert not spec.is_active_validator(validator, current_epoch + 1)
+    assert spec.is_fully_withdrawable_validator(validator, state.balances[1], current_epoch + 1)
     # No exit churn was consumed
     assert state.earliest_exit_epoch == pre_earliest_exit_epoch
     assert state.exit_balance_to_consume == pre_exit_balance_to_consume
-    # A second request changes nothing
-    spec.process_withdrawal_request(
-        state, withdrawal_request(spec, state, 1, spec.FULL_EXIT_REQUEST_AMOUNT)
-    )
-    assert state.validators[1].exit_epoch == exit_epoch
-    # It is still paid while in the reserve
+    # It is paid for the epoch of its exit, and not after
     next_epoch(spec, state)
+    assert spec.get_total_reserve_balance(state) == (
+        pre_reserve_balance - validator.effective_balance
+    )
     set_previous_participation(spec, state, set(range(len(state.validators))))
     assert process_rewards(spec, state)[1] > 0
+    next_epoch(spec, state)
+    set_previous_participation(spec, state, set(range(len(state.validators))))
+    assert process_rewards(spec, state)[1] == 0
 
 
 @with_phases([PQ])
@@ -596,6 +594,7 @@ def test_freed_place_not_filled_without_consolidation_churn(spec, state):
 
     assert state.validators[1].activation_epoch == spec.FAR_FUTURE_EPOCH
     yield "post", state
+    yield "post", state
 
 
 def remove_registration(spec, state, index):
@@ -642,54 +641,3 @@ def test_proposers_unchanged_by_refill_and_replacement(spec, state):
     assert spec.is_reserve_validator(state.validators[10], epoch)
 
     assert spec.get_beacon_proposer_indices(state, epoch) == pre_proposers
-
-
-def signed_proposer_slashing(spec, state, index):
-    return get_valid_proposer_slashing(
-        spec, state, slashed_index=index, signed_1=True, signed_2=True
-    )
-
-
-@with_phases([PQ])
-@spec_configured_state_test({"MAX_ACTIVE_VALIDATORS": 60, "PQ_FORK_EPOCH": 2})
-def test_reserve_proposer_slashing(spec, state):
-    inactive = [1, 2, 3, 4]
-    after_fork_with_reserve(spec, state, inactive)
-    current_epoch = spec.get_current_epoch(state)
-    # 2 asked to exit: it is given no slot, but stays slashable
-    assert spec.initiate_reserve_exit(state, 2)
-    pre_total = spec.get_total_reserve_balance(state)
-
-    for index in (1, 2):
-        spec.process_proposer_slashing(state, signed_proposer_slashing(spec, state, index))
-
-    for index in (1, 2):
-        validator = state.validators[index]
-        assert validator.slashed
-        assert validator.withdrawable_epoch >= current_epoch + spec.EPOCHS_PER_SLASHINGS_VECTOR
-        # It leaves the reserve at its exit epoch, so the reserve total, and
-        # the base reward, do not change within the epoch
-        assert current_epoch < validator.exit_epoch
-        assert spec.is_reserve_validator(validator, validator.exit_epoch - 1)
-        assert not spec.is_reserve_validator(validator, validator.exit_epoch)
-        # It cannot be slashed again
-        slashing = signed_proposer_slashing(spec, state, index)
-        expect_assertion_error(lambda: spec.process_proposer_slashing(state, slashing))  # noqa: B023
-    assert spec.get_total_reserve_balance(state) == pre_total
-    # 2 keeps the exit epoch of its request
-    assert state.validators[2].exit_epoch == (
-        current_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-    )
-
-
-@with_phases([PQ])
-@spec_configured_state_test({"MAX_ACTIVE_VALIDATORS": 60, "PQ_FORK_EPOCH": 2})
-def test_reserve_not_slashable_once_exited(spec, state):
-    inactive = [1, 2, 3, 4]
-    after_fork_with_reserve(spec, state, inactive)
-    slashing = signed_proposer_slashing(spec, state, 1)
-    validator = state.validators[1]
-    # Exited from the reserve: no longer slashable
-    validator.exit_epoch = spec.get_current_epoch(state)
-    validator.withdrawable_epoch = validator.exit_epoch
-    expect_assertion_error(lambda: spec.process_proposer_slashing(state, slashing))

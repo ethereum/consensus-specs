@@ -167,8 +167,7 @@ it cached for them before the upgrade. The PTC window is carried over.
 
 A validator in the reserve does not attest. A registered one proposes in the
 slots that `state.proposer_lookahead` gives it, as an active validator does,
-until it asks to exit, and can be slashed for its proposals until it has left
-the reserve. It can also be activated into a seat that exits free at any
+until it exits. It can also be activated into a seat that exits free at any
 finalized epoch, with no action of its own, so its client should keep running,
 propose, and watch for its activation.
 

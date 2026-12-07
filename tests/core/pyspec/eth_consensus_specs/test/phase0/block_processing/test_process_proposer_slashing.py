@@ -2,10 +2,8 @@ from eth_consensus_specs.test.context import (
     always_bls,
     spec_state_test,
     with_all_phases,
-    with_all_phases_except,
 )
 from eth_consensus_specs.test.helpers.block_header import sign_block_header
-from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.keys import privkeys
 from eth_consensus_specs.test.helpers.proposer_slashings import (
     assert_process_proposer_slashing,
@@ -484,7 +482,7 @@ def test_invalid_headers_are_same_sigs_are_different(spec, state):
     assert_process_proposer_slashing(spec, state, pre_state, state_unchanged=True)
 
 
-@with_all_phases_except([PQ])
+@with_all_phases
 @spec_state_test
 def test_invalid_proposer_is_not_activated(spec, state):
     proposer_slashing = get_valid_proposer_slashing(spec, state, signed_1=True, signed_2=True)
