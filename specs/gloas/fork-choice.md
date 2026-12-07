@@ -130,8 +130,9 @@ Where:
 
 *Note*: The execution engine uses `custody_columns` as its sampling set for blob
 transactions in the transaction pool. This SHOULD be
-`get_custody_column_bits(node_id, custody_group_count)` using the node's
-advertised custody group count.
+`get_custody_column_bits(node_id, max(SAMPLES_PER_SLOT, custody_group_count))`
+using the node's advertised custody group count, matching the node's
+[custody sampling](../fulu/das-core.md#custody-sampling) set.
 
 ```python
 def notify_forkchoice_updated(
