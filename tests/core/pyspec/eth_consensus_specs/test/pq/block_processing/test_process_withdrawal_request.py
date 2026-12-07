@@ -1,7 +1,7 @@
 from eth_consensus_specs.test.context import spec_state_test, with_phases
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.keys import pubkeys, xmss_pubkeys
-from eth_consensus_specs.test.helpers.pq.inactive_set import ADDRESS, move_to_inactive_set
+from eth_consensus_specs.test.helpers.pq.reserve import ADDRESS, move_to_reserve
 from eth_consensus_specs.test.helpers.withdrawals import (
     set_compounding_withdrawal_credential_with_balance,
     set_eth1_withdrawal_credential_with_balance,
@@ -110,9 +110,9 @@ def test_partial_withdrawal_request(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_inactive_set_full_exit_at_next_epoch(spec, state):
+def test_reserve_full_exit_at_next_epoch(spec, state):
     validator_index = 1
-    move_to_inactive_set(spec, state, validator_index)
+    move_to_reserve(spec, state, validator_index)
     current_epoch = spec.get_current_epoch(state)
     pre_earliest_exit_epoch = state.earliest_exit_epoch
     pre_exit_balance_to_consume = state.exit_balance_to_consume
@@ -125,21 +125,21 @@ def test_inactive_set_full_exit_at_next_epoch(spec, state):
     validator = state.validators[validator_index]
     assert validator.exit_epoch == current_epoch + 1
     assert validator.withdrawable_epoch == current_epoch + 1
-    assert spec.is_in_inactive_set(validator, current_epoch)
-    assert not spec.is_in_inactive_set(validator, current_epoch + 1)
+    assert spec.is_reserve_validator(validator, current_epoch)
+    assert not spec.is_reserve_validator(validator, current_epoch + 1)
     assert state.earliest_exit_epoch == pre_earliest_exit_epoch
     assert state.exit_balance_to_consume == pre_exit_balance_to_consume
 
 
 @with_phases([PQ])
 @spec_state_test
-def test_inactive_set_unregistered_full_exit_at_next_epoch(spec, state):
+def test_reserve_unregistered_full_exit_at_next_epoch(spec, state):
     """
-    A validator in the inactive set that did not register has a withdrawal
+    A validator in the reserve that did not register has a withdrawal
     address, so its full exit works as for a registered one.
     """
     validator_index = 1
-    move_to_inactive_set(spec, state, validator_index, registered=False)
+    move_to_reserve(spec, state, validator_index, registered=False)
     state.validator_pq_registrations = spec.ValidatorPQRegistrations(
         data=[
             registration
@@ -161,9 +161,9 @@ def test_inactive_set_unregistered_full_exit_at_next_epoch(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_inactive_set_partial_withdrawal_ignored(spec, state):
+def test_reserve_partial_withdrawal_ignored(spec, state):
     validator_index = 1
-    move_to_inactive_set(spec, state, validator_index)
+    move_to_reserve(spec, state, validator_index)
     state.balances[validator_index] += spec.EFFECTIVE_BALANCE_INCREMENT
     pre_validator = state.validators[validator_index].copy()
     withdrawal_request = prepare_withdrawal_request(
@@ -178,9 +178,9 @@ def test_inactive_set_partial_withdrawal_ignored(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_inactive_set_full_exit_from_other_address_ignored(spec, state):
+def test_reserve_full_exit_from_other_address_ignored(spec, state):
     validator_index = 1
-    move_to_inactive_set(spec, state, validator_index)
+    move_to_reserve(spec, state, validator_index)
     pre_validator = state.validators[validator_index].copy()
     withdrawal_request = prepare_withdrawal_request(
         spec, state, validator_index, b"\x33" * 20, spec.FULL_EXIT_REQUEST_AMOUNT
@@ -193,9 +193,9 @@ def test_inactive_set_full_exit_from_other_address_ignored(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_inactive_set_scheduled_full_exit_ignored(spec, state):
+def test_reserve_scheduled_full_exit_ignored(spec, state):
     validator_index = 1
-    move_to_inactive_set(spec, state, validator_index)
+    move_to_reserve(spec, state, validator_index)
     # Scheduled to fill a place: it is in the shuffling of its activation epoch
     state.validators[validator_index].activation_epoch = spec.get_current_epoch(state) + 1
     pre_validator = state.validators[validator_index].copy()

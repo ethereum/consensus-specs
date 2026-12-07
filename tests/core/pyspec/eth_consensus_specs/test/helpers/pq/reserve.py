@@ -1,7 +1,7 @@
 ADDRESS = b"\x22" * 20
 
 
-def move_to_inactive_set(spec, state, index, registered=True):
+def move_to_reserve(spec, state, index, registered=True):
     """
     Leave the validator at ``index`` as the fork leaves one that stays but does
     not sign: an execution withdrawal address, not yet active and not exiting.

@@ -1,13 +1,13 @@
 from eth_consensus_specs.test.context import spec_configured_state_test, with_phases
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
-from eth_consensus_specs.test.helpers.pq.inactive_set import (
+from eth_consensus_specs.test.helpers.pq.reserve import (
     free_places,
-    move_to_inactive_set,
+    move_to_reserve,
     set_fork_in_past,
 )
 
-# Minimal genesis has 64 validators; the cap leaves room for the inactive set
+# Minimal genesis has 64 validators; the cap leaves room for the reserve
 CAP = 60
 
 
@@ -17,12 +17,12 @@ def run_process_registry_updates(spec, state):
 
 def setup_full_active_set(spec, state, inactive, unregistered=()):
     """
-    The fork some epochs ago, ``inactive`` in the inactive set since it, and
+    The fork some epochs ago, ``inactive`` in the reserve since it, and
     the active set at the cap.
     """
     set_fork_in_past(spec, state)
     for index in inactive:
-        move_to_inactive_set(spec, state, index, registered=index not in unregistered)
+        move_to_reserve(spec, state, index, registered=index not in unregistered)
     current_epoch = spec.get_current_epoch(state)
     assert len(spec.get_active_validator_indices(state, current_epoch)) == CAP
 
@@ -84,7 +84,7 @@ def test_refill_waits_for_exit_epoch(spec, state):
 def test_refill_skips_unregistered_and_exited(spec, state):
     inactive = [1, 2, 3, 4]
     setup_full_active_set(spec, state, inactive, unregistered=[1])
-    # 2 left the inactive set by a full exit
+    # 2 left the reserve by a full exit
     state.validators[2].exit_epoch = spec.get_current_epoch(state)
     state.validators[2].withdrawable_epoch = spec.get_current_epoch(state)
     free_places(spec, state, [10, 11, 12])

@@ -15,7 +15,7 @@ def test_new_validator_deposit_exited_at_once(spec, state):
     """
     A pending deposit that creates a validator after the fork creates one that
     is exited at once, so the validator sweep refunds it. It has no XMSS key
-    and is not in the inactive set.
+    and is not in the reserve.
     """
     index = len(state.validators)
     amount = spec.MIN_ACTIVATION_BALANCE
@@ -37,7 +37,7 @@ def test_new_validator_deposit_exited_at_once(spec, state):
         current_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
     )
     for epoch in (current_epoch, current_epoch + 1):
-        assert not spec.is_in_inactive_set(validator, epoch)
+        assert not spec.is_reserve_validator(validator, epoch)
     assert spec.get_validator_xmss_pubkey(state, index) == spec.XMSSPubkey()
     assert state.balances[index] == amount
     assert len(state.pending_deposits) == 0

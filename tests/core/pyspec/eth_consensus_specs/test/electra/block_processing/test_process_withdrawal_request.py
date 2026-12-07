@@ -9,7 +9,7 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.churn import get_exit_churn_limit
 from eth_consensus_specs.test.helpers.constants import MINIMAL
 from eth_consensus_specs.test.helpers.pq.fork import (
-    skip_waiting_validator_in_inactive_set,
+    skip_waiting_validator_in_reserve,
 )
 from eth_consensus_specs.test.helpers.state import (
     get_validator_index_by_pubkey,
@@ -885,7 +885,7 @@ def test_full_exit_request_has_partial_withdrawal(spec, state):
 @with_electra_and_later
 @spec_state_test
 def test_incorrect_inactive_validator(spec, state):
-    skip_waiting_validator_in_inactive_set(spec)
+    skip_waiting_validator_in_reserve(spec)
     rng = random.Random(1361)
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH

@@ -51,7 +51,7 @@ def test_fork_rank_cut_with_ties(spec, phases, state):
     assert len(active) == CAP
     # The 8 at 64 ETH, then the lowest 24 of the 28 tied at 48 ETH
     assert set(active) == set(range(count - 8, count)) | set(range(20, 44))
-    inactive = post_spec.get_inactive_set_indices(post_state, epoch)
+    inactive = post_spec.get_reserve_validator_indices(post_state, epoch)
     assert len(inactive) == count - CAP
 
 
@@ -60,14 +60,14 @@ def test_fork_rank_cut_with_ties(spec, phases, state):
 @_with_config_overrides_emit({"MAX_ACTIVE_VALIDATORS": CAP}, emitted_fork=PQ)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
-def test_fork_inactive_set_registered_and_unregistered(spec, phases, state):
+def test_fork_reserve_registered_and_unregistered(spec, phases, state):
     # A fork after genesis, so that eligibility epochs from before it are
     # earlier than the fork epoch
     next_epoch(spec, state)
     next_epoch(spec, state)
     count = len(state.validators)
     registered = list(range(40))
-    # Unregistered: 40-47 with an execution address join the inactive set,
+    # Unregistered: 40-47 with an execution address join the reserve,
     # 48-55 with BLS credentials and 56 exiting with an address are exited
     set_credentials(spec, state, range(48), spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX)
     set_credentials(spec, state, [56], spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX)
@@ -79,7 +79,7 @@ def test_fork_inactive_set_registered_and_unregistered(spec, phases, state):
     post_spec = phases[PQ]
     epoch = post_state.fork.epoch
     active = set(post_spec.get_active_validator_indices(post_state, epoch))
-    inactive = set(post_spec.get_inactive_set_indices(post_state, epoch))
+    inactive = set(post_spec.get_reserve_validator_indices(post_state, epoch))
     # The lowest 32 of the equal-balance registered ones
     assert active == set(range(CAP))
     assert inactive == set(range(CAP, 48))

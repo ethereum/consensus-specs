@@ -14,7 +14,7 @@ from eth_consensus_specs.test.helpers.state import next_epoch
 ADDRESS = b"\x22" * 20
 
 
-def move_to_inactive_set(spec, state, index):
+def move_to_reserve(spec, state, index):
     """
     Leave the validator at ``index`` as the fork leaves a validator that stays
     but does not sign: an execution withdrawal address, and not yet active and
@@ -26,7 +26,7 @@ def move_to_inactive_set(spec, state, index):
     validator.exit_epoch = spec.FAR_FUTURE_EPOCH
     validator.withdrawable_epoch = spec.FAR_FUTURE_EPOCH
     # Not marked to fill freed places, as a validator that did not register;
-    # ``after_fork_with_inactive_set`` marks registered ones
+    # ``after_fork_with_reserve`` marks registered ones
     validator.activation_eligibility_epoch = spec.FAR_FUTURE_EPOCH
 
 
@@ -76,16 +76,16 @@ def expected_flag_credits(spec, state, index, participants, inactive):
 def process_rewards(spec, state):
     balances = [int(balance) for balance in state.balances]
     spec.process_rewards_and_penalties(state)
-    spec.process_inactive_set_rewards(state)
+    spec.process_reserve_rewards(state)
     return [int(state.balances[index]) - balances[index] for index in range(len(balances))]
 
 
 @with_phases([PQ])
 @spec_state_test
-def test_inactive_set_paid_nine_tenths_of_attester_credit(spec, state):
+def test_reserve_paid_nine_tenths_of_attester_credit(spec, state):
     inactive = [1, 2]
     for index in inactive:
-        move_to_inactive_set(spec, state, index)
+        move_to_reserve(spec, state, index)
     next_epoch(spec, state)
     active = spec.get_active_validator_indices(state, spec.get_previous_epoch(state))
     # Three quarters of the active validators attested, including validator 3
@@ -97,7 +97,7 @@ def test_inactive_set_paid_nine_tenths_of_attester_credit(spec, state):
     reward = sum(credits)
     deltas = process_rewards(spec, state)
 
-    quotient = int(spec.config.INACTIVE_SET_REWARD_QUOTIENT)
+    quotient = int(spec.config.RESERVE_REWARD_QUOTIENT)
     for index in inactive:
         assert deltas[index] == reward - reward // quotient > 0
     # An active validator of the same balance that attested gets the full credit
@@ -107,10 +107,10 @@ def test_inactive_set_paid_nine_tenths_of_attester_credit(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_inactive_set_stake_counts_in_base_reward(spec, state):
-    move_to_inactive_set(spec, state, 1)
+def test_reserve_stake_counts_in_base_reward(spec, state):
+    move_to_reserve(spec, state, 1)
     total = int(spec.get_total_active_balance(state)) + int(state.validators[1].effective_balance)
-    assert spec.get_total_inactive_set_balance(state) == state.validators[1].effective_balance
+    assert spec.get_total_reserve_balance(state) == state.validators[1].effective_balance
     assert spec.get_base_reward_per_increment(state) == (
         spec.EFFECTIVE_BALANCE_INCREMENT * spec.BASE_REWARD_FACTOR // spec.integer_squareroot(total)
     )
@@ -118,10 +118,10 @@ def test_inactive_set_stake_counts_in_base_reward(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_inactive_set_unpaid_and_unscored_in_leak(spec, state):
+def test_reserve_unpaid_and_unscored_in_leak(spec, state):
     inactive = [1, 2]
     for index in inactive:
-        move_to_inactive_set(spec, state, index)
+        move_to_reserve(spec, state, index)
     for _ in range(int(spec.MIN_EPOCHS_TO_INACTIVITY_PENALTY) + 2):
         next_epoch(spec, state)
     assert spec.is_in_inactivity_leak(state)
@@ -138,25 +138,25 @@ def test_inactive_set_unpaid_and_unscored_in_leak(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_inactive_set_unpaid_in_genesis_epoch(spec, state):
-    move_to_inactive_set(spec, state, 1)
+def test_reserve_unpaid_in_genesis_epoch(spec, state):
+    move_to_reserve(spec, state, 1)
     assert spec.get_current_epoch(state) == spec.GENESIS_EPOCH
     set_previous_participation(spec, state, set(range(len(state.validators))))
     for index in range(len(state.validators)):
         state.current_epoch_participation[index] = state.previous_epoch_participation[index]
     pre_balance = int(state.balances[1])
 
-    spec.process_inactive_set_rewards(state)
+    spec.process_reserve_rewards(state)
 
     assert int(state.balances[1]) == pre_balance
 
 
 @with_phases([PQ])
 @spec_state_test
-def test_inactive_set_not_slashable(spec, state):
+def test_reserve_not_slashable(spec, state):
     epoch = spec.get_current_epoch(state)
     assert spec.is_slashable_validator(state.validators[1], epoch)
-    move_to_inactive_set(spec, state, 1)
+    move_to_reserve(spec, state, 1)
     assert not spec.is_slashable_validator(state.validators[1], epoch)
     assert not spec.is_slashable_validator(state.validators[1], epoch + 1000)
 
@@ -171,10 +171,10 @@ def withdrawal_request(spec, state, index, amount, source_address=ADDRESS):
 
 @with_phases([PQ])
 @spec_state_test
-def test_inactive_set_full_exit(spec, state):
-    move_to_inactive_set(spec, state, 1)
+def test_reserve_full_exit(spec, state):
+    move_to_reserve(spec, state, 1)
     current_epoch = spec.get_current_epoch(state)
-    pre_inactive_set_balance = spec.get_total_inactive_set_balance(state)
+    pre_reserve_balance = spec.get_total_reserve_balance(state)
     pre_earliest_exit_epoch = state.earliest_exit_epoch
     pre_exit_balance_to_consume = state.exit_balance_to_consume
 
@@ -184,7 +184,7 @@ def test_inactive_set_full_exit(spec, state):
         state,
         withdrawal_request(spec, state, 1, spec.FULL_EXIT_REQUEST_AMOUNT, b"\x33" * 20),
     )
-    assert spec.is_in_inactive_set(state.validators[1], current_epoch)
+    assert spec.is_reserve_validator(state.validators[1], current_epoch)
     assert len(state.pending_partial_withdrawals) == 0
 
     spec.process_withdrawal_request(
@@ -196,10 +196,10 @@ def test_inactive_set_full_exit(spec, state):
     # epoch; within this one, the set and the base reward do not change
     assert validator.exit_epoch == current_epoch + 1
     assert validator.withdrawable_epoch == current_epoch + 1
-    assert spec.is_in_inactive_set(validator, current_epoch)
-    assert spec.get_total_inactive_set_balance(state) == pre_inactive_set_balance
+    assert spec.is_reserve_validator(validator, current_epoch)
+    assert spec.get_total_reserve_balance(state) == pre_reserve_balance
     assert not spec.is_fully_withdrawable_validator(validator, state.balances[1], current_epoch)
-    assert not spec.is_in_inactive_set(validator, current_epoch + 1)
+    assert not spec.is_reserve_validator(validator, current_epoch + 1)
     assert not spec.is_active_validator(validator, current_epoch + 1)
     assert spec.is_fully_withdrawable_validator(validator, state.balances[1], current_epoch + 1)
     # No exit churn was consumed
@@ -207,8 +207,8 @@ def test_inactive_set_full_exit(spec, state):
     assert state.exit_balance_to_consume == pre_exit_balance_to_consume
     # It is paid for the epoch of its exit, and not after
     next_epoch(spec, state)
-    assert spec.get_total_inactive_set_balance(state) == (
-        pre_inactive_set_balance - validator.effective_balance
+    assert spec.get_total_reserve_balance(state) == (
+        pre_reserve_balance - validator.effective_balance
     )
     set_previous_participation(spec, state, set(range(len(state.validators))))
     assert process_rewards(spec, state)[1] > 0
@@ -219,7 +219,7 @@ def test_inactive_set_full_exit(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_validators_exited_without_being_active_not_in_inactive_set(spec, state):
+def test_validators_exited_without_being_active_not_in_reserve(spec, state):
     # Two epochs in, so that an epoch before the exits exists
     next_epoch(spec, state)
     next_epoch(spec, state)
@@ -248,20 +248,20 @@ def test_validators_exited_without_being_active_not_in_inactive_set(spec, state)
     for validator in (state.validators[1], state.validators[index]):
         assert validator.exit_epoch == current_epoch
         for epoch in (current_epoch - 1, current_epoch, current_epoch + 1):
-            assert not spec.is_in_inactive_set(validator, epoch)
+            assert not spec.is_reserve_validator(validator, epoch)
 
     # Neither is paid for the epoch before its exit
     set_previous_participation(spec, state, set(range(len(state.validators))))
     pre_balances = [int(balance) for balance in state.balances]
-    spec.process_inactive_set_rewards(state)
+    spec.process_reserve_rewards(state)
     for i in (1, index):
         assert int(state.balances[i]) == pre_balances[i]
 
 
 @with_phases([PQ])
 @spec_state_test
-def test_inactive_set_deposit_applied_with_churn(spec, state):
-    move_to_inactive_set(spec, state, 1)
+def test_reserve_deposit_applied_with_churn(spec, state):
+    move_to_reserve(spec, state, 1)
     amount = spec.EFFECTIVE_BALANCE_INCREMENT
     state.pending_deposits.append(
         spec.PendingDeposit(
@@ -285,9 +285,9 @@ def test_inactive_set_deposit_applied_with_churn(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_previous_epoch_votes_of_inactive_set_do_not_count(spec, state):
+def test_previous_epoch_votes_of_reserve_do_not_count(spec, state):
     """
-    The fork makes the inactive set not active in the epoch before the fork, so
+    The fork makes the reserve not active in the epoch before the fork, so
     their votes in it count neither for justification nor for rewards, and the
     staying validators' votes are weighed against the staying set.
     """
@@ -297,8 +297,8 @@ def test_previous_epoch_votes_of_inactive_set_do_not_count(spec, state):
     inactive = list(range(size // 2))
     staying = list(range(size // 2, size))
     for index in inactive:
-        move_to_inactive_set(spec, state, index)
-    # The whole inactive set voted, but only half of the staying set: more than
+        move_to_reserve(spec, state, index)
+    # The whole reserve voted, but only half of the staying set: more than
     # two thirds of the set before the fork, less than two thirds of the one
     # after it
     voters = set(inactive + staying[: len(staying) // 2])
@@ -328,7 +328,7 @@ def test_previous_epoch_votes_of_inactive_set_do_not_count(spec, state):
 @spec_test
 @with_config_overrides({"MAX_ACTIVE_VALIDATORS": 6})
 @with_state
-def test_fork_moves_validators_beyond_cap_to_inactive_set(spec, phases, state):
+def test_fork_moves_validators_beyond_cap_to_reserve(spec, phases, state):
     increment = spec.EFFECTIVE_BALANCE_INCREMENT
     registered = list(range(12))
     for index in list(range(14)):
@@ -356,7 +356,7 @@ def test_fork_moves_validators_beyond_cap_to_inactive_set(spec, phases, state):
     inactive = [2, 4, 6, 8, 10, 11, 12]
     for index in range(14):
         validator = post_state.validators[index]
-        assert post_spec.is_in_inactive_set(validator, epoch) == (index in inactive)
+        assert post_spec.is_reserve_validator(validator, epoch) == (index in inactive)
         assert post_spec.is_active_validator(validator, epoch) == (index in signers)
     assert post_state.validators[13].exit_epoch == epoch
     for later in range(8):
@@ -365,17 +365,17 @@ def test_fork_moves_validators_beyond_cap_to_inactive_set(spec, phases, state):
         )
 
 
-def after_fork_with_inactive_set(spec, state, inactive):
+def after_fork_with_reserve(spec, state, inactive):
     """
     Leave the state as some epochs after the fork, with ``inactive`` in the
-    inactive set since the fork, registered, and the active set full.
+    reserve since the fork, registered, and the active set full.
     """
     for _ in range(3):
         next_epoch(spec, state)
     state.fork.epoch = spec.get_current_epoch(state) - 1
     assert state.fork.epoch == spec.config.PQ_FORK_EPOCH
     for index in inactive:
-        move_to_inactive_set(spec, state, index)
+        move_to_reserve(spec, state, index)
         state.validators[index].activation_eligibility_epoch = state.fork.epoch
     current_epoch = spec.get_current_epoch(state)
     assert len(spec.get_active_validator_indices(state, current_epoch)) == int(
@@ -423,7 +423,7 @@ def expected_consolidation_epochs(spec, state, balances):
 @spec_configured_state_test({"MAX_ACTIVE_VALIDATORS": 60, "PQ_FORK_EPOCH": 2})
 def test_unregistered_inactive_validator_never_promoted(spec, state):
     inactive = [1, 2, 3, 4]
-    after_fork_with_inactive_set(spec, state, inactive)
+    after_fork_with_reserve(spec, state, inactive)
     # 1 did not register: the fork left its eligibility from before the fork
     state.validators[1].activation_eligibility_epoch = state.fork.epoch - 1
     finalize_current_epoch(spec, state)
@@ -433,7 +433,7 @@ def test_unregistered_inactive_validator_never_promoted(spec, state):
 
     # The place goes to the next registered validator
     assert state.validators[1].activation_epoch == spec.FAR_FUTURE_EPOCH
-    assert spec.is_in_inactive_set(state.validators[1], spec.get_current_epoch(state))
+    assert spec.is_reserve_validator(state.validators[1], spec.get_current_epoch(state))
     assert state.validators[2].activation_epoch < spec.FAR_FUTURE_EPOCH
     yield "post", state
 
@@ -442,7 +442,7 @@ def test_unregistered_inactive_validator_never_promoted(spec, state):
 @spec_configured_state_test({"MAX_ACTIVE_VALIDATORS": 59, "PQ_FORK_EPOCH": 2})
 def test_freed_places_go_to_largest_balance_first(spec, state):
     inactive = [1, 2, 3, 4, 5]
-    after_fork_with_inactive_set(spec, state, inactive)
+    after_fork_with_reserve(spec, state, inactive)
     increment = spec.EFFECTIVE_BALANCE_INCREMENT
     for index, balance in ((1, 64), (2, 40), (3, 48), (5, 48)):
         state.validators[index].effective_balance = balance * increment
@@ -458,10 +458,10 @@ def test_freed_places_go_to_largest_balance_first(spec, state):
     assert state.validators[3].activation_epoch == epochs[1]
     for index in (2, 4, 5):
         assert state.validators[index].activation_epoch == spec.FAR_FUTURE_EPOCH
-    # Each stays in the inactive set, and is paid as such, until it is active
+    # Each stays in the reserve, and is paid as such, until it is active
     current_epoch = spec.get_current_epoch(state)
-    assert spec.is_in_inactive_set(state.validators[3], current_epoch)
-    assert not spec.is_in_inactive_set(state.validators[3], epochs[0])
+    assert spec.is_reserve_validator(state.validators[3], current_epoch)
+    assert not spec.is_reserve_validator(state.validators[3], epochs[0])
     assert spec.is_active_validator(state.validators[3], epochs[0])
     assert len(spec.get_active_validator_indices(state, epochs[1])) == 59
     assert state.earliest_consolidation_epoch == epochs[1]
@@ -472,7 +472,7 @@ def test_freed_places_go_to_largest_balance_first(spec, state):
 @spec_configured_state_test({"MAX_ACTIVE_VALIDATORS": 60, "PQ_FORK_EPOCH": 2})
 def test_freed_place_not_filled_below_activation_balance(spec, state):
     inactive = [1, 2, 3, 4]
-    after_fork_with_inactive_set(spec, state, inactive)
+    after_fork_with_reserve(spec, state, inactive)
     # 1 fell below the activation balance
     below = spec.MIN_ACTIVATION_BALANCE - spec.EFFECTIVE_BALANCE_INCREMENT
     state.validators[1].effective_balance = below
@@ -491,7 +491,7 @@ def test_freed_place_not_filled_below_activation_balance(spec, state):
 @spec_configured_state_test({"MAX_ACTIVE_VALIDATORS": 60, "PQ_FORK_EPOCH": 2})
 def test_scheduled_validator_takes_place(spec, state):
     inactive = [1, 2, 3, 4]
-    after_fork_with_inactive_set(spec, state, inactive)
+    after_fork_with_reserve(spec, state, inactive)
     finalize_current_epoch(spec, state)
     free_places(spec, state, [10])
 
@@ -508,7 +508,7 @@ def test_scheduled_validator_takes_place(spec, state):
 @spec_configured_state_test({"MAX_ACTIVE_VALIDATORS": 60, "PQ_FORK_EPOCH": 2})
 def test_scheduled_validator_full_exit_ignored(spec, state):
     inactive = [1, 2, 3, 4]
-    after_fork_with_inactive_set(spec, state, inactive)
+    after_fork_with_reserve(spec, state, inactive)
     finalize_current_epoch(spec, state)
     free_places(spec, state, [10])
     spec.process_registry_updates(state)
@@ -518,7 +518,7 @@ def test_scheduled_validator_full_exit_ignored(spec, state):
     # In the epoch before its activation, whose shuffling already includes it
     while spec.get_current_epoch(state) < activation_epoch - 1:
         next_epoch(spec, state)
-    assert spec.is_in_inactive_set(state.validators[1], spec.get_current_epoch(state))
+    assert spec.is_reserve_validator(state.validators[1], spec.get_current_epoch(state))
     pre_validator = state.validators[1].copy()
 
     spec.process_withdrawal_request(
@@ -535,7 +535,7 @@ def test_scheduled_validator_full_exit_ignored(spec, state):
 @spec_configured_state_test({"MAX_ACTIVE_VALIDATORS": 60, "PQ_FORK_EPOCH": 2})
 def test_place_taken_until_exit_epoch(spec, state):
     inactive = [1, 2, 3, 4]
-    after_fork_with_inactive_set(spec, state, inactive)
+    after_fork_with_reserve(spec, state, inactive)
     finalize_current_epoch(spec, state)
     current_epoch = spec.get_current_epoch(state)
     # Exiting, but not yet exited: its place is still taken
@@ -560,8 +560,8 @@ def test_place_taken_until_exit_epoch(spec, state):
 @spec_configured_state_test({"MAX_ACTIVE_VALIDATORS": 60, "PQ_FORK_EPOCH": 2})
 def test_freed_places_wait_for_finalized_fork_epoch(spec, state):
     inactive = [1, 2, 3, 4]
-    after_fork_with_inactive_set(spec, state, inactive)
-    # 2 exited from the inactive set
+    after_fork_with_reserve(spec, state, inactive)
+    # 2 exited from the reserve
     state.validators[2].exit_epoch = spec.get_current_epoch(state)
     state.validators[2].withdrawable_epoch = spec.get_current_epoch(state)
     free_places(spec, state, [10, 11, 12])
@@ -585,7 +585,7 @@ def test_freed_places_wait_for_finalized_fork_epoch(spec, state):
     {"MAX_ACTIVE_VALIDATORS": 60, "PQ_FORK_EPOCH": 2, "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 64}
 )
 def test_freed_place_not_filled_without_consolidation_churn(spec, state):
-    after_fork_with_inactive_set(spec, state, [1, 2, 3, 4])
+    after_fork_with_reserve(spec, state, [1, 2, 3, 4])
     finalize_current_epoch(spec, state)
     free_places(spec, state, [10])
     assert spec.get_consolidation_churn_limit(state) <= spec.MIN_ACTIVATION_BALANCE

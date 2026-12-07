@@ -18,10 +18,10 @@ from eth_consensus_specs.test.helpers.pq.attestations import (
     next_epoch_with_attestations,
     state_transition_with_attestations,
 )
-from eth_consensus_specs.test.helpers.pq.inactive_set import (
+from eth_consensus_specs.test.helpers.pq.reserve import (
     ADDRESS,
     free_places,
-    move_to_inactive_set,
+    move_to_reserve,
     set_fork_in_past,
 )
 from eth_consensus_specs.test.helpers.state import next_slots, state_transition_and_sign_block
@@ -34,16 +34,16 @@ CAP = 60
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
 @never_bls
-def test_inactive_set_paid_and_refilled_over_epochs(spec, state):
+def test_reserve_paid_and_refilled_over_epochs(spec, state):
     """
     Blocks with full attestations over several epochs after the fork: the
-    inactive set is paid every epoch, two validators exit, and the two largest
-    registered validators in the inactive set fill their places.
+    reserve is paid every epoch, two validators exit, and the two largest
+    registered validators in the reserve fill their places.
     """
     set_fork_in_past(spec, state)
     inactive = [1, 2, 3, 4]
     for index in inactive:
-        move_to_inactive_set(spec, state, index, registered=index != 4)
+        move_to_reserve(spec, state, index, registered=index != 4)
     state.validators[3].effective_balance = 40 * spec.EFFECTIVE_BALANCE_INCREMENT
     state.balances[3] = 40 * spec.EFFECTIVE_BALANCE_INCREMENT
     free_places(spec, state, [10, 11])
@@ -74,17 +74,17 @@ def test_inactive_set_paid_and_refilled_over_epochs(spec, state):
 @with_phases([PQ])
 @spec_state_test
 @never_bls
-def test_inactive_set_full_exit_then_attestations_same_epoch(spec, state):
+def test_reserve_full_exit_then_attestations_same_epoch(spec, state):
     """
-    A full exit from the inactive set, then attestations in later blocks of the
-    same epoch: the inactive-set total, and so the base reward behind the
+    A full exit from the reserve, then attestations in later blocks of the
+    same epoch: the reserve total, and so the base reward behind the
     proposer reward, stays the same until the epoch ends.
     """
     inactive = [1, 2]
     for index in inactive:
-        move_to_inactive_set(spec, state, index, registered=False)
+        move_to_reserve(spec, state, index, registered=False)
     spec.process_slots(state, state.slot + spec.SLOTS_PER_EPOCH)
-    pre_total = spec.get_total_inactive_set_balance(state)
+    pre_total = spec.get_total_reserve_balance(state)
     pre_per_increment = spec.get_base_reward_per_increment(state)
     requests = spec.ExecutionRequests(
         withdrawals=spec.WithdrawalRequests(
@@ -128,8 +128,8 @@ def test_inactive_set_full_exit_then_attestations_same_epoch(spec, state):
         state_transition_with_attestations(spec, state, fill_cur_epoch=True, fill_prev_epoch=False)
     )
     assert spec.get_current_epoch(state) == current_epoch
-    assert spec.is_in_inactive_set(state.validators[1], current_epoch)
-    assert spec.get_total_inactive_set_balance(state) == pre_total
+    assert spec.is_reserve_validator(state.validators[1], current_epoch)
+    assert spec.get_total_reserve_balance(state) == pre_total
     assert spec.get_base_reward_per_increment(state) == pre_per_increment
     yield "blocks", blocks
     yield "post", state

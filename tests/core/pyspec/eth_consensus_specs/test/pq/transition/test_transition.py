@@ -208,10 +208,10 @@ def test_transition_full_last_pre_fork_payload_with_voluntary_exit(
 
 @with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=2)])
 @never_bls
-def test_transition_with_inactive_set(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
+def test_transition_with_reserve(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
     """
     Blocks across the fork when some validators with an execution withdrawal
-    address did not register: they join the inactive set and are paid after the
+    address did not register: they join the reserve and are paid after the
     fork, while the registered ones attest.
     """
     post_spec, _ = spec_with_config_overrides(
@@ -241,7 +241,7 @@ def test_transition_with_inactive_set(state, fork_epoch, spec, post_spec, pre_ta
     assert list(state.proposer_lookahead) == list(probe.proposer_lookahead)
     state = post_spec.upgrade_to_pq(state)
     for index in unregistered:
-        assert post_spec.is_in_inactive_set(state.validators[index], fork_epoch)
+        assert post_spec.is_reserve_validator(state.validators[index], fork_epoch)
     pre_balances = [int(balance) for balance in state.balances]
 
     for fill_prev_epoch in (False, True):
@@ -252,7 +252,7 @@ def test_transition_with_inactive_set(state, fork_epoch, spec, post_spec, pre_ta
 
     current_epoch = post_spec.get_current_epoch(state)
     for index in unregistered:
-        assert post_spec.is_in_inactive_set(state.validators[index], current_epoch)
+        assert post_spec.is_reserve_validator(state.validators[index], current_epoch)
         assert int(state.balances[index]) > pre_balances[index]
     yield "blocks", blocks
     yield "post", state

@@ -48,14 +48,14 @@
   - [Predicates](#predicates)
     - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
     - [Modified `is_valid_indexed_attestation`](#modified-is_valid_indexed_attestation)
-    - [New `is_in_inactive_set`](#new-is_in_inactive_set)
+    - [New `is_reserve_validator`](#new-is_reserve_validator)
   - [Beacon state accessors](#beacon-state-accessors)
     - [New `get_validator_xmss_pubkey`](#new-get_validator_xmss_pubkey)
     - [New `get_validator_vrf_root`](#new-get_validator_vrf_root)
     - [New `get_builder_xmss_pubkey`](#new-get_builder_xmss_pubkey)
     - [Modified `get_indexed_attestation`](#modified-get_indexed_attestation)
-    - [New `get_inactive_set_indices`](#new-get_inactive_set_indices)
-    - [New `get_total_inactive_set_balance`](#new-get_total_inactive_set_balance)
+    - [New `get_reserve_validator_indices`](#new-get_reserve_validator_indices)
+    - [New `get_total_reserve_balance`](#new-get_total_reserve_balance)
     - [New `get_attestation_signature_count`](#new-get_attestation_signature_count)
     - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
   - [Beacon state mutators](#beacon-state-mutators)
@@ -66,7 +66,7 @@
   - [Modified `verify_block_signature`](#modified-verify_block_signature)
   - [Epoch processing](#epoch-processing)
     - [Modified `process_epoch`](#modified-process_epoch)
-    - [New `process_inactive_set_rewards`](#new-process_inactive_set_rewards)
+    - [New `process_reserve_rewards`](#new-process_reserve_rewards)
     - [Modified `process_registry_updates`](#modified-process_registry_updates)
     - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
   - [Block processing](#block-processing)
@@ -129,19 +129,19 @@ it receives.
 **Active set.** The active set is capped at `MAX_ACTIVE_VALIDATORS`, which
 bounds the signatures a slot needs. At the upgrade, the registered validators
 with the largest effective balances stay active, up to the cap. Every other
-validator that stays joins the inactive set: a registered validator beyond the
-cap or not yet active, and a validator that did not register but was active and
-not exiting, with an execution withdrawal address. The upgrade makes it not yet
+validator that stays joins the reserve: a registered validator beyond the cap or
+not yet active, and a validator that did not register but was active and not
+exiting, with an execution withdrawal address. The upgrade makes it not yet
 active, as a validator waiting for activation is. So it keeps its balance, has
 no duties, cannot be slashed and counts in no total of active stake. When exits
 free places in the active set, they go to the registered validators in the
-inactive set, largest effective balance first, at the pace of consolidation
-churn. No other validator is activated after the upgrade. A validator in the
-inactive set is paid the attestation reward of an active validator that
-attested, less `1 / INACTIVE_SET_REWARD_QUOTIENT` of it, and base rewards follow
-the curve over the active and inactive sets together. It stays in the inactive
-set until its withdrawal address asks for a full exit, which makes it leave the
-set and become withdrawable at the next epoch, or a later upgrade changes it.
+reserve, largest effective balance first, at the pace of consolidation churn. No
+other validator is activated after the upgrade. A validator in the reserve is
+paid the attestation reward of an active validator that attested, less
+`1 / RESERVE_REWARD_QUOTIENT` of it, and base rewards follow the curve over the
+active set and the reserve together. It stays in the reserve until its
+withdrawal address asks for a full exit, which makes it leave the reserve and
+become withdrawable at the next epoch, or a later upgrade changes it.
 
 **Deposits.** Validator deposits stop at the upgrade. Deposit requests from
 execution payloads after the upgrade are accepted but not processed, so ETH sent
@@ -312,15 +312,14 @@ room for several distinct votes per slot in such a block.
 
 *[New in PQ]*
 
-| Name                           | Value                      |
-| ------------------------------ | -------------------------- |
-| `MAX_ACTIVE_VALIDATORS`        | `Uint64(2**14)` (= 16,384) |
-| `INACTIVE_SET_REWARD_QUOTIENT` | `Uint64(10)`               |
+| Name                      | Value                      |
+| ------------------------- | -------------------------- |
+| `MAX_ACTIVE_VALIDATORS`   | `Uint64(2**14)` (= 16,384) |
+| `RESERVE_REWARD_QUOTIENT` | `Uint64(10)`               |
 
-*Note*: A validator in the inactive set earns the attestation reward of an
-active validator that attested, less `1 / INACTIVE_SET_REWARD_QUOTIENT` of it,
-9/10 of it with 10. Being active adds the rest, proposer rewards and execution
-layer fees.
+*Note*: A validator in the reserve earns the attestation reward of an active
+validator that attested, less `1 / RESERVE_REWARD_QUOTIENT` of it, 9/10 of it
+with 10. Being active adds the rest, proposer rewards and execution layer fees.
 
 ## Containers
 
@@ -692,26 +691,26 @@ def is_valid_indexed_attestation(
     return True
 ```
 
-#### New `is_in_inactive_set`
+#### New `is_reserve_validator`
 
 *[New in PQ]*
 
-*Note*: The upgrade moves a validator to the inactive set by making it not yet
+*Note*: The upgrade moves a validator to the reserve by making it not yet
 active, with no exit or withdrawable epoch, so every such validator is in the
-inactive set, until it exits or is activated into a free place. A full exit from
-the inactive set sets both epochs to the next epoch, so a validator leaves the
-set only at an epoch boundary, and the stake the base reward counts does not
-change within an epoch. Every other exit sets a withdrawable epoch later than
-the exit epoch, so a validator that was exited without ever being active, such
-as one that did not register and was pending at the upgrade, or one created
-after the upgrade, is never in the set. This relies on
+reserve, until it exits or is activated into a free place. A full exit from the
+reserve sets both epochs to the next epoch, so a validator leaves the reserve
+only at an epoch boundary, and the stake the base reward counts does not change
+within an epoch. Every other exit sets a withdrawable epoch later than the exit
+epoch, so a validator that was exited without ever being active, such as one
+that did not register and was pending at the upgrade, or one created after the
+upgrade, is never in the reserve. This relies on
 `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` and
 `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` being nonzero.
 
 ```python
-def is_in_inactive_set(validator: Validator, epoch: Epoch) -> bool:
+def is_reserve_validator(validator: Validator, epoch: Epoch) -> bool:
     """
-    Check if ``validator`` is in the inactive set at ``epoch``.
+    Check if ``validator`` is in the reserve at ``epoch``.
     """
     return (
         epoch < validator.activation_epoch
@@ -817,36 +816,36 @@ def get_indexed_attestation(state: BeaconState, attestation: Attestation) -> Ind
     )
 ```
 
-#### New `get_inactive_set_indices`
+#### New `get_reserve_validator_indices`
 
 *[New in PQ]*
 
 ```python
-def get_inactive_set_indices(state: BeaconState, epoch: Epoch) -> Sequence[ValidatorIndex]:
+def get_reserve_validator_indices(state: BeaconState, epoch: Epoch) -> Sequence[ValidatorIndex]:
     """
-    Return the indices of the validators in the inactive set at ``epoch``.
+    Return the indices of the validators in the reserve at ``epoch``.
     """
     return [
         ValidatorIndex(index)
         for index, validator in enumerate(state.validators)
-        if is_in_inactive_set(validator, epoch)
+        if is_reserve_validator(validator, epoch)
     ]
 ```
 
-#### New `get_total_inactive_set_balance`
+#### New `get_total_reserve_balance`
 
 *[New in PQ]*
 
 ```python
-def get_total_inactive_set_balance(state: BeaconState) -> Gwei:
+def get_total_reserve_balance(state: BeaconState) -> Gwei:
     """
-    Return the combined effective balance of the validators in the inactive set
+    Return the combined effective balance of the validators in the reserve
     at the current epoch.
     """
     return Gwei(
         sum(
             state.validators[index].effective_balance
-            for index in get_inactive_set_indices(state, get_current_epoch(state))
+            for index in get_reserve_validator_indices(state, get_current_epoch(state))
         )
     )
 ```
@@ -878,9 +877,9 @@ def get_attestation_signature_count(body: BeaconBlockBody) -> Uint64:
 
 *[Modified in PQ]*
 
-*Note*: The base reward follows the curve over the stake of the active and
-inactive sets together, so moving a validator to the inactive set changes no
-other validator's base reward.
+*Note*: The base reward follows the curve over the stake of the active set and
+the reserve together, so moving a validator to the reserve changes no other
+validator's base reward.
 
 ```python
 def get_base_reward_per_increment(state: BeaconState) -> Gwei:
@@ -888,9 +887,7 @@ def get_base_reward_per_increment(state: BeaconState) -> Gwei:
         EFFECTIVE_BALANCE_INCREMENT
         * BASE_REWARD_FACTOR
         # [Modified in PQ]
-        // integer_squareroot(
-            get_total_active_balance(state) + get_total_inactive_set_balance(state)
-        )
+        // integer_squareroot(get_total_active_balance(state) + get_total_reserve_balance(state))
     )
 ```
 
@@ -1001,7 +998,7 @@ def process_epoch(state: BeaconState) -> None:
     process_inactivity_updates(state)
     process_rewards_and_penalties(state)
     # [New in PQ]
-    process_inactive_set_rewards(state)
+    process_reserve_rewards(state)
     process_registry_updates(state)
     process_slashings(state)
     process_pending_deposits(state)
@@ -1018,19 +1015,19 @@ def process_epoch(state: BeaconState) -> None:
     process_ptc_window(state)
 ```
 
-#### New `process_inactive_set_rewards`
+#### New `process_reserve_rewards`
 
 *[New in PQ]*
 
-*Note*: A validator in the inactive set is paid each flag's reward of an active
+*Note*: A validator in the reserve is paid each flag's reward of an active
 validator that attested in the previous epoch, on its own effective balance,
-less `1 / INACTIVE_SET_REWARD_QUOTIENT` of it. It is paid nothing in a leak or
-in the genesis epoch, and never penalized. A flag's participating balance is
+less `1 / RESERVE_REWARD_QUOTIENT` of it. It is paid nothing in a leak or in the
+genesis epoch, and never penalized. A flag's participating balance is
 `get_total_balance`, which is at least `EFFECTIVE_BALANCE_INCREMENT` even when
 nobody attested.
 
 ```python
-def process_inactive_set_rewards(state: BeaconState) -> None:
+def process_reserve_rewards(state: BeaconState) -> None:
     # No rewards are paid in the genesis epoch, as in `process_rewards_and_penalties`
     if get_current_epoch(state) == GENESIS_EPOCH:
         return
@@ -1045,13 +1042,13 @@ def process_inactive_set_rewards(state: BeaconState) -> None:
         // EFFECTIVE_BALANCE_INCREMENT
         for flag_index in range(len(PARTICIPATION_FLAG_WEIGHTS))
     ]
-    for index in get_inactive_set_indices(state, previous_epoch):
+    for index in get_reserve_validator_indices(state, previous_epoch):
         base_reward = get_base_reward(state, index)
         reward = Gwei(0)
         for flag_index, weight in enumerate(PARTICIPATION_FLAG_WEIGHTS):
             reward_numerator = base_reward * weight * participating_increments[flag_index]
             reward += reward_numerator // (active_increments * WEIGHT_DENOMINATOR)
-        increase_balance(state, index, reward - reward // INACTIVE_SET_REWARD_QUOTIENT)
+        increase_balance(state, index, reward - reward // RESERVE_REWARD_QUOTIENT)
 ```
 
 #### Modified `process_registry_updates`
@@ -1059,13 +1056,13 @@ def process_inactive_set_rewards(state: BeaconState) -> None:
 *[Modified in PQ]*
 
 *Note*: A place in the active set is taken by a validator that is active or due
-to be, until its exit epoch. Free places go to the validators in the inactive
-set whose `activation_eligibility_epoch` the upgrade set to `PQ_FORK_EPOCH`,
-which are the registered ones, once the upgrade epoch is finalized, largest
-effective balance first and then lowest index. As for activations before the
-upgrade, a validator needs `MIN_ACTIVATION_BALANCE`, so that it is not ejected
-once active. A validator that did not register keeps an earlier eligibility
-epoch: it has no key to sign with. Each is charged to consolidation churn, which
+to be, until its exit epoch. Free places go to the validators in the reserve
+whose `activation_eligibility_epoch` the upgrade set to `PQ_FORK_EPOCH`, which
+are the registered ones, once the upgrade epoch is finalized, largest effective
+balance first and then lowest index. As for activations before the upgrade, a
+validator needs `MIN_ACTIVATION_BALANCE`, so that it is not ejected once active.
+A validator that did not register keeps an earlier eligibility epoch: it has no
+key to sign with. Each is charged to consolidation churn, which
 `compute_weak_subjectivity_period` counts in full, so the weak subjectivity
 period still holds, and its activation epoch is the consolidation epoch.
 Activations stop while consolidations do, when the churn is too small for a
@@ -1088,7 +1085,7 @@ def process_registry_updates(state: BeaconState) -> None:
         # Removed activations
 
     # [New in PQ]
-    # Fill the places that exits free from the registered inactive set
+    # Fill the places that exits free from the registered validators of the reserve
     if get_consolidation_churn_limit(state) <= MIN_ACTIVATION_BALANCE:
         return
     places_taken = len([
@@ -1124,7 +1121,7 @@ def process_registry_updates(state: BeaconState) -> None:
 exited at once, without consuming exit churn since it was never active, and
 becomes withdrawable after `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs, as
 after any exit, so the validator sweep refunds its deposit. Otherwise it would
-join the inactive set and be paid without having been active.
+join the reserve and be paid without having been active.
 
 ```python
 def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
@@ -1568,12 +1565,12 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
     if not (has_correct_credential and is_correct_source_address):
         return
     # [New in PQ]
-    # A validator in the inactive set casts no votes and cannot be slashed, so
+    # A validator in the reserve casts no votes and cannot be slashed, so
     # its full exit consumes no churn and it is withdrawable at the next epoch,
-    # when it leaves the set. One already scheduled to fill a place is in the
+    # when it leaves the reserve. One already scheduled to fill a place is in the
     # shuffling of its activation epoch, so it exits as an active validator
     if (
-        is_in_inactive_set(validator, get_current_epoch(state))
+        is_reserve_validator(validator, get_current_epoch(state))
         and validator.activation_epoch == FAR_FUTURE_EPOCH
     ):
         if is_full_exit_request:

@@ -19,14 +19,14 @@ def skip_deposits_ignored(spec):
         dump_skipping_message("pq: deposit requests after the fork are ignored")
 
 
-def skip_waiting_validator_in_inactive_set(spec):
+def skip_waiting_validator_in_reserve(spec):
     """
     Skip a test inherited from an earlier fork that expects a validator waiting
-    for activation after the PQ fork to be idle. It is in the inactive set: it
+    for activation after the PQ fork to be idle. It is in the reserve: it
     is paid, and a full exit request from its withdrawal address exits it.
     """
     if is_post_pq(spec):
-        dump_skipping_message("pq: a validator waiting for activation is in the inactive set")
+        dump_skipping_message("pq: a validator waiting for activation is in the reserve")
 
 
 def skip_new_validator_exited(spec):
@@ -42,11 +42,11 @@ def skip_new_validator_exited(spec):
 def skip_no_activations(spec):
     """
     Skip a test inherited from an earlier fork that expects validators to be
-    activated after the PQ fork. Only registered validators in the inactive set
+    activated after the PQ fork. Only registered validators in the reserve
     are, into places that exits free.
     """
     if is_post_pq(spec):
-        dump_skipping_message("pq: only the registered inactive set fills free places")
+        dump_skipping_message("pq: only the registered validators of the reserve fills free places")
 
 
 def skip_pq_registrations_ignored(spec):
@@ -162,7 +162,7 @@ def run_fork_test(post_spec, pre_state):
     # Registered validators that are active stay active up to the cap, by
     # effective balance, largest first, ties by lowest index. Every other
     # validator that stays, registered or active and with an execution
-    # withdrawal address, joins the inactive set
+    # withdrawal address, joins the reserve
     registered = {
         int(registration.validator_index): registration.pq_data
         for registration in pre_state.validator_pq_registrations
@@ -201,10 +201,10 @@ def run_fork_test(post_spec, pre_state):
             and (index in registered or is_active(pre_validator))
             and index not in signers
         )
-        assert post_spec.is_in_inactive_set(post_validator, fork_epoch) == is_inactive
+        assert post_spec.is_reserve_validator(post_validator, fork_epoch) == is_inactive
         # Not active in the epoch before the fork either
         if fork_epoch > 0:
-            assert post_spec.is_in_inactive_set(post_validator, fork_epoch - 1) == is_inactive
+            assert post_spec.is_reserve_validator(post_validator, fork_epoch - 1) == is_inactive
         if is_inactive:
             assert post_validator.activation_epoch == far
             assert post_validator.exit_epoch == far

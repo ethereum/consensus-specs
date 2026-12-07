@@ -27,31 +27,31 @@ execution layer requests.
 A validator that did not register has no key to sign with. It is exited at the
 upgrade and becomes withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`
 epochs later, unless it was already due to become withdrawable sooner, or it
-joins the inactive set as described below. A slashed validator keeps its
-withdrawable epoch, so `process_slashings` still applies its slashing penalty
-before the sweep. A validator with `0x00` withdrawal credentials has no
-withdrawal address, so its balance stays locked until a later upgrade adds a
-quantum-safe way to set one.
+joins the reserve as described below. A slashed validator keeps its withdrawable
+epoch, so `process_slashings` still applies its slashing penalty before the
+sweep. A validator with `0x00` withdrawal credentials has no withdrawal address,
+so its balance stays locked until a later upgrade adds a quantum-safe way to set
+one.
 
 The registered validators that are active at the upgrade stay active up to
 `MAX_ACTIVE_VALIDATORS`, by effective balance, ties broken by the lower index.
 No registered validator is exiting or slashed, since Heze removes the
 registration of a validator that initiates an exit or a consolidation, and
-slashing initiates an exit. Every other validator that stays joins the inactive
-set: a registered validator beyond the cap or not yet active, and a validator
-that did not register but was active and not exiting, with an execution
-withdrawal address. The upgrade sets its activation, exit and withdrawable
-epochs to `FAR_FUTURE_EPOCH`, so it keeps its balance and is paid a share of an
-active validator's reward until its withdrawal address asks for a full exit, see
-[`is_in_inactive_set`](./beacon-chain.md#new-is_in_inactive_set). It is not
+slashing initiates an exit. Every other validator that stays joins the reserve:
+a registered validator beyond the cap or not yet active, and a validator that
+did not register but was active and not exiting, with an execution withdrawal
+address. The upgrade sets its activation, exit and withdrawable epochs to
+`FAR_FUTURE_EPOCH`, so it keeps its balance and is paid a share of an active
+validator's reward until its withdrawal address asks for a full exit, see
+[`is_reserve_validator`](./beacon-chain.md#new-is_reserve_validator). It is not
 active in the epoch before the upgrade either, so that epoch's votes are
-weighed, in justification and rewards, without the inactive set. A validator
-that did not register and is exited at the upgrade, such as one with `0x00`
-credentials, stays active in that epoch. A registered validator that was pending
-activation joins the inactive set and is paid for that epoch. A registered
-validator's activation eligibility epoch becomes the upgrade epoch, which marks
-it to fill a place that exits free. A validator that did not register keeps its
-earlier eligibility epoch, so it is never activated.
+weighed, in justification and rewards, without the reserve. A validator that did
+not register and is exited at the upgrade, such as one with `0x00` credentials,
+stays active in that epoch. A registered validator that was pending activation
+joins the reserve and is paid for that epoch. A registered validator's
+activation eligibility epoch becomes the upgrade epoch, which marks it to fill a
+place that exits free. A validator that did not register keeps its earlier
+eligibility epoch, so it is never activated.
 
 A builder that did not register has no key to bid with. It keeps its balance and
 leaves with a builder exit request, which names it by its BLS public key.
@@ -59,16 +59,16 @@ leaves with a builder exit request, which names it by its BLS public key.
 Pending deposits are kept. A top-up for a validator that did not register and is
 exited is postponed until the validator is withdrawable, as for any exiting
 validator, and is then applied without consuming churn, so the validator sweep
-withdraws it. A top-up for a validator in the inactive set is applied with
-churn, as for an active one. A deposit that creates a validator creates one that
-is exited at once, so the validator sweep refunds it.
+withdraws it. A top-up for a validator in the reserve is applied with churn, as
+for an active one. A deposit that creates a validator creates one that is exited
+at once, so the validator sweep refunds it.
 
 The proposer lookahead and the PTC window are kept, so the slots and votes they
 assign to validators that did not register are missed. Each committee in the PTC
 window keeps only its first `PTC_SIZE_PQ` members, which are the members that
 `compute_ptc` selects for the smaller committee. A registered validator in the
-inactive set still has its key, so it may propose in the slots the lookahead
-gives it in the upgrade epoch and the next.
+reserve still has its key, so it may propose in the slots the lookahead gives it
+in the upgrade epoch and the next.
 
 ## Configs
 
@@ -89,7 +89,7 @@ Warning: this configuration is not definitive.
 def compute_validators(pre: heze.BeaconState) -> Validators:
     """
     Return the validators, with those that stay but do not sign moved to the
-    inactive set, and the other validators that did not register exited.
+    reserve, and the other validators that did not register exited.
     """
     epoch = heze.get_current_epoch(pre)
     # A registered validator is not exiting or slashed and has compounding
@@ -111,7 +111,7 @@ def compute_validators(pre: heze.BeaconState) -> Validators:
         if ValidatorIndex(index) in signers:
             pass
         elif ValidatorIndex(index) in registered:
-            # Inactive set, marked to fill places freed after the fork
+            # Reserve, marked to fill places freed after the fork
             validator.activation_eligibility_epoch = epoch
             validator.activation_epoch = FAR_FUTURE_EPOCH
         elif (
@@ -119,7 +119,7 @@ def compute_validators(pre: heze.BeaconState) -> Validators:
             and validator.exit_epoch == FAR_FUTURE_EPOCH
             and heze.has_execution_withdrawal_credential(validator)
         ):
-            # Inactive set, never activated
+            # Reserve, never activated
             validator.activation_epoch = FAR_FUTURE_EPOCH
         else:
             # Exited
