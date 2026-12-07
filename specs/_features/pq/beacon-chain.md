@@ -182,9 +182,10 @@ active validator does, and returns through the refill once it has left. A
 deposit carries no signature, so anyone who sees a deposit for a new XMSS public
 key can get a deposit for the same key with its own withdrawal credentials
 applied first; the later deposit then tops up that validator. As in EIP-8530,
-only a preregistration protects against this. Builder deposits continue as
-before. A builder created after the upgrade has no XMSS key, so it cannot bid;
-its builder exit request still withdraws it.
+only a preregistration, described below, protects against this, so a deposit
+made without one stays exposed. Builder deposits continue as before. A builder
+created after the upgrade has no XMSS key, so it cannot bid; its builder exit
+request still withdraws it.
 
 **Preregistrations.** Without deposit signatures, anyone who sees the first
 deposit for a new XMSS public key could get in first with a deposit of their own
