@@ -6,6 +6,7 @@ from eth_consensus_specs.test.context import (
     HEZE,
     spec_state_test,
     spec_state_test_with_matching_config,
+    with_all_phases_from_except,
     with_all_phases_from_to,
     with_gloas_and_later,
     with_phases,
@@ -27,6 +28,7 @@ from eth_consensus_specs.test.helpers.block import (
     build_empty_block_for_next_slot,
 )
 from eth_consensus_specs.test.helpers.bls_to_execution_changes import get_signed_address_change
+from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.execution_requests import (
     get_non_empty_execution_requests,
 )
@@ -37,6 +39,10 @@ from eth_consensus_specs.test.helpers.multi_operations import (
 from eth_consensus_specs.test.helpers.payload_attestation import get_random_payload_attestations
 from eth_consensus_specs.test.helpers.proposer_slashings import (
     get_valid_proposer_slashings,
+)
+from eth_consensus_specs.test.helpers.signatures import (
+    get_execution_payload_bid_signature,
+    get_execution_payload_envelope_signature,
 )
 from eth_consensus_specs.test.helpers.state import (
     next_epoch,
@@ -139,7 +145,7 @@ def _attempt_payload_with_withdrawals(spec, state, withdrawals):
         privkey = privkeys[test_state.latest_block_header.proposer_index]
     else:
         privkey = builder_privkeys[envelope.builder_index]
-    signature = spec.get_execution_payload_envelope_signature(test_state, envelope, privkey)
+    signature = get_execution_payload_envelope_signature(spec, test_state, envelope, privkey)
 
     signed_envelope = spec.SignedExecutionPayloadEnvelope(
         message=envelope,
@@ -385,7 +391,7 @@ def test_missed_payload_next_block_without_withdrawals_unsatisfying_payload(spec
     assert not _attempt_payload_with_withdrawals(spec, state, empty_withdrawals)
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test_with_matching_config
 def test_invalid_payload_attestation_wrong_beacon_block_root(spec, state):
     """
@@ -470,7 +476,7 @@ def test_invalid_too_many_proposer_slashings(spec, state):
     yield "post", None
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test_with_matching_config
 def test_invalid_payload_attestation_too_old_slot(spec, state):
     """
@@ -580,8 +586,8 @@ def test_builder_payment_removed_when_proposer_slashes_itself(spec, state):
     bid = block.body.signed_execution_payload_bid.message
     bid.builder_index = builder_index
     bid.value = value
-    signature = spec.get_execution_payload_bid_signature(
-        state, bid, builder_privkeys[builder_index]
+    signature = get_execution_payload_bid_signature(
+        spec, state, bid, builder_privkeys[builder_index]
     )
     block.body.signed_execution_payload_bid = spec.SignedExecutionPayloadBid(
         message=bid,
@@ -680,7 +686,7 @@ def test_invalid_too_many_deposits(spec, state):
     yield "post", None
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 def test_max_voluntary_exits(spec, state):
     next_slots(spec, state, spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH)
@@ -700,7 +706,7 @@ def test_max_voluntary_exits(spec, state):
     yield "post", state
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 def test_invalid_too_many_voluntary_exits(spec, state):
     next_slots(spec, state, spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH)
@@ -720,7 +726,7 @@ def test_invalid_too_many_voluntary_exits(spec, state):
     yield "post", None
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 def test_max_bls_to_execution_changes(spec, state):
     num_address_changes = spec.MAX_BLS_TO_EXECUTION_CHANGES
@@ -739,7 +745,7 @@ def test_max_bls_to_execution_changes(spec, state):
     yield "post", state
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 def test_invalid_too_many_bls_to_execution_changes(spec, state):
     num_address_changes = spec.MAX_BLS_TO_EXECUTION_CHANGES + 1
@@ -758,7 +764,7 @@ def test_invalid_too_many_bls_to_execution_changes(spec, state):
     yield "post", None
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test_with_matching_config
 def test_max_payload_attestations(spec, state):
     rng = Random(3000)
@@ -780,7 +786,7 @@ def test_max_payload_attestations(spec, state):
     yield "post", state
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test_with_matching_config
 def test_invalid_too_many_payload_attestations(spec, state):
     rng = Random(3000)
@@ -802,7 +808,7 @@ def test_invalid_too_many_payload_attestations(spec, state):
     yield "post", None
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test_with_matching_config
 @always_bls
 def test_invalid_payload_attestation_invalid_signature(spec, state):
@@ -865,8 +871,8 @@ def test_builder_payment_after_missed_epochs(spec, state):
     bid.execution_requests_root = spec.hash_tree_root(spec.ExecutionRequests())
 
     # Sign the bid with the builder's private key
-    signature = spec.get_execution_payload_bid_signature(
-        state, bid, builder_privkeys[builder_index]
+    signature = get_execution_payload_bid_signature(
+        spec, state, bid, builder_privkeys[builder_index]
     )
     block_1.body.signed_execution_payload_bid = spec.SignedExecutionPayloadBid(
         message=bid,
@@ -1002,7 +1008,7 @@ def test_attestations_after_missed_slot_use_applied_parent_payload_availability(
         )
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 def test_voluntary_exit_fails_after_parent_payload_withdrawal_request(spec, state):
     """

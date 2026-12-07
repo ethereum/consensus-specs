@@ -6,6 +6,9 @@ from eth_consensus_specs.test.helpers.keys import (
     builder_pubkey_to_privkey,
     privkeys,
 )
+from eth_consensus_specs.test.helpers.pq.fork import (
+    skip_new_validator_exited,
+)
 from eth_consensus_specs.utils import bls
 
 
@@ -84,6 +87,7 @@ def test_process_pending_deposits__existing_validator_valid_non_builder_topup(sp
 @always_bls
 def test_process_pending_deposits__pending_validator_invalid_non_builder_topup(spec, state):
     """A valid deposit creates the validator; its later invalid non-B0 top-up still funds it."""
+    skip_new_validator_exited(spec)
     amount = spec.MIN_DEPOSIT_AMOUNT
     pubkey = state.builders[0].pubkey
     privkey = builder_pubkey_to_privkey[pubkey]

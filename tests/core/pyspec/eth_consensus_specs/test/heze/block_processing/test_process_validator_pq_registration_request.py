@@ -1,5 +1,8 @@
 from eth_consensus_specs.test.context import spec_state_test, with_heze_and_later
 from eth_consensus_specs.test.helpers.keys import pubkeys
+from eth_consensus_specs.test.helpers.pq.fork import (
+    skip_pq_registrations_ignored,
+)
 
 
 def set_compounding_withdrawal_address(spec, state, validator_index, address):
@@ -47,6 +50,7 @@ def run_validator_pq_registration_request_processing(spec, state, request, valid
 @with_heze_and_later
 @spec_state_test
 def test_process_validator_pq_registration_request__success(spec, state):
+    skip_pq_registrations_ignored(spec)
     set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
     request = prepare_validator_pq_registration_request(spec, state, 0, b"\x22" * 64)
 
@@ -60,6 +64,7 @@ def test_process_validator_pq_registration_request__success(spec, state):
 @with_heze_and_later
 @spec_state_test
 def test_process_validator_pq_registration_request__overwrites_registration(spec, state):
+    skip_pq_registrations_ignored(spec)
     set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
     spec.process_validator_pq_registration_request(
         state, prepare_validator_pq_registration_request(spec, state, 0, b"\x22" * 64)
@@ -75,6 +80,7 @@ def test_process_validator_pq_registration_request__overwrites_registration(spec
 @with_heze_and_later
 @spec_state_test
 def test_process_validator_pq_registration_request__registrations_for_two_validators(spec, state):
+    skip_pq_registrations_ignored(spec)
     set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
     set_compounding_withdrawal_address(spec, state, 1, b"\x11" * 20)
     spec.process_validator_pq_registration_request(
@@ -202,6 +208,7 @@ def test_process_validator_pq_registration_request__resubmitted_registration(spe
 def test_process_validator_pq_registration_request__overwritten_pq_data_can_be_registered(
     spec, state
 ):
+    skip_pq_registrations_ignored(spec)
     set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
     set_compounding_withdrawal_address(spec, state, 1, b"\x44" * 20)
     spec.process_validator_pq_registration_request(
@@ -240,6 +247,7 @@ def test_process_validator_pq_registration_request__first_part_already_registere
 @with_heze_and_later
 @spec_state_test
 def test_process_validator_pq_registration_request__second_part_already_registered(spec, state):
+    skip_pq_registrations_ignored(spec)
     set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
     set_compounding_withdrawal_address(spec, state, 1, b"\x44" * 20)
     spec.process_validator_pq_registration_request(
@@ -277,6 +285,7 @@ def test_process_validator_pq_registration_request__builder_pubkey(spec, state):
 @with_heze_and_later
 @spec_state_test
 def test_process_validator_pq_registration_request__pq_data_registered_by_builder(spec, state):
+    skip_pq_registrations_ignored(spec)
     set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
     state.builder_pq_registrations.append(
         spec.BuilderPQRegistration(builder_pubkey=state.builders[0].pubkey, pq_data=b"\x22" * 32)

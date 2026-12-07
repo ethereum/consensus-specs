@@ -22,9 +22,15 @@ from eth_consensus_specs.test.helpers.attester_slashings import (
     get_valid_attester_slashing_by_indices,
 )
 from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.forks import (
+    is_post_pq,
+)
 from eth_consensus_specs.test.helpers.proposer_slashings import (
     get_min_slashing_penalty_quotient,
     get_whistleblower_reward_quotient,
+)
+from eth_consensus_specs.test.helpers.signatures import (
+    get_empty_aggregate_signature,
 )
 from eth_consensus_specs.test.helpers.state import (
     get_balance,
@@ -333,7 +339,7 @@ def test_invalid_att1_empty_indices(spec, state):
     attester_slashing = get_valid_attester_slashing(spec, state, signed_1=False, signed_2=True)
 
     attester_slashing.attestation_1.attesting_indices = spec.AttestingIndices(data=[])
-    attester_slashing.attestation_1.signature = spec.bls.G2_POINT_AT_INFINITY
+    attester_slashing.attestation_1.signature = get_empty_aggregate_signature(spec)
 
     yield from run_attester_slashing_processing(spec, state, attester_slashing, valid=False)
 
@@ -345,7 +351,7 @@ def test_invalid_att2_empty_indices(spec, state):
     attester_slashing = get_valid_attester_slashing(spec, state, signed_1=True, signed_2=False)
 
     attester_slashing.attestation_2.attesting_indices = spec.AttestingIndices(data=[])
-    attester_slashing.attestation_2.signature = spec.bls.G2_POINT_AT_INFINITY
+    attester_slashing.attestation_2.signature = get_empty_aggregate_signature(spec)
 
     yield from run_attester_slashing_processing(spec, state, attester_slashing, valid=False)
 
@@ -357,10 +363,10 @@ def test_invalid_all_empty_indices(spec, state):
     attester_slashing = get_valid_attester_slashing(spec, state, signed_1=False, signed_2=False)
 
     attester_slashing.attestation_1.attesting_indices = spec.AttestingIndices(data=[])
-    attester_slashing.attestation_1.signature = spec.bls.G2_POINT_AT_INFINITY
+    attester_slashing.attestation_1.signature = get_empty_aggregate_signature(spec)
 
     attester_slashing.attestation_2.attesting_indices = spec.AttestingIndices(data=[])
-    attester_slashing.attestation_2.signature = spec.bls.G2_POINT_AT_INFINITY
+    attester_slashing.attestation_2.signature = get_empty_aggregate_signature(spec)
 
     yield from run_attester_slashing_processing(spec, state, attester_slashing, valid=False)
 
@@ -556,7 +562,10 @@ def test_invalid_too_many_attesting_indices(spec, state):
         spec.ValidatorIndex(i)
         for i in range(spec.MAX_VALIDATORS_PER_COMMITTEE * spec.MAX_COMMITTEES_PER_SLOT + 1)
     ]
+    # XMSS signing is too slow for this many signers, and the indices are
+    # rejected before any signature is verified
+    signed = not is_post_pq(spec)
     attester_slashing = get_valid_attester_slashing_by_indices(
-        spec, state, indices, signed_1=True, signed_2=True
+        spec, state, indices, signed_1=signed, signed_2=signed
     )
     yield from run_attester_slashing_processing(spec, state, attester_slashing, valid=False)

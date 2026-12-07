@@ -2,6 +2,9 @@ from eth_consensus_specs.test.context import spec_state_test, with_heze_and_late
 from eth_consensus_specs.test.electra.block_processing.test_process_withdrawal_request import (
     run_withdrawal_request_processing,
 )
+from eth_consensus_specs.test.helpers.pq.fork import (
+    skip_exit_keeps_registration,
+)
 from eth_consensus_specs.test.helpers.withdrawals import set_compounding_withdrawal_credential
 from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_registration_request import (
     prepare_validator_pq_registration_request,
@@ -11,6 +14,7 @@ from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_re
 @with_heze_and_later
 @spec_state_test
 def test_process_withdrawal_request__full_exit_removes_pq_registration(spec, state):
+    skip_exit_keeps_registration(spec)
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
     address = b"\x22" * 20

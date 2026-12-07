@@ -38,6 +38,10 @@ from eth_consensus_specs.test.helpers.random import (
     patch_state_to_non_leaking,
     randomize_state as randomize_state_helper,
 )
+from eth_consensus_specs.test.helpers.signatures import (
+    get_execution_payload_bid_signature,
+    get_placeholder_signature,
+)
 from eth_consensus_specs.test.helpers.state import (
     ensure_state_has_validators_across_lifecycle,
     next_epoch,
@@ -505,11 +509,11 @@ def _build_random_signed_bid(spec, state, block, rng):
     )
 
     if use_real_builder:
-        signature = spec.get_execution_payload_bid_signature(
-            state, bid, builder_privkeys[builder_index]
+        signature = get_execution_payload_bid_signature(
+            spec, state, bid, builder_privkeys[builder_index]
         )
     else:
-        signature = spec.G2_POINT_AT_INFINITY
+        signature = get_placeholder_signature(spec)
 
     return spec.SignedExecutionPayloadBid(message=bid, signature=signature)
 

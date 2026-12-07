@@ -13,7 +13,7 @@ from eth_consensus_specs.test.helpers.attestations import (
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.execution_payload import commit_bid_to_execution_payload
-from eth_consensus_specs.test.helpers.forks import is_post_fulu, is_post_gloas
+from eth_consensus_specs.test.helpers.forks import is_post_fulu, is_post_gloas, is_post_pq
 from eth_consensus_specs.test.helpers.state import next_epoch, state_transition_and_sign_block
 
 
@@ -400,7 +400,7 @@ def add_block(
     for attester_slashing in signed_block.message.body.attester_slashings:
         run_on_attester_slashing(spec, store, attester_slashing, valid=True)
 
-    if is_post_gloas(spec):
+    if is_post_gloas(spec) and not is_post_pq(spec):
         # An on_block step implies receiving block's payload attestations (post GLOAS)
         state = store.block_states[signed_block.message.hash_tree_root()]
         for payload_attestation in signed_block.message.body.payload_attestations:

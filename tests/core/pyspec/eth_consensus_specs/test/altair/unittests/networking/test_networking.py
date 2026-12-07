@@ -1,15 +1,19 @@
 from eth_consensus_specs.test.context import (
     spec_state_test,
-    with_altair_and_later,
+    with_all_phases_from_except,
     with_presets,
 )
-from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.constants import (
+    ALTAIR,
+    MINIMAL,
+    PQ,
+)
 from eth_consensus_specs.test.helpers.state import (
     transition_to,
 )
 
 
-@with_altair_and_later
+@with_all_phases_from_except(ALTAIR, [PQ])
 @spec_state_test
 def test_get_sync_subcommittee_pubkeys_current_sync_committee(state, spec):
     # Transition to the head of the next period
@@ -30,7 +34,7 @@ def test_get_sync_subcommittee_pubkeys_current_sync_committee(state, spec):
     assert spec.get_sync_subcommittee_pubkeys(state, state.slot, subcommittee_index) == expect
 
 
-@with_altair_and_later
+@with_all_phases_from_except(ALTAIR, [PQ])
 @spec_state_test
 def test_get_sync_subcommittee_pubkeys_next_sync_committee(state, spec):
     # Transition to the end of the current period
@@ -51,7 +55,7 @@ def test_get_sync_subcommittee_pubkeys_next_sync_committee(state, spec):
     assert spec.get_sync_subcommittee_pubkeys(state, state.slot, subcommittee_index) == expect
 
 
-@with_altair_and_later
+@with_all_phases_from_except(ALTAIR, [PQ])
 @with_presets([MINIMAL], reason="too slow to reach the second period boundary")
 @spec_state_test
 def test_get_sync_subcommittee_pubkeys_message_slot_with_stale_head(state, spec):

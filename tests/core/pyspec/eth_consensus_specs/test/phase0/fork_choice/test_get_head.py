@@ -38,6 +38,9 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_altair,
     is_post_gloas,
 )
+from eth_consensus_specs.test.helpers.gloas.state import (
+    get_ptc_size,
+)
 from eth_consensus_specs.test.helpers.state import (
     next_epoch,
     next_slots,
@@ -67,8 +70,8 @@ def test_genesis(spec, state):
         # The anchor's PTC vote arrays are initialized with no votes cast
         assert anchor_root in store.payload_timeliness_vote
         assert anchor_root in store.payload_data_availability_vote
-        assert len(store.payload_timeliness_vote[anchor_root]) == spec.PTC_SIZE
-        assert len(store.payload_data_availability_vote[anchor_root]) == spec.PTC_SIZE
+        assert len(store.payload_timeliness_vote[anchor_root]) == get_ptc_size(spec)
+        assert len(store.payload_data_availability_vote[anchor_root]) == get_ptc_size(spec)
         assert all(vote is None for vote in store.payload_timeliness_vote[anchor_root])
         assert all(vote is None for vote in store.payload_data_availability_vote[anchor_root])
 

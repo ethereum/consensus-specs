@@ -10,6 +10,9 @@ from eth_consensus_specs.test.helpers.fork_choice import (
     add_payload_vote_checks,
     output_head_check,
 )
+from eth_consensus_specs.test.helpers.gloas.state import (
+    get_data_availability_timely_threshold,
+)
 from eth_consensus_specs.test.helpers.payload_attestation import (
     ptc_size_balances,
     setup_verified_parent_with_distinct_ptc,
@@ -35,7 +38,7 @@ def test_payload_data_availability_at_threshold_returns_false(spec, state):
         store,
         block_root,
         block_state,
-        positions=range(spec.DATA_AVAILABILITY_TIMELY_THRESHOLD),
+        positions=range(get_data_availability_timely_threshold(spec)),
         test_steps=test_steps,
     )
 
@@ -63,7 +66,7 @@ def test_payload_data_availability_above_threshold_returns_true(spec, state):
         store,
         block_root,
         block_state,
-        positions=range(spec.DATA_AVAILABILITY_TIMELY_THRESHOLD + 1),
+        positions=range(get_data_availability_timely_threshold(spec) + 1),
         test_steps=test_steps,
     )
 

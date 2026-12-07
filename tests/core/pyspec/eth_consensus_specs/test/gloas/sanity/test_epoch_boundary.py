@@ -11,6 +11,18 @@ from eth_consensus_specs.test.helpers.constants import MINIMAL
 from eth_consensus_specs.test.helpers.deposits import (
     prepare_deposit_request,
 )
+from eth_consensus_specs.test.helpers.forks import (
+    is_post_pq,
+)
+from eth_consensus_specs.test.helpers.gloas.state import (
+    get_ptc_size,
+)
+from eth_consensus_specs.test.helpers.pq.fork import (
+    skip_deposits_ignored,
+)
+from eth_consensus_specs.test.helpers.signatures import (
+    get_placeholder_signature,
+)
 from eth_consensus_specs.test.helpers.state import (
     state_transition_and_sign_block,
 )
@@ -169,11 +181,11 @@ def _build_block_with_execution_requests(spec, state, slot, execution_requests, 
     if parent_full:
         bid.block_hash = spec.Hash32(b"\x42" * 32)
 
-    # Self-build uses G2_POINT_AT_INFINITY as the bid signature.
+    # Self-build uses the placeholder signature as the bid signature.
     if bid.builder_index == spec.BUILDER_INDEX_SELF_BUILD:
         block.body.signed_execution_payload_bid = spec.SignedExecutionPayloadBid(
             message=bid,
-            signature=spec.G2_POINT_AT_INFINITY,
+            signature=get_placeholder_signature(spec),
         )
 
     return block
@@ -199,6 +211,7 @@ def _run_epoch_boundary_full_parent(spec, state, gap_epochs):
     (consolidation + deposit). The payload is delivered. After ``gap_epochs``
     of missed slots, a child block processes the parent's execution requests.
     """
+    skip_deposits_ignored(spec)
     set_parent_block_full(spec, state)
 
     # Snapshot pre-state for integrity checks
@@ -470,8 +483,11 @@ def test_switch_to_compounding_across_epoch_boundary(spec, state):
     assert state.balances[validator_index] > spec.MIN_ACTIVATION_BALANCE
 
     # Snapshot balance-dependent assignments before the request is in flight.
-    pre_current_sync_root = spec.hash_tree_root(state.current_sync_committee)
-    pre_next_sync_root = spec.hash_tree_root(state.next_sync_committee)
+    # Sync committees are removed in PQ
+    has_sync_committees = not is_post_pq(spec)
+    if has_sync_committees:
+        pre_current_sync_root = spec.hash_tree_root(state.current_sync_committee)
+        pre_next_sync_root = spec.hash_tree_root(state.next_sync_committee)
 
     yield "pre", state
 
@@ -531,17 +547,18 @@ def test_switch_to_compounding_across_epoch_boundary(spec, state):
     expected_ptc_window_len = spec.Uint64(2 + spec.MIN_SEED_LOOKAHEAD) * spec.SLOTS_PER_EPOCH
     assert len(state.ptc_window) == expected_ptc_window_len
     for ptc_slice in state.ptc_window:
-        assert len(ptc_slice) == spec.PTC_SIZE
+        assert len(ptc_slice) == get_ptc_size(spec)
         for member_index in ptc_slice:
             assert member_index < len(state.validators)
 
     # With EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 8 in minimal, the 0 -> 1 epoch
     # transition must not rotate the committees, and they must not have been
     # recomputed using a post-switch effective balance.
-    assert spec.hash_tree_root(state.current_sync_committee) == pre_current_sync_root
-    assert spec.hash_tree_root(state.next_sync_committee) == pre_next_sync_root
-    assert len(state.current_sync_committee.pubkeys) == spec.SYNC_COMMITTEE_SIZE
-    assert len(state.next_sync_committee.pubkeys) == spec.SYNC_COMMITTEE_SIZE
+    if has_sync_committees:
+        assert spec.hash_tree_root(state.current_sync_committee) == pre_current_sync_root
+        assert spec.hash_tree_root(state.next_sync_committee) == pre_next_sync_root
+        assert len(state.current_sync_committee.pubkeys) == spec.SYNC_COMMITTEE_SIZE
+        assert len(state.next_sync_committee.pubkeys) == spec.SYNC_COMMITTEE_SIZE
 
     _assert_registry_integrity(spec, state, pre_state)
 
@@ -562,6 +579,7 @@ def test_epoch_boundary_full_parent_all_requests_gap_5_epochs(spec, state):
     be honored. The three exits must also make progress through the
     exit-churn state within a single request-processing loop.
     """
+    skip_deposits_ignored(spec)
     # Advance past SHARD_COMMITTEE_PERIOD so process_withdrawal_request
     # accepts the full-exit requests (each requires
     # current_epoch >= activation_epoch + SHARD_COMMITTEE_PERIOD).

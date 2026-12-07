@@ -1,0 +1,254 @@
+from eth_consensus_specs.test.context import (
+    expect_assertion_error,
+    ForkMeta,
+    get_copy_of_spec,
+    never_bls,
+    spec_with_config_overrides,
+    with_fork_metas,
+)
+from eth_consensus_specs.test.helpers.block import (
+    build_empty_block,
+    build_empty_block_for_next_slot,
+    sign_block,
+)
+from eth_consensus_specs.test.helpers.constants import HEZE, PQ
+from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
+from eth_consensus_specs.test.helpers.fork_transition import state_transition_across_slots
+from eth_consensus_specs.test.helpers.keys import xmss_pubkeys
+from eth_consensus_specs.test.helpers.pq.attestations import next_epoch_with_attestations
+from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys
+from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
+
+ADDRESS = b"\x22" * 20
+
+
+def _transition_to_pq_after_full_payload(spec, post_spec, state, fork_epoch, pre_tag, requests):
+    """
+    Build blocks up to the last pre-fork slot, whose bid commits to
+    ``requests``, then upgrade the state at the fork slot. Return the pre-fork
+    blocks and the post-fork state.
+    """
+    last_pre_fork_slot = spec.Uint64(fork_epoch) * spec.SLOTS_PER_EPOCH - 1
+    blocks = [
+        pre_tag(block)
+        for block in state_transition_across_slots(spec, state, last_pre_fork_slot - 1)
+    ]
+
+    block = build_empty_block_for_next_slot(spec, state)
+    bid = block.body.signed_execution_payload_bid.message
+    bid.execution_requests_root = spec.hash_tree_root(requests)
+    bid.block_hash = spec.Hash32(b"\x42" * 32)
+    blocks.append(pre_tag(state_transition_and_sign_block(spec, state, block)))
+    assert state.slot == last_pre_fork_slot
+
+    spec.process_slots(state, state.slot + 1)
+    state = post_spec.upgrade_to_pq(state)
+
+    return blocks, state
+
+
+def _prepare_pre_fork_deposit_requests(spec, state):
+    return spec.DepositRequests(
+        data=[
+            prepare_deposit_request(
+                spec, len(state.validators), spec.MIN_ACTIVATION_BALANCE, signed=True
+            )
+        ]
+    )
+
+
+def _to_post_fork_deposit_requests(post_spec, deposits):
+    return post_spec.ssz_deserialize(post_spec.DepositRequests, post_spec.ssz_serialize(deposits))
+
+
+def _build_block_on_full_parent(post_spec, state, requests):
+    block = build_empty_block(post_spec, state, slot=state.slot)
+    block.body.signed_execution_payload_bid.message.parent_block_hash = (
+        state.latest_execution_payload_bid.block_hash
+    )
+    block.body.parent_execution_requests = requests
+    return block
+
+
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=2)])
+def test_transition_full_last_pre_fork_payload(
+    state, fork_epoch, spec, post_spec, pre_tag, post_tag
+):
+    """
+    Test that the first PQ block can build on the full payload of the last
+    Heze block, whose bid commits to the Heze ``ExecutionRequests`` type, and
+    processes its deposit requests.
+    """
+    post_spec, _ = spec_with_config_overrides(
+        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
+    )
+    register_xmss_pubkeys(spec, state)
+    yield "pre", state
+
+    deposits = _prepare_pre_fork_deposit_requests(spec, state)
+    blocks, state = _transition_to_pq_after_full_payload(
+        spec, post_spec, state, fork_epoch, pre_tag, spec.ExecutionRequests(deposits=deposits)
+    )
+    requests = post_spec.ExecutionRequests(
+        deposits=_to_post_fork_deposit_requests(post_spec, deposits)
+    )
+    assert (
+        post_spec.hash_tree_root(requests)
+        != state.latest_execution_payload_bid.execution_requests_root
+    )
+
+    block = _build_block_on_full_parent(post_spec, state, requests)
+    pre_pending_deposits_len = len(state.pending_deposits)
+    post_spec.process_block(state, block)
+    block.state_root = state.hash_tree_root()
+    blocks.append(post_tag(sign_block(post_spec, state, block)))
+
+    assert state.latest_block_hash == post_spec.Hash32(b"\x42" * 32)
+    assert len(state.pending_deposits) == pre_pending_deposits_len + 1
+
+    yield "blocks", blocks
+    yield "post", state
+
+
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=2)])
+def test_transition_full_last_pre_fork_payload_with_pq_registration(
+    state, fork_epoch, spec, post_spec, pre_tag, post_tag
+):
+    """
+    Test that the first PQ block processes the PQ registration requests of the
+    full payload of the last Heze block, which change a registered key.
+    """
+    post_spec, _ = spec_with_config_overrides(
+        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
+    )
+    validator_index = 0
+    state.validators[validator_index].withdrawal_credentials = (
+        spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
+    )
+    register_xmss_pubkeys(spec, state)
+    yield "pre", state
+
+    deposits = _prepare_pre_fork_deposit_requests(spec, state)
+    new_pubkey = xmss_pubkeys[len(state.validators)]
+    registrations = spec.ValidatorPQRegistrationRequests(
+        data=[
+            spec.ValidatorPQRegistrationRequest(
+                source_address=ADDRESS,
+                validator_pubkey=state.validators[validator_index].pubkey,
+                pq_data=new_pubkey + b"\x33" * 32,
+            )
+        ]
+    )
+    pre_fork_requests = spec.ExecutionRequests(
+        deposits=deposits, validator_pq_registrations=registrations
+    )
+    blocks, state = _transition_to_pq_after_full_payload(
+        spec, post_spec, state, fork_epoch, pre_tag, pre_fork_requests
+    )
+    assert (
+        post_spec.get_validator_xmss_pubkey(state, validator_index)
+        == (xmss_pubkeys[validator_index])
+    )
+    requests = post_spec.ExecutionRequests(
+        deposits=_to_post_fork_deposit_requests(post_spec, deposits),
+        validator_pq_registrations=registrations,
+    )
+
+    block = _build_block_on_full_parent(post_spec, state, requests)
+    pre_pending_deposits_len = len(state.pending_deposits)
+    post_spec.process_block(state, block)
+    block.state_root = state.hash_tree_root()
+    blocks.append(post_tag(sign_block(post_spec, state, block)))
+
+    assert state.latest_block_hash == post_spec.Hash32(b"\x42" * 32)
+    assert len(state.pending_deposits) == pre_pending_deposits_len + 1
+    assert post_spec.get_validator_xmss_pubkey(state, validator_index) == new_pubkey
+    assert post_spec.get_validator_vrf_root(state, validator_index) == b"\x33" * 32
+
+    yield "blocks", blocks
+    yield "post", state
+
+
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=2)])
+def test_transition_full_last_pre_fork_payload_with_voluntary_exit(
+    state, fork_epoch, spec, post_spec, pre_tag, post_tag
+):
+    """
+    Test that the first PQ block cannot add voluntary exit requests to the
+    requests of a full pre-fork parent, since its bid does not commit to them.
+    """
+    post_spec, _ = spec_with_config_overrides(
+        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
+    )
+    register_xmss_pubkeys(spec, state)
+    yield "pre", state
+
+    deposits = _prepare_pre_fork_deposit_requests(spec, state)
+    blocks, state = _transition_to_pq_after_full_payload(
+        spec, post_spec, state, fork_epoch, pre_tag, spec.ExecutionRequests(deposits=deposits)
+    )
+    requests = post_spec.ExecutionRequests(
+        deposits=_to_post_fork_deposit_requests(post_spec, deposits),
+        voluntary_exits=post_spec.VoluntaryExitRequests(
+            data=[post_spec.VoluntaryExitRequest(pubkey=xmss_pubkeys[0])]
+        ),
+    )
+
+    block = _build_block_on_full_parent(post_spec, state, requests)
+    expect_assertion_error(lambda: post_spec.process_block(state, block))
+    blocks.append(post_tag(sign_block(post_spec, state, block)))
+
+    yield "blocks", blocks
+    yield "post", None
+
+
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=2)])
+@never_bls
+def test_transition_with_inactive_set(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
+    """
+    Blocks across the fork when some validators with an execution withdrawal
+    address did not register: they join the inactive set and are paid after the
+    fork, while the registered ones attest.
+    """
+    post_spec, _ = spec_with_config_overrides(
+        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
+    )
+    count = len(state.validators)
+    for index in range(count):
+        state.validators[index].withdrawal_credentials = (
+            spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
+        )
+    fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
+    # The validators that do not register propose in no slot of the lookahead
+    # carried over the fork, so every block after it has a proposer with a key.
+    # Registrations do not change the lookahead, so a copy finds them.
+    probe = state.copy()
+    for _ in state_transition_across_slots(spec, probe, fork_slot - 1):
+        pass
+    spec.process_slots(probe, fork_slot)
+    unregistered = [index for index in range(count) if index not in probe.proposer_lookahead][:3]
+    assert len(unregistered) == 3
+    # Registered before the pre state, so that the vector replays
+    register_xmss_pubkeys(spec, state, [i for i in range(count) if i not in unregistered])
+    yield "pre", state
+
+    blocks = [pre_tag(block) for block in state_transition_across_slots(spec, state, fork_slot - 1)]
+    spec.process_slots(state, fork_slot)
+    assert list(state.proposer_lookahead) == list(probe.proposer_lookahead)
+    state = post_spec.upgrade_to_pq(state)
+    for index in unregistered:
+        assert post_spec.is_in_inactive_set(state.validators[index], fork_epoch)
+    pre_balances = [int(balance) for balance in state.balances]
+
+    for fill_prev_epoch in (False, True):
+        new_blocks = next_epoch_with_attestations(
+            post_spec, state, fill_cur_epoch=True, fill_prev_epoch=fill_prev_epoch
+        )
+        blocks += [post_tag(block) for block in new_blocks]
+
+    current_epoch = post_spec.get_current_epoch(state)
+    for index in unregistered:
+        assert post_spec.is_in_inactive_set(state.validators[index], current_epoch)
+        assert int(state.balances[index]) > pre_balances[index]
+    yield "blocks", blocks
+    yield "post", state

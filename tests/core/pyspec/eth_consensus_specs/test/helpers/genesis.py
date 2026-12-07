@@ -17,6 +17,7 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_fulu,
     is_post_gloas,
     is_post_heze,
+    is_post_pq,
 )
 from eth_consensus_specs.test.helpers.fulu.state import (
     initialize_proposer_lookahead,
@@ -24,7 +25,13 @@ from eth_consensus_specs.test.helpers.fulu.state import (
 from eth_consensus_specs.test.helpers.gloas.state import (
     initialize_ptc_window,
 )
-from eth_consensus_specs.test.helpers.keys import builder_pubkeys, pubkeys
+from eth_consensus_specs.test.helpers.keys import (
+    builder_pubkeys,
+    get_vrf_root,
+    pubkeys,
+    xmss_builder_pubkeys,
+    xmss_pubkeys,
+)
 
 GENESIS_ETH1_BLOCK_HASH = b"\xda" * 32
 
@@ -164,7 +171,7 @@ def create_genesis_state(spec, validator_balances, activation_threshold, builder
     # Set genesis validators root for domain separation and chain versioning
     state.genesis_validators_root = spec.hash_tree_root(state.validators)
 
-    if is_post_altair(spec):
+    if is_post_altair(spec) and not is_post_pq(spec):
         # Fill in sync committees
         # Note: A duplicate committee is assigned for the current and next committee at genesis
         state.current_sync_committee = spec.get_next_sync_committee(state)
@@ -227,6 +234,27 @@ def create_genesis_state(spec, validator_balances, activation_threshold, builder
         )
         state.builder_pending_withdrawals = spec.BuilderPendingWithdrawals()
         state.ptc_window = initialize_ptc_window(spec, state)
+
+    if is_post_pq(spec):
+        # Register the XMSS public key and VRF root of every validator and the
+        # XMSS public key of every builder
+        state.validator_pq_registrations = spec.ValidatorPQRegistrations(
+            data=[
+                spec.ValidatorPQRegistration(
+                    validator_index=i, pq_data=xmss_pubkeys[i] + get_vrf_root(i)
+                )
+                # Validators beyond the pre-generated XMSS keys do not register
+                for i in range(min(len(validator_balances), len(xmss_pubkeys)))
+            ]
+        )
+        state.builder_pq_registrations = spec.BuilderPQRegistrations(
+            data=[
+                spec.BuilderPQRegistration(
+                    builder_pubkey=builder_pubkeys[i], pq_data=xmss_builder_pubkeys[i]
+                )
+                for i in range(builder_count)
+            ]
+        )
 
     if is_post_fulu(spec):
         # Initialize proposer lookahead list

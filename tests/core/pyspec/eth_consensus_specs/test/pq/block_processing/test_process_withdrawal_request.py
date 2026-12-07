@@ -1,0 +1,208 @@
+from eth_consensus_specs.test.context import spec_state_test, with_phases
+from eth_consensus_specs.test.helpers.constants import PQ
+from eth_consensus_specs.test.helpers.keys import pubkeys, xmss_pubkeys
+from eth_consensus_specs.test.helpers.pq.inactive_set import ADDRESS, move_to_inactive_set
+from eth_consensus_specs.test.helpers.withdrawals import (
+    set_compounding_withdrawal_credential_with_balance,
+    set_eth1_withdrawal_credential_with_balance,
+)
+
+
+def prepare_withdrawal_request(spec, state, validator_index, address, amount):
+    """
+    A withdrawal request naming the BLS public key of the validator at
+    ``validator_index``.
+    """
+    return spec.WithdrawalRequest(
+        source_address=address,
+        validator_pubkey=state.validators[validator_index].pubkey,
+        amount=amount,
+    )
+
+
+def run_withdrawal_request_processing(spec, state, withdrawal_request):
+    yield "pre", state
+    yield "withdrawal_request", withdrawal_request
+
+    spec.process_withdrawal_request(state, withdrawal_request)
+
+    yield "post", state
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_full_exit_request(spec, state):
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    validator_index = 0
+    set_eth1_withdrawal_credential_with_balance(spec, state, validator_index, address=ADDRESS)
+    withdrawal_request = prepare_withdrawal_request(
+        spec, state, validator_index, ADDRESS, spec.FULL_EXIT_REQUEST_AMOUNT
+    )
+
+    yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
+
+    validator = state.validators[validator_index]
+    assert validator.exit_epoch < spec.FAR_FUTURE_EPOCH
+    # The exit keeps the registration
+    assert spec.get_validator_xmss_pubkey(state, validator_index) == xmss_pubkeys[validator_index]
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_full_exit_request_xmss_pubkey_ignored(spec, state):
+    """
+    A request that names the validator's XMSS public key, after 16 zero bytes,
+    names no validator: requests name validators by BLS public key.
+    """
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    validator_index = 0
+    set_eth1_withdrawal_credential_with_balance(spec, state, validator_index, address=ADDRESS)
+    withdrawal_request = spec.WithdrawalRequest(
+        source_address=ADDRESS,
+        validator_pubkey=spec.BLSPubkey(b"\x00" * 16 + xmss_pubkeys[validator_index]),
+        amount=spec.FULL_EXIT_REQUEST_AMOUNT,
+    )
+    pre_state = state.copy()
+
+    yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
+
+    assert state == pre_state
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_full_exit_request_unknown_pubkey(spec, state):
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    set_eth1_withdrawal_credential_with_balance(spec, state, 0, address=ADDRESS)
+    withdrawal_request = spec.WithdrawalRequest(
+        source_address=ADDRESS,
+        validator_pubkey=pubkeys[len(state.validators)],
+        amount=spec.FULL_EXIT_REQUEST_AMOUNT,
+    )
+    pre_state = state.copy()
+
+    yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
+
+    assert state == pre_state
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_partial_withdrawal_request(spec, state):
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    validator_index = 0
+    amount = spec.EFFECTIVE_BALANCE_INCREMENT
+    set_compounding_withdrawal_credential_with_balance(
+        spec,
+        state,
+        validator_index,
+        balance=spec.MIN_ACTIVATION_BALANCE + amount,
+        address=ADDRESS,
+    )
+    withdrawal_request = prepare_withdrawal_request(spec, state, validator_index, ADDRESS, amount)
+
+    yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
+
+    assert len(state.pending_partial_withdrawals) == 1
+    assert state.pending_partial_withdrawals[0].validator_index == validator_index
+    assert state.pending_partial_withdrawals[0].amount == amount
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_inactive_set_full_exit_at_next_epoch(spec, state):
+    validator_index = 1
+    move_to_inactive_set(spec, state, validator_index)
+    current_epoch = spec.get_current_epoch(state)
+    pre_earliest_exit_epoch = state.earliest_exit_epoch
+    pre_exit_balance_to_consume = state.exit_balance_to_consume
+    withdrawal_request = prepare_withdrawal_request(
+        spec, state, validator_index, ADDRESS, spec.FULL_EXIT_REQUEST_AMOUNT
+    )
+
+    yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
+
+    validator = state.validators[validator_index]
+    assert validator.exit_epoch == current_epoch + 1
+    assert validator.withdrawable_epoch == current_epoch + 1
+    assert spec.is_in_inactive_set(validator, current_epoch)
+    assert not spec.is_in_inactive_set(validator, current_epoch + 1)
+    assert state.earliest_exit_epoch == pre_earliest_exit_epoch
+    assert state.exit_balance_to_consume == pre_exit_balance_to_consume
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_inactive_set_unregistered_full_exit_at_next_epoch(spec, state):
+    """
+    A validator in the inactive set that did not register has a withdrawal
+    address, so its full exit works as for a registered one.
+    """
+    validator_index = 1
+    move_to_inactive_set(spec, state, validator_index, registered=False)
+    state.validator_pq_registrations = spec.ValidatorPQRegistrations(
+        data=[
+            registration
+            for registration in state.validator_pq_registrations
+            if registration.validator_index != validator_index
+        ]
+    )
+    current_epoch = spec.get_current_epoch(state)
+    withdrawal_request = prepare_withdrawal_request(
+        spec, state, validator_index, ADDRESS, spec.FULL_EXIT_REQUEST_AMOUNT
+    )
+
+    yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
+
+    validator = state.validators[validator_index]
+    assert validator.exit_epoch == current_epoch + 1
+    assert validator.withdrawable_epoch == current_epoch + 1
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_inactive_set_partial_withdrawal_ignored(spec, state):
+    validator_index = 1
+    move_to_inactive_set(spec, state, validator_index)
+    state.balances[validator_index] += spec.EFFECTIVE_BALANCE_INCREMENT
+    pre_validator = state.validators[validator_index].copy()
+    withdrawal_request = prepare_withdrawal_request(
+        spec, state, validator_index, ADDRESS, spec.EFFECTIVE_BALANCE_INCREMENT
+    )
+
+    yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
+
+    assert state.validators[validator_index] == pre_validator
+    assert len(state.pending_partial_withdrawals) == 0
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_inactive_set_full_exit_from_other_address_ignored(spec, state):
+    validator_index = 1
+    move_to_inactive_set(spec, state, validator_index)
+    pre_validator = state.validators[validator_index].copy()
+    withdrawal_request = prepare_withdrawal_request(
+        spec, state, validator_index, b"\x33" * 20, spec.FULL_EXIT_REQUEST_AMOUNT
+    )
+
+    yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
+
+    assert state.validators[validator_index] == pre_validator
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_inactive_set_scheduled_full_exit_ignored(spec, state):
+    validator_index = 1
+    move_to_inactive_set(spec, state, validator_index)
+    # Scheduled to fill a place: it is in the shuffling of its activation epoch
+    state.validators[validator_index].activation_epoch = spec.get_current_epoch(state) + 1
+    pre_validator = state.validators[validator_index].copy()
+    withdrawal_request = prepare_withdrawal_request(
+        spec, state, validator_index, ADDRESS, spec.FULL_EXIT_REQUEST_AMOUNT
+    )
+
+    yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
+
+    assert state.validators[validator_index] == pre_validator

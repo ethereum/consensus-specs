@@ -1,0 +1,93 @@
+from eth_consensus_specs.test.context import (
+    _with_config_overrides_emit,
+    spec_test,
+    with_phases,
+    with_state,
+)
+from eth_consensus_specs.test.helpers.constants import HEZE, PQ
+from eth_consensus_specs.test.helpers.pq.fork import (
+    PQ_FORK_TEST_META_TAGS,
+    register_xmss_pubkeys,
+    run_fork_test,
+)
+from eth_consensus_specs.test.helpers.state import next_epoch
+from eth_consensus_specs.test.utils import with_meta_tags
+
+# Minimal genesis has 64 validators, so a cap of 32 cuts the ranking
+CAP = 32
+ADDRESS = b"\x22" * 20
+
+
+def set_credentials(spec, state, indices, prefix):
+    for index in indices:
+        state.validators[index].withdrawal_credentials = prefix + b"\x00" * 11 + ADDRESS
+
+
+def set_balance(spec, state, index, eth):
+    state.validators[index].effective_balance = eth * spec.EFFECTIVE_BALANCE_INCREMENT
+    state.balances[index] = eth * spec.EFFECTIVE_BALANCE_INCREMENT
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@_with_config_overrides_emit({"MAX_ACTIVE_VALIDATORS": CAP}, emitted_fork=PQ)
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_rank_cut_with_ties(spec, phases, state):
+    count = len(state.validators)
+    set_credentials(spec, state, range(count), spec.COMPOUNDING_WITHDRAWAL_PREFIX)
+    # Larger balances at higher indices, and a tie across the cut at 48 ETH
+    for index in range(count - 8, count):
+        set_balance(spec, state, index, 64)
+    for index in range(20, 48):
+        set_balance(spec, state, index, 48)
+    register_xmss_pubkeys(spec, state)
+
+    post_state = yield from run_fork_test(phases[PQ], state)
+
+    post_spec = phases[PQ]
+    epoch = post_state.fork.epoch
+    active = post_spec.get_active_validator_indices(post_state, epoch)
+    assert len(active) == CAP
+    # The 8 at 64 ETH, then the lowest 24 of the 28 tied at 48 ETH
+    assert set(active) == set(range(count - 8, count)) | set(range(20, 44))
+    inactive = post_spec.get_inactive_set_indices(post_state, epoch)
+    assert len(inactive) == count - CAP
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@_with_config_overrides_emit({"MAX_ACTIVE_VALIDATORS": CAP}, emitted_fork=PQ)
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_inactive_set_registered_and_unregistered(spec, phases, state):
+    # A fork after genesis, so that eligibility epochs from before it are
+    # earlier than the fork epoch
+    next_epoch(spec, state)
+    next_epoch(spec, state)
+    count = len(state.validators)
+    registered = list(range(40))
+    # Unregistered: 40-47 with an execution address join the inactive set,
+    # 48-55 with BLS credentials and 56 exiting with an address are exited
+    set_credentials(spec, state, range(48), spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX)
+    set_credentials(spec, state, [56], spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX)
+    spec.initiate_validator_exit(state, 56)
+    register_xmss_pubkeys(spec, state, registered)
+
+    post_state = yield from run_fork_test(phases[PQ], state)
+
+    post_spec = phases[PQ]
+    epoch = post_state.fork.epoch
+    active = set(post_spec.get_active_validator_indices(post_state, epoch))
+    inactive = set(post_spec.get_inactive_set_indices(post_state, epoch))
+    # The lowest 32 of the equal-balance registered ones
+    assert active == set(range(CAP))
+    assert inactive == set(range(CAP, 48))
+    for index in range(48, count):
+        assert post_state.validators[index].exit_epoch == epoch
+        assert index not in inactive
+        assert index not in active
+    # Only registered ones are marked to fill freed places
+    for index in inactive:
+        marked = post_state.validators[index].activation_eligibility_epoch == epoch
+        assert marked == (index in registered)

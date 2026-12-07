@@ -9,8 +9,10 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_electra,
     is_post_gloas,
     is_post_heze,
+    is_post_pq,
 )
-from eth_consensus_specs.test.helpers.keys import privkeys
+from eth_consensus_specs.test.helpers.keys import get_vrf_proof, privkeys
+from eth_consensus_specs.test.helpers.signatures import sign
 from eth_consensus_specs.utils import bls
 from eth_consensus_specs.utils.bls import only_with_bls
 
@@ -29,10 +31,18 @@ def get_proposer_index_maybe(spec, state, slot, proposer_index=None):
     return proposer_index
 
 
-@only_with_bls()
 def apply_randao_reveal(spec, state, block, proposer_index):
     assert state.slot <= block.slot
 
+    if is_post_pq(spec):
+        block.body.randao_reveal = spec.VRFProof(data=get_vrf_proof(proposer_index, block.slot))
+    else:
+        sign_randao_reveal(spec, state, block, proposer_index)
+
+
+# Fully ignore the function if BLS is off, signing is slow.
+@only_with_bls()
+def sign_randao_reveal(spec, state, block, proposer_index):
     privkey = privkeys[proposer_index]
 
     domain = spec.get_domain(state, spec.DOMAIN_RANDAO, spec.compute_epoch_at_slot(block.slot))
@@ -52,7 +62,7 @@ def apply_sig(spec, state, signed_block, proposer_index=None):
     )
     signing_root = spec.compute_signing_root(block, domain)
 
-    signed_block.signature = bls.Sign(privkey, signing_root)
+    signed_block.signature = sign(spec, privkey, signing_root)
 
 
 def sign_block(spec, state, block, proposer_index=None):
@@ -108,7 +118,7 @@ def build_empty_block(spec, state, slot=None, proposer_index=None):
 
     apply_randao_reveal(spec, state, empty_block, proposer_index)
 
-    if is_post_altair(spec):
+    if is_post_altair(spec) and not is_post_pq(spec):
         empty_block.body.sync_aggregate.sync_committee_signature = spec.G2_POINT_AT_INFINITY
 
     if is_post_gloas(spec):
@@ -161,7 +171,7 @@ def build_block_and_payload(
 
     apply_randao_reveal(spec, state, block, proposer_index)
 
-    if is_post_altair(spec):
+    if is_post_altair(spec) and not is_post_pq(spec):
         block.body.sync_aggregate.sync_committee_signature = spec.G2_POINT_AT_INFINITY
 
     if not is_post_bellatrix(spec):

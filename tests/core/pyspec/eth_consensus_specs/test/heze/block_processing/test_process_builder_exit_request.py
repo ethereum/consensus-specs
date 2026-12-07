@@ -4,6 +4,10 @@ from eth_consensus_specs.test.gloas.block_processing.test_process_builder_exit_r
     prepare_builder_exit_request,
     run_builder_exit_request_processing,
 )
+from eth_consensus_specs.test.helpers.pq.fork import (
+    skip_exit_keeps_registration,
+    skip_pq_registrations_ignored,
+)
 from eth_consensus_specs.test.heze.block_processing.test_process_builder_pq_registration_request import (
     prepare_builder_pq_registration_request,
 )
@@ -12,6 +16,7 @@ from eth_consensus_specs.test.heze.block_processing.test_process_builder_pq_regi
 @with_heze_and_later
 @spec_state_test
 def test_process_builder_exit_request__removes_pq_registration(spec, state):
+    skip_exit_keeps_registration(spec)
     advance_past_finalization(spec, state)
     spec.process_builder_pq_registration_request(
         state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 32)
@@ -30,6 +35,7 @@ def test_process_builder_exit_request__removes_pq_registration(spec, state):
 @with_heze_and_later
 @spec_state_test
 def test_process_builder_exit_request__no_pq_registration(spec, state):
+    skip_pq_registrations_ignored(spec)
     advance_past_finalization(spec, state)
     spec.process_builder_pq_registration_request(
         state, prepare_builder_pq_registration_request(spec, state, 1, b"\x33" * 32)

@@ -1,11 +1,15 @@
 from eth_consensus_specs.test.context import (
     spec_state_test,
-    with_gloas_and_later,
+    with_all_phases_from_except,
 )
 from eth_consensus_specs.test.helpers.attestations import (
     get_valid_attestation,
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
+from eth_consensus_specs.test.helpers.constants import (
+    GLOAS,
+    PQ,
+)
 from eth_consensus_specs.test.helpers.execution_payload import (
     build_signed_execution_payload_envelope,
 )
@@ -60,7 +64,7 @@ def prepare_signed_aggregate(spec, state):
     return store, signed_anchor, signed_agg
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__reject_data_index_too_high(spec, state):
     """An aggregate with data.index >= 2 is rejected."""
@@ -168,7 +172,7 @@ def prepare_past_slot_aggregate(spec, state, payload_index, install_payload=Fals
     return store, signed_anchor, signed_block, signed_agg, block_root, signed_envelope
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__reject_same_slot_with_payload(spec, state):
     """A same-slot aggregate with data.index != 0 is rejected."""
@@ -220,7 +224,7 @@ def test_gossip_beacon_aggregate_and_proof__reject_same_slot_with_payload(spec, 
     yield "messages", "meta", messages
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__ignore_payload_envelope_unseen(spec, state):
     """A data.index=1 aggregate with no known payload envelope is ignored."""
@@ -272,7 +276,7 @@ def test_gossip_beacon_aggregate_and_proof__ignore_payload_envelope_unseen(spec,
     yield "messages", "meta", messages
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__ignore_payload_pending_el_validation(spec, state):
     """A data.index=1 aggregate with an optimistic payload is ignored."""
@@ -331,7 +335,7 @@ def test_gossip_beacon_aggregate_and_proof__ignore_payload_pending_el_validation
     yield "messages", "meta", messages
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__reject_payload_failed_el_validation(spec, state):
     """A data.index=1 aggregate whose payload was EL-invalidated is rejected."""
@@ -390,7 +394,7 @@ def test_gossip_beacon_aggregate_and_proof__reject_payload_failed_el_validation(
     yield "messages", "meta", messages
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__valid_payload_validated(spec, state):
     """A data.index=1 aggregate whose payload passed EL validation is valid."""
@@ -448,7 +452,7 @@ def test_gossip_beacon_aggregate_and_proof__valid_payload_validated(spec, state)
     yield "messages", "meta", messages
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__ignore_payload_status_without_envelope(spec, state):
     """A data.index=1 aggregate is ignored when the payload envelope was not delivered.

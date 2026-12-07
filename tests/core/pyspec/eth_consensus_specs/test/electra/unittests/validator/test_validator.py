@@ -1,15 +1,19 @@
 from eth_consensus_specs.test.context import (
     always_bls,
     spec_state_test,
-    with_electra_and_later,
+    with_all_phases_from_except,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.attestations import get_valid_attestation
-from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.constants import (
+    ELECTRA,
+    MINIMAL,
+    PQ,
+)
 from eth_consensus_specs.utils import bls
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @with_presets([MINIMAL], reason="needs two committees per slot")
 @spec_state_test
 @always_bls

@@ -1,4 +1,10 @@
-from eth_consensus_specs.test.helpers.forks import is_post_eip7805
+from eth_consensus_specs.test.helpers.forks import (
+    is_post_eip7805,
+    is_post_pq,
+)
+from eth_consensus_specs.test.helpers.signatures import (
+    get_dummy_signature,
+)
 
 
 def build_max_size_attestation(spec):
@@ -51,7 +57,7 @@ def build_max_size_signed_execution_payload_bid(spec):
     bid = spec.ExecutionPayloadBid(
         blob_kzg_commitments=spec.BlobKZGCommitments(data=blob_kzg_commitments)
     )
-    return spec.SignedExecutionPayloadBid(message=bid, signature=spec.BLSSignature())
+    return spec.SignedExecutionPayloadBid(message=bid, signature=get_dummy_signature(spec))
 
 
 def build_max_size_signed_inclusion_list(spec):
@@ -91,6 +97,8 @@ def get_max_attester_slashing_size(spec):
 
 
 def get_max_signed_execution_payload_bid_size(spec):
+    if is_post_pq(spec):
+        return spec.MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_PQ
     size = spec.MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE
     if is_post_eip7805(spec):
         size = spec.MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_EIP7805

@@ -16,6 +16,9 @@ from eth_consensus_specs.test.helpers.constants import ELECTRA, HEZE, MINIMAL
 from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
 from eth_consensus_specs.test.helpers.forks import is_post_heze
+from eth_consensus_specs.test.helpers.pq.fork import (
+    skip_new_validator_exited,
+)
 from eth_consensus_specs.test.helpers.state import (
     advance_finality_to,
     next_epoch_with_full_participation,
@@ -339,6 +342,7 @@ def test_process_pending_deposits_multiple_for_new_validator(spec, state):
     - The second pending deposit has a valid signature and the validator should be created.
     - The third pending deposit has a valid signature and should be applied.
     """
+    skip_new_validator_exited(spec)
     # A new validator, pubkey doesn't exist in the state
     validator_index = len(state.validators)
     amount = spec.EFFECTIVE_BALANCE_INCREMENT

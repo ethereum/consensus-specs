@@ -14,6 +14,10 @@ from eth_consensus_specs.test.helpers.gossip import (
     wrap_genesis_block,
 )
 from eth_consensus_specs.test.helpers.keys import privkeys
+from eth_consensus_specs.test.helpers.signatures import (
+    get_dummy_signature,
+    sign,
+)
 from eth_consensus_specs.test.helpers.state import next_slot, state_transition_and_sign_block
 
 
@@ -51,12 +55,12 @@ def build_payload_attestation_message(
     message = spec.PayloadAttestationMessage(
         validator_index=validator_index,
         data=data,
-        signature=spec.BLSSignature(),
+        signature=get_dummy_signature(spec),
     )
     if valid_signature:
         domain = spec.get_domain(state, spec.DOMAIN_PTC_ATTESTER, spec.compute_epoch_at_slot(slot))
         signing_root = spec.compute_signing_root(data, domain)
-        message.signature = spec.bls.Sign(privkeys[validator_index], signing_root)
+        message.signature = sign(spec, privkeys[validator_index], signing_root)
     return message
 
 
@@ -630,7 +634,7 @@ def test_gossip_payload_attestation_message__reject_validator_index_out_of_range
     message = spec.PayloadAttestationMessage(
         validator_index=out_of_range_index,
         data=data,
-        signature=spec.BLSSignature(),
+        signature=get_dummy_signature(spec),
     )
     yield get_filename(message), message
 
