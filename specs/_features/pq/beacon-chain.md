@@ -1137,10 +1137,7 @@ def get_attestation_signature_count(body: BeaconBlockBody) -> Uint64:
     attestations and its attester slashings.
     """
     return Uint64(
-        sum(
-            len([bit for bit in attestation.aggregation_bits if bit])
-            for attestation in body.attestations
-        )
+        sum(get_set_bit_count(attestation.aggregation_bits) for attestation in body.attestations)
         + sum(
             len(attester_slashing.attestation_1.attesting_indices)
             + len(attester_slashing.attestation_2.attesting_indices)
@@ -1331,7 +1328,9 @@ def replace_smallest_active_validator(
     ]
     if len(indices) == 0:
         return False
-    smallest = min(indices, key=lambda i: (state.validators[i].effective_balance, -i))
+    smallest = min(
+        indices, key=lambda i: (state.validators[i].effective_balance, len(state.validators) - i)
+    )
     if effective_balance <= state.validators[smallest].effective_balance:
         return False
     validator = state.validators[index]
