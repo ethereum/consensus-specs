@@ -5,7 +5,7 @@ def move_to_reserve(spec, state, index, registered=True):
     """
     Leave the validator at ``index`` as the fork leaves one that stays but does
     not sign: an execution withdrawal address, not yet active and not exiting.
-    A registered one is marked to fill freed places, with its eligibility epoch
+    A registered one is marked to fill freed seats, with its eligibility epoch
     at the fork epoch; one that did not register keeps an earlier epoch, or
     none at PQ genesis, so it is never promoted.
     """
@@ -25,7 +25,7 @@ def move_to_reserve(spec, state, index, registered=True):
 def set_fork_in_past(spec, state, epochs=3):
     """
     Advance ``epochs`` epochs and make the fork the epoch before the current
-    one, finalized, so that validators marked at the fork can fill places.
+    one, finalized, so that validators marked at the fork can fill seats.
     """
     for _ in range(epochs):
         spec.process_slots(state, state.slot + spec.SLOTS_PER_EPOCH)
@@ -37,7 +37,7 @@ def set_fork_in_past(spec, state, epochs=3):
 def free_places(spec, state, indices):
     """
     Exit the validators at ``indices`` at the current epoch, so that their
-    places in the active set are free.
+    seats in the active set are free.
     """
     current_epoch = spec.get_current_epoch(state)
     for index in indices:

@@ -25,7 +25,7 @@ def move_to_reserve(spec, state, index):
     validator.activation_epoch = spec.FAR_FUTURE_EPOCH
     validator.exit_epoch = spec.FAR_FUTURE_EPOCH
     validator.withdrawable_epoch = spec.FAR_FUTURE_EPOCH
-    # Not marked to fill freed places, as a validator that did not register;
+    # Not marked to fill freed seats, as a validator that did not register;
     # ``after_fork_with_reserve`` marks registered ones
     validator.activation_eligibility_epoch = spec.FAR_FUTURE_EPOCH
 
@@ -431,7 +431,7 @@ def test_unregistered_inactive_validator_never_promoted(spec, state):
 
     spec.process_registry_updates(state)
 
-    # The place goes to the next registered validator
+    # The seat goes to the next registered validator
     assert state.validators[1].activation_epoch == spec.FAR_FUTURE_EPOCH
     assert spec.is_reserve_validator(state.validators[1], spec.get_current_epoch(state))
     assert state.validators[2].activation_epoch < spec.FAR_FUTURE_EPOCH
@@ -497,7 +497,7 @@ def test_scheduled_validator_takes_place(spec, state):
 
     spec.process_registry_updates(state)
     assert state.validators[1].activation_epoch < spec.FAR_FUTURE_EPOCH
-    # Scheduled but not yet active, it already takes the freed place
+    # Scheduled but not yet active, it already takes the freed seat
     spec.process_registry_updates(state)
     for index in inactive[1:]:
         assert state.validators[index].activation_epoch == spec.FAR_FUTURE_EPOCH
@@ -538,7 +538,7 @@ def test_place_taken_until_exit_epoch(spec, state):
     after_fork_with_reserve(spec, state, inactive)
     finalize_current_epoch(spec, state)
     current_epoch = spec.get_current_epoch(state)
-    # Exiting, but not yet exited: its place is still taken
+    # Exiting, but not yet exited: its seat is still taken
     state.validators[10].exit_epoch = current_epoch + 1
     state.validators[10].withdrawable_epoch = current_epoch + 2
 

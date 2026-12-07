@@ -196,7 +196,7 @@ def test_reserve_full_exit_from_other_address_ignored(spec, state):
 def test_reserve_scheduled_full_exit_ignored(spec, state):
     validator_index = 1
     move_to_reserve(spec, state, validator_index)
-    # Scheduled to fill a place: it is in the shuffling of its activation epoch
+    # Scheduled to fill a seat: it is in the shuffling of its activation epoch
     state.validators[validator_index].activation_epoch = spec.get_current_epoch(state) + 1
     pre_validator = state.validators[validator_index].copy()
     withdrawal_request = prepare_withdrawal_request(

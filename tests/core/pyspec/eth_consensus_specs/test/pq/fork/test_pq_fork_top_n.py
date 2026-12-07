@@ -87,7 +87,34 @@ def test_fork_reserve_registered_and_unregistered(spec, phases, state):
         assert post_state.validators[index].exit_epoch == epoch
         assert index not in inactive
         assert index not in active
-    # Only registered ones are marked to fill freed places
+    # Only registered ones are marked to fill freed seats
     for index in inactive:
         marked = post_state.validators[index].activation_eligibility_epoch == epoch
         assert marked == (index in registered)
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_unregistered_scheduled_validator_has_no_seat(spec, phases, state):
+    """
+    A validator that did not register and was scheduled to be activated is
+    exited by the upgrade but keeps its activation epoch, so only its exit epoch
+    shows it holds no seat.
+    """
+    register_xmss_pubkeys(spec, state, range(1, len(state.validators)))
+    epoch = spec.get_current_epoch(state)
+    activation_epoch = spec.compute_activation_exit_epoch(epoch)
+    state.validators[0].activation_epoch = activation_epoch
+
+    post_state = yield from run_fork_test(phases[PQ], state)
+
+    post_spec = phases[PQ]
+    epoch = post_state.fork.epoch
+    validator = post_state.validators[0]
+    assert epoch < validator.activation_epoch == activation_epoch
+    assert validator.exit_epoch == epoch
+    assert post_spec.is_scheduled_validator(validator, epoch)
+    assert not post_spec.has_seat_validator(validator, epoch)
+    assert not post_spec.is_reserve_validator(validator, epoch)

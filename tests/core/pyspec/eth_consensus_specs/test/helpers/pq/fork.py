@@ -43,10 +43,10 @@ def skip_no_activations(spec):
     """
     Skip a test inherited from an earlier fork that expects validators to be
     activated after the PQ fork. Only registered validators in the reserve
-    are, into places that exits free.
+    are, into seats that exits free.
     """
     if is_post_pq(spec):
-        dump_skipping_message("pq: only the registered validators of the reserve fills free places")
+        dump_skipping_message("pq: only the registered validators of the reserve fills free seats")
 
 
 def skip_pq_registrations_ignored(spec):
@@ -209,7 +209,7 @@ def run_fork_test(post_spec, pre_state):
             assert post_validator.activation_epoch == far
             assert post_validator.exit_epoch == far
             assert post_validator.withdrawable_epoch == far
-            # A registered validator is marked to fill freed places; one that
+            # A registered validator is marked to fill freed seats; one that
             # did not register keeps its eligibility, so it is never activated
             if index in registered:
                 assert post_validator.activation_eligibility_epoch == fork_epoch

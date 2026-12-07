@@ -50,7 +50,7 @@
     - [Modified `is_valid_indexed_attestation`](#modified-is_valid_indexed_attestation)
     - [New `is_reserve_validator`](#new-is_reserve_validator)
     - [New `is_scheduled_validator`](#new-is_scheduled_validator)
-    - [New `holds_place`](#new-holds_place)
+    - [New `has_seat_validator`](#new-has_seat_validator)
     - [New `is_refill_candidate`](#new-is_refill_candidate)
   - [Beacon state accessors](#beacon-state-accessors)
     - [New `get_validator_xmss_pubkey`](#new-get_validator_xmss_pubkey)
@@ -137,7 +137,7 @@ not yet active, and a validator that did not register but was active and not
 exiting, with an execution withdrawal address. The upgrade makes it not yet
 active, as a validator waiting for activation is. So it keeps its balance, has
 no duties, cannot be slashed and counts in no total of active stake. When exits
-free places in the active set, they go to the registered validators in the
+free seats in the active set, they go to the registered validators in the
 reserve, largest effective balance first, at the pace of consolidation churn. No
 other validator is activated after the upgrade. A validator in the reserve is
 paid the attestation reward of an active validator that attested, less
@@ -700,7 +700,7 @@ def is_valid_indexed_attestation(
 
 *Note*: The upgrade moves a validator to the reserve by making it not yet
 active, with no exit or withdrawable epoch, so every such validator is in the
-reserve, until it exits or is activated into a free place. A full exit from the
+reserve, until it exits or is activated into a free seat. A full exit from the
 reserve sets both epochs to the next epoch, so a validator leaves the reserve
 only at an epoch boundary, and the stake the base reward counts does not change
 within an epoch. Every other exit sets a withdrawable epoch later than the exit
@@ -719,7 +719,7 @@ def is_reserve_validator(validator: Validator, epoch: Epoch) -> bool:
     if validator.activation_epoch <= epoch:
         return False
     # A validator not yet active, moved to the reserve at the upgrade or
-    # scheduled to fill a place by refill: in the reserve while not exiting,
+    # scheduled to fill a seat by refill: in the reserve while not exiting,
     # and after a full exit request until its exit epoch, which is also its
     # withdrawable epoch
     return epoch < validator.exit_epoch == validator.withdrawable_epoch
@@ -737,22 +737,23 @@ def is_scheduled_validator(validator: Validator, epoch: Epoch) -> bool:
     return epoch < validator.activation_epoch < FAR_FUTURE_EPOCH
 ```
 
-#### New `holds_place`
+#### New `has_seat_validator`
 
 *[New in PQ]*
 
-*Note*: A place in the active set is held by a validator that is active or
+*Note*: A seat in the active set is held by a validator that is active or
 scheduled to be, until its exit epoch.
 
 ```python
-def holds_place(validator: Validator, epoch: Epoch) -> bool:
+def has_seat_validator(validator: Validator, epoch: Epoch) -> bool:
     """
-    Check if ``validator`` holds a place in the active set at ``epoch``.
+    Check if ``validator`` holds a seat in the active set at ``epoch``.
     """
-    # A validator that has exited holds no place
+    # A validator that has exited holds no seat, including one that the upgrade
+    # exited while it was scheduled to be activated
     if validator.exit_epoch <= epoch:
         return False
-    # An active validator, or one scheduled to fill a place, holds one
+    # An active validator, or one scheduled to fill a seat, holds one
     return is_active_validator(validator, epoch) or is_scheduled_validator(validator, epoch)
 ```
 
@@ -760,7 +761,7 @@ def holds_place(validator: Validator, epoch: Epoch) -> bool:
 
 *[New in PQ]*
 
-*Note*: The validators that can fill a place that exits free are those in the
+*Note*: The validators that can fill a seat that exits free are those in the
 reserve whose `activation_eligibility_epoch` the upgrade set to `PQ_FORK_EPOCH`,
 which are the registered ones, once the upgrade epoch is finalized. A validator
 that did not register keeps an earlier eligibility epoch: it has no key to sign
@@ -769,7 +770,7 @@ with.
 ```python
 def is_refill_candidate(state: BeaconState, validator: Validator) -> bool:
     """
-    Check if ``validator`` can fill a place that exits free.
+    Check if ``validator`` can fill a seat that exits free.
     """
     # A validator that is exiting cannot
     if validator.exit_epoch != FAR_FUTURE_EPOCH:
@@ -1117,7 +1118,7 @@ def process_reserve_rewards(state: BeaconState) -> None:
 
 *[Modified in PQ]*
 
-*Note*: Free places go to the refill candidates, largest effective balance first
+*Note*: Free seats go to the refill candidates, largest effective balance first
 and then lowest index. As for activations before the upgrade, a validator needs
 `MIN_ACTIVATION_BALANCE`, so that it is not ejected once active. Each is charged
 to consolidation churn, which `compute_weak_subjectivity_period` counts in full,
@@ -1142,11 +1143,11 @@ def process_registry_updates(state: BeaconState) -> None:
         # Removed activations
 
     # [New in PQ]
-    # Fill the places that exits free from the registered validators of the reserve
+    # Fill the seats that exits free from the registered validators of the reserve
     if get_consolidation_churn_limit(state) <= MIN_ACTIVATION_BALANCE:
         return
-    places_taken = len([
-        validator for validator in state.validators if holds_place(validator, current_epoch)
+    seats_taken = len([
+        validator for validator in state.validators if has_seat_validator(validator, current_epoch)
     ])
     candidates = [
         index
@@ -1160,7 +1161,7 @@ def process_registry_updates(state: BeaconState) -> None:
             index,
         )
     )
-    for index in candidates[: MAX_ACTIVE_VALIDATORS - min(places_taken, MAX_ACTIVE_VALIDATORS)]:
+    for index in candidates[: MAX_ACTIVE_VALIDATORS - min(seats_taken, MAX_ACTIVE_VALIDATORS)]:
         state.validators[index].activation_epoch = compute_consolidation_epoch_and_update_churn(
             state, state.validators[index].effective_balance
         )
@@ -1620,7 +1621,7 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
     # [New in PQ]
     # A validator in the reserve casts no votes and cannot be slashed, so
     # its full exit consumes no churn and it is withdrawable at the next epoch,
-    # when it leaves the reserve. One already scheduled to fill a place is in the
+    # when it leaves the reserve. One already scheduled to fill a seat is in the
     # shuffling of its activation epoch, so it exits as an active validator
     if is_reserve_validator(validator, get_current_epoch(state)) and not is_scheduled_validator(
         validator, get_current_epoch(state)
