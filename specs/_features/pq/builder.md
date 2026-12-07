@@ -21,15 +21,10 @@ This document represents the changes to be made in the code of an "honest
 builder" to implement PQ.
 
 Builders sign with leanXMSS instead of BLS. A builder's private key, `privkey`,
-is the 32-byte seed from which its XMSS key is derived. As for validators, an
-XMSS key MUST NOT sign two different messages at the same leaf, because that
-exposes the leaf and lets others forge signatures at it.
-
-A builder SHOULD sign each bid at a leaf reserved for bids, one of the
-`XMSS_BUILDER_BID_LEAVES` leaves that follow the attestation leaves, using each
-at most once, for example by allocating them in increasing order. Its record of
-used leaves must survive restarts and move with the key. A builder that runs out
-of bid leaves exits and joins again with a new key.
+is the 32-byte seed from which its XMSS key is derived. A builder manages the
+leaves of its key as a validator does, see the
+[honest validator guide](./validator.md#protection-best-practices), so it signs
+each message at a new leaf.
 
 At the upgrade, each builder that registered an XMSS public key with a builder
 PQ registration request takes it in place of its BLS public key. A builder
@@ -47,10 +42,9 @@ A builder deposit carries no signature, so anyone who sees the first deposit for
 a new XMSS public key before it is included could get in first with a builder
 deposit of their own withdrawal credentials. To prevent this, a builder first
 preregisters, binding its XMSS public key to its withdrawal credentials. It
-signs the binding at a reserved leaf, one of the first `XMSS_RESERVED_LEAVES`
-leaves, and submits it with the signature to the system contract, which verifies
-the signature and emits a `BuilderPreregistrationRequest` without it. Its signer
-MUST use each reserved leaf at most once.
+signs the binding at a new leaf and submits it with the signature to the system
+contract, which verifies the signature and emits a
+`BuilderPreregistrationRequest` without it.
 
 The builder waits until its binding is in `state.builder_preregistrations`, then
 submits its deposit before the binding's `expiry_epoch`. If the binding is not
@@ -112,24 +106,17 @@ def get_execution_payload_bid_signature(
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: The envelope is signed at the leaf of the slot of its beacon block,
-which is `state.latest_block_header.slot` when `state` is the post-state of that
-block. If the proposer includes the bid in two blocks, a builder signs an
-envelope for at most one of them.
-
 ```python
 def get_execution_payload_envelope_signature(
     state: BeaconState,
     envelope: ExecutionPayloadEnvelope,
     # [Modified in PQ:EIP8530]
     privkey: Bytes32,
+    # [New in PQ:EIP8530]
+    leaf_index: Uint64,
 ) -> XMSSSignature:
     domain = get_domain(state, DOMAIN_BEACON_BUILDER, compute_epoch_at_slot(state.slot))
     signing_root = compute_signing_root(envelope, domain)
-    # [New in PQ:EIP8530]
-    leaf_index = compute_xmss_leaf_index(
-        state.latest_block_header.slot, LEAF_OFFSET_EXECUTION_PAYLOAD_ENVELOPE
-    )
     # [Modified in PQ:EIP8530]
     return xmss_sign(privkey, leaf_index, signing_root)
 ```

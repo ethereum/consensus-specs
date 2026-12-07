@@ -12,7 +12,11 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_pq,
 )
 from eth_consensus_specs.test.helpers.keys import get_vrf_proof, privkeys, pubkey_to_privkey
-from eth_consensus_specs.test.helpers.signatures import get_empty_aggregate, sign
+from eth_consensus_specs.test.helpers.signatures import (
+    get_empty_aggregate,
+    sign,
+    XMSS_TEST_LEAF_INDEX,
+)
 from eth_consensus_specs.utils import bls, xmss
 from eth_consensus_specs.utils.bls import only_with_bls
 
@@ -62,9 +66,7 @@ def apply_sig(spec, state, signed_block, proposer_index=None):
     )
     signing_root = spec.compute_signing_root(block, domain)
 
-    signed_block.signature = sign(
-        spec, privkey, signing_root, block.slot, "LEAF_OFFSET_BEACON_PROPOSER"
-    )
+    signed_block.signature = sign(spec, privkey, signing_root)
 
 
 def sign_block(spec, state, block, proposer_index=None):
@@ -98,12 +100,13 @@ def get_block_proof(spec, state, attestations):
     statements = []
     signatures = []
     for attestation in attestations:
-        leaf_index = spec.compute_xmss_attestation_leaf_index(attestation.data.target.epoch)
         for statement in spec.get_attestation_statements(state, attestation):
             statements.append(statement)
             signatures.append(
                 [
-                    spec.xmss_sign(pubkey_to_privkey[pubkey], leaf_index, statement.message)
+                    spec.xmss_sign(
+                        pubkey_to_privkey[pubkey], XMSS_TEST_LEAF_INDEX, statement.message
+                    )
                     for pubkey in statement.pubkeys
                 ]
             )

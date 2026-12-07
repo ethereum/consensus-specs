@@ -81,7 +81,6 @@ def run_fork_test(post_spec, pre_state):
         "execution_payload_availability",
         "latest_execution_payload_bid",
         "payload_expected_withdrawals",
-        "ptc_window",
     ]
     for field in stable_fields:
         assert getattr(pre_state, field) == getattr(post_state, field)
@@ -155,6 +154,11 @@ def run_fork_test(post_spec, pre_state):
             assert aggregation_committees == post_spec.compute_aggregation_committees(
                 post_state, slot
             )
+
+    # Each committee in the PTC window keeps its first members
+    assert len(post_state.ptc_window) == len(pre_state.ptc_window)
+    for pre_ptc, post_ptc in zip(pre_state.ptc_window, post_state.ptc_window, strict=True):
+        assert list(post_ptc) == list(pre_ptc)[: post_spec.PTC_SIZE_PQ]
 
     # Sync committees are removed
     assert not hasattr(post_state, "current_sync_committee")

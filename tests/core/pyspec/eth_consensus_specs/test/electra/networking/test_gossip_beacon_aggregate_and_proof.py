@@ -22,6 +22,7 @@ from eth_consensus_specs.test.helpers.gossip import (
     wrap_genesis_block,
 )
 from eth_consensus_specs.test.helpers.keys import privkeys
+from eth_consensus_specs.test.helpers.signatures import get_aggregate_and_proof_signature
 from eth_consensus_specs.test.helpers.state import next_slot
 
 
@@ -32,7 +33,7 @@ def create_signed_aggregate_and_proof(spec, state, attestation):
     aggregate_and_proof = get_aggregate_and_proof(
         spec, state, aggregator_index, attestation, privkey
     )
-    signature = spec.get_aggregate_and_proof_signature(state, aggregate_and_proof, privkey)
+    signature = get_aggregate_and_proof_signature(spec, state, aggregate_and_proof, privkey)
 
     return spec.SignedAggregateAndProof(message=aggregate_and_proof, signature=signature)
 

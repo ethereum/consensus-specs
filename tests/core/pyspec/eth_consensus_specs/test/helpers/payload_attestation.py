@@ -12,7 +12,9 @@ from eth_consensus_specs.test.helpers.fork_choice import (
     tick_and_add_block,
 )
 from eth_consensus_specs.test.helpers.forks import is_post_pq
+from eth_consensus_specs.test.helpers.gloas.state import get_ptc_size
 from eth_consensus_specs.test.helpers.keys import privkeys
+from eth_consensus_specs.test.helpers.signatures import get_payload_attestation_message_signature
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
 
@@ -57,9 +59,9 @@ def get_random_payload_attestations(spec, state, rng):
 
 def ptc_size_balances(spec):
     """
-    Return a balances list sized to PTC_SIZE so each PTC seat can be pinned to a unique validator.
+    Return a balances list sized to the PTC so each PTC seat can be pinned to a unique validator.
     """
-    return [spec.MAX_EFFECTIVE_BALANCE] * spec.PTC_SIZE
+    return [spec.MAX_EFFECTIVE_BALANCE] * get_ptc_size(spec)
 
 
 def setup_verified_parent_with_distinct_ptc(spec, state):
@@ -70,7 +72,7 @@ def setup_verified_parent_with_distinct_ptc(spec, state):
     """
     block_slot = state.slot + 1
     window_idx = spec.SLOTS_PER_EPOCH + block_slot % spec.SLOTS_PER_EPOCH
-    for i in range(spec.PTC_SIZE):
+    for i in range(get_ptc_size(spec)):
         state.ptc_window[window_idx][i] = spec.ValidatorIndex(i)
 
     store, block_root, block_state, signed_block, test_steps = yield from setup_one_block_store(
@@ -110,8 +112,8 @@ def vote_via_child_block(
             ptc_message = spec.PayloadAttestationMessage(
                 validator_index=spec.ValidatorIndex(position), data=data
             )
-            ptc_message.signature = spec.get_payload_attestation_message_signature(
-                parent_state, ptc_message, privkeys[position]
+            ptc_message.signature = get_payload_attestation_message_signature(
+                spec, parent_state, ptc_message, privkeys[position]
             )
             yield from add_payload_attestation_message(spec, store, ptc_message, test_steps)
     else:

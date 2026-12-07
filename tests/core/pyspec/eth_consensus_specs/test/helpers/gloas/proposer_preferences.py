@@ -56,13 +56,7 @@ def build_signed_proposer_preferences(
             spec.compute_epoch_at_slot(proposal_slot),
         )
         signing_root = spec.compute_signing_root(preferences, domain)
-        signature = sign(
-            spec,
-            privkeys[validator_index],
-            signing_root,
-            proposal_slot,
-            "LEAF_OFFSET_PROPOSER_PREFERENCES",
-        )
+        signature = sign(spec, privkeys[validator_index], signing_root)
     else:
         signature = get_dummy_signature(spec)
 

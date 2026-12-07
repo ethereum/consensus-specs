@@ -152,8 +152,8 @@ def get_forkchoice_store(anchor_state: BeaconState, anchor_block: BeaconBlock) -
         blocks={anchor_root: anchor_block.copy()},
         block_states={anchor_root: anchor_state.copy()},
         payloads={},
-        payload_timeliness_vote={anchor_root: [None] * PTC_SIZE},
-        payload_data_availability_vote={anchor_root: [None] * PTC_SIZE},
+        payload_timeliness_vote={anchor_root: [None] * PTC_SIZE_PQ},
+        payload_data_availability_vote={anchor_root: [None] * PTC_SIZE_PQ},
         # [New in EIP8453]
         max_height=anchor_height,
         deep_since_ms=time_ms,
@@ -482,8 +482,8 @@ def on_block(store: Store, signed_block: SignedBeaconBlock | pq.SignedBeaconBloc
         pq.state_transition(pre_fork_state, signed_block, validate_result=True)
         store.blocks[block_root] = signed_block.message
         store.block_states[block_root] = pre_fork_state
-        store.payload_timeliness_vote[block_root] = [None] * PTC_SIZE
-        store.payload_data_availability_vote[block_root] = [None] * PTC_SIZE
+        store.payload_timeliness_vote[block_root] = [None] * PTC_SIZE_PQ
+        store.payload_data_availability_vote[block_root] = [None] * PTC_SIZE_PQ
         record_block_receipt_time(store, block_root)
         return
 
@@ -509,8 +509,8 @@ def on_block(store: Store, signed_block: SignedBeaconBlock | pq.SignedBeaconBloc
     ):
         store.ac_tally_root = block_root
     # Add a new PTC voting for this block to the store
-    store.payload_timeliness_vote[block_root] = [None] * PTC_SIZE
-    store.payload_data_availability_vote[block_root] = [None] * PTC_SIZE
+    store.payload_timeliness_vote[block_root] = [None] * PTC_SIZE_PQ
+    store.payload_data_availability_vote[block_root] = [None] * PTC_SIZE_PQ
 
     # [Modified in EIP8453]
     update_finality(store, state)

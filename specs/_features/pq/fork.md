@@ -72,7 +72,9 @@ that a validator that did not register takes, and it is exited at once, so the
 validator sweep refunds its balance after the withdrawability delay.
 
 The proposer lookahead and the PTC window are kept, so the slots and votes they
-assign to validators that did not register are missed.
+assign to validators that did not register are missed. Each committee in the PTC
+window keeps only its first `PTC_SIZE_PQ` members, which are the members that
+`compute_ptc` selects for the smaller committee.
 
 *TODO*: Prevent registrations from stealing new deposits. A deposit for a new
 validator or builder that is applied after the fork looks for the XMSS public
@@ -343,6 +345,9 @@ which may commit to the pre-fork `ExecutionRequests` type, whose root differs
 from the PQ type even for identical content. The upgrade cannot recompute it
 because the state stores only the commitment.
 
+*Note*: `ptc_window` keeps the first `PTC_SIZE_PQ` members of each committee,
+which assumes `PTC_SIZE_PQ <= PTC_SIZE`.
+
 ```python
 def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
     """
@@ -405,7 +410,10 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         builder_pending_withdrawals=compute_builder_pending_withdrawals(pre),
         latest_execution_payload_bid=pre.latest_execution_payload_bid,
         payload_expected_withdrawals=pre.payload_expected_withdrawals,
-        ptc_window=pre.ptc_window,
+        # [Modified in PQ:EIP8530]
+        ptc_window=PayloadTimelinessCommitteeWindow(
+            data=[PayloadTimelinessCommittee(data=ptc[:PTC_SIZE_PQ]) for ptc in pre.ptc_window]
+        ),
         # [Modified in PQ:EIP8530]
         # Removed `validator_pq_registrations`
         # [Modified in PQ:EIP8530]

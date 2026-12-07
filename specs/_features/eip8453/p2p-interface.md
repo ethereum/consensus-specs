@@ -859,10 +859,6 @@ def validate_execution_payload_bid_gossip(
 
 ##### Modified `proposer_preferences`
 
-*Note*: A proposer signs its preferences for a slot at the same leaf, so it must
-not sign preferences for the same proposal slot under two different dependent
-roots, even though this topic accepts one message per dependent root.
-
 ```python
 def validate_proposer_preferences_gossip(
     seen: Seen,
@@ -1027,8 +1023,7 @@ def validate_attestation_gossip(
         if seen_key in seen.attestation_validator_rounds:
             raise GossipIgnore("already seen attestation for this round and validator")
         # [New in EIP8453]
-        # [IGNORE] The attestation is signed at the leaf of the round of its
-        # committee's slot
+        # [IGNORE] The attestation is for the round of its committee's slot
         if attestation.round != compute_round_at_slot(slot):
             raise GossipIgnore("attestation round is not the round of its committee's slot")
     else:
@@ -1043,8 +1038,8 @@ def validate_attestation_gossip(
         if previous_key in seen.attestation_validator_previous_targets:
             raise GossipIgnore("already seen previous-target attestation for this validator")
         # [New in EIP8453]
-        # [IGNORE] The attestation, cast in an earlier slot, is not signed at
-        # the leaf of a later round
+        # [IGNORE] The attestation, cast in an earlier slot, is not for a later
+        # round
         if attestation.round > compute_round_at_slot(slot):
             raise GossipIgnore("attestation round is after the round of its committee's slot")
 

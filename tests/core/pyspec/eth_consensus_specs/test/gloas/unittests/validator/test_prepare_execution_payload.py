@@ -17,6 +17,10 @@ from eth_consensus_specs.test.helpers.fork_choice import (
     run_on_block,
     run_on_execution_payload_envelope,
 )
+from eth_consensus_specs.test.helpers.gloas.state import (
+    get_data_availability_timely_threshold,
+    get_ptc_size,
+)
 from eth_consensus_specs.test.helpers.registry import get_balances
 from eth_consensus_specs.test.helpers.signatures import get_placeholder_signature
 from eth_consensus_specs.test.helpers.state import (
@@ -219,10 +223,10 @@ def test_prepare_execution_payload__ptc_votes_data_unavailable(spec, state):
 
     # Model a PTC majority that observed the payload but not its blob data.
     # The locally verified payload remains in the store.
-    store.payload_timeliness_vote[block_root] = [True] * spec.PTC_SIZE
-    unavailable_votes = spec.DATA_AVAILABILITY_TIMELY_THRESHOLD + 1
+    store.payload_timeliness_vote[block_root] = [True] * get_ptc_size(spec)
+    unavailable_votes = get_data_availability_timely_threshold(spec) + 1
     store.payload_data_availability_vote[block_root] = [False] * unavailable_votes + [None] * (
-        spec.PTC_SIZE - unavailable_votes
+        get_ptc_size(spec) - unavailable_votes
     )
 
     proposal_state = _advance_to_proposal_slot(spec, state, store)

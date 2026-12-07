@@ -7,6 +7,7 @@
 - [Introduction](#introduction)
 - [Types](#types)
   - [Modified `CommitteeBits`](#modified-committeebits)
+  - [Modified `PayloadTimelinessCommittee`](#modified-payloadtimelinesscommittee)
   - [New `VRFProof`](#new-vrfproof)
   - [New `AttestationProof`](#new-attestationproof)
   - [New `XMSSPubkey`](#new-xmsspubkey)
@@ -74,6 +75,7 @@
     - [New `stark_merge_proofs`](#new-stark_merge_proofs)
     - [New `stark_verify_aggregates`](#new-stark_verify_aggregates)
   - [Misc](#misc-3)
+    - [Modified `compute_ptc`](#modified-compute_ptc)
     - [New `compute_legacy_xmss_pubkey`](#new-compute_legacy_xmss_pubkey)
     - [New `compute_legacy_vrf_root`](#new-compute_legacy_vrf_root)
     - [New `compute_deposit_pubkey`](#new-compute_deposit_pubkey)
@@ -169,7 +171,7 @@ XMSS is a stateful scheme. A key covers a fixed number of one-time leaves, and
 signing two different messages at the same leaf breaks the key. Each signature
 carries its leaf index, and verification accepts a signature at any leaf. An
 honest signer picks its leaves so that it never reuses one, see the
-[honest validator guide](./validator.md#introduction).
+[honest validator guide](./validator.md#protection-best-practices).
 
 XMSS has no native aggregation. A STARK instead proves many XMSS signatures at
 once, such as those of attestations in an `AttestationProof`.
@@ -250,6 +252,20 @@ class CommitteeBits(BitVector):
     LENGTH = MAX_COMMITTEES_PER_SLOT_PQ
 ```
 
+### Modified `PayloadTimelinessCommittee`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+class PayloadTimelinessCommittee(Vector[ValidatorIndex]):
+    """
+    The payload timeliness committee of a slot.
+    """
+
+    # [Modified in PQ:EIP8530]
+    LENGTH = PTC_SIZE_PQ
+```
+
 ### New `VRFProof`
 
 *[New in PQ:EIP8530]*
@@ -295,7 +311,8 @@ class XMSSPubkey(Bytes32):
 ```python
 class XMSSSignature(ByteVector):
     """
-    A leanXMSS signature, the leaf index followed by one signature per layer.
+    A leanXMSS signature: the leaf index, the randomizer, the chain values, then
+    the authentication path.
     """
 
     LENGTH = XMSS_SIGNATURE_SIZE
@@ -411,7 +428,7 @@ class AggregationCommitteeWindow(Vector[AggregationCommittees]):
 
 | Name                  | Value          |
 | --------------------- | -------------- |
-| `XMSS_SIGNATURE_SIZE` | `Uint64(2404)` |
+| `XMSS_SIGNATURE_SIZE` | `Uint64(1556)` |
 
 ### VRF
 
@@ -460,9 +477,10 @@ class AggregationCommitteeWindow(Vector[AggregationCommittees]):
 
 *[New in PQ:EIP8530]*
 
-| Name                         | Value                 |
-| ---------------------------- | --------------------- |
-| `MAX_COMMITTEES_PER_SLOT_PQ` | `Uint64(2**4)` (= 16) |
+| Name                         | Value                  |
+| ---------------------------- | ---------------------- |
+| `MAX_COMMITTEES_PER_SLOT_PQ` | `Uint64(2**4)` (= 16)  |
+| `PTC_SIZE_PQ`                | `Uint64(2**7)` (= 128) |
 
 ### Time parameters
 
@@ -1142,6 +1160,35 @@ def stark_verify_aggregates(
 ```
 
 ### Misc
+
+#### Modified `compute_ptc`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+def compute_ptc(state: BeaconState, slot: Slot) -> PayloadTimelinessCommittee:
+    """
+    Get the payload timeliness committee, with possible duplicates, for the given ``slot``.
+    """
+    epoch = compute_epoch_at_slot(slot)
+    seed = sha256(get_seed(state, epoch, DOMAIN_PTC_ATTESTER) + uint_to_bytes(slot))
+    indices: list[ValidatorIndex] = []
+    # Concatenate all committees for this slot in order
+    committees_per_slot = get_committee_count_per_slot(state, epoch)
+    for i in range(committees_per_slot):
+        committee = get_beacon_committee(state, slot, CommitteeIndex(i))
+        indices.extend(committee)
+    return PayloadTimelinessCommittee(
+        data=compute_balance_weighted_selection(
+            state,
+            indices,
+            seed,
+            # [Modified in PQ:EIP8530]
+            size=PTC_SIZE_PQ,
+            shuffle_indices=False,
+        )
+    )
+```
 
 #### New `compute_legacy_xmss_pubkey`
 

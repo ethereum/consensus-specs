@@ -29,7 +29,6 @@
   - [Incentivization weights](#incentivization-weights)
   - [Domains](#domains)
   - [Misc](#misc)
-  - [XMSS leaf offsets](#xmss-leaf-offsets)
 - [Presets](#presets)
   - [Finality gadget](#finality-gadget)
   - [Rounds](#rounds)
@@ -57,7 +56,6 @@
     - [`HeadVoteMessage`](#headvotemessage)
 - [Helpers](#helpers)
   - [Misc](#misc-1)
-    - [Modified `compute_xmss_attestation_leaf_index`](#modified-compute_xmss_attestation_leaf_index)
     - [New `compute_round_at_slot`](#new-compute_round_at_slot)
     - [New `compute_start_slot_at_round`](#new-compute_start_slot_at_round)
     - [New `compute_attestation_committee_slot`](#new-compute_attestation_committee_slot)
@@ -217,18 +215,16 @@ and finality rewards throughout the delay.
 *Note*: A quorum is two thirds of the total weight of the active validators.
 Slashed validators count toward the total but not toward a quorum.
 
-An FG attestation uses the XMSS leaf for its round. A head vote uses the leaf
-for its slot with offset `LEAF_OFFSET_HEAD_VOTE`. The block's `proof` covers
-attestation statements followed by head vote statements. Head vote declarations
-and their support bits add no statements to the proof. Fork choice accepts a
-declaration only if it holds the signed vote.
+The block's `proof` covers attestation statements followed by head vote
+statements. Head vote declarations and their support bits add no statements to
+the proof. Fork choice accepts a declaration only if it holds the signed vote.
 
 *TODO*: Specify how the signatures of head votes are proven. For now, the
 block's `proof` covers them together with the attestations.
 
 *TODO*: Specify how `AttestationProof` fits attestations aggregated over
-multiple slots. For now, an aggregate covers one round, since its signers must
-share an XMSS leaf, and its statements are per attestation committee.
+multiple slots. For now, an aggregate covers one round, and its statements are
+per attestation committee.
 
 *TODO*: Specify aggregator selection for head votes.
 
@@ -448,12 +444,6 @@ to `4 + 4 + 2 * (24 + 3) = 62`. PQ has no sync committee duties.
 | `TIMEOUT_DELAY_SLOTS` | `SLOTS_PER_ROUND` |
 | `FG_REWARD_WINDOW`    | `Slot(16)`        |
 
-### XMSS leaf offsets
-
-| Name                    | Value       |
-| ----------------------- | ----------- |
-| `LEAF_OFFSET_HEAD_VOTE` | `Uint64(5)` |
-
 ## Presets
 
 ### Finality gadget
@@ -575,9 +565,8 @@ class HeadVoteDeclaration(Container):
 
 *Note*: The committees and signature domain of an attestation are those of the
 epoch of the target slot. The aggregate carries this epoch so its proof can be
-checked after the height advances. `round` is not signed. It only selects the
-XMSS leaf at which the attesters signed, so an attestation holds the signatures
-of one round.
+checked after the height advances. `round` is not signed, and an attestation
+holds the signatures of one round.
 
 ```python
 class Attestation(ProgressiveContainer):
@@ -734,9 +723,9 @@ class BeaconState(ProgressiveContainer):
 
 #### `IndexedAttestation`
 
-*Note*: `epoch` selects the signature domain and `round` the XMSS leaf, so that
-slashing evidence can be verified in any later state. Both are outside the
-signed data, and a wrong value makes the proof invalid.
+*Note*: `epoch` selects the signature domain, so that slashing evidence can be
+verified in any later state. It is outside the signed data, and a wrong value
+makes the proof invalid.
 
 ```python
 class IndexedAttestation(ProgressiveContainer):
@@ -849,19 +838,6 @@ class HeadVoteMessage(Container):
 ## Helpers
 
 ### Misc
-
-#### Modified `compute_xmss_attestation_leaf_index`
-
-Each validator uses one attestation leaf per round and attests in its
-committee's slot.
-
-```python
-def compute_xmss_attestation_leaf_index(round: Round) -> Uint64:
-    """
-    Return the XMSS leaf at which an attestation is signed in ``round``.
-    """
-    return Uint64(XMSS_RESERVED_LEAVES + round)
-```
 
 #### New `compute_round_at_slot`
 
@@ -981,7 +957,7 @@ def compute_ptc(state: BeaconState, slot: Slot) -> PayloadTimelinessCommittee:
             state,
             indices,
             seed,
-            size=PTC_SIZE,
+            size=PTC_SIZE_PQ,
             shuffle_indices=True,
         )
     )
@@ -1402,8 +1378,6 @@ def get_indexed_attestation(
 ```
 
 #### Modified `get_attestation_statements`
-
-Each attester signs at the XMSS leaf for the attestation's `round`.
 
 *TODO*: Revisit the statements once the aggregation of attestations over
 multiple slots is specified.
