@@ -173,23 +173,6 @@ def sign_aggregate_attestation(spec, state, attestation_data, participants: list
     return bls.Aggregate(signatures)
 
 
-def get_committee_attesters(spec, state, attestation):
-    """
-    The attesters of ``attestation``, committee by committee and within each in
-    the order of the committee, which is the order of its signatures from PQ
-    onwards.
-    """
-    attesters = []
-    committee_offset = 0
-    for committee_index in spec.get_committee_indices(attestation.committee_bits):
-        committee = spec.get_beacon_committee(state, attestation.data.slot, committee_index)
-        for i, validator_index in enumerate(committee):
-            if attestation.aggregation_bits[committee_offset + i]:
-                attesters.append(validator_index)
-        committee_offset += len(committee)
-    return attesters
-
-
 def get_unsigned_attestation_signature(spec, participant_count):
     """
     The signature of an unsigned attestation with ``participant_count``
@@ -208,10 +191,8 @@ def sign_indexed_attestation(spec, state, indexed_attestation):
 
 
 def sign_attestation(spec, state, attestation):
-    if is_post_pq(spec):
-        participants = get_committee_attesters(spec, state, attestation)
-    else:
-        participants = spec.get_attesting_indices(state, attestation)
+    # From PQ onwards, the signatures are concatenated in the order of the indices
+    participants = sorted(spec.get_attesting_indices(state, attestation))
 
     attestation.signature = sign_aggregate_attestation(spec, state, attestation.data, participants)
 
@@ -364,14 +345,14 @@ def get_valid_attestation_at_slot(
     if not attestations:
         raise Exception("No valid attestations found")
 
-    return compute_on_chain_aggregate(spec, attestations)
+    return compute_on_chain_aggregate(spec, state, attestations)
 
 
-def compute_on_chain_aggregate(spec, attestations):
+def compute_on_chain_aggregate(spec, state, attestations):
     """
     Merge single-committee ``attestations`` with the same data into one on-chain
     attestation. From PQ onwards there are no network aggregates, so the
-    signatures are concatenated in committee order, as the bits are.
+    signatures are concatenated in the order of the attesting indices.
     """
     if not is_post_pq(spec):
         return spec.compute_on_chain_aggregate(attestations)
@@ -379,16 +360,19 @@ def compute_on_chain_aggregate(spec, attestations):
         attestations, key=lambda a: spec.get_committee_indices(a.committee_bits)[0]
     )
     aggregation_bits = []
-    signature = b""
+    signatures = {}
     committee_bits = spec.CommitteeBits()
     for attestation in attestations:
         aggregation_bits.extend(attestation.aggregation_bits)
-        signature += bytes(attestation.signature)
+        indices = sorted(spec.get_attesting_indices(state, attestation))
+        size = spec.XMSS_SIGNATURE_SIZE
+        for i, index in enumerate(indices):
+            signatures[index] = bytes(attestation.signature)[i * size : (i + 1) * size]
         committee_bits[spec.get_committee_indices(attestation.committee_bits)[0]] = True
     return spec.Attestation(
         aggregation_bits=spec.AggregationBits(data=aggregation_bits),
         data=attestations[0].data,
-        signature=spec.XMSSSignatures(data=signature),
+        signature=spec.XMSSSignatures(data=b"".join(signatures[i] for i in sorted(signatures))),
         committee_bits=committee_bits,
     )
 

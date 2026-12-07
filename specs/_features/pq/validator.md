@@ -263,16 +263,16 @@ proposer's VRF proof for `block.slot`.
 
 Attestations are not aggregated on the network. The proposer builds the block's
 attestations from the `SingleAttestation`s it received on the attestation
-subnets, one `Attestation` for each `AttestationData`, with a bit and a
-signature for each attester in committee order. It passes the single
-attestations that are valid for inclusion in the block, in order of priority, to
-`compute_block_attestations`, which keeps the first single attestation of each
-attester for each data, skips one whose committee index is out of range, whose
-attester is not in its committee, or whose signature does not verify in the
-block's pre-state, and stops at the per-block limits. Gossip checked each
-signature against another state, which another branch can give other committees
-or public keys. A node that verified the same signature for the same public key
-and signing root need not verify it again.
+subnets, one `Attestation` for each `AttestationData`, with a bit for each
+attester in committee order and their signatures in the order of their indices.
+It passes the single attestations that are valid for inclusion in the block, in
+order of priority, to `compute_block_attestations`, which keeps the first single
+attestation of each attester for each data, skips one whose committee index is
+out of range, whose attester is not in its committee, or whose signature does
+not verify in the block's pre-state, and stops at the per-block limits. Gossip
+checked each signature against another state, which another branch can give
+other committees or public keys. A node that verified the same signature for the
+same public key and signing root need not verify it again.
 
 ```python
 def compute_block_attestations(
@@ -319,14 +319,12 @@ def compute_block_attestations(
     for group in groups.values():
         data = next(iter(group.values())).data
         committee_indices = sorted({single.committee_index for single in group.values()})
-        aggregation_bits = []
-        signature = b""
-        for committee_index in committee_indices:
-            for validator_index in get_beacon_committee(state, data.slot, committee_index):
-                single = group.get(validator_index)
-                aggregation_bits.append(single is not None)
-                if single is not None:
-                    signature += bytes(single.signature)
+        aggregation_bits = [
+            validator_index in group
+            for committee_index in committee_indices
+            for validator_index in get_beacon_committee(state, data.slot, committee_index)
+        ]
+        signature = b"".join(bytes(group[index].signature) for index in sorted(group))
         attestations.append(
             Attestation(
                 aggregation_bits=AggregationBits(data=aggregation_bits),

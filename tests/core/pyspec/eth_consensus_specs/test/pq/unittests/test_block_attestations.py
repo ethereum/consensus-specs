@@ -62,7 +62,11 @@ def get_fake_single_attestations(spec, state, data, committee_index, tag_offset=
 
 
 def concat(singles):
-    return b"".join(bytes(single.signature) for single in singles)
+    """
+    The signatures of ``singles`` in the order of their attester indices.
+    """
+    ordered = sorted(singles, key=lambda single: single.attester_index)
+    return b"".join(bytes(single.signature) for single in ordered)
 
 
 @with_phases([PQ])
@@ -75,7 +79,7 @@ def test_block_attestations_from_single_attestations(spec, state):
     votes that differ only in their index and a later repeat with another
     signature, make one attestation per data, in the order each data was first
     seen, whose bits follow committee order and whose signatures are the first
-    of each attester, in the order of the bits. The attestations are valid in a
+    of each attester, in the order of the indices. The attestations are valid in a
     block, which credits every attester.
     """
     next_slot(spec, state)
@@ -103,7 +107,7 @@ def test_block_attestations_from_single_attestations(spec, state):
     assert bits(first.aggregation_bits) == [True] * len(committee_0) + [False] + [True] * (
         len(committee_1) - 1
     )
-    assert bytes(first.signature) == concat(committee_0) + concat(committee_1[1:])
+    assert bytes(first.signature) == concat(committee_0 + committee_1[1:])
     assert spec.get_committee_indices(second.committee_bits) == [1]
     assert bits(second.aggregation_bits) == [True] + [False] * (len(committee_1) - 1)
     assert bytes(second.signature) == concat(other)

@@ -64,7 +64,6 @@
     - [New `get_validator_xmss_pubkey`](#new-get_validator_xmss_pubkey)
     - [New `get_validator_vrf_root`](#new-get_validator_vrf_root)
     - [New `get_builder_xmss_pubkey`](#new-get_builder_xmss_pubkey)
-    - [Modified `get_indexed_attestation`](#modified-get_indexed_attestation)
     - [New `get_reserve_validator_indices`](#new-get_reserve_validator_indices)
     - [New `get_total_reserve_balance`](#new-get_total_reserve_balance)
     - [New `get_attestation_signature_count`](#new-get_attestation_signature_count)
@@ -140,11 +139,11 @@ block body no longer has `voluntary_exits`, since their BLS signatures could be
 forged.
 
 **Attestations.** XMSS has no aggregation. An attestation instead carries the
-XMSS signatures of its attesters concatenated, in the order of its aggregation
-bits. A block carries at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` attestation
-signatures, counting those of its attester slashings. There are no aggregators:
-the proposer builds the attestations of its block from the single attestations
-it receives.
+XMSS signatures of its attesters concatenated, in the order of their validator
+indices, as in an indexed attestation. A block carries at most
+`MAX_ATTESTATION_SIGNATURES_PER_BLOCK` attestation signatures, counting those of
+its attester slashings. There are no aggregators: the proposer builds the
+attestations of its block from the single attestations it receives.
 
 **Active set.** The active set is capped at `MAX_ACTIVE_VALIDATORS`, which
 bounds the signatures a slot needs. At the upgrade, the registered validators
@@ -423,9 +422,10 @@ with 10. Being active adds the rest, proposer rewards and execution layer fees.
 
 *[Modified in PQ]*
 
-*Note*: `signature` holds one XMSS signature for each set bit of
-`aggregation_bits`, in the same order: by committee index ascending, then by
-position in the committee.
+*Note*: `signature` holds one XMSS signature for each attester, in the order of
+their validator indices, so that `get_indexed_attestation` passes it on to the
+`IndexedAttestation` unchanged. Bytes beyond the signatures of the attesters
+fail the length check of `is_valid_indexed_attestation`.
 
 ```python
 class Attestation(ProgressiveContainer):
@@ -1050,46 +1050,6 @@ def get_builder_xmss_pubkey(state: BeaconState, builder_index: BuilderIndex) -> 
         if registration.builder_pubkey == builder_pubkey:
             return XMSSPubkey(registration.pq_data)
     return XMSSPubkey()
-```
-
-#### Modified `get_indexed_attestation`
-
-*[Modified in PQ]*
-
-*Note*: The signatures are reordered from the order of the aggregation bits to
-the order of the attesting indices. Bytes beyond the signatures of the attesters
-are kept at the end, so the length check of `is_valid_indexed_attestation`
-rejects them.
-
-```python
-def get_indexed_attestation(state: BeaconState, attestation: Attestation) -> IndexedAttestation:
-    """
-    Return the indexed attestation corresponding to ``attestation``.
-    """
-    # [New in PQ]
-    signatures: dict[ValidatorIndex, bytes] = {}
-    offset = 0
-    committee_offset = 0
-    for committee_index in get_committee_indices(attestation.committee_bits):
-        committee = get_beacon_committee(state, attestation.data.slot, committee_index)
-        for i, attester_index in enumerate(committee):
-            if attestation.aggregation_bits[committee_offset + i]:
-                signatures[attester_index] = bytes(
-                    attestation.signature[offset : offset + XMSS_SIGNATURE_SIZE]
-                )
-                offset += XMSS_SIGNATURE_SIZE
-        committee_offset += len(committee)
-    attesting_indices = sorted(signatures.keys())
-
-    return IndexedAttestation(
-        attesting_indices=AttestingIndices(data=attesting_indices),
-        data=attestation.data,
-        # [Modified in PQ]
-        signature=XMSSSignatures(
-            data=b"".join(signatures[index] for index in attesting_indices)
-            + bytes(attestation.signature[offset:])
-        ),
-    )
 ```
 
 #### New `get_reserve_validator_indices`

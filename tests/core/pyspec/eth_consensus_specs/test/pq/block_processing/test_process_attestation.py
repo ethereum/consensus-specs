@@ -17,8 +17,7 @@ from eth_consensus_specs.test.helpers.state import next_slot, next_slots
 def build_attestation(spec, state, slot, attesters):
     """
     An attestation for ``slot`` by ``attesters``, over the committees that hold
-    them, signed in the order of its aggregation bits: by committee index, then
-    by position in the committee.
+    them, signed in the order of the attester indices.
     """
     data = build_attestation_data(spec, state, slot, 0)
     committee_count = spec.get_committee_count_per_slot(state, spec.compute_epoch_at_slot(slot))
@@ -31,13 +30,12 @@ def build_attestation(spec, state, slot, attesters):
         for index, committee in enumerate(committees)
         if any(attester in committee for attester in attesters)
     ]
-    bits = []
-    signers = []
-    for index in committee_indices:
-        for validator_index in committees[index]:
-            bits.append(validator_index in attesters)
-            if validator_index in attesters:
-                signers.append(validator_index)
+    bits = [
+        validator_index in attesters
+        for index in committee_indices
+        for validator_index in committees[index]
+    ]
+    signers = sorted(attesters)
     signatures = [
         get_attestation_signature(spec, state, data, privkeys[signer]) for signer in signers
     ]
@@ -107,16 +105,17 @@ def remove_registration(spec, state, validator_index):
 @with_presets([MINIMAL], reason="needs two committees per slot")
 @spec_state_test
 @always_bls
-def test_signatures_reordered_across_committees(spec, state):
+def test_signatures_in_index_order_across_committees(spec, state):
     """
-    The signatures, in the order of the aggregation bits, are verified in the
-    order of the attesting indices, which differs when a later committee has
-    an attester with a lower index.
+    The signatures follow the order of the attesting indices, which differs
+    from the order of the aggregation bits when a later committee has an
+    attester with a lower index, and pass to the indexed attestation as they
+    are.
     """
     attestation, attesters, signatures = prepare_attestation_across_committees(spec, state)
     higher, lower = attesters
     assert higher > lower
-    assert bytes(attestation.signature) == bytes(signatures[higher]) + bytes(signatures[lower])
+    assert bytes(attestation.signature) == bytes(signatures[lower]) + bytes(signatures[higher])
     indexed_attestation = spec.get_indexed_attestation(state, attestation)
     assert list(indexed_attestation.attesting_indices) == [lower, higher]
     assert bytes(indexed_attestation.signature) == (
@@ -129,10 +128,10 @@ def test_signatures_reordered_across_committees(spec, state):
 @with_phases([PQ])
 @spec_state_test
 @always_bls
-def test_signatures_reordered_within_committee(spec, state):
+def test_signatures_in_index_order_within_committee(spec, state):
     """
-    Within a committee, the signatures follow the committee's order, not the
-    order of the indices.
+    Within a committee, the signatures follow the order of the indices, not
+    the committee's order.
     """
     next_slot(spec, state)
     slot, attesters = find_attesters_within_committee(spec, state)
@@ -141,7 +140,7 @@ def test_signatures_reordered_within_committee(spec, state):
     next_slot(spec, state)
     first, second = attesters
     assert first > second
-    assert bytes(attestation.signature) == bytes(signatures[first]) + bytes(signatures[second])
+    assert bytes(attestation.signature) == bytes(signatures[second]) + bytes(signatures[first])
 
     yield from run_attestation_processing(spec, state, attestation)
 
@@ -150,15 +149,15 @@ def test_signatures_reordered_within_committee(spec, state):
 @with_presets([MINIMAL], reason="needs two committees per slot")
 @spec_state_test
 @always_bls
-def test_invalid_signatures_in_index_order(spec, state):
+def test_invalid_signatures_in_committee_order(spec, state):
     """
-    Signatures concatenated in the order of the attesting indices, rather than
-    of the aggregation bits, are invalid when the orders differ.
+    Signatures concatenated in the order of the aggregation bits, rather than
+    of the attesting indices, are invalid when the orders differ.
     """
     attestation, attesters, signatures = prepare_attestation_across_committees(spec, state)
     higher, lower = attesters
     attestation.signature = spec.XMSSSignatures(
-        data=bytes(signatures[lower]) + bytes(signatures[higher])
+        data=bytes(signatures[higher]) + bytes(signatures[lower])
     )
 
     yield from run_attestation_processing(spec, state, attestation, valid=False)
