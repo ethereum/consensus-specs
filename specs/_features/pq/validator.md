@@ -19,6 +19,7 @@
       - [New `compute_vrf_proof`](#new-compute_vrf_proof)
     - [XMSS public key](#xmss-public-key)
 - [Validator assignments](#validator-assignments)
+- [Depositing after the upgrade](#depositing-after-the-upgrade)
 - [Beacon chain responsibilities](#beacon-chain-responsibilities)
   - [Block and sidecar proposal](#block-and-sidecar-proposal)
     - [Broadcasting `SignedProposerPreferences`](#broadcasting-signedproposerpreferences)
@@ -200,6 +201,23 @@ upgrade. The proposer lookahead and the PTC window are carried over unchanged.
 A validator in the reserve has no duties. A registered one can be activated into
 a seat that exits free at any finalized epoch, with no action of its own, so its
 client should keep running and watch for its activation.
+
+A replaced validator keeps its duties until the epoch at which it leaves the
+active set, its `activation_eligibility_epoch`, and can still be slashed for
+anything it signed while active, so its client should keep its slashing
+protection until it has exited.
+
+## Depositing after the upgrade
+
+A new validator deposits to the deposit contract with `XMSS_DEPOSIT_PREFIX`
+followed by its XMSS public key as the public key, and its VRF root as the first
+32 bytes of the signature, the rest of which is ignored. It enters only if its
+key is not registered, it deposits at least `MIN_ACTIVATION_BALANCE` and its
+effective balance is larger than that of the smallest active validator when the
+deposit is applied; otherwise the validator sweep refunds it. The deposit is not
+signed, so another deposit with the same public key that is applied first
+creates the validator with its own withdrawal credentials. A depositor should
+send its deposit privately, so that it is not copied first.
 
 ## Beacon chain responsibilities
 

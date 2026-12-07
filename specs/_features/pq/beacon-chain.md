@@ -144,11 +144,11 @@ exiting, with an execution withdrawal address. The upgrade makes it not yet
 active, as a validator waiting for activation is. So it keeps its balance, has
 no duties, cannot be slashed and counts in no total of active stake. When exits
 free seats in the active set, they go to the registered validators in the
-reserve, largest effective balance first, at the pace of consolidation churn. No
-other validator is activated after the upgrade. A validator in the reserve is
-paid the attestation reward of an active validator that attested, less
-`1 / RESERVE_REWARD_QUOTIENT` of it, and base rewards follow the curve over the
-active set and the reserve together. It stays in the reserve until its
+reserve, largest effective balance first, at the pace of consolidation churn.
+Other validators enter only by deposit, as described below. A validator in the
+reserve is paid the attestation reward of an active validator that attested,
+less `1 / RESERVE_REWARD_QUOTIENT` of it, and base rewards follow the curve over
+the active set and the reserve together. It stays in the reserve until its
 withdrawal address asks for a full exit, which makes it leave the reserve and
 become withdrawable at the next epoch, or a later upgrade changes it.
 
@@ -815,6 +815,11 @@ upgrade, is never in the reserve. This relies on
 `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` and
 `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` being nonzero.
 
+A validator that enters by deposit is scheduled with an eligibility epoch after
+the upgrade, and is not in the reserve before its activation epoch. A replaced
+validator is in the reserve from when it leaves the active set until its exit
+epoch, and, unlike the rest of the reserve, can still be slashed.
+
 ```python
 def is_reserve_validator(validator: Validator, epoch: Epoch) -> bool:
     """
@@ -1184,15 +1189,15 @@ def replace_smallest_active_validator(
         return False
     current_epoch = get_current_epoch(state)
     indices = [
-        ValidatorIndex(index)
-        for index, validator in enumerate(state.validators)
+        ValidatorIndex(active_index)
+        for active_index, validator in enumerate(state.validators)
         if is_active_validator(validator, current_epoch)
         and validator.exit_epoch == FAR_FUTURE_EPOCH
         and not is_replaced_validator(validator)
     ]
     if len(indices) == 0:
         return False
-    smallest = min(indices, key=lambda index: (state.validators[index].effective_balance, -index))
+    smallest = min(indices, key=lambda i: (state.validators[i].effective_balance, -i))
     if effective_balance <= state.validators[smallest].effective_balance:
         return False
     validator = state.validators[index]
@@ -1364,6 +1369,7 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     """
     Applies ``deposit`` to the ``state`` without creating validators with BLS withdrawal credentials.
     """
+    # [New in PQ]
     current_epoch = get_current_epoch(state)
     validator_pubkeys = [validator.pubkey for validator in state.validators]
     if deposit.pubkey not in validator_pubkeys:
@@ -1837,6 +1843,9 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
     if (
         is_reserve_validator(validator, get_current_epoch(state))
         and not is_scheduled_validator(validator, get_current_epoch(state))
+        # [New in PQ]
+        # A replaced validator can still be slashed, so it exits as an active
+        # validator does
         and not is_replaced_validator(validator)
     ):
         if is_full_exit_request:
