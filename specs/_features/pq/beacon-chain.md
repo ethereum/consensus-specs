@@ -168,33 +168,33 @@ the smallest active validator, which joins the reserve. As in EIP-8530, a
 deposit for a new validator names `XMSS_DEPOSIT_PREFIX` followed by its XMSS
 public key, and the first 32 bytes of its signature field are its VRF root. When
 the deposit is applied, the new validator takes a seat if its key is not already
-registered and its effective balance is larger than that of the smallest active
-validator. It is booked on consolidation churn for its whole effective balance,
-and the replaced validator leaves the active set at the epoch the new validator
-joins it. Otherwise the new validator is exited at once, so that the validator
-sweep refunds it, as is a new validator named by a BLS public key. A top-up to
-an active validator is credited. A top-up to a refill candidate makes it enter
-in the same way when its effective balance would be larger; otherwise the
-effective balance of a validator in the reserve does not grow, so the sweep
-withdraws the top-up. A replaced validator stays slashable, can exit as an
-active validator does, and returns through the refill once it has left. A
-deposit carries no signature, so anyone who sees a deposit for a new XMSS public
-key can get a deposit for the same key with its own withdrawal credentials
-applied first; the later deposit then tops up that validator. As in EIP-8530,
-only a preregistration, described below, protects against this, so a deposit
-made without one stays exposed. Builder deposits continue as before. A builder
+registered, it holds at least `MIN_ACTIVATION_BALANCE`, its effective balance is
+larger than that of the smallest active validator that is neither exiting nor
+replaced, and consolidations are not stopped. It is booked on consolidation
+churn for its whole effective balance, and the replaced validator leaves the
+active set at the epoch the new validator joins it. Otherwise the new validator
+is exited at once, so that the validator sweep refunds it, as is a new validator
+named by a BLS public key. A top-up is credited. A top-up to a refill candidate
+makes it enter in the same way when its effective balance would be larger;
+otherwise the effective balance of a validator in the reserve with no activation
+scheduled, or of a replaced validator, does not grow, so the sweep withdraws the
+top-up. A replaced validator stays slashable, can exit as an active validator
+does, and returns through the refill once it has left. A deposit carries no
+signature, so anyone who sees a deposit for a new XMSS public key can get a
+deposit for the same key with its own withdrawal credentials applied first; the
+later deposit then tops up that validator. As in EIP-8530, only a
+preregistration, described below, protects against this, so a deposit made
+without one stays exposed. Builder deposits continue as before. A builder
 created after the upgrade has no XMSS key, so it cannot bid; its builder exit
 request still withdraws it.
 
-**Preregistrations.** Without deposit signatures, anyone who sees the first
-deposit for a new XMSS public key could get in first with a deposit of their own
-withdrawal credentials. As in EIP-8205, the holder of a key can first bind the
-key to its withdrawal credentials and VRF root, with a preregistration signed by
-the key. The system contract verifies the signature, so the preregistration
-request it emits carries none. While the binding is active, a deposit for the
-key is discarded unless it matches the binding, and the deposit that matches
-consumes it. Builders do not preregister, since a builder created after the
-upgrade cannot bid.
+**Preregistrations.** As in EIP-8205, the holder of a key can first bind the key
+to its withdrawal credentials and VRF root, with a preregistration signed by the
+key. The system contract verifies the signature, so the preregistration request
+it emits carries none. While the binding is active, a deposit for the key is
+discarded unless it matches the binding, and the deposit that matches consumes
+it. Builders do not preregister, since a builder created after the upgrade
+cannot bid.
 
 **Removed.** Sync committees are removed, since their aggregate signatures are
 BLS signatures, and with them the light client protocol, which this upgrade does
@@ -520,9 +520,9 @@ class ExecutionRequests(ProgressiveContainer):
 *[Modified in PQ]*
 
 *Note*: `validator_pq_registrations` and `builder_pq_registrations` hold the
-XMSS public keys of the validators and builders that registered, which every
-signature after the upgrade is verified against, and the VRF roots of the
-validators.
+XMSS public keys of the validators and builders that registered, and of the
+validators that entered by deposit after the upgrade, which every signature
+after the upgrade is verified against, and the VRF roots of the validators.
 
 ```python
 class BeaconState(ProgressiveContainer):
@@ -1512,14 +1512,16 @@ def process_registry_updates(state: BeaconState) -> None:
 *[Modified in PQ]*
 
 *Note*: A new validator named by `XMSS_DEPOSIT_PREFIX` replaces the smallest
-active validator if its key is not already registered and its effective balance
-is larger. A deposit carries no signature, so it is not verified; the VRF root
-is the first 32 bytes of its signature field. Every other new validator is
-exited at once, without consuming exit churn since it was never active, and
-becomes withdrawable after `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs, as
-after any exit, so the validator sweep refunds its deposit. A top-up to a refill
-candidate makes it replace the smallest active validator in the same way when
-its effective balance would be larger.
+active validator if its key is not already registered, it holds at least
+`MIN_ACTIVATION_BALANCE` and its effective balance is larger, as
+`replace_smallest_active_validator` decides. A deposit carries no signature, so
+it is not verified; the VRF root is the first 32 bytes of its signature field.
+Every other new validator is exited at once, without consuming exit churn since
+it was never active, and becomes withdrawable after
+`MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs, as after any exit, so the
+validator sweep refunds its deposit. A top-up to a refill candidate makes it
+replace the smallest active validator in the same way when its effective balance
+would be larger.
 
 For a top-up, the effective balance compared and booked is the one the balance
 gives, which can differ from the stored one: hysteresis can leave the stored

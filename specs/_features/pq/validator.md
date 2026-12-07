@@ -47,10 +47,10 @@
 This document represents the changes to be made in the code of an "honest
 validator" to implement PQ.
 
-A validator signs with the XMSS key it registered in Heze, and reveals the VRF
-proofs of the VRF root it registered with it. There is no aggregation and there
-are no sync committees, so a validator has no aggregation or sync committee
-duties.
+A validator signs with the XMSS key it registered in Heze, or that its deposit
+named if it entered after the upgrade, and reveals the VRF proofs of the VRF
+root registered with it. There is no aggregation and there are no sync
+committees, so a validator has no aggregation or sync committee duties.
 
 ## Constants
 
@@ -176,13 +176,18 @@ protection until it has exited.
 
 ## Depositing after the upgrade
 
+*[New in PQ]*
+
 A new validator deposits to the deposit contract with `XMSS_DEPOSIT_PREFIX`
 followed by its XMSS public key as the public key, and its VRF root as the first
 32 bytes of the signature, the rest of which is ignored. It enters only if its
-key is not registered, it deposits at least `MIN_ACTIVATION_BALANCE` and its
-effective balance is larger than that of the smallest active validator when the
-deposit is applied; otherwise the validator sweep refunds it. The deposit is not
-signed, so another deposit with the same public key that is applied first
+key is not registered, its first deposit alone is at least
+`MIN_ACTIVATION_BALANCE`, and its effective balance is larger than that of the
+smallest active validator when the deposit is applied, while consolidations are
+not stopped; otherwise the validator sweep refunds it and the key cannot be used
+again. Its withdrawal credentials must have the `0x01` or `0x02` prefix, since a
+deposit with `0x00` credentials for a new validator is dropped. The deposit is
+not signed, so another deposit with the same public key that is applied first
 creates the validator with its own withdrawal credentials. A depositor should
 preregister its key, or otherwise send its deposit privately, so that it is not
 copied first.
@@ -196,7 +201,8 @@ then submits its deposit before the binding's `expiry_epoch`. Until then, a
 deposit for the key is discarded unless its withdrawal credentials and VRF root
 match the binding. If the binding is not stored, the key may already be
 registered or in a deposit, so the validator generates a new key and
-preregisters that one instead.
+preregisters that one instead. Anyone can resubmit an expired binding, so a
+validator that wants different credentials or VRF root uses a new key.
 
 ## Beacon chain responsibilities
 
@@ -573,4 +579,4 @@ exposes the leaf and lets others forge signatures at it. A validator client
 SHOULD therefore sign each message at a new leaf, and record that the leaf is
 used before releasing the signature. Like the slashing protection database, this
 record must survive restarts and move with the key. It covers every message the
-key signs, including its voluntary exit.
+key signs, including its preregistration and its voluntary exit.
