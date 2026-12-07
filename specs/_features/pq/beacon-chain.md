@@ -62,6 +62,7 @@
     - [New `get_attestation_signature_count`](#new-get_attestation_signature_count)
     - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
   - [Beacon state mutators](#beacon-state-mutators)
+    - [New `initiate_reserve_exit`](#new-initiate_reserve_exit)
     - [Modified `initiate_validator_exit`](#modified-initiate_validator_exit)
     - [Modified `initiate_validator_consolidation`](#modified-initiate_validator_consolidation)
     - [Modified `initiate_builder_exit`](#modified-initiate_builder_exit)
@@ -956,6 +957,32 @@ def get_base_reward_per_increment(state: BeaconState) -> Gwei:
 
 ### Beacon state mutators
 
+#### New `initiate_reserve_exit`
+
+*[New in PQ]*
+
+*Note*: A validator in the reserve casts no votes and cannot be slashed, so its
+exit consumes no churn and it is withdrawable at the next epoch, when it leaves
+the reserve. One already scheduled to fill a seat is in the shuffling of its
+activation epoch, so it exits as an active validator does.
+
+```python
+def initiate_reserve_exit(state: BeaconState, index: ValidatorIndex) -> bool:
+    """
+    Exit the validator at ``index`` at the next epoch if it is in the reserve
+    with no activation scheduled, and return whether it was.
+    """
+    validator = state.validators[index]
+    current_epoch = get_current_epoch(state)
+    if not is_reserve_validator(validator, current_epoch):
+        return False
+    if is_scheduled_validator(validator, current_epoch):
+        return False
+    validator.exit_epoch = current_epoch + 1
+    validator.withdrawable_epoch = current_epoch + 1
+    return True
+```
+
 #### Modified `initiate_validator_exit`
 
 *[Modified in PQ]*
@@ -1620,16 +1647,9 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
     if not (has_correct_credential and is_correct_source_address):
         return
     # [New in PQ]
-    # A validator in the reserve casts no votes and cannot be slashed, so
-    # its full exit consumes no churn and it is withdrawable at the next epoch,
-    # when it leaves the reserve. One already scheduled to fill a seat is in the
-    # shuffling of its activation epoch, so it exits as an active validator
-    if is_reserve_validator(validator, get_current_epoch(state)) and not is_scheduled_validator(
-        validator, get_current_epoch(state)
-    ):
-        if is_full_exit_request:
-            validator.exit_epoch = get_current_epoch(state) + 1
-            validator.withdrawable_epoch = get_current_epoch(state) + 1
+    # A full exit from the reserve takes effect at the next epoch; a partial
+    # withdrawal from it is ignored, as it is not active
+    if is_full_exit_request and initiate_reserve_exit(state, index):
         return
     # Verify the validator is active
     if not is_active_validator(validator, get_current_epoch(state)):
@@ -1680,6 +1700,10 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
 
 *[New in PQ]*
 
+*Note*: The request names the validator by the XMSS public key it registered, so
+a validator in the reserve that did not register cannot use it; its withdrawal
+address can still ask for a full exit.
+
 ```python
 def process_voluntary_exit_request(state: BeaconState, request: VoluntaryExitRequest) -> None:
     """
@@ -1696,6 +1720,9 @@ def process_voluntary_exit_request(state: BeaconState, request: VoluntaryExitReq
     index = validator_indices[0]
     validator = state.validators[index]
 
+    # A validator in the reserve exits at the next epoch
+    if initiate_reserve_exit(state, index):
+        return
     if not is_active_validator(validator, get_current_epoch(state)):
         return
     if validator.exit_epoch != FAR_FUTURE_EPOCH:
