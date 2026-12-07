@@ -2043,12 +2043,14 @@ def update_next_withdrawal_builder_index(
 ##### Modified `process_withdrawals`
 
 *Note*: This is modified to only take the `state` as parameter. Withdrawals are
-deterministic given the beacon state, any execution payload that has the
-corresponding block as parent beacon block is required to honor these
-withdrawals in the execution layer. `process_withdrawals` must be called after
-`process_parent_execution_payload` (which updates `state.latest_block_hash`) and
-before `process_execution_payload_bid` (which updates
-`state.latest_execution_payload_bid`).
+deterministic given the beacon state. The execution payload committed to by the
+block's bid is required to honor `state.payload_expected_withdrawals` in the
+execution layer. If the parent block is empty, the function returns early and
+`state.payload_expected_withdrawals` keeps the withdrawals that the parent
+block's payload was required to honor. `process_withdrawals` must be called
+after `process_parent_execution_payload` (which updates
+`state.latest_block_hash`) and before `process_execution_payload_bid` (which
+updates `state.latest_execution_payload_bid`).
 
 *Note*: Unlike deposits (which are applied at the child's slot via
 `apply_parent_execution_payload`), withdrawal balance deductions are applied
