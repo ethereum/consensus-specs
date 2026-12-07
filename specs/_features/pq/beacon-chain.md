@@ -1146,10 +1146,10 @@ def process_registry_updates(state: BeaconState) -> None:
     # Fill the seats that exits free from the registered validators of the reserve
     if get_consolidation_churn_limit(state) <= MIN_ACTIVATION_BALANCE:
         return
-    taken_seats = len([
+    seats_taken = len([
         validator for validator in state.validators if has_seat_validator(validator, current_epoch)
     ])
-    open_seats = MAX_ACTIVE_VALIDATORS - min(taken_seats, MAX_ACTIVE_VALIDATORS)
+    open_seats = MAX_ACTIVE_VALIDATORS - min(seats_taken, MAX_ACTIVE_VALIDATORS)
     candidates = [
         index
         for index, validator in enumerate(state.validators)
