@@ -49,6 +49,9 @@
     - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
     - [Modified `is_valid_indexed_attestation`](#modified-is_valid_indexed_attestation)
     - [New `is_reserve_validator`](#new-is_reserve_validator)
+    - [New `is_scheduled_validator`](#new-is_scheduled_validator)
+    - [New `holds_place`](#new-holds_place)
+    - [New `is_refill_candidate`](#new-is_refill_candidate)
   - [Beacon state accessors](#beacon-state-accessors)
     - [New `get_validator_xmss_pubkey`](#new-get_validator_xmss_pubkey)
     - [New `get_validator_vrf_root`](#new-get_validator_vrf_root)
@@ -712,10 +715,71 @@ def is_reserve_validator(validator: Validator, epoch: Epoch) -> bool:
     """
     Check if ``validator`` is in the reserve at ``epoch``.
     """
+    # An activated validator is not in the reserve
+    if validator.activation_epoch <= epoch:
+        return False
+    # A validator not yet active and not exiting: moved to the reserve at the
+    # upgrade, or scheduled to fill a place at its activation epoch
+    if validator.exit_epoch == validator.withdrawable_epoch == FAR_FUTURE_EPOCH:
+        return True
+    # A validator leaving after a full exit request: in the reserve until its
+    # exit epoch, which is also its withdrawable epoch
+    return epoch < validator.exit_epoch == validator.withdrawable_epoch
+```
+
+#### New `is_scheduled_validator`
+
+*[New in PQ]*
+
+```python
+def is_scheduled_validator(validator: Validator, epoch: Epoch) -> bool:
+    """
+    Check if ``validator`` is scheduled to be activated after ``epoch``.
+    """
+    return epoch < validator.activation_epoch < FAR_FUTURE_EPOCH
+```
+
+#### New `holds_place`
+
+*[New in PQ]*
+
+*Note*: A place in the active set is held by a validator that is active or
+scheduled to be, until its exit epoch.
+
+```python
+def holds_place(validator: Validator, epoch: Epoch) -> bool:
+    """
+    Check if ``validator`` holds a place in the active set at ``epoch``.
+    """
+    # A validator that has exited holds no place
+    if validator.exit_epoch <= epoch:
+        return False
+    # An active validator, or one scheduled to fill a place, holds one
+    return is_active_validator(validator, epoch) or is_scheduled_validator(validator, epoch)
+```
+
+#### New `is_refill_candidate`
+
+*[New in PQ]*
+
+*Note*: The validators that can fill a place that exits free are those in the
+reserve whose `activation_eligibility_epoch` the upgrade set to `PQ_FORK_EPOCH`,
+which are the registered ones, once the upgrade epoch is finalized. A validator
+that did not register keeps an earlier eligibility epoch: it has no key to sign
+with.
+
+```python
+def is_refill_candidate(state: BeaconState, validator: Validator) -> bool:
+    """
+    Check if ``validator`` can fill a place that exits free.
+    """
+    # A validator that is exiting cannot
+    if validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return False
+    # A registered validator in the reserve, once the upgrade epoch is finalized
     return (
-        epoch < validator.activation_epoch
-        and epoch < validator.exit_epoch
-        and validator.exit_epoch == validator.withdrawable_epoch
+        is_eligible_for_activation(state, validator)
+        and validator.activation_eligibility_epoch == PQ_FORK_EPOCH
     )
 ```
 
@@ -1055,18 +1119,13 @@ def process_reserve_rewards(state: BeaconState) -> None:
 
 *[Modified in PQ]*
 
-*Note*: A place in the active set is taken by a validator that is active or due
-to be, until its exit epoch. Free places go to the validators in the reserve
-whose `activation_eligibility_epoch` the upgrade set to `PQ_FORK_EPOCH`, which
-are the registered ones, once the upgrade epoch is finalized, largest effective
-balance first and then lowest index. As for activations before the upgrade, a
-validator needs `MIN_ACTIVATION_BALANCE`, so that it is not ejected once active.
-A validator that did not register keeps an earlier eligibility epoch: it has no
-key to sign with. Each is charged to consolidation churn, which
-`compute_weak_subjectivity_period` counts in full, so the weak subjectivity
-period still holds, and its activation epoch is the consolidation epoch.
-Activations stop while consolidations do, when the churn is too small for a
-single validator.
+*Note*: Free places go to the refill candidates, largest effective balance first
+and then lowest index. As for activations before the upgrade, a validator needs
+`MIN_ACTIVATION_BALANCE`, so that it is not ejected once active. Each is charged
+to consolidation churn, which `compute_weak_subjectivity_period` counts in full,
+so the weak subjectivity period still holds, and its activation epoch is the
+consolidation epoch. Activations stop while consolidations do, when the churn is
+too small for a single validator.
 
 ```python
 def process_registry_updates(state: BeaconState) -> None:
@@ -1089,16 +1148,12 @@ def process_registry_updates(state: BeaconState) -> None:
     if get_consolidation_churn_limit(state) <= MIN_ACTIVATION_BALANCE:
         return
     places_taken = len([
-        validator
-        for validator in state.validators
-        if validator.activation_epoch < FAR_FUTURE_EPOCH and current_epoch < validator.exit_epoch
+        validator for validator in state.validators if holds_place(validator, current_epoch)
     ])
     candidates = [
         index
         for index, validator in enumerate(state.validators)
-        if is_eligible_for_activation(state, validator)
-        and validator.activation_eligibility_epoch == PQ_FORK_EPOCH
-        and validator.exit_epoch == FAR_FUTURE_EPOCH
+        if is_refill_candidate(state, validator)
         and validator.effective_balance >= MIN_ACTIVATION_BALANCE
     ]
     candidates.sort(
@@ -1569,9 +1624,8 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
     # its full exit consumes no churn and it is withdrawable at the next epoch,
     # when it leaves the reserve. One already scheduled to fill a place is in the
     # shuffling of its activation epoch, so it exits as an active validator
-    if (
-        is_reserve_validator(validator, get_current_epoch(state))
-        and validator.activation_epoch == FAR_FUTURE_EPOCH
+    if is_reserve_validator(validator, get_current_epoch(state)) and not is_scheduled_validator(
+        validator, get_current_epoch(state)
     ):
         if is_full_exit_request:
             validator.exit_epoch = get_current_epoch(state) + 1
