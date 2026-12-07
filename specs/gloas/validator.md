@@ -219,9 +219,9 @@ top of a `state` MUST take the following actions in order to construct the
     current epoch.
   - The `bid.slot` is for the proposal block slot.
   - The `bid.parent_block_hash` equals
-    `state.latest_execution_payload_bid.block_hash` if
-    `should_build_on_full(store, head, state.slot)` is true, otherwise
-    `state.latest_execution_payload_bid.parent_block_hash`.
+    `state.latest_execution_payload_bid.block_hash` if the parent block is
+    pre-Gloas or `should_build_on_full(store, head, state.slot)` is true,
+    otherwise `state.latest_execution_payload_bid.parent_block_hash`.
   - The `bid.block_hash` differs from `bid.parent_block_hash`.
   - The `bid.parent_block_root` equals the current block's `parent_root`.
   - The `bid.prev_randao` equals
@@ -342,9 +342,11 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
 *Note*: `prepare_execution_payload` is modified to build on the parent's full
 payload or its empty variant, as decided by
 `should_build_on_full(store, head, state.slot)`, which determines the
-withdrawals source and the execution head for the new payload. The decision is
-made for the proposal slot `state.slot` rather than the wall-clock slot, so that
-a payload prepared during the previous slot agrees with the
+withdrawals source and the execution head for the new payload. A pre-Gloas
+parent is always built on as full, since `upgrade_to_gloas` sets
+`state.latest_block_hash` to the hash of its payload. The decision is made for
+the proposal slot `state.slot` rather than the wall-clock slot, so that a
+payload prepared during the previous slot agrees with the
 `signed_execution_payload_bid` constructed at the proposal slot. Since the PTC
 view of the parent can change until the proposal slot, the proposer SHOULD call
 `prepare_execution_payload` again once the parent's payload attestations are in.
@@ -367,12 +369,17 @@ def prepare_execution_payload(
 ) -> PayloadId | None:
     # [New in Gloas:EIP7732]
     parent_bid = state.latest_execution_payload_bid
-    if should_build_on_full(store, head, state.slot):
-        envelope = store.payloads[head.root]
+    # A pre-Gloas parent has its payload in the block, so it is always full
+    is_parent_pre_gloas = compute_epoch_at_slot(state.latest_block_header.slot) < GLOAS_FORK_EPOCH
+    if is_parent_pre_gloas or should_build_on_full(store, head, state.slot):
+        if is_parent_pre_gloas:
+            parent_execution_requests = ExecutionRequests.empty()
+        else:
+            parent_execution_requests = store.payloads[head.root].execution_requests
         # Make a copy of the state to avoid mutability issues
         state = state.copy()
         # Apply parent payload before computing withdrawals
-        apply_parent_execution_payload(state, envelope.execution_requests)
+        apply_parent_execution_payload(state, parent_execution_requests)
         withdrawals = get_expected_withdrawals(state).withdrawals
         head_block_hash = parent_bid.block_hash
     else:
