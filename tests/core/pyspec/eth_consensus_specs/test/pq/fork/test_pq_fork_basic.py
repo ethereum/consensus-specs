@@ -131,11 +131,17 @@ def test_fork_builder_shares_validator_pubkey(spec, phases, state):
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_no_registrations(spec, phases, state):
+    # Only the last validator registers, so the upgrade has a proposer
+    signer = len(state.validators) - 1
+    register_xmss_pubkeys(spec, state, [signer])
+
     post_state = yield from run_fork_test(phases[PQ], state)
 
     post_spec = phases[PQ]
     epoch = post_spec.get_current_epoch(post_state)
     for index, validator in enumerate(post_state.validators):
+        if index == signer:
+            continue
         assert not post_spec.is_active_validator(validator, epoch)
         if post_spec.has_execution_withdrawal_credential(validator):
             assert post_spec.is_reserve_validator(validator, epoch)
@@ -235,6 +241,7 @@ def test_fork_pending_top_up_deposit(spec, phases, state):
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_pending_top_up_deposit_not_registered(spec, phases, state):
+    register_xmss_pubkeys(spec, state, range(1, len(state.validators)))
     state.pending_deposits.append(
         prepare_pending_deposit(spec, 0, spec.EFFECTIVE_BALANCE_INCREMENT, signed=True)
     )

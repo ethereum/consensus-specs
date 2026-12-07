@@ -62,12 +62,15 @@ validator, and is then applied without consuming churn, so the validator sweep
 withdraws it. Every other pending deposit is applied as a deposit made after the
 upgrade is.
 
-The proposer lookahead and the PTC window are kept, so the slots and votes they
-assign to validators that did not register are missed. Each committee in the PTC
-window keeps only its first `PTC_SIZE_PQ` members, which are the members that
-`compute_ptc` selects for the smaller committee. A registered validator in the
-reserve still has its key, so it may propose in the slots the lookahead gives it
-in the upgrade epoch and the next.
+The proposer lookahead is computed again from the upgraded state, as at the Fulu
+upgrade, with the same seeds. So every proposer of the upgrade epoch and the
+next is a validator that signs, and no slot goes to a validator that did not
+register and is exited at the upgrade, or to one in the reserve. The upgrade
+needs at least one registered validator that is active, as every later epoch
+does. The PTC window is kept, so the votes it assigns to validators that did not
+register are missed. Each committee in it keeps only its first `PTC_SIZE_PQ`
+members, which are the members that `compute_ptc` selects for the smaller
+committee.
 
 ## Configs
 
@@ -190,7 +193,8 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         pending_deposits=pre.pending_deposits,
         pending_partial_withdrawals=pre.pending_partial_withdrawals,
         pending_consolidations=pre.pending_consolidations,
-        proposer_lookahead=pre.proposer_lookahead,
+        # [Modified in PQ]
+        proposer_lookahead=ProposerLookahead(),
         builders=pre.builders,
         next_withdrawal_builder_index=pre.next_withdrawal_builder_index,
         execution_payload_availability=pre.execution_payload_availability,
@@ -206,6 +210,16 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         builder_pq_registrations=pre.builder_pq_registrations,
         # [New in PQ:EIP8205]
         validator_preregistrations=ValidatorPreregistrations(),
+    )
+
+    # [New in PQ]
+    # The proposers of the upgrade epoch and the next are drawn from the signers
+    post.proposer_lookahead = ProposerLookahead(
+        data=[
+            proposer_index
+            for i in range(MIN_SEED_LOOKAHEAD + 1)
+            for proposer_index in get_beacon_proposer_indices(post, Epoch(epoch + i))
+        ]
     )
 
     return post

@@ -223,22 +223,15 @@ def test_transition_with_reserve(state, fork_epoch, spec, post_spec, pre_tag, po
             spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
         )
     fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
-    # The validators that do not register propose in no slot of the lookahead
-    # carried over the fork, so every block after it has a proposer with a key.
-    # Registrations do not change the lookahead, so a copy finds them.
-    probe = state.copy()
-    for _ in state_transition_across_slots(spec, probe, fork_slot - 1):
-        pass
-    spec.process_slots(probe, fork_slot)
-    unregistered = [index for index in range(count) if index not in probe.proposer_lookahead][:3]
-    assert len(unregistered) == 3
+    # The upgrade draws the proposers from the signers, so every block after it
+    # has a proposer with a key
+    unregistered = [count - 3, count - 2, count - 1]
     # Registered before the pre state, so that the vector replays
     register_xmss_pubkeys(spec, state, [i for i in range(count) if i not in unregistered])
     yield "pre", state
 
     blocks = [pre_tag(block) for block in state_transition_across_slots(spec, state, fork_slot - 1)]
     spec.process_slots(state, fork_slot)
-    assert list(state.proposer_lookahead) == list(probe.proposer_lookahead)
     state = post_spec.upgrade_to_pq(state)
     for index in unregistered:
         assert post_spec.is_reserve_validator(state.validators[index], fork_epoch)

@@ -60,6 +60,36 @@ def test_fork_rank_cut_with_ties(spec, phases, state):
 @_with_config_overrides_emit({"MAX_ACTIVE_VALIDATORS": CAP}, emitted_fork=PQ)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_proposers_are_signers(spec, phases, state):
+    """
+    The upgrade draws the proposers of the upgrade epoch and the next from the
+    signers again, so no slot goes to a validator in the reserve or to one that
+    did not register and is exited at the upgrade.
+    """
+    count = len(state.validators)
+    set_credentials(spec, state, range(count), spec.COMPOUNDING_WITHDRAWAL_PREFIX)
+    # Half register, so the cap leaves 16 of them in the reserve
+    register_xmss_pubkeys(spec, state, range(0, count, 2))
+    epoch = spec.get_current_epoch(state)
+    signers = set(range(0, count, 2)[:CAP])
+    # The Heze lookahead names validators that do not sign after the upgrade
+    assert any(index not in signers for index in state.proposer_lookahead)
+
+    post_state = yield from run_fork_test(phases[PQ], state)
+
+    post_spec = phases[PQ]
+    assert set(post_spec.get_active_validator_indices(post_state, epoch)) == signers
+    assert set(post_state.proposer_lookahead) <= signers
+    assert list(post_state.proposer_lookahead[: spec.SLOTS_PER_EPOCH]) == list(
+        post_spec.get_beacon_proposer_indices(post_state, epoch)
+    )
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@_with_config_overrides_emit({"MAX_ACTIVE_VALIDATORS": CAP}, emitted_fork=PQ)
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_reserve_registered_and_unregistered(spec, phases, state):
     # A fork after genesis, so that eligibility epochs from before it are
     # earlier than the fork epoch

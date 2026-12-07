@@ -160,10 +160,10 @@ sign data throughout the lifetime of the validator.
 ## Validator assignments
 
 The upgrade changes the active set of the epoch before it and of the upgrade
-epoch, after their seeds are fixed. A validator computes its attestation duties
-for the upgrade epoch and the next from the upgraded state, not from a Heze
-state, and a client does not reuse a shuffling it cached for them before the
-upgrade. The proposer lookahead and the PTC window are carried over unchanged.
+epoch, after their seeds are fixed. A validator computes its attestation and
+proposer duties for the upgrade epoch and the next from the upgraded state, not
+from a Heze state, and a client does not reuse a shuffling or proposer lookahead
+it cached for them before the upgrade. The PTC window is carried over.
 
 A validator in the reserve has no duties. A registered one can be activated into
 a seat that exits free at any finalized epoch, with no action of its own, so its

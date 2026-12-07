@@ -103,8 +103,8 @@ def run_fork_test(post_spec, pre_state):
 
     post_state = post_spec.upgrade_to_pq(pre_state.copy())
 
-    # Every field but the fork, the validators and the PTC window is kept, and
-    # the sync committees are removed
+    # Every field but the fork, the validators, the proposer lookahead and the
+    # PTC window is kept, and the sync committees are removed
     stable_fields = [
         "genesis_time",
         "genesis_validators_root",
@@ -135,7 +135,6 @@ def run_fork_test(post_spec, pre_state):
         "pending_deposits",
         "pending_partial_withdrawals",
         "pending_consolidations",
-        "proposer_lookahead",
         "builders",
         "next_withdrawal_builder_index",
         "execution_payload_availability",
@@ -148,6 +147,11 @@ def run_fork_test(post_spec, pre_state):
     ]
     for field in stable_fields:
         assert getattr(pre_state, field) == getattr(post_state, field), field
+    # Every proposer of the upgrade epoch and the next is active then
+    epoch = post_spec.get_current_epoch(post_state)
+    for i, proposer_index in enumerate(post_state.proposer_lookahead):
+        proposer_epoch = post_spec.Epoch(epoch + i // int(post_spec.SLOTS_PER_EPOCH))
+        assert post_spec.is_active_validator(post_state.validators[proposer_index], proposer_epoch)
     assert not hasattr(post_state, "current_sync_committee")
     assert not hasattr(post_state, "next_sync_committee")
     # The preregistrations start empty
