@@ -1319,17 +1319,18 @@ def replace_smallest_active_validator(
     if get_consolidation_churn_limit(state) <= MIN_ACTIVATION_BALANCE:
         return False
     current_epoch = get_current_epoch(state)
-    indices = [
+    replaceable_indices = [
         ValidatorIndex(active_index)
         for active_index, validator in enumerate(state.validators)
         if is_active_validator(validator, current_epoch)
         and validator.exit_epoch == FAR_FUTURE_EPOCH
         and not is_replaced_validator(validator)
     ]
-    if len(indices) == 0:
+    if len(replaceable_indices) == 0:
         return False
     smallest = min(
-        indices, key=lambda i: (state.validators[i].effective_balance, len(state.validators) - i)
+        replaceable_indices,
+        key=lambda i: (state.validators[i].effective_balance, len(state.validators) - i),
     )
     if effective_balance <= state.validators[smallest].effective_balance:
         return False
