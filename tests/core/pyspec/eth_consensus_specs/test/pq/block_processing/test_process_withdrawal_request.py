@@ -206,3 +206,35 @@ def test_reserve_scheduled_full_exit_ignored(spec, state):
     yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
 
     assert state.validators[validator_index] == pre_validator
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_replaced_validator_full_exit_with_churn(spec, state):
+    """
+    A replaced validator in the reserve stays slashable, so it exits as an
+    active validator does, through the exit queue.
+    """
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    validator_index = 1
+    set_compounding_withdrawal_credential_with_balance(
+        spec, state, validator_index, effective_balance=spec.MIN_ACTIVATION_BALANCE, address=ADDRESS
+    )
+    current_epoch = spec.get_current_epoch(state)
+    # Replaced, and left the active set at the current epoch
+    state.validators[validator_index].activation_eligibility_epoch = current_epoch
+    validator = state.validators[validator_index]
+    assert spec.is_replaced_validator(validator)
+    assert spec.is_reserve_validator(validator, current_epoch)
+    assert not spec.is_active_validator(validator, current_epoch)
+    withdrawal_request = prepare_withdrawal_request(
+        spec, state, validator_index, ADDRESS, spec.FULL_EXIT_REQUEST_AMOUNT
+    )
+
+    yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
+
+    validator = state.validators[validator_index]
+    assert validator.exit_epoch == spec.compute_activation_exit_epoch(current_epoch)
+    assert validator.withdrawable_epoch == (
+        validator.exit_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    )

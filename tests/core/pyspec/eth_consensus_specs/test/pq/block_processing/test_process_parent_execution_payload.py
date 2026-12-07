@@ -84,17 +84,18 @@ def prepare_validator_pq_registration_requests(spec, state, validator_index):
 
 @with_phases([PQ])
 @spec_state_test
-def test_parent_payload_deposit_ignored(spec, state):
+def test_parent_payload_deposit_processed(spec, state):
     """
-    A deposit request from a payload after the fork is not processed: it adds
-    no pending deposit.
+    A deposit request from a payload after the fork is processed: it adds a
+    pending deposit.
     """
-    requests = spec.ExecutionRequests(deposits=prepare_new_validator_deposit_requests(spec, state))
+    deposits = prepare_new_validator_deposit_requests(spec, state)
+    requests = spec.ExecutionRequests(deposits=deposits)
     pre_pending_deposits = list(state.pending_deposits)
 
     yield from run_parent_execution_payload_processing(spec, state, requests)
 
-    assert list(state.pending_deposits) == pre_pending_deposits
+    assert len(state.pending_deposits) == len(pre_pending_deposits) + len(deposits)
 
 
 @with_phases([PQ])

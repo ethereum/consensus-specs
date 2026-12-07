@@ -21,9 +21,6 @@ from eth_consensus_specs.test.helpers.fork_choice import (
     tick_and_add_block,
 )
 from eth_consensus_specs.test.helpers.forks import is_post_heze
-from eth_consensus_specs.test.helpers.pq.fork import (
-    skip_deposits_ignored,
-)
 from eth_consensus_specs.test.helpers.state import (
     next_slot,
     state_transition_and_sign_block,
@@ -37,7 +34,6 @@ def test_new_validator_deposit_with_multiple_epoch_transitions(spec, state):
     """
     Test deposit processing across epochs.
     """
-    skip_deposits_ignored(spec)
     # signify the eth1 bridge deprecation
     if not is_post_heze(spec):
         state.deposit_requests_start_index = state.eth1_deposit_index

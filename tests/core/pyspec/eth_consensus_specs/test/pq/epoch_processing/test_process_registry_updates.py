@@ -177,3 +177,34 @@ def test_refill_skips_below_activation_balance(spec, state):
     yield from run_process_registry_updates(spec, state)
 
     assert promoted(spec, state, inactive) == [2]
+
+
+@with_phases([PQ])
+@spec_configured_state_test(
+    {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
+)
+def test_refill_returns_replaced_validator(spec, state):
+    """
+    A replaced validator that has left the active set is a refill candidate,
+    and returns marked as the fork marks the registered reserve.
+    """
+    inactive = [1, 2, 3, 4]
+    setup_full_active_set(spec, state, inactive)
+    current_epoch = spec.get_current_epoch(state)
+    # 20 was replaced and left the active set last epoch, and is the largest
+    state.validators[20].activation_eligibility_epoch = current_epoch - 1
+    set_balance(spec, state, 20, 64)
+    assert spec.is_replaced_validator(state.validators[20])
+    assert spec.is_reserve_validator(state.validators[20], current_epoch)
+    assert spec.is_refill_candidate(state, state.validators[20])
+    # Its place is held by the validator that replaced it
+    free_places(spec, state, [10])
+    state.validators[1].activation_epoch = current_epoch - 1
+
+    yield from run_process_registry_updates(spec, state)
+
+    validator = state.validators[20]
+    assert current_epoch < validator.activation_epoch < spec.FAR_FUTURE_EPOCH
+    assert validator.activation_eligibility_epoch == spec.config.PQ_FORK_EPOCH
+    assert not spec.is_replaced_validator(validator)
+    assert promoted(spec, state, [2, 3, 4]) == []

@@ -59,9 +59,8 @@ leaves with a builder exit request, which names it by its BLS public key.
 Pending deposits are kept. A top-up for a validator that did not register and is
 exited is postponed until the validator is withdrawable, as for any exiting
 validator, and is then applied without consuming churn, so the validator sweep
-withdraws it. A top-up for a validator in the reserve is applied with churn, as
-for an active one. A deposit that creates a validator creates one that is exited
-at once, so the validator sweep refunds it.
+withdraws it. Every other pending deposit is applied as a deposit made after the
+upgrade is.
 
 The proposer lookahead and the PTC window are kept, so the slots and votes they
 assign to validators that did not register are missed. Each committee in the PTC
