@@ -147,6 +147,7 @@ get_total_reserve_balance = cache_this(
             "is_better_update",
             "is_finality_update",
             "is_next_sync_committee_known",
+            "is_non_strict_superset",
             "is_sync_committee_aggregator",
             "is_sync_committee_update",
             "is_valid_indexed_payload_attestation",
