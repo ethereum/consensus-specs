@@ -1,6 +1,7 @@
 from eth_consensus_specs.test.context import spec_state_test, with_phases
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.keys import xmss_pubkeys
+from eth_consensus_specs.test.helpers.pq.reserve import move_to_reserve
 
 
 def advance_past_shard_committee_period(spec, state):
@@ -215,4 +216,53 @@ def test_voluntary_exit_request_pending_withdrawal(spec, state):
 
     yield from run_voluntary_exit_request_processing(
         spec, state, voluntary_exit_request, valid=False
+    )
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_voluntary_exit_request_reserve_validator_at_next_epoch(spec, state):
+    """
+    A registered validator in the reserve exits at the next epoch, as with a
+    full exit request from its withdrawal address, without consuming churn.
+    """
+    validator_index = 1
+    move_to_reserve(spec, state, validator_index)
+    current_epoch = spec.get_current_epoch(state)
+    pre_earliest_exit_epoch = state.earliest_exit_epoch
+    pre_exit_balance_to_consume = state.exit_balance_to_consume
+    voluntary_exit_request = prepare_voluntary_exit_request(spec, validator_index)
+
+    yield from run_voluntary_exit_request_processing(spec, state, voluntary_exit_request)
+
+    validator = state.validators[validator_index]
+    assert validator.exit_epoch == current_epoch + 1
+    assert validator.withdrawable_epoch == current_epoch + 1
+    assert spec.is_reserve_validator(validator, current_epoch)
+    assert not spec.is_reserve_validator(validator, current_epoch + 1)
+    assert state.earliest_exit_epoch == pre_earliest_exit_epoch
+    assert state.exit_balance_to_consume == pre_exit_balance_to_consume
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_voluntary_exit_request_replaced_validator_with_churn(spec, state):
+    """
+    A replaced validator in the reserve stays slashable, so it exits as an
+    active validator does, through the exit queue.
+    """
+    advance_past_shard_committee_period(spec, state)
+    validator_index = 1
+    current_epoch = spec.get_current_epoch(state)
+    # Replaced, and left the active set at the current epoch
+    state.validators[validator_index].activation_eligibility_epoch = current_epoch
+    assert spec.is_reserve_validator(state.validators[validator_index], current_epoch)
+    voluntary_exit_request = prepare_voluntary_exit_request(spec, validator_index)
+
+    yield from run_voluntary_exit_request_processing(spec, state, voluntary_exit_request)
+
+    validator = state.validators[validator_index]
+    assert validator.exit_epoch == spec.compute_activation_exit_epoch(current_epoch)
+    assert validator.withdrawable_epoch == (
+        validator.exit_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
     )
