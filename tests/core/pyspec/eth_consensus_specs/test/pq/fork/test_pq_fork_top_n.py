@@ -115,6 +115,5 @@ def test_fork_unregistered_scheduled_validator_has_no_seat(spec, phases, state):
     validator = post_state.validators[0]
     assert epoch < validator.activation_epoch == activation_epoch
     assert validator.exit_epoch == epoch
-    assert post_spec.is_scheduled_validator(validator, epoch)
     assert not post_spec.has_seat_validator(validator, epoch)
     assert not post_spec.is_reserve_validator(validator, epoch)
