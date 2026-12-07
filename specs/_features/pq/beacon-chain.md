@@ -718,12 +718,10 @@ def is_reserve_validator(validator: Validator, epoch: Epoch) -> bool:
     # An activated validator is not in the reserve
     if validator.activation_epoch <= epoch:
         return False
-    # A validator not yet active and not exiting: moved to the reserve at the
-    # upgrade, or scheduled to fill a place at its activation epoch
-    if validator.exit_epoch == validator.withdrawable_epoch == FAR_FUTURE_EPOCH:
-        return True
-    # A validator leaving after a full exit request: in the reserve until its
-    # exit epoch, which is also its withdrawable epoch
+    # A validator not yet active, moved to the reserve at the upgrade or
+    # scheduled to fill a place by refill: in the reserve while not exiting,
+    # and after a full exit request until its exit epoch, which is also its
+    # withdrawable epoch
     return epoch < validator.exit_epoch == validator.withdrawable_epoch
 ```
 
