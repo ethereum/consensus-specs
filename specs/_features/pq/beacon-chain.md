@@ -477,10 +477,10 @@ class AggregationCommitteeWindow(Vector[AggregationCommittees]):
 
 *[New in PQ:EIP8530]*
 
-| Name                         | Value                  |
-| ---------------------------- | ---------------------- |
-| `MAX_COMMITTEES_PER_SLOT_PQ` | `Uint64(2**4)` (= 16)  |
-| `PTC_SIZE_PQ`                | `Uint64(2**7)` (= 128) |
+| Name                         | Value                 |
+| ---------------------------- | --------------------- |
+| `MAX_COMMITTEES_PER_SLOT_PQ` | `Uint64(2**4)` (= 16) |
+| `PTC_SIZE_PQ`                | `Uint64(2**5)` (= 32) |
 
 ### Time parameters
 
