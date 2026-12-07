@@ -16,6 +16,7 @@
   - [Modified `verify_execution_requests_limits`](#modified-verify_execution_requests_limits)
   - [Modified `compute_attestation_subnet_prefix_bits`](#modified-compute_attestation_subnet_prefix_bits)
   - [Modified `compute_subscribed_subnet`](#modified-compute_subscribed_subnet)
+  - [Modified `compute_subscribed_subnets`](#modified-compute_subscribed_subnets)
 - [MetaData](#metadata)
 - [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
   - [Topics and messages](#topics-and-messages)
@@ -58,6 +59,7 @@ the light client topics and request/response methods are no longer used.
 | Name                          | Value                 |
 | ----------------------------- | --------------------- |
 | `ATTESTATION_SUBNET_COUNT_PQ` | `Uint64(2**4)` (= 16) |
+| `SUBNETS_PER_NODE_PQ`         | `Uint64(1)`           |
 
 ## Presets
 
@@ -247,6 +249,18 @@ def compute_subscribed_subnet(node_id: NodeID, epoch: Epoch, index: int) -> Subn
     )
     # [Modified in PQ:EIP8530]
     return SubnetID((permutated_prefix + index) % ATTESTATION_SUBNET_COUNT_PQ)
+```
+
+### Modified `compute_subscribed_subnets`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+def compute_subscribed_subnets(node_id: NodeID, epoch: Epoch) -> Sequence[SubnetID]:
+    # [Modified in PQ:EIP8530]
+    return [
+        compute_subscribed_subnet(node_id, epoch, index) for index in range(SUBNETS_PER_NODE_PQ)
+    ]
 ```
 
 ## MetaData
