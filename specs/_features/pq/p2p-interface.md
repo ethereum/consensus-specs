@@ -187,6 +187,14 @@ def verify_execution_requests_limits(execution_requests: ExecutionRequests) -> N
     # [REJECT] The voluntary exit request count is within the limit
     if len(execution_requests.voluntary_exits) > MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD:
         raise GossipReject("too many voluntary exit requests")
+
+    # [New in PQ:EIP8205]
+    # [REJECT] The validator preregistration request count is within the limit
+    if (
+        len(execution_requests.validator_preregistrations)
+        > MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD
+    ):
+        raise GossipReject("too many validator preregistration requests")
 ```
 
 ## MetaData

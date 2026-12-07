@@ -14,6 +14,12 @@ MAX_ATTESTATION_SIGNATURES_PER_BLOCK: 128
 # ---------------------------------------------------------------
 # 2**4 (= 16)
 MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD: 16
+# 2**6 (= 64)
+MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD: 64
+# [customized] 2**6 (= 64)
+VALIDATOR_PREREGISTRATIONS_LIMIT: 64
+# [customized] 2**3 (= 8) epochs
+PREREGISTRATION_EXPIRY_EPOCHS: 8
 
 # Type-specific SSZ bounds
 # ---------------------------------------------------------------

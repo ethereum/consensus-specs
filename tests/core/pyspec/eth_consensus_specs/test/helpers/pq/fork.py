@@ -149,6 +149,8 @@ def run_fork_test(post_spec, pre_state):
         assert getattr(pre_state, field) == getattr(post_state, field), field
     assert not hasattr(post_state, "current_sync_committee")
     assert not hasattr(post_state, "next_sync_committee")
+    # The preregistrations start empty
+    assert len(post_state.validator_preregistrations) == 0
 
     # Registered validators that are active stay active up to the cap, by
     # effective balance, largest first, ties by lowest index. Every other

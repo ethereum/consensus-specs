@@ -204,6 +204,8 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         ),
         validator_pq_registrations=pre.validator_pq_registrations,
         builder_pq_registrations=pre.builder_pq_registrations,
+        # [New in PQ:EIP8205]
+        validator_preregistrations=ValidatorPreregistrations(),
     )
 
     return post

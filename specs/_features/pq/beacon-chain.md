@@ -10,6 +10,8 @@
   - [New `XMSSSignature`](#new-xmsssignature)
   - [New `XMSSSignatures`](#new-xmsssignatures)
   - [New `VRFProof`](#new-vrfproof)
+  - [New `ValidatorPreregistrationRequests`](#new-validatorpreregistrationrequests)
+  - [New `ValidatorPreregistrations`](#new-validatorpreregistrations)
   - [New `VoluntaryExitRequests`](#new-voluntaryexitrequests)
   - [Modified `PayloadTimelinessCommittee`](#modified-payloadtimelinesscommittee)
 - [Constants](#constants)
@@ -38,6 +40,8 @@
     - [`SignedExecutionPayloadBid`](#signedexecutionpayloadbid)
     - [`SignedExecutionPayloadEnvelope`](#signedexecutionpayloadenvelope)
   - [New containers](#new-containers)
+    - [`ValidatorPreregistrationRequest`](#validatorpreregistrationrequest)
+    - [`ValidatorPreregistration`](#validatorpreregistration)
     - [`VoluntaryExitRequest`](#voluntaryexitrequest)
 - [Helpers](#helpers)
   - [Crypto](#crypto)
@@ -66,12 +70,14 @@
     - [New `get_total_reserve_balance`](#new-get_total_reserve_balance)
     - [New `get_attestation_signature_count`](#new-get_attestation_signature_count)
     - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
+    - [New `get_validator_preregistration`](#new-get_validator_preregistration)
   - [Beacon state mutators](#beacon-state-mutators)
     - [New `initiate_reserve_exit`](#new-initiate_reserve_exit)
     - [Modified `initiate_validator_exit`](#modified-initiate_validator_exit)
     - [Modified `initiate_validator_consolidation`](#modified-initiate_validator_consolidation)
     - [Modified `initiate_builder_exit`](#modified-initiate_builder_exit)
     - [New `replace_smallest_active_validator`](#new-replace_smallest_active_validator)
+    - [New `remove_validator_preregistration`](#new-remove_validator_preregistration)
 - [Beacon chain state transition function](#beacon-chain-state-transition-function)
   - [Modified `verify_block_signature`](#modified-verify_block_signature)
   - [Epoch processing](#epoch-processing)
@@ -79,6 +85,7 @@
     - [New `process_reserve_rewards`](#new-process_reserve_rewards)
     - [Modified `process_registry_updates`](#modified-process_registry_updates)
     - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
+    - [New `process_preregistration_expiry`](#new-process_preregistration_expiry)
   - [Block processing](#block-processing)
     - [Modified `process_block`](#modified-process_block)
     - [Modified `process_randao`](#modified-process_randao)
@@ -94,8 +101,12 @@
     - [Operations](#operations)
       - [Modified `process_operations`](#modified-process_operations)
       - [Modified `process_proposer_slashing`](#modified-process_proposer_slashing)
+      - [Deposit requests](#deposit-requests)
+        - [Modified `process_deposit_request`](#modified-process_deposit_request)
       - [Execution-layer withdrawal requests](#execution-layer-withdrawal-requests)
         - [Modified `process_withdrawal_request`](#modified-process_withdrawal_request)
+      - [Validator preregistration requests](#validator-preregistration-requests)
+        - [New `process_validator_preregistration_request`](#new-process_validator_preregistration_request)
       - [Voluntary exit requests](#voluntary-exit-requests)
         - [New `process_voluntary_exit_request`](#new-process_voluntary_exit_request)
 
@@ -175,6 +186,16 @@ only a preregistration protects against this. Builder deposits continue as
 before. A builder created after the upgrade has no XMSS key, so it cannot bid;
 its builder exit request still withdraws it.
 
+**Preregistrations.** Without deposit signatures, anyone who sees the first
+deposit for a new XMSS public key could get in first with a deposit of their own
+withdrawal credentials. As in EIP-8205, the holder of a key can first bind the
+key to its withdrawal credentials and VRF root, with a preregistration signed by
+the key. The system contract verifies the signature, so the preregistration
+request it emits carries none. While the binding is active, a deposit for the
+key is discarded unless it matches the binding, and the deposit that matches
+consumes it. Builders do not preregister, since a builder created after the
+upgrade cannot bid.
+
 **Removed.** Sync committees are removed, since their aggregate signatures are
 BLS signatures, and with them the light client protocol, which this upgrade does
 not replace. `BLSToExecutionChange` is removed, because its BLS signature could
@@ -238,6 +259,29 @@ class VRFProof(Vector[Bytes32]):
     LENGTH = VRF_TREE_DEPTH + 1
 ```
 
+### New `ValidatorPreregistrationRequests`
+
+*[New in PQ:EIP8205]*
+
+```python
+class ValidatorPreregistrationRequests(ProgressiveList[ValidatorPreregistrationRequest]):
+    """
+    The validator preregistration requests pertaining to a single execution
+    payload.
+    """
+```
+
+### New `ValidatorPreregistrations`
+
+*[New in PQ:EIP8205]*
+
+```python
+class ValidatorPreregistrations(ProgressiveList[ValidatorPreregistration]):
+    """
+    The validator preregistrations stored in the beacon state.
+    """
+```
+
 ### New `VoluntaryExitRequests`
 
 *[New in PQ]*
@@ -295,6 +339,12 @@ set, so no BLS public key starts with `XMSS_DEPOSIT_PREFIX`.
 
 ### Execution-layer triggered requests
 
+*[New in PQ:EIP8205]*
+
+| Name                                     | Value            |
+| ---------------------------------------- | ---------------- |
+| `VALIDATOR_PREREGISTRATION_REQUEST_TYPE` | `Bytes1("0x07")` |
+
 *[New in PQ]*
 
 | Name                          | Value            |
@@ -333,6 +383,14 @@ room for several distinct votes per slot in such a block.
 | Name                                      | Value                 |
 | ----------------------------------------- | --------------------- |
 | `MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD` | `Uint64(2**4)` (= 16) |
+
+*[New in PQ:EIP8205]*
+
+| Name                                                 | Value                       |
+| ---------------------------------------------------- | --------------------------- |
+| `MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD` | `Uint64(2**6)` (= 64)       |
+| `VALIDATOR_PREREGISTRATIONS_LIMIT`                   | `Uint64(2**19)` (= 524,288) |
+| `PREREGISTRATION_EXPIRY_EPOCHS`                      | `Epoch(2**13)` (= 8,192)    |
 
 ## Configs
 
@@ -442,7 +500,7 @@ class BeaconBlockBody(ProgressiveContainer):
 
 ```python
 class ExecutionRequests(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=8)
+    ACTIVE_FIELDS = active_fields(width=9)
 
     deposits: DepositRequests
     withdrawals: WithdrawalRequests
@@ -453,6 +511,8 @@ class ExecutionRequests(ProgressiveContainer):
     builder_pq_registrations: BuilderPQRegistrationRequests
     # [New in PQ]
     voluntary_exits: VoluntaryExitRequests
+    # [New in PQ:EIP8205]
+    validator_preregistrations: ValidatorPreregistrationRequests
 ```
 
 #### `BeaconState`
@@ -466,7 +526,7 @@ validators.
 
 ```python
 class BeaconState(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=48, gaps=(8, 9, 10, 22, 23, 28))
+    ACTIVE_FIELDS = active_fields(width=49, gaps=(8, 9, 10, 22, 23, 28))
 
     genesis_time: Uint64
     genesis_validators_root: Root
@@ -514,6 +574,8 @@ class BeaconState(ProgressiveContainer):
     ptc_window: PayloadTimelinessCommitteeWindow
     validator_pq_registrations: ValidatorPQRegistrations
     builder_pq_registrations: BuilderPQRegistrations
+    # [New in PQ:EIP8205]
+    validator_preregistrations: ValidatorPreregistrations
 ```
 
 #### `PayloadAttestationMessage`
@@ -573,6 +635,36 @@ class SignedExecutionPayloadEnvelope(Container):
 ```
 
 ### New containers
+
+#### `ValidatorPreregistrationRequest`
+
+*[New in PQ:EIP8205]*
+
+*Note*: Before it emits a request, the system contract verifies that the binding
+is signed by `pubkey`. The request therefore carries no signature.
+
+```python
+class ValidatorPreregistrationRequest(Container):
+    pubkey: XMSSPubkey
+    withdrawal_credentials: Bytes32
+    vrf_root: Root
+```
+
+#### `ValidatorPreregistration`
+
+*[New in PQ:EIP8205]*
+
+*Note*: `expiry_epoch` is the absolute deadline computed when the
+preregistration is stored. A later change to `PREREGISTRATION_EXPIRY_EPOCHS`
+therefore affects only newly stored records.
+
+```python
+class ValidatorPreregistration(Container):
+    pubkey: XMSSPubkey
+    withdrawal_credentials: Bytes32
+    vrf_root: Root
+    expiry_epoch: Epoch
+```
 
 #### `VoluntaryExitRequest`
 
@@ -1087,6 +1179,23 @@ def get_base_reward_per_increment(state: BeaconState) -> Gwei:
     )
 ```
 
+#### New `get_validator_preregistration`
+
+*[New in PQ:EIP8205]*
+
+```python
+def get_validator_preregistration(
+    state: BeaconState, pubkey: XMSSPubkey
+) -> ValidatorPreregistration | None:
+    """
+    Return the validator preregistration of ``pubkey``, if any.
+    """
+    for preregistration in state.validator_preregistrations:
+        if preregistration.pubkey == pubkey:
+            return preregistration
+    return None
+```
+
 ### Beacon state mutators
 
 #### New `initiate_reserve_exit`
@@ -1245,6 +1354,27 @@ def replace_smallest_active_validator(
     return True
 ```
 
+#### New `remove_validator_preregistration`
+
+*[New in PQ:EIP8205]*
+
+*Note*: Removal preserves the order of the remaining records, which the state
+root commits to.
+
+```python
+def remove_validator_preregistration(state: BeaconState, pubkey: XMSSPubkey) -> None:
+    """
+    Remove the validator preregistration of ``pubkey``.
+    """
+    state.validator_preregistrations = ValidatorPreregistrations(
+        data=[
+            preregistration
+            for preregistration in state.validator_preregistrations
+            if preregistration.pubkey != pubkey
+        ]
+    )
+```
+
 ## Beacon chain state transition function
 
 ### Modified `verify_block_signature`
@@ -1289,6 +1419,8 @@ def process_epoch(state: BeaconState) -> None:
     # Removed `process_sync_committee_updates`
     process_proposer_lookahead(state)
     process_ptc_window(state)
+    # [New in PQ:EIP8205]
+    process_preregistration_expiry(state)
 ```
 
 #### New `process_reserve_rewards`
@@ -1477,6 +1609,30 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
                 validator.activation_eligibility_epoch = PQ_FORK_EPOCH
 ```
 
+#### New `process_preregistration_expiry`
+
+*[New in PQ:EIP8205]*
+
+*Note*: Expiry is evaluated against the epoch of the latest payload, since its
+execution requests are not applied until the next block. This keeps a
+preregistration until every payload before its `expiry_epoch` has had its
+requests checked against it, even across empty epochs.
+
+```python
+def process_preregistration_expiry(state: BeaconState) -> None:
+    """
+    Remove the validator preregistrations that have expired.
+    """
+    latest_payload_epoch = compute_epoch_at_slot(state.latest_execution_payload_bid.slot)
+    state.validator_preregistrations = ValidatorPreregistrations(
+        data=[
+            preregistration
+            for preregistration in state.validator_preregistrations
+            if latest_payload_epoch < preregistration.expiry_epoch
+        ]
+    )
+```
+
 ### Block processing
 
 #### Modified `process_block`
@@ -1564,6 +1720,11 @@ def apply_parent_execution_payload(
     )
     # [New in PQ]
     assert len(requests.voluntary_exits) <= MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD
+    # [New in PQ:EIP8205]
+    assert (
+        len(requests.validator_preregistrations)
+        <= MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD
+    )
 
     # Settle the builder payment before the requests so that a builder exit
     # request is rejected while the payment is pending
@@ -1599,6 +1760,8 @@ def apply_parent_execution_payload(
     # Removed `process_validator_pq_registration_request`
     # [Modified in PQ]
     # Removed `process_builder_pq_registration_request`
+    # [New in PQ:EIP8205]
+    for_ops(requests.validator_preregistrations, process_validator_preregistration_request)
     # [New in PQ]
     for_ops(requests.voluntary_exits, process_voluntary_exit_request)
 
@@ -1613,10 +1776,10 @@ def apply_parent_execution_payload(
 
 *Note*: The bid of a full parent from before the upgrade commits to the Heze
 `ExecutionRequests` type, so the parent's execution requests are checked against
-that type, and it cannot include voluntary exit requests. The upgrade assumes
-that `HEZE_FORK_EPOCH < PQ_FORK_EPOCH` and that the chain has a block after the
-Heze upgrade, so the bid of a full parent is never a Gloas bid. Otherwise a
-block after the upgrade can build on such a parent only as empty.
+that type, and it cannot include voluntary exit or preregistration requests. The
+upgrade assumes that `HEZE_FORK_EPOCH < PQ_FORK_EPOCH` and that the chain has a
+block after the Heze upgrade, so the bid of a full parent is never a Gloas bid.
+Otherwise a block after the upgrade can build on such a parent only as empty.
 
 ```python
 def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> None:
@@ -1633,6 +1796,8 @@ def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> 
     if compute_epoch_at_slot(parent_bid.slot) < PQ_FORK_EPOCH:
         # Parent was FULL before the upgrade -- its bid commits to the Heze type
         assert len(requests.voluntary_exits) == 0
+        # [New in PQ:EIP8205]
+        assert len(requests.validator_preregistrations) == 0
         requests_root = hash_tree_root(
             heze.ExecutionRequests(
                 deposits=requests.deposits,
@@ -1670,6 +1835,8 @@ def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequen
         (BUILDER_EXIT_REQUEST_TYPE, execution_requests.builder_exits),
         (VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.validator_pq_registrations),
         (BUILDER_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.builder_pq_registrations),
+        # [New in PQ:EIP8205]
+        (VALIDATOR_PREREGISTRATION_REQUEST_TYPE, execution_requests.validator_preregistrations),
         # [New in PQ]
         (VOLUNTARY_EXIT_REQUEST_TYPE, execution_requests.voluntary_exits),
     ]
@@ -1850,6 +2017,36 @@ def process_proposer_slashing(state: BeaconState, proposer_slashing: ProposerSla
     slash_validator(state, header_1.proposer_index)
 ```
 
+##### Deposit requests
+
+###### Modified `process_deposit_request`
+
+*[Modified in PQ:EIP8205]*
+
+```python
+def process_deposit_request(state: BeaconState, deposit_request: DepositRequest) -> None:
+    # [New in PQ:EIP8205]
+    if deposit_request.pubkey[:16] == XMSS_DEPOSIT_PREFIX:
+        pubkey = XMSSPubkey(deposit_request.pubkey[16:])
+        preregistration = get_validator_preregistration(state, pubkey)
+        if preregistration is not None:
+            if deposit_request.withdrawal_credentials != preregistration.withdrawal_credentials:
+                return
+            if Root(deposit_request.signature[:32]) != preregistration.vrf_root:
+                return
+            remove_validator_preregistration(state, pubkey)
+
+    state.pending_deposits.append(
+        PendingDeposit(
+            pubkey=deposit_request.pubkey,
+            withdrawal_credentials=deposit_request.withdrawal_credentials,
+            amount=deposit_request.amount,
+            signature=deposit_request.signature,
+            slot=state.slot,
+        )
+    )
+```
+
 ##### Execution-layer withdrawal requests
 
 ###### Modified `process_withdrawal_request`
@@ -1933,6 +2130,46 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
                 withdrawable_epoch=withdrawable_epoch,
             )
         )
+```
+
+##### Validator preregistration requests
+
+###### New `process_validator_preregistration_request`
+
+*[New in PQ:EIP8205]*
+
+```python
+def process_validator_preregistration_request(
+    state: BeaconState, request: ValidatorPreregistrationRequest
+) -> None:
+    """
+    Preregister ``request.pubkey`` with its withdrawal credentials and VRF
+    root, unless the preregistrations are full or the key is already
+    preregistered, registered, the name of a validator, or in a pending deposit.
+    """
+    if len(state.validator_preregistrations) >= VALIDATOR_PREREGISTRATIONS_LIMIT:
+        return
+    if get_validator_preregistration(state, request.pubkey) is not None:
+        return
+    registered_pubkeys = [
+        registration.pq_data[:32] for registration in state.validator_pq_registrations
+    ]
+    if request.pubkey in registered_pubkeys:
+        return
+    deposit_pubkey = BLSPubkey(XMSS_DEPOSIT_PREFIX + request.pubkey)
+    if deposit_pubkey in [validator.pubkey for validator in state.validators]:
+        return
+    if deposit_pubkey in [deposit.pubkey for deposit in state.pending_deposits]:
+        return
+
+    state.validator_preregistrations.append(
+        ValidatorPreregistration(
+            pubkey=request.pubkey,
+            withdrawal_credentials=request.withdrawal_credentials,
+            vrf_root=request.vrf_root,
+            expiry_epoch=get_current_epoch(state) + PREREGISTRATION_EXPIRY_EPOCHS,
+        )
+    )
 ```
 
 ##### Voluntary exit requests

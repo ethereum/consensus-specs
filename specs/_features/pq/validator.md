@@ -220,6 +220,17 @@ creates the validator with its own withdrawal credentials. A depositor should
 preregister its key, or otherwise send its deposit privately, so that it is not
 copied first.
 
+To protect its deposit, a new validator can first preregister, binding its XMSS
+public key to its withdrawal credentials and VRF root. It signs the binding at a
+new leaf and submits it with the signature to the system contract, which
+verifies the signature and emits a `ValidatorPreregistrationRequest` without it.
+The validator waits until its binding is in `state.validator_preregistrations`,
+then submits its deposit before the binding's `expiry_epoch`. Until then, a
+deposit for the key is discarded unless its withdrawal credentials and VRF root
+match the binding. If the binding is not stored, the key may already be
+registered or in a deposit, so the validator generates a new key and
+preregisters that one instead.
+
 ## Beacon chain responsibilities
 
 All validator responsibilities remain unchanged other than those noted below.
@@ -406,7 +417,7 @@ still broadcasts its votes, which fork choice uses.
 *[Modified in PQ]*
 
 *Note*: The function `get_execution_requests` is modified to parse the voluntary
-exit requests.
+exit and validator preregistration requests.
 
 ```python
 def get_execution_requests(execution_requests_list: Sequence[bytes]) -> ExecutionRequests:
@@ -419,6 +430,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
     builder_pq_registrations = BuilderPQRegistrationRequests()
     # [New in PQ]
     voluntary_exits = VoluntaryExitRequests()
+    # [New in PQ:EIP8205]
+    validator_preregistrations = ValidatorPreregistrationRequests()
 
     request_types = [
         DEPOSIT_REQUEST_TYPE,
@@ -428,6 +441,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         BUILDER_EXIT_REQUEST_TYPE,
         VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
         BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
+        # [New in PQ:EIP8205]
+        VALIDATOR_PREREGISTRATION_REQUEST_TYPE,
         # [New in PQ]
         VOLUNTARY_EXIT_REQUEST_TYPE,
     ]
@@ -461,6 +476,11 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
             )
         elif request_type == BUILDER_PQ_REGISTRATION_REQUEST_TYPE:
             builder_pq_registrations = ssz_deserialize(BuilderPQRegistrationRequests, request_data)
+        # [New in PQ:EIP8205]
+        elif request_type == VALIDATOR_PREREGISTRATION_REQUEST_TYPE:
+            validator_preregistrations = ssz_deserialize(
+                ValidatorPreregistrationRequests, request_data
+            )
         # [New in PQ]
         elif request_type == VOLUNTARY_EXIT_REQUEST_TYPE:
             voluntary_exits = ssz_deserialize(VoluntaryExitRequests, request_data)
@@ -475,6 +495,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         builder_pq_registrations=builder_pq_registrations,
         # [New in PQ]
         voluntary_exits=voluntary_exits,
+        # [New in PQ:EIP8205]
+        validator_preregistrations=validator_preregistrations,
     )
 ```
 

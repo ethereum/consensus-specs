@@ -203,6 +203,37 @@ def test_invalid_too_many_voluntary_exit_requests(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
+def test_parent_payload_validator_preregistration_request(spec, state):
+    key_index = len(state.validators)
+    request = spec.ValidatorPreregistrationRequest(
+        pubkey=xmss_pubkeys[key_index],
+        withdrawal_credentials=spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS,
+        vrf_root=b"\x44" * 32,
+    )
+    requests = spec.ExecutionRequests(
+        validator_preregistrations=spec.ValidatorPreregistrationRequests(data=[request]),
+    )
+
+    yield from run_parent_execution_payload_processing(spec, state, requests)
+
+    assert spec.get_validator_preregistration(state, request.pubkey) is not None
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_invalid_too_many_validator_preregistration_requests(spec, state):
+    requests = spec.ExecutionRequests(
+        validator_preregistrations=spec.ValidatorPreregistrationRequests(
+            data=[spec.ValidatorPreregistrationRequest()]
+            * (spec.MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD + 1)
+        ),
+    )
+
+    yield from run_parent_execution_payload_processing(spec, state, requests, valid=False)
+
+
+@with_phases([PQ])
+@spec_state_test
 def test_invalid_post_fork_parent_committed_as_heze_type(spec, state):
     """
     The bid of a parent from after the fork commits to the PQ
@@ -276,6 +307,24 @@ def test_invalid_pre_fork_parent_voluntary_exit_request(spec, state):
     requests = spec.ExecutionRequests(
         voluntary_exits=spec.VoluntaryExitRequests(
             data=[spec.VoluntaryExitRequest(pubkey=xmss_pubkeys[0])]
+        ),
+    )
+
+    yield from run_parent_execution_payload_processing(
+        spec, state, requests, requests_root=get_heze_requests_root(spec, requests), valid=False
+    )
+
+
+@with_phases([PQ])
+@spec_configured_state_test({"PQ_FORK_EPOCH": 1}, activate_at_genesis=True)
+def test_invalid_pre_fork_parent_validator_preregistration_request(spec, state):
+    """
+    A parent from before the fork cannot have validator preregistration
+    requests, which the Heze type its bid commits to does not hold.
+    """
+    requests = spec.ExecutionRequests(
+        validator_preregistrations=spec.ValidatorPreregistrationRequests(
+            data=[spec.ValidatorPreregistrationRequest(pubkey=xmss_pubkeys[len(state.validators)])]
         ),
     )
 
