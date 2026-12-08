@@ -158,7 +158,11 @@ def test_process_validator_pq_registration_request__eth1_withdrawal_credentials(
     )
     request = prepare_validator_pq_registration_request(spec, state, 0, b"\x22" * 64)
 
-    yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
+    yield from run_validator_pq_registration_request_processing(spec, state, request)
+
+    assert len(state.validator_pq_registrations) == 1
+    assert state.validator_pq_registrations[0].validator_index == 0
+    assert state.validator_pq_registrations[0].pq_data == b"\x22" * 64
 
 
 @with_heze_and_later
