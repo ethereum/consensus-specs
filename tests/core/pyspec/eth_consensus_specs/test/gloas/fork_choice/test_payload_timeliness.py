@@ -35,7 +35,7 @@ def test_payload_timeliness_at_threshold_returns_false(spec, state):
         store,
         block_root,
         block_state,
-        positions=range(spec.PTC_SIZE // spec.PAYLOAD_TIMELY_THRESHOLD_QUOTIENT),
+        positions=range(spec.PTC_SIZE // spec.PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR),
         test_steps=test_steps,
     )
 
@@ -63,7 +63,7 @@ def test_payload_timeliness_above_threshold_returns_true(spec, state):
         store,
         block_root,
         block_state,
-        positions=range(spec.PTC_SIZE // spec.PAYLOAD_TIMELY_THRESHOLD_QUOTIENT + 1),
+        positions=range(spec.PTC_SIZE // spec.PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR + 1),
         test_steps=test_steps,
     )
 

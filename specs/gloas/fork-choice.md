@@ -96,16 +96,16 @@ class CustodyColumnBits(BitVector):
 
 ## Constants
 
-| Name                                   | Value              |
-| -------------------------------------- | ------------------ |
-| `PAYLOAD_TIMELY_THRESHOLD_QUOTIENT`    | `Uint64(2)`        |
-| `DATA_AVAILABILITY_THRESHOLD_QUOTIENT` | `Uint64(2)`        |
-| `PAYLOAD_STATUS_EMPTY`                 | `PayloadStatus(0)` |
-| `PAYLOAD_STATUS_FULL`                  | `PayloadStatus(1)` |
-| `PAYLOAD_STATUS_PENDING`               | `PayloadStatus(2)` |
-| `ATTESTATION_TIMELINESS_INDEX`         | `Uint64(0)`        |
-| `PTC_TIMELINESS_INDEX`                 | `Uint64(1)`        |
-| `NUM_BLOCK_TIMELINESS_DEADLINES`       | `Uint64(2)`        |
+| Name                                      | Value              |
+| ----------------------------------------- | ------------------ |
+| `PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR`    | `Uint64(2)`        |
+| `DATA_AVAILABILITY_THRESHOLD_DENOMINATOR` | `Uint64(2)`        |
+| `PAYLOAD_STATUS_EMPTY`                    | `PayloadStatus(0)` |
+| `PAYLOAD_STATUS_FULL`                     | `PayloadStatus(1)` |
+| `PAYLOAD_STATUS_PENDING`                  | `PayloadStatus(2)` |
+| `ATTESTATION_TIMELINESS_INDEX`            | `Uint64(0)`        |
+| `PTC_TIMELINESS_INDEX`                    | `Uint64(1)`        |
+| `NUM_BLOCK_TIMELINESS_DEADLINES`          | `Uint64(2)`        |
 
 ## Protocols
 
@@ -338,7 +338,7 @@ def payload_timeliness(store: Store, root: Root, timely: bool) -> bool:
         return not timely
 
     votes = [bool(vote) for vote in store.payload_timeliness_vote[root] if vote is not None]
-    threshold = PTC_SIZE // PAYLOAD_TIMELY_THRESHOLD_QUOTIENT
+    threshold = PTC_SIZE // PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR
     return sum(vote == timely for vote in votes) > threshold
 ```
 
@@ -360,7 +360,7 @@ def payload_data_availability(store: Store, root: Root, available: bool) -> bool
         return not available
 
     votes = [bool(vote) for vote in store.payload_data_availability_vote[root] if vote is not None]
-    threshold = PTC_SIZE // DATA_AVAILABILITY_THRESHOLD_QUOTIENT
+    threshold = PTC_SIZE // DATA_AVAILABILITY_THRESHOLD_DENOMINATOR
     return sum(vote == available for vote in votes) > threshold
 ```
 
