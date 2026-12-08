@@ -596,3 +596,9 @@ SHOULD therefore sign each message at a new leaf, and record that the leaf is
 used before releasing the signature. Like the slashing protection database, this
 record must survive restarts and move with the key. It covers every message the
 key signs, including its preregistration and its voluntary exit.
+
+The leaves below `XMSS_RESERVED_LEAVES` are reserved for the messages that
+system contracts verify: the proof of possession of the key's EIP-8483
+registration at leaf 0, its preregistration and its voluntary exit. Every
+message that the beacon chain verifies MUST use a leaf at or above
+`XMSS_RESERVED_LEAVES`, since no signature at a reserved leaf is accepted there.

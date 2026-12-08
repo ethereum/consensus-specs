@@ -345,9 +345,15 @@ class PayloadTimelinessCommittee(Vector[ValidatorIndex]):
 
 *[New in PQ]*
 
-| Name                  | Value          |
-| --------------------- | -------------- |
-| `XMSS_SIGNATURE_SIZE` | `Uint64(2404)` |
+| Name                   | Value                      |
+| ---------------------- | -------------------------- |
+| `XMSS_SIGNATURE_SIZE`  | `Uint64(2404)`             |
+| `XMSS_RESERVED_LEAVES` | `Uint64(2**15)` (= 32,768) |
+
+*Note*: The leaves below `XMSS_RESERVED_LEAVES` are reserved for the messages
+that system contracts verify: the proof of possession of an EIP-8483
+registration at leaf 0, preregistrations and voluntary exits. The value must
+match the range those contracts use.
 
 ### VRF
 
@@ -772,12 +778,21 @@ def xmss_sign(privkey: Bytes32, leaf_index: Uint64, message: Bytes32) -> XMSSSig
 
 *[New in PQ]*
 
+*Note*: No signature at a reserved leaf is accepted. Those leaves sign the
+messages that system contracts verify, such as the proof of possession at leaf
+0, which are public and often made with other tools than the validator client,
+so a second message signed at one of them would let anyone forge signatures at
+it.
+
 ```python
 def xmss_verify(pubkey: XMSSPubkey, message: Bytes32, signature: XMSSSignature) -> bool:
     """
     Return ``True`` only if ``signature`` is a signature of ``message`` by
-    ``pubkey`` at the leaf that ``signature`` carries.
+    ``pubkey`` at the leaf that ``signature`` carries, which is not reserved.
     """
+    # [New in PQ]
+    if xmss.LeafIndex(signature) < XMSS_RESERVED_LEAVES:
+        return False
     return xmss.Verify(pubkey, message, signature)
 ```
 
