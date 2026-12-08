@@ -1562,17 +1562,24 @@ def replace_smallest_attesting_validator(
 
 *[New in PQ]*
 
+*Note*: Only a validator of the reserve is raised, not one that is handing its
+seat over and still attests, so the stake of the attesting set changes only in
+`process_effective_balance_updates`, as before the upgrade. Totals of attesting
+stake that a client computes at the start of epoch processing, such as the one
+the builder payment quorum reads, stay correct. Stake consolidated into a
+validator that is handing its seat over is withdrawn by the sweep.
+
 ```python
 def increase_frozen_effective_balance(
     state: BeaconState, index: ValidatorIndex, amount: Gwei
 ) -> None:
     """
     Raise the effective balance of the validator at ``index`` by ``amount``, in
-    whole increments, if it is active without a seat, when it cannot rise
-    otherwise.
+    whole increments, if it is in the reserve without a seat, when it cannot
+    rise otherwise.
     """
     validator = state.validators[index]
-    if not is_active_validator(validator, get_current_epoch(state)):
+    if not is_reserve_validator(state, index, get_current_epoch(state)):
         return
     if has_seat(state, index):
         return

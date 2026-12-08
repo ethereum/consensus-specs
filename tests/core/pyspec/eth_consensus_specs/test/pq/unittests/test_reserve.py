@@ -728,3 +728,38 @@ def test_consolidation_within_reserve_raises_target_effective_balance(spec, stat
     state.next_withdrawal_validator_index = 2
     withdrawals, _, _ = spec.get_validators_sweep_withdrawals(state, spec.WithdrawalIndex(0), [])
     assert all(withdrawal.validator_index != 2 for withdrawal in withdrawals)
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_consolidation_into_handing_over_target_is_swept(spec, state):
+    """
+    A consolidation into a validator that is handing its seat over, and still
+    attests, does not raise its effective balance, so the attesting stake does
+    not change before the effective balance updates, and the sweep withdraws
+    the stake it received.
+    """
+    increment = spec.EFFECTIVE_BALANCE_INCREMENT
+    for index in (1, 2):
+        move_to_reserve(spec, state, index)
+    current_epoch = spec.get_current_epoch(state)
+    set_attester_record(spec, state, 2, spec.GENESIS_EPOCH, current_epoch + 1)
+    assert spec.is_attesting_validator(state, 2, current_epoch)
+    assert not spec.has_seat(state, 2)
+    state.validators[1].exit_epoch = current_epoch
+    state.validators[1].withdrawable_epoch = current_epoch
+    state.pending_consolidations.append(spec.PendingConsolidation(source_index=1, target_index=2))
+    total_active_balance = spec.get_total_active_balance(state)
+
+    spec.process_pending_consolidations(state)
+
+    assert state.validators[2].effective_balance == 32 * increment
+    assert spec.get_total_active_balance(state) == total_active_balance
+    spec.process_effective_balance_updates(state)
+    assert state.validators[2].effective_balance == 32 * increment
+    assert state.balances[2] == 64 * increment
+    state.next_withdrawal_validator_index = 2
+    withdrawals, _, _ = spec.get_validators_sweep_withdrawals(state, spec.WithdrawalIndex(0), [])
+    assert [withdrawal.amount for withdrawal in withdrawals if withdrawal.validator_index == 2] == [
+        32 * increment
+    ]
