@@ -192,21 +192,22 @@ seat. As in EIP-8530, a deposit for a new validator names `XMSS_DEPOSIT_PREFIX`
 followed by its XMSS public key, and the first 32 bytes of its signature field
 are its VRF root. When the deposit is applied, the new validator is registered
 if its key is not already registered and it holds at least
-`MIN_ACTIVATION_BALANCE`; otherwise it is exited at once, so that the validator
-sweep refunds it, as is a new validator named by a BLS public key. Once its
-eligibility epoch is finalized, as for an activation before the upgrade, it
-takes a seat in the epoch's seat update if its effective balance ranks it among
-the seats, and is activated as it joins the attesting set. Otherwise it is
-exited and refunded. A top-up is credited. A top-up to a registered validator of
-the reserve that neither holds a seat nor is handing one over makes it enter at
-once, in place of the smallest attesting validator, when the effective balance
-its balance gives is larger; otherwise the effective balance of an active
-validator without a seat does not rise, so the sweep withdraws the top-up. A
-deposit carries no signature, so anyone who sees a deposit for a new XMSS public
-key can get a deposit for the same key with its own withdrawal credentials
-applied first; the later deposit then tops up that validator. As in EIP-8530,
-only a preregistration, described below, protects against this, so a deposit
-made without one stays exposed. Builder deposits continue as before. A builder
+`MIN_ACTIVATION_BALANCE`; otherwise it is exited once the epoch's deposits are
+applied, so that the validator sweep refunds it, as is a new validator named by
+a BLS public key. Once its eligibility epoch is finalized, as for an activation
+before the upgrade, it takes a seat in the epoch's seat update if its effective
+balance ranks it among the seats, and is activated as it joins the attesting
+set. Otherwise it is exited and refunded. A top-up is credited. A top-up to a
+registered validator of the reserve that neither holds a seat nor is handing one
+over makes it enter, once the epoch's deposits are applied, in place of the
+smallest attesting validator, when the effective balance its balance gives is
+larger; otherwise the effective balance of an active validator without a seat
+does not rise, so the sweep withdraws the top-up. A deposit carries no
+signature, so anyone who sees a deposit for a new XMSS public key can get a
+deposit for the same key with its own withdrawal credentials applied first; the
+later deposit then tops up that validator. As in EIP-8530, only a
+preregistration, described below, protects against this, so a deposit made
+without one stays exposed. Builder deposits continue as before. A builder
 created after the upgrade has no XMSS key, so it cannot bid; its builder exit
 request still withdraws it.
 
@@ -1879,8 +1880,8 @@ after any exit, so the validator sweep refunds its deposits. A later deposit for
 it in the same epoch is a top-up. Then each refill candidate that received a
 top-up, in the order of its first top-up, replaces the smallest attesting
 validator when the effective balance its final balance gives is larger. Both
-steps come after the deposits, so their outcome does not depend on how the
-deposits of the epoch interleave.
+steps come after the deposits, so the amount a refill books does not depend on
+how a top-up was split, and the refills follow the order of first top-ups.
 
 ```python
 def process_pending_deposits(state: BeaconState) -> None:

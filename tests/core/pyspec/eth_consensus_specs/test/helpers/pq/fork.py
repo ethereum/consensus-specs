@@ -21,18 +21,6 @@ def skip_waiting_validator_exited(spec):
         dump_skipping_message("pq: a waiting validator takes a seat or is exited")
 
 
-def skip_new_validator_exited(spec):
-    """
-    Skip a test inherited from an earlier fork that expects a deposit applied
-    after the PQ fork to create a validator that stays. A new validator named by
-    a BLS public key is exited at once, and one named by an XMSS public key
-    that wins no seat once its entry is finalized is exited then, and the sweep
-    refunds it.
-    """
-    if is_post_pq(spec):
-        dump_skipping_message("pq: a new validator after the fork is exited and refunded")
-
-
 def skip_no_activations(spec):
     """
     Skip a test inherited from an earlier fork that expects validators to be
