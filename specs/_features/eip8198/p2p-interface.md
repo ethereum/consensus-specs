@@ -8,7 +8,7 @@
 - [Configs](#configs)
 - [Modifications in EIP-8198](#modifications-in-eip-8198)
   - [Helpers](#helpers)
-    - [Modified `compute_fork_version`](#modified-compute_fork_version)
+    - [Modified `get_fork_schedule`](#modified-get_fork_schedule)
     - [New `compute_blob_data_retention_start_epoch`](#new-compute_blob_data_retention_start_epoch)
   - [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
   - [The Req/Resp domain](#the-reqresp-domain)
@@ -42,32 +42,25 @@ in wall-clock time rather than epochs.
 
 ### Helpers
 
-#### Modified `compute_fork_version`
+#### Modified `get_fork_schedule`
 
 ```python
-def compute_fork_version(epoch: Epoch) -> Version:
+def get_fork_schedule() -> Sequence[tuple[Epoch, Version]]:
     """
-    Return the fork version at the given ``epoch``.
+    Return fork activation epochs and versions in protocol order.
     """
-    if epoch >= EIP8198_FORK_EPOCH:
-        return EIP8198_FORK_VERSION
-    if epoch >= HEZE_FORK_EPOCH:
-        return HEZE_FORK_VERSION
-    if epoch >= GLOAS_FORK_EPOCH:
-        return GLOAS_FORK_VERSION
-    if epoch >= FULU_FORK_EPOCH:
-        return FULU_FORK_VERSION
-    if epoch >= ELECTRA_FORK_EPOCH:
-        return ELECTRA_FORK_VERSION
-    if epoch >= DENEB_FORK_EPOCH:
-        return DENEB_FORK_VERSION
-    if epoch >= CAPELLA_FORK_EPOCH:
-        return CAPELLA_FORK_VERSION
-    if epoch >= BELLATRIX_FORK_EPOCH:
-        return BELLATRIX_FORK_VERSION
-    if epoch >= ALTAIR_FORK_EPOCH:
-        return ALTAIR_FORK_VERSION
-    return GENESIS_FORK_VERSION
+    return [
+        (GENESIS_EPOCH, GENESIS_FORK_VERSION),
+        (ALTAIR_FORK_EPOCH, ALTAIR_FORK_VERSION),
+        (BELLATRIX_FORK_EPOCH, BELLATRIX_FORK_VERSION),
+        (CAPELLA_FORK_EPOCH, CAPELLA_FORK_VERSION),
+        (DENEB_FORK_EPOCH, DENEB_FORK_VERSION),
+        (ELECTRA_FORK_EPOCH, ELECTRA_FORK_VERSION),
+        (FULU_FORK_EPOCH, FULU_FORK_VERSION),
+        (GLOAS_FORK_EPOCH, GLOAS_FORK_VERSION),
+        (HEZE_FORK_EPOCH, HEZE_FORK_VERSION),
+        (EIP8198_FORK_EPOCH, EIP8198_FORK_VERSION),
+    ]
 ```
 
 #### New `compute_blob_data_retention_start_epoch`

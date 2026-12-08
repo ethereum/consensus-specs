@@ -92,7 +92,9 @@ update `store` by running:
 - `on_attestation(store, attestation)` whenever an attestation `attestation` is
   received
 - `on_attester_slashing(store, attester_slashing)` whenever an attester slashing
-  `attester_slashing` is received
+  `attester_slashing` is received directly on the wire, or
+  `on_attester_slashing(store, attester_slashing, block.slot)` for each slashing
+  contained in a validated block
 
 Any of the above handlers that trigger an unhandled exception (e.g. a failed
 assert or an out-of-range list access) are considered invalid. Invalid calls to
@@ -1037,17 +1039,28 @@ maintain the equivocation set of `AttesterSlashing`s from at least the latest
 finalized checkpoint.
 
 ```python
-def on_attester_slashing(store: Store, attester_slashing: AttesterSlashing) -> None:
+def on_attester_slashing(
+    store: Store, attester_slashing: AttesterSlashing, block_slot: Slot | None = None
+) -> None:
     """
     Run ``on_attester_slashing`` immediately upon receiving a new attester slashing
-    from either within a block or directly on the wire.
+    from either within a block or directly on the wire. ``block_slot`` must be the
+    containing block slot for validated block input; wire input uses the store clock.
     """
     attestation_1 = attester_slashing.attestation_1
     attestation_2 = attester_slashing.attestation_2
     assert is_slashable_attestation_data(attestation_1.data, attestation_2.data)
     state = store.block_states[store.justified_checkpoint.root]
+    context_epoch = (
+        get_current_store_epoch(store) if block_slot is None else compute_epoch_at_slot(block_slot)
+    )
+    fork = compute_fork(context_epoch)
     for attestation in (attestation_1, attestation_2):
-        fork_version = compute_fork_version(attestation.data.target.epoch)
+        fork_version = (
+            fork.previous_version
+            if attestation.data.target.epoch < fork.epoch
+            else fork.current_version
+        )
         domain = compute_domain(DOMAIN_BEACON_ATTESTER, fork_version, state.genesis_validators_root)
         assert is_valid_indexed_attestation(state, attestation, domain)
 

@@ -102,7 +102,9 @@ def run_test(test_info):
                         spec.on_attestation(store, block_att, is_from_block=True)
                 for block_att_slashing in signed_block.message.body.attester_slashings:
                     with contextlib.suppress(AssertionError):
-                        spec.on_attester_slashing(store, block_att_slashing)
+                        spec.on_attester_slashing(
+                            store, block_att_slashing, block_slot=signed_block.message.slot
+                        )
                 if is_post_gloas(spec):
                     state = store.block_states[signed_block.message.hash_tree_root()]
                     for payload_attestation in signed_block.message.body.payload_attestations:

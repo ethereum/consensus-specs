@@ -20,6 +20,8 @@
   - [Configs](#configs)
   - [Helpers](#helpers)
     - [`Seen`](#seen)
+    - [`get_fork_schedule`](#get_fork_schedule)
+    - [`compute_fork`](#compute_fork)
     - [`compute_fork_version`](#compute_fork_version)
     - [`compute_fork_digest`](#compute_fork_digest)
     - [`is_future_slot`](#is_future_slot)
@@ -328,14 +330,43 @@ class Seen:
     attestation_validator_epochs: set[tuple[Epoch, ValidatorIndex]]
 ```
 
+#### `get_fork_schedule`
+
+```python
+def get_fork_schedule() -> Sequence[tuple[Epoch, Version]]:
+    """
+    Return fork activation epochs and versions in protocol order.
+    """
+    return [
+        (GENESIS_EPOCH, GENESIS_FORK_VERSION),
+    ]
+```
+
+#### `compute_fork`
+
+```python
+def compute_fork(epoch: Epoch) -> Fork:
+    """
+    Return the fork at ``epoch`` and its immediate protocol predecessor.
+    """
+    schedule = get_fork_schedule()
+    index = max(i for i, (fork_epoch, _) in enumerate(schedule) if epoch >= fork_epoch)
+    fork_epoch, current_version = schedule[index]
+    return Fork(
+        previous_version=schedule[max(index - 1, 0)][1],
+        current_version=current_version,
+        epoch=fork_epoch,
+    )
+```
+
 #### `compute_fork_version`
 
 ```python
-def compute_fork_version(epoch: Epoch) -> Version:  # noqa: ARG001
+def compute_fork_version(epoch: Epoch) -> Version:
     """
     Return the fork version at the given ``epoch``.
     """
-    return GENESIS_FORK_VERSION
+    return compute_fork(epoch).current_version
 ```
 
 #### `compute_fork_digest`

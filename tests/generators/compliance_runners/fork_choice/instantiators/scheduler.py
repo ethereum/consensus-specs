@@ -133,9 +133,9 @@ class MessageScheduler:
                 self.enqueue_message(item)
             return False
 
-    def process_slashing(self, slashing):
+    def process_slashing(self, slashing, block_slot=None):
         try:
-            self.spec.on_attester_slashing(self.store, slashing)
+            self.spec.on_attester_slashing(self.store, slashing, block_slot=block_slot)
             return True
         except AssertionError:
             return False
@@ -162,7 +162,7 @@ class MessageScheduler:
         for attestation in block.body.attestations:
             self.process_attestation(attestation, is_from_block=True)
         for attester_slashing in block.body.attester_slashings:
-            self.process_slashing(attester_slashing)
+            self.process_slashing(attester_slashing, block_slot=block.slot)
 
     def process_block(self, signed_block, recovery=False) -> tuple[bool, list]:
         applied_events = []

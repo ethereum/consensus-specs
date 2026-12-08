@@ -119,6 +119,10 @@ an exception (not enough data sampled). If this field is not provided,
 Post-Deneb and pre-Fulu, `columns` should not be present. Post-Fulu `blobs` and
 `proofs` should not be present.
 
+For a valid block, also process each included attester slashing with
+`on_attester_slashing(store, attester_slashing, block.slot)`, using the
+containing block slot rather than the current store clock.
+
 After this step, the `store` object may have been updated.
 
 #### `on_merge_block` execution step
@@ -139,7 +143,8 @@ match.
 #### `on_attester_slashing` execution step
 
 The parameter that is required for executing
-`on_attester_slashing(store, attester_slashing)`.
+`on_attester_slashing(store, attester_slashing)`. This is standalone wire input
+and uses the current store clock for fork context.
 
 ```yaml
 {
