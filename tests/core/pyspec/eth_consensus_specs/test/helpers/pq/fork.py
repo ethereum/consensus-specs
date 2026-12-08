@@ -86,15 +86,10 @@ def run_fork_test(post_spec, pre_state):
         assert getattr(pre_state, field) == getattr(post_state, field)
     assert len(post_state.validator_preregistrations) == 0
 
-    # Every validator moves to the PQ registry at the same index. A registration
-    # of a key derived from a validator's BLS public key is ignored.
-    validator_legacy_pubkeys = [
-        post_spec.compute_legacy_xmss_pubkey(validator.pubkey) for validator in pre_state.validators
-    ]
+    # Every validator moves to the PQ registry at the same index
     registered = {
         int(registration.validator_index): registration.pq_data
         for registration in pre_state.validator_pq_registrations
-        if registration.pq_data[:32] not in validator_legacy_pubkeys
     }
     assert len(post_state.validators) == len(pre_state.validators)
     for index, (pre_validator, post_validator) in enumerate(
@@ -164,15 +159,10 @@ def run_fork_test(post_spec, pre_state):
     assert not hasattr(post_state, "current_sync_committee")
     assert not hasattr(post_state, "next_sync_committee")
 
-    # Every builder moves to the PQ registry at the same index. A registration
-    # of a key derived from a builder's BLS public key is ignored.
-    builder_legacy_pubkeys = [
-        post_spec.compute_legacy_xmss_pubkey(builder.pubkey) for builder in pre_state.builders
-    ]
+    # Every builder moves to the PQ registry at the same index
     registered_builders = {
         registration.builder_pubkey: registration.pq_data
         for registration in pre_state.builder_pq_registrations
-        if registration.pq_data not in builder_legacy_pubkeys
     }
     assert len(post_state.builders) == len(pre_state.builders)
     for pre_builder, post_builder in zip(pre_state.builders, post_state.builders, strict=True):
