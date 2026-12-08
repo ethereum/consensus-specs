@@ -5,22 +5,13 @@
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
 
 - [Introduction](#introduction)
-- [Configs](#configs)
-- [Helpers](#helpers)
-  - [New `GetInclusionListResponse`](#new-getinclusionlistresponse)
-- [Protocols](#protocols)
-  - [`ExecutionEngine`](#executionengine)
-    - [New `get_inclusion_list`](#new-get_inclusion_list)
 - [Beacon chain responsibilities](#beacon-chain-responsibilities)
-  - [Validator assignments](#validator-assignments)
-    - [Inclusion list committee](#inclusion-list-committee)
-    - [Lookahead](#lookahead)
   - [Block and sidecar proposal](#block-and-sidecar-proposal)
     - [Constructing the `BeaconBlockBody`](#constructing-the-beaconblockbody)
-      - [Signed execution payload bid](#signed-execution-payload-bid)
-      - [ExecutionPayload](#executionpayload)
-  - [Inclusion list proposal](#inclusion-list-proposal)
-    - [Constructing the `SignedInclusionList`](#constructing-the-signedinclusionlist)
+      - [Eth1 data](#eth1-data)
+      - [Deposits](#deposits)
+      - [Parent execution requests](#parent-execution-requests)
+      - [Execution requests](#execution-requests)
 
 <!-- mdformat-toc end -->
 
@@ -29,214 +20,105 @@
 This document represents the changes to be made in the code of an "honest
 validator" to implement Heze.
 
-## Configs
-
-## Helpers
-
-### New `GetInclusionListResponse`
-
-```python
-@dataclass
-class GetInclusionListResponse:
-    inclusion_list_transactions: Sequence[Transaction]
-```
-
-## Protocols
-
-### `ExecutionEngine`
-
-*Note*: The `get_inclusion_list` function is added to the `ExecutionEngine`
-protocol for use as an inclusion list committee member.
-
-The body of this function is implementation dependent. The Engine API may be
-used to implement it with an external execution engine.
-
-#### New `get_inclusion_list`
-
-*Note*: `get_inclusion_list` returns `GetInclusionListResponse` with the most
-recent inclusion list transactions that has been built based on the latest view
-of the public mempool.
-
-```python
-def get_inclusion_list(self: ExecutionEngine) -> GetInclusionListResponse:
-    """
-    Return inclusion list transactions (as Sequence[Transaction]) object.
-    """
-```
-
 ## Beacon chain responsibilities
 
 All validator responsibilities remain unchanged other than those noted below.
-
-### Validator assignments
-
-#### Inclusion list committee
-
-A validator may be a member of the new inclusion list committee for a given
-slot. To check for inclusion list committee assignments, use
-`get_inclusion_list_committee_assignment(state, epoch, validator_index)` where
-`epoch <= next_epoch`, as inclusion list committee selection is only stable
-within the context of the current and next epoch.
-
-```python
-def get_inclusion_list_committee_assignment(
-    state: BeaconState, epoch: Epoch, validator_index: ValidatorIndex
-) -> Optional[Slot]:
-    """
-    Returns the slot during the requested epoch in which the validator with
-    index ``validator_index`` is a member of the inclusion list committee.
-    Returns None if no assignment is found.
-    """
-    next_epoch = get_current_epoch(state) + 1
-    assert epoch <= next_epoch
-
-    start_slot = compute_start_slot_at_epoch(epoch)
-    for slot in range(start_slot, start_slot + SLOTS_PER_EPOCH):
-        if validator_index in get_inclusion_list_committee(state, Slot(slot)):
-            return Slot(slot)
-    return None
-```
-
-#### Lookahead
-
-`get_inclusion_list_committee_assignment` should be called at the start of each
-epoch to get the assignment for the next epoch (`current_epoch + 1`). A
-validator should plan for future assignments by noting their assigned inclusion
-list committee slot.
 
 ### Block and sidecar proposal
 
 #### Constructing the `BeaconBlockBody`
 
-##### Signed execution payload bid
+##### Eth1 data
 
-*Note*: The only change made to `signed_execution_payload_bid` is to require
-that `bid.inclusion_list_bits` must satisfy `is_inclusion_list_bits_inclusive()`
-with respect to the proposer's inclusion list view, which comprises all valid
-and non-equivocating inclusion lists they have observed.
+*[Modified in Heze:EIP8015]*
 
-- The `bid.inclusion_list_bits` must satisfy
-  `is_inclusion_list_bits_inclusive(get_inclusion_list_store(), inclusion_list_committee, slot, dependent_root, bid.inclusion_list_bits, only_timely=False)`,
-  where `inclusion_list_committee` is
-  `get_inclusion_list_committee(state, slot)`, `slot` is `bid.slot - 1`,
-  `dependent_root` is
-  `get_shuffling_dependent_root(store, bid.parent_block_root, compute_epoch_at_slot(slot))`,
-  and `store` is the fork choice store.
+*Note*: The `eth1_data` field is removed from `BeaconBlockBody`.
 
-##### ExecutionPayload
+##### Deposits
 
-`prepare_execution_payload` is updated from the Gloas specification to provide
-the inclusion list transactions.
+*[Modified in Heze:EIP8015]*
 
-*Note*: In this section, `state` is the state of the slot for the block proposal
-_without_ the block yet applied. That is, `state` is the `previous_state`
-processed through any empty slots up to the assigned slot using
-`process_slots(previous_state, slot)`.
+*Note*: The `deposits` field is removed from `BeaconBlockBody`.
 
-*Note*: A proposer should produce an execution payload that satisfies the
-inclusion list constraints with respect to their inclusion list view at the time
-of payload construction, which comprises all valid and non-equivocating
-inclusion lists they have observed.
+##### Parent execution requests
+
+*Note*: When building on a full parent from before the fork,
+`store.payloads[head.root].execution_requests` has the Gloas `ExecutionRequests`
+type. The proposer converts it to the new type by copying its fields and leaving
+the PQ registration request lists empty, both for `parent_execution_requests`
+and for the call to `apply_parent_execution_payload` in
+`prepare_execution_payload`.
+
+##### Execution requests
+
+*Note*: The function `get_execution_requests` is modified to parse the validator
+and builder PQ registration requests.
 
 ```python
-def prepare_execution_payload(
-    store: Store,
-    head: ForkChoiceNode,
-    state: BeaconState,
-    safe_block_hash: Hash32,
-    finalized_block_hash: Hash32,
-    suggested_fee_recipient: ExecutionAddress,
-    target_gas_limit: Uint64,
-    execution_engine: ExecutionEngine,
-) -> Optional[PayloadId]:
-    parent_bid = state.latest_execution_payload_bid
-    if should_build_on_full(store, head, get_current_slot(store)):
-        envelope = store.payloads[head.root]
-        # Make a copy of the state to avoid mutability issues
-        state = state.copy()
-        # Apply parent payload before computing withdrawals
-        apply_parent_execution_payload(state, envelope.execution_requests)
-        withdrawals = get_expected_withdrawals(state).withdrawals
-        head_block_hash = parent_bid.block_hash
-    else:
-        withdrawals = state.payload_expected_withdrawals
-        head_block_hash = parent_bid.parent_block_hash
+def get_execution_requests(execution_requests_list: Sequence[bytes]) -> ExecutionRequests:
+    deposits = DepositRequests()
+    withdrawals = WithdrawalRequests()
+    consolidations = ConsolidationRequests()
+    builder_deposits = BuilderDepositRequests()
+    builder_exits = BuilderExitRequests()
+    # [New in Heze:EIP8483]
+    validator_pq_registrations = ValidatorPQRegistrationRequests()
+    # [New in Heze:EIP8483]
+    builder_pq_registrations = BuilderPQRegistrationRequests()
 
-    # Set the forkchoice head and initiate the payload build process
-    payload_attributes = PayloadAttributes(
-        timestamp=compute_time_at_slot(state, state.slot),
-        prev_randao=get_randao_mix(state, get_current_epoch(state)),
-        suggested_fee_recipient=suggested_fee_recipient,
+    request_types = [
+        DEPOSIT_REQUEST_TYPE,
+        WITHDRAWAL_REQUEST_TYPE,
+        CONSOLIDATION_REQUEST_TYPE,
+        BUILDER_DEPOSIT_REQUEST_TYPE,
+        BUILDER_EXIT_REQUEST_TYPE,
+        # [New in Heze:EIP8483]
+        VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
+        # [New in Heze:EIP8483]
+        BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
+    ]
+
+    prev_request_type = None
+    for request in execution_requests_list:
+        request_type, request_data = request[0:1], request[1:]
+
+        # Check that the request type is valid
+        assert request_type in request_types
+        # Check that the request data is not empty
+        assert len(request_data) != 0
+        # Check that requests are in strictly ascending order
+        # Each successive type must be greater than the last with no duplicates
+        assert prev_request_type is None or prev_request_type < request_type
+        prev_request_type = request_type
+
+        if request_type == DEPOSIT_REQUEST_TYPE:
+            deposits = ssz_deserialize(DepositRequests, request_data)
+        elif request_type == WITHDRAWAL_REQUEST_TYPE:
+            withdrawals = ssz_deserialize(WithdrawalRequests, request_data)
+        elif request_type == CONSOLIDATION_REQUEST_TYPE:
+            consolidations = ssz_deserialize(ConsolidationRequests, request_data)
+        elif request_type == BUILDER_DEPOSIT_REQUEST_TYPE:
+            builder_deposits = ssz_deserialize(BuilderDepositRequests, request_data)
+        elif request_type == BUILDER_EXIT_REQUEST_TYPE:
+            builder_exits = ssz_deserialize(BuilderExitRequests, request_data)
+        # [New in Heze:EIP8483]
+        elif request_type == VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE:
+            validator_pq_registrations = ssz_deserialize(
+                ValidatorPQRegistrationRequests, request_data
+            )
+        # [New in Heze:EIP8483]
+        elif request_type == BUILDER_PQ_REGISTRATION_REQUEST_TYPE:
+            builder_pq_registrations = ssz_deserialize(BuilderPQRegistrationRequests, request_data)
+
+    return ExecutionRequests(
+        deposits=deposits,
         withdrawals=withdrawals,
-        parent_beacon_block_root=hash_tree_root(state.latest_block_header),
-        slot_number=state.slot,
-        target_gas_limit=target_gas_limit,
-        # [New in Heze:EIP7805]
-        inclusion_list_transactions=get_inclusion_list_transactions(
-            get_inclusion_list_store(),
-            state.slot - 1,
-            get_shuffling_dependent_root(store, head.root, compute_epoch_at_slot(state.slot - 1)),
-            only_timely=False,
-        ),
+        consolidations=consolidations,
+        builder_deposits=builder_deposits,
+        builder_exits=builder_exits,
+        # [New in Heze:EIP8483]
+        validator_pq_registrations=validator_pq_registrations,
+        # [New in Heze:EIP8483]
+        builder_pq_registrations=builder_pq_registrations,
     )
-    return execution_engine.notify_forkchoice_updated(
-        head_block_hash=head_block_hash,
-        safe_block_hash=safe_block_hash,
-        finalized_block_hash=finalized_block_hash,
-        payload_attributes=payload_attributes,
-        custody_columns=None,
-    )
-```
-
-### Inclusion list proposal
-
-A validator is expected to propose a
-[`SignedInclusionList`](./beacon-chain.md#signedinclusionlist) at the beginning
-of any `slot` for which
-`get_inclusion_list_committee_assignment(state, epoch, validator_index)`
-returns.
-
-If a validator is in the current inclusion list committee, the validator should
-create and broadcast the `signed_inclusion_list` to the global `inclusion_list`
-subnet by `get_inclusion_list_due_ms()` milliseconds into the slot, built
-against the block for the current slot if it has been processed and confirmed as
-head, or against the local head returned by `get_head()` otherwise.
-
-#### Constructing the `SignedInclusionList`
-
-A validator constructs the `signed_inclusion_list` with
-`get_signed_inclusion_list` for the assigned `slot` returned by
-`get_inclusion_list_committee_assignment`. Let `head_root` be the validator's
-current head root and `inclusion_list_transactions` be the inclusion list
-transactions obtained from `ExecutionEngine` via `get_inclusion_list`.
-
-```python
-def get_inclusion_list_signature(
-    state: BeaconState, inclusion_list: InclusionList, privkey: int
-) -> BLSSignature:
-    domain = get_domain(
-        state, DOMAIN_INCLUSION_LIST_COMMITTEE, compute_epoch_at_slot(inclusion_list.slot)
-    )
-    signing_root = compute_signing_root(inclusion_list, domain)
-    return bls.Sign(privkey, signing_root)
-```
-
-```python
-def get_signed_inclusion_list(
-    store: Store,
-    state: BeaconState,
-    head_root: Root,
-    slot: Slot,
-    validator_index: ValidatorIndex,
-    inclusion_list_transactions: Sequence[Transaction],
-    privkey: int,
-) -> SignedInclusionList:
-    inclusion_list = InclusionList(
-        slot=slot,
-        validator_index=validator_index,
-        dependent_root=get_shuffling_dependent_root(store, head_root, compute_epoch_at_slot(slot)),
-        transactions=Transactions(data=inclusion_list_transactions),
-    )
-    signature = get_inclusion_list_signature(state, inclusion_list, privkey)
-    return SignedInclusionList(message=inclusion_list, signature=signature)
 ```

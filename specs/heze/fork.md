@@ -7,6 +7,7 @@
 - [Introduction](#introduction)
 - [Configs](#configs)
 - [Fork to Heze](#fork-to-heze)
+  - [Fork trigger](#fork-trigger)
   - [Upgrading the state](#upgrading-the-state)
 
 <!-- mdformat-toc end -->
@@ -21,10 +22,14 @@ Warning: this configuration is not definitive.
 
 | Name                | Value                                 |
 | ------------------- | ------------------------------------- |
-| `HEZE_FORK_VERSION` | `Version('0x08000000')`               |
+| `HEZE_FORK_VERSION` | `Version("0x08000000")`               |
 | `HEZE_FORK_EPOCH`   | `Epoch(18446744073709551615)` **TBD** |
 
 ## Fork to Heze
+
+### Fork trigger
+
+The fork is triggered at epoch `HEZE_FORK_EPOCH`.
 
 ### Upgrading the state
 
@@ -32,25 +37,16 @@ If `state.slot % SLOTS_PER_EPOCH == 0` and
 `compute_epoch_at_slot(state.slot) == HEZE_FORK_EPOCH`, an irregular state
 change is made to upgrade to Heze.
 
+*Note*: `latest_execution_payload_bid` is copied unchanged. Its
+`execution_requests_root` may commit to the pre-fork `ExecutionRequests` type,
+whose root differs from the extended type even for identical content. The
+upgrade cannot recompute it because the state stores only the commitment.
+Instead, `process_parent_execution_payload` verifies the execution requests of a
+full pre-fork parent against `gloas.ExecutionRequests`.
+
 ```python
 def upgrade_to_heze(pre: gloas.BeaconState) -> BeaconState:
     epoch = gloas.get_current_epoch(pre)
-    latest_execution_payload_bid = ExecutionPayloadBid(
-        parent_block_hash=pre.latest_execution_payload_bid.parent_block_hash,
-        parent_block_root=pre.latest_execution_payload_bid.parent_block_root,
-        block_hash=pre.latest_execution_payload_bid.block_hash,
-        prev_randao=pre.latest_execution_payload_bid.prev_randao,
-        fee_recipient=pre.latest_execution_payload_bid.fee_recipient,
-        gas_limit=pre.latest_execution_payload_bid.gas_limit,
-        builder_index=pre.latest_execution_payload_bid.builder_index,
-        slot=pre.latest_execution_payload_bid.slot,
-        value=pre.latest_execution_payload_bid.value,
-        execution_payment=pre.latest_execution_payload_bid.execution_payment,
-        blob_kzg_commitments=pre.latest_execution_payload_bid.blob_kzg_commitments,
-        execution_requests_root=pre.latest_execution_payload_bid.execution_requests_root,
-        # [New in Heze:EIP7805]
-        inclusion_list_bits=InclusionListBits(),
-    )
 
     post = BeaconState(
         genesis_time=pre.genesis_time,
@@ -66,9 +62,12 @@ def upgrade_to_heze(pre: gloas.BeaconState) -> BeaconState:
         block_roots=pre.block_roots,
         state_roots=pre.state_roots,
         historical_roots=pre.historical_roots,
-        eth1_data=pre.eth1_data,
-        eth1_data_votes=pre.eth1_data_votes,
-        eth1_deposit_index=pre.eth1_deposit_index,
+        # [Modified in Heze:EIP8015]
+        # Removed `eth1_data`
+        # [Modified in Heze:EIP8015]
+        # Removed `eth1_data_votes`
+        # [Modified in Heze:EIP8015]
+        # Removed `eth1_deposit_index`
         validators=pre.validators,
         balances=pre.balances,
         randao_mixes=pre.randao_mixes,
@@ -86,7 +85,8 @@ def upgrade_to_heze(pre: gloas.BeaconState) -> BeaconState:
         next_withdrawal_index=pre.next_withdrawal_index,
         next_withdrawal_validator_index=pre.next_withdrawal_validator_index,
         historical_summaries=pre.historical_summaries,
-        deposit_requests_start_index=pre.deposit_requests_start_index,
+        # [Modified in Heze:EIP8015]
+        # Removed `deposit_requests_start_index`
         deposit_balance_to_consume=pre.deposit_balance_to_consume,
         exit_balance_to_consume=pre.exit_balance_to_consume,
         earliest_exit_epoch=pre.earliest_exit_epoch,
@@ -101,10 +101,13 @@ def upgrade_to_heze(pre: gloas.BeaconState) -> BeaconState:
         execution_payload_availability=pre.execution_payload_availability,
         builder_pending_payments=pre.builder_pending_payments,
         builder_pending_withdrawals=pre.builder_pending_withdrawals,
-        # [Modified in Heze:EIP7805]
-        latest_execution_payload_bid=latest_execution_payload_bid,
+        latest_execution_payload_bid=pre.latest_execution_payload_bid,
         payload_expected_withdrawals=pre.payload_expected_withdrawals,
         ptc_window=pre.ptc_window,
+        # [New in Heze:EIP8483]
+        validator_pq_registrations=ValidatorPQRegistrations(),
+        # [New in Heze:EIP8483]
+        builder_pq_registrations=BuilderPQRegistrations(),
     )
 
     return post

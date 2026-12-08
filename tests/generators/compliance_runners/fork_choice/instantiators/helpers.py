@@ -16,6 +16,9 @@ from eth_consensus_specs.test.helpers.block import (
     build_empty_block,
     sign_block,
 )
+from eth_consensus_specs.test.helpers.execution_payload import (
+    commit_bid_to_execution_payload,
+)
 from eth_consensus_specs.test.helpers.fork_choice import (
     add_attestation,
     add_attester_slashing,
@@ -106,7 +109,7 @@ def payload_attestation_to_messages(spec, state, payload_attestation, signed=Fal
 
 
 def choose_payload_attestation_vote_count(spec, ptc, rnd: random.Random):
-    threshold = int(spec.PAYLOAD_TIMELY_THRESHOLD)
+    threshold = int(spec.PTC_SIZE // spec.PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR)
     max_voters = len(ptc)
     mode = rnd.choice(["below_threshold", "edge", "above_threshold"])
 
@@ -315,6 +318,8 @@ def produce_block(
 
     valid = True
     try:
+        if is_post_gloas(spec):
+            commit_bid_to_execution_payload(spec, state, block)
         spec.process_block(post_state, block)
     except AssertionError:
         valid = False
@@ -510,17 +515,14 @@ def make_events(spec, test_data: FCTestData) -> list[tuple[int, object, bool]]:
     genesis_time = test_data.anchor_state.genesis_time
     test_events = []
 
-    def slot_to_time(slot):
-        return slot * spec.config.SLOT_DURATION_MS // 1000 + genesis_time
-
     def add_tick_step(time):
         test_events.append(("tick", time, None))
 
     def add_message_step(kind, message):
         test_events.append((kind, message.payload, message.valid))
 
-    add_tick_step(slot_to_time(test_data.anchor_state.slot))
     slot = test_data.anchor_state.slot
+    add_tick_step(spec.compute_time_at_slot(genesis_time, slot))
 
     def get_seffective_slot(message):
         event_kind, data, _ = message
@@ -529,7 +531,7 @@ def make_events(spec, test_data: FCTestData) -> list[tuple[int, object, bool]]:
         elif event_kind == "attestation":
             return data.data.slot + 1
         elif event_kind == "attester_slashing":
-            return max(data.attestation_1.data.slot, data.attestation_1.data.slot) + 1
+            return max(data.attestation_1.data.slot, data.attestation_2.data.slot) + 1
         elif event_kind == "execution_payload":
             return data.message.payload.slot_number
         elif event_kind == "payload_attestation":
@@ -550,10 +552,10 @@ def make_events(spec, test_data: FCTestData) -> list[tuple[int, object, bool]]:
         event_slot = get_seffective_slot(event)
         while slot < event_slot:
             slot += 1
-            add_tick_step(slot_to_time(slot))
+            add_tick_step(spec.compute_time_at_slot(genesis_time, slot))
         add_message_step(event_kind, ProtocolMessage(message, valid))
 
-    if slot is None or slot_to_time(slot) < test_data.store_final_time:
+    if slot is None or spec.compute_time_at_slot(genesis_time, slot) < test_data.store_final_time:
         add_tick_step(test_data.store_final_time)
 
     return test_events
@@ -657,15 +659,16 @@ def yield_fork_choice_test_events(spec, test_data: FCTestData, test_events: list
             return False
 
     # record initial tick
-    on_tick_and_append_step(spec, store, store.time, test_steps)
+    on_tick_and_append_step(spec, store, store.time_ms, test_steps)
 
     for event in test_events:
         event_kind = event[0]
         if event_kind == "tick":
             _, time, _ = event
-            if time > store.time:
-                on_tick_and_append_step(spec, store, time, test_steps)
-                assert store.time == time
+            time_ms = spec.seconds_to_milliseconds(time)
+            if time_ms > store.time_ms:
+                on_tick_and_append_step(spec, store, time_ms, test_steps)
+                assert store.time_ms == time_ms
         elif event_kind == "block":
             _, signed_block, valid = event
             if valid is None:

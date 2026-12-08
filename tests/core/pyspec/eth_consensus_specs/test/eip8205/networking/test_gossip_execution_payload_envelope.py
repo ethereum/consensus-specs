@@ -5,6 +5,7 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.execution_payload import (
     build_signed_execution_payload_envelope,
+    commit_bid_to_execution_payload,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
@@ -42,6 +43,7 @@ def _assert_envelope_preregistrations_gossip(spec, state, count, expected, reaso
     block.body.signed_execution_payload_bid.message.execution_requests_root = (
         execution_requests.hash_tree_root()
     )
+    commit_bid_to_execution_payload(spec, state, block, execution_requests)
     signed_block = state_transition_and_sign_block(spec, state, block)
     block_root = signed_block.message.hash_tree_root()
     store.blocks[block_root] = signed_block.message
@@ -59,10 +61,6 @@ def _assert_envelope_preregistrations_gossip(spec, state, count, expected, reaso
     )
     yield get_filename(signed_envelope), signed_envelope
 
-    time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(time_ms)
-
-    time_ms += 100
     result, reason_out = run_validate_gossip(
         spec, seen=seen, store=store, signed_execution_payload_envelope=signed_envelope
     )
@@ -70,7 +68,6 @@ def _assert_envelope_preregistrations_gossip(spec, state, count, expected, reaso
     assert reason_out == reason
 
     message = {
-        "current_time_ms": int(time_ms),
         "message": get_filename(signed_envelope),
         "expected": result,
     }

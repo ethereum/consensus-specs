@@ -4,6 +4,7 @@ from eth_consensus_specs.test.helpers.attestations import (
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.execution_payload import (
     build_signed_execution_payload_envelope,
+    commit_bid_to_execution_payload,
 )
 from eth_consensus_specs.test.helpers.execution_payload_bid import (
     prepare_signed_execution_payload_bid,
@@ -11,6 +12,7 @@ from eth_consensus_specs.test.helpers.execution_payload_bid import (
 from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
 )
+from eth_consensus_specs.test.helpers.forks import is_post_eip7805
 from eth_consensus_specs.test.helpers.gossip import get_filename, wrap_genesis_block
 from eth_consensus_specs.test.helpers.keys import builder_privkeys
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
@@ -38,14 +40,16 @@ def activate_builders(spec, state, store, blocks):
     return {"epoch": 1, "block": get_filename(signed_block)}
 
 
-def record_block_in_store(spec, store, signed_block, post_state):
+def record_block_in_store(spec, store, signed_block, post_state, late=False):
     """
     Record ``signed_block`` and its post-state in ``store``, including the PTC
-    vote slots that ``on_block`` initializes. Returns the block root.
+    vote slots and the timeliness that ``on_block`` records. A ``late`` block
+    was received after its slot's attestation deadline. Returns the block root.
     """
     block_root = signed_block.message.hash_tree_root()
     store.blocks[block_root] = signed_block.message
     store.block_states[block_root] = post_state
+    store.block_timeliness[block_root] = [not late, not late]
     store.payload_timeliness_vote[block_root] = [None] * spec.PTC_SIZE
     store.payload_data_availability_vote[block_root] = [None] * spec.PTC_SIZE
     return block_root
@@ -81,41 +85,37 @@ def get_blocks_meta(blocks, head_payload=None):
     return entries
 
 
-def setup_store_advanced_for_bid(spec, state):
+def setup_store_advanced_for_bid(spec, state, head_gas_limit=None):
     """
     Advance ``state`` to at least the (MIN_SEED_LOOKAHEAD + 1)-th epoch so
     bid validation's dependent_root lookup doesn't underflow, then build a
-    genesis store containing every produced block and its state.
+    genesis store containing every produced block and its state. If
+    ``head_gas_limit`` is given, the head block's bid commits to it.
     Returns (store, blocks, parent_block_root).
     """
     return _build_store_advanced_to(
         spec,
         state,
         spec.compute_start_slot_at_epoch(spec.Epoch(spec.MIN_SEED_LOOKAHEAD + 1)),
+        head_gas_limit=head_gas_limit,
     )
 
 
-def setup_store_advanced_to_epoch_end(spec, state):
-    """
-    Like ``setup_store_advanced_for_bid``, but stop at the last slot of an epoch
-    so that a bid for the next slot (the first slot of the following epoch)
-    forces the validation function to advance the state across an epoch
-    boundary. Returns (store, blocks, parent_block_root).
-    """
-    target_slot = spec.Slot(
-        spec.compute_start_slot_at_epoch(spec.Epoch(spec.MIN_SEED_LOOKAHEAD + 2)) - 1
-    )
-    return _build_store_advanced_to(spec, state, target_slot)
-
-
-def _build_store_advanced_to(spec, state, target_slot):
+def _build_store_advanced_to(spec, state, target_slot, head_gas_limit=None):
     """Build a genesis store and advance ``state`` to ``target_slot`` with empty
-    blocks, recording every produced block and its post-state in the store."""
+    blocks, recording every produced block and its post-state in the store.
+    If ``head_gas_limit`` is given, the last block's bid commits to it."""
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
     signed_anchor = wrap_genesis_block(spec, anchor_block)
     blocks = [signed_anchor]
     while state.slot < target_slot:
         block = build_empty_block_for_next_slot(spec, state)
+        if head_gas_limit is not None and block.slot == target_slot:
+            # A self-build bid is signed with the infinity signature, so the
+            # gas_limit can be set after the fact.
+            block.body.signed_execution_payload_bid.message.gas_limit = head_gas_limit
+        if block.slot == target_slot:
+            commit_bid_to_execution_payload(spec, state, block)
         signed_block = state_transition_and_sign_block(spec, state, block)
         record_block_in_store(spec, store, signed_block, state.copy())
         blocks.append(signed_block)
@@ -181,11 +181,10 @@ def setup_store_finalized_with_pending_payment(spec, state):
         - 1
     )
     while state.slot < head_slot:
-        record(
-            state_transition_and_sign_block(
-                spec, state, build_empty_block_for_next_slot(spec, state)
-            )
-        )
+        block = build_empty_block_for_next_slot(spec, state)
+        if block.slot == head_slot:
+            commit_bid_to_execution_payload(spec, state, block)
+        record(state_transition_and_sign_block(spec, state, block))
     payment = state.builder_pending_payments[bid_block_slot % spec.SLOTS_PER_EPOCH]
     assert payment.withdrawal.amount == pending_value
 
@@ -213,6 +212,7 @@ def append_head_with_requests(spec, state, store, blocks, execution_requests, si
     else:
         assert signed_bid.message.execution_requests_root == spec.hash_tree_root(execution_requests)
         block.body.signed_execution_payload_bid = signed_bid
+    commit_bid_to_execution_payload(spec, state, block, execution_requests)
     signed_block = state_transition_and_sign_block(spec, state, block)
     record_block_in_store(spec, store, signed_block, state.copy())
     blocks.append(signed_block)
@@ -289,6 +289,7 @@ def build_signed_bid(
     execution_payment=None,
     prev_randao=None,
     blob_kzg_commitments=None,
+    inclusion_list_bits=None,
     valid_signature=True,
     block_hash=None,
 ):
@@ -316,6 +317,12 @@ def build_signed_bid(
         blob_kzg_commitments=spec.BlobKZGCommitments(data=blob_kzg_commitments),
         execution_requests_root=spec.hash_tree_root(spec.ExecutionRequests()),
     )
+    if is_post_eip7805(spec):
+        bid.inclusion_list_bits = (
+            inclusion_list_bits
+            if inclusion_list_bits is not None
+            else spec.InclusionListBits(data=[True] * spec.INCLUSION_LIST_COMMITTEE_SIZE)
+        )
     if valid_signature and builder_index < len(builder_privkeys):
         privkey = builder_privkeys[builder_index]
         signature = spec.get_execution_payload_bid_signature(state, bid, privkey)

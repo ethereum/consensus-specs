@@ -1,6 +1,7 @@
 import random
 from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import chain
 from math import ceil
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,7 @@ from eth_consensus_specs.test.context import (
     spec_state_test,
     spec_test,
     with_altair_and_later,
+    with_config_overrides,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
     get_attestation_file_name,
@@ -156,7 +158,7 @@ class MutationGroupTestGroup(TestGroup):
         bls_active = self.bls_active
         debug = self.debug
 
-        spec, test_data, events = make_test_context(
+        spec, test_data, events, config_part = make_test_context(
             self.mutation_group.test_dna_base,
             self.fork_name,
             self.preset_name,
@@ -175,7 +177,9 @@ class MutationGroupTestGroup(TestGroup):
                     spec, test_data, events, mut_seed, bls_active=bls_active
                 )
 
-            yield collect_test_case_result_from_iterator(test_case, parts_iter)
+            yield collect_test_case_result_from_iterator(
+                test_case, chain((config_part,), parts_iter)
+            )
 
 
 def collect_test_case_result_from_iterator(
@@ -227,6 +231,7 @@ def make_test_context(
 ):
     @with_altair_and_later
     @spec_state_test
+    @with_config_overrides({"GLOAS_FORK_EPOCH": 0})
     def get_spec_test_data_and_events(spec, state):
         test_kind = test_dna_base.kind
         solution = test_dna_base.solution
@@ -235,13 +240,13 @@ def make_test_context(
         events = make_events(spec, test_data)
         yield (spec, test_data, events)
 
-    ((spec, test_data, events),) = get_spec_test_data_and_events(
+    config_part, (spec, test_data, events) = get_spec_test_data_and_events(
         phase=fork_name,
         preset=preset_name,
         bls_active=bls_active,
     )
 
-    return spec, test_data, events
+    return spec, test_data, events, TestCasePart(config_part)
 
 
 @spec_test
@@ -249,7 +254,13 @@ def yield_mutated_test_case_parts(spec, test_data, events, mut_seed):
     store = spec.get_forkchoice_store(test_data.anchor_state, test_data.anchor_block)
 
     test_vector = events_to_test_vector(events)
-    mops = MutationOps(store.time, spec.config.SLOT_DURATION_MS // 1000)
+    # The genesis time enables the `equivocation_delay` mutation, which anchors
+    # its randomized delivery times to the delayed block's slot boundaries.
+    mops = MutationOps(
+        spec.milliseconds_to_seconds(store.time_ms),
+        spec.milliseconds_to_seconds(spec.config.SLOT_DURATION_MS),
+        genesis_time=spec.milliseconds_to_seconds(store.genesis_time_ms),
+    )
     mutated_vector, mutations = mops.rand_mutations(test_vector, 4, random.Random(mut_seed))
 
     test_data.meta["mut_seed"] = mut_seed
@@ -328,12 +339,13 @@ def yield_test_parts(spec, store, test_data: FCTestData, events):
     scheduler = MessageScheduler(spec, store)
 
     # record first tick
-    on_tick_and_append_step(spec, store, store.time, test_steps)
+    on_tick_and_append_step(spec, store, store.time_ms, test_steps)
 
     for kind, data, _ in events:
         if kind == "tick":
             time = data
-            if time > store.time:
+            time_ms = spec.seconds_to_milliseconds(time)
+            if time_ms > store.time_ms:
                 applied_events = scheduler.process_tick(time)
                 if record_recovery_messages:
                     for event_kind, event_data, recovery in applied_events:
@@ -368,11 +380,11 @@ def yield_test_parts(spec, store, test_data: FCTestData, events):
                             raise AssertionError
                 else:
                     raise AssertionError
-                if time > store.time:
+                if time_ms > store.time_ms:
                     # inside a slot
-                    on_tick_and_append_step(spec, store, time, test_steps)
+                    on_tick_and_append_step(spec, store, time_ms, test_steps)
                 else:
-                    assert time == store.time
+                    assert time_ms == store.time_ms
                     output_store_checks(spec, store, test_steps)
         elif kind == "block":
             block = data
@@ -446,11 +458,9 @@ def yield_test_parts(spec, store, test_data: FCTestData, events):
             output_store_checks(spec, store, test_steps)
         else:
             raise ValueError(f"not implemented {kind}")
-    next_slot_time = (
-        store.genesis_time
-        + (spec.get_current_slot(store) + 1) * spec.config.SLOT_DURATION_MS // 1000
-    )
-    on_tick_and_append_step(spec, store, next_slot_time, test_steps)
+    next_slot = spec.get_current_slot(store) + 1
+    next_slot_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, next_slot)
+    on_tick_and_append_step(spec, store, next_slot_time_ms, test_steps)
     output_store_checks(spec, store, test_steps, with_viable_for_head_weights=True)
 
     yield "steps", test_steps

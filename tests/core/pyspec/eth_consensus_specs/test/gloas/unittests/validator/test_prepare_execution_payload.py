@@ -10,6 +10,7 @@ from eth_consensus_specs.test.helpers.consolidations import (
 )
 from eth_consensus_specs.test.helpers.execution_payload import (
     build_signed_execution_payload_envelope,
+    commit_bid_to_execution_payload,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
@@ -49,8 +50,8 @@ def _add_block_to_store(spec, state, execution_requests=None):
     """
     store, _ = get_genesis_forkchoice_store_and_block(spec, state)
 
-    current_time = state.slot * (spec.config.SLOT_DURATION_MS // 1000) + store.genesis_time
-    spec.on_tick(store, current_time)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+    spec.on_tick(store, current_time_ms)
 
     block = build_empty_block_for_next_slot(spec, state)
 
@@ -62,12 +63,11 @@ def _add_block_to_store(spec, state, execution_requests=None):
                 message=bid,
                 signature=spec.G2_POINT_AT_INFINITY,
             )
+    commit_bid_to_execution_payload(spec, state, block, execution_requests)
 
     signed_block = state_transition_and_sign_block(spec, state, block)
-    block_time = (
-        store.genesis_time + signed_block.message.slot * spec.config.SLOT_DURATION_MS // 1000
-    )
-    spec.on_tick(store, block_time)
+    block_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, signed_block.message.slot)
+    spec.on_tick(store, block_time_ms)
     run_on_block(spec, store, signed_block)
     block_root = signed_block.message.hash_tree_root()
 
@@ -89,8 +89,8 @@ def _advance_to_proposal_slot(spec, state, store):
     proposal_state = state.copy()
     spec.process_slots(proposal_state, proposal_state.slot + 1)
 
-    proposal_time = store.genesis_time + proposal_state.slot * spec.config.SLOT_DURATION_MS // 1000
-    spec.on_tick(store, proposal_time)
+    proposal_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, proposal_state.slot)
+    spec.on_tick(store, proposal_time_ms)
 
     return proposal_state
 
@@ -218,7 +218,7 @@ def test_prepare_execution_payload__ptc_votes_data_unavailable(spec, state):
     # Model a PTC majority that observed the payload but not its blob data.
     # The locally verified payload remains in the store.
     store.payload_timeliness_vote[block_root] = [True] * spec.PTC_SIZE
-    unavailable_votes = spec.DATA_AVAILABILITY_TIMELY_THRESHOLD + 1
+    unavailable_votes = spec.PTC_SIZE // spec.DATA_AVAILABILITY_THRESHOLD_DENOMINATOR + 1
     store.payload_data_availability_vote[block_root] = [False] * unavailable_votes + [None] * (
         spec.PTC_SIZE - unavailable_votes
     )
@@ -291,7 +291,9 @@ def test_prepare_execution_payload__payload_attributes(spec, state):
     )
 
     attrs = engine.payload_attributes
-    assert attrs.timestamp == spec.compute_time_at_slot(proposal_state, proposal_state.slot)
+    assert attrs.timestamp == spec.compute_time_at_slot(
+        proposal_state.genesis_time, proposal_state.slot
+    )
     assert attrs.prev_randao == spec.get_randao_mix(
         proposal_state, spec.get_current_epoch(proposal_state)
     )
@@ -306,8 +308,8 @@ def test_prepare_execution_payload__payload_attributes(spec, state):
 def test_prepare_execution_payload__block_passes_state_transition(spec, state):
     store, _ = get_genesis_forkchoice_store_and_block(spec, state)
 
-    current_time = state.slot * (spec.config.SLOT_DURATION_MS // 1000) + store.genesis_time
-    spec.on_tick(store, current_time)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+    spec.on_tick(store, current_time_ms)
 
     proposal_state = _advance_to_proposal_slot(spec, state, store)
 

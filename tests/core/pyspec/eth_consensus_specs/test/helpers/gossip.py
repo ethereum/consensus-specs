@@ -55,12 +55,13 @@ def add_pending_block_to_store(store, signed_block):
     store.blocks[signed_block.message.hash_tree_root()] = signed_block.message
 
 
-def setup_store_with_failed_block(spec, state):
+def setup_store_with_failed_block(spec, state, block=None):
     """
     Build the genesis store plus a correctly signed block for the next slot
     whose state root is wrong, so it passes gossip checks but fails state
     transition on import. The failed block is recorded as seen, with no
     post-state. The corresponding blocks meta entry must set ``failed: true``.
+    ``block``, if given, is used in place of an empty block for the next slot.
 
     Advances ``state`` past the valid version of the block so callers can
     build descendants and messages on top of it.
@@ -69,7 +70,8 @@ def setup_store_with_failed_block(spec, state):
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
     signed_anchor = wrap_genesis_block(spec, anchor_block)
     pre_state = state.copy()
-    block = build_empty_block_for_next_slot(spec, state)
+    if block is None:
+        block = build_empty_block_for_next_slot(spec, state)
     signed_block = state_transition_and_sign_block(spec, state, block)
     failed_block = signed_block.message.copy()
     failed_block.state_root = spec.Root(b"\xab" * 32)
@@ -194,18 +196,18 @@ _MESSAGE_INFO = {
         "validation_fn": "validate_proposer_preferences_gossip",
     },
     ###########################################################################
+    # eip7805
+    ###########################################################################
+    "SignedInclusionList": {
+        "file_prefix": "inclusion_list",
+        "validation_fn": "validate_inclusion_list_gossip",
+    },
+    ###########################################################################
     # eip8025
     ###########################################################################
     "SignedExecutionProofEnvelope": {
         "file_prefix": "execution_proof",
         "validation_fn": "validate_execution_proof_gossip",
-    },
-    ###########################################################################
-    # eip8321
-    ###########################################################################
-    "SignedRandaoCommitmentRegistration": {
-        "file_prefix": "randao_commitment_registration",
-        "validation_fn": "validate_randao_commitment_registration_gossip",
     },
 }
 
@@ -244,6 +246,15 @@ def run_validate_gossip(spec, **kwargs):
 def get_seen(spec):
     """Create an empty Seen object by instantiating each annotated field's container type."""
     return spec.Seen(**{name: get_origin(t)() for name, t in get_type_hints(spec.Seen).items()})
+
+
+def get_far_future_slots(spec):
+    """
+    Return slots whose start time does not fit in a ``Uint64``: ``2**63``,
+    whose start time wraps to genesis with any even slot duration, and the
+    maximum slot.
+    """
+    return [spec.Slot(2**63), spec.Slot(2**64 - 1)]
 
 
 def make_progressive_list(list_type, count):

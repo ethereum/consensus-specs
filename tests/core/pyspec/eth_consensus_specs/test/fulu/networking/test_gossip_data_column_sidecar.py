@@ -99,16 +99,16 @@ def test_gossip_data_column_sidecar__valid(spec, state):
     yield get_filename(sidecar), sidecar
 
     sidecar_slot = sidecar.slot if is_post_gloas(spec) else sidecar.signed_block_header.message.slot
-    block_time_ms = spec.compute_time_at_slot_ms(store, sidecar_slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, sidecar_slot)
 
     subnet_id = correct_subnet(spec, sidecar)
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         sidecar=sidecar,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
     )
     assert result == "valid"
@@ -120,7 +120,7 @@ def test_gossip_data_column_sidecar__valid(spec, state):
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(sidecar),
                 "expected": "valid",
             }
@@ -152,16 +152,18 @@ def test_gossip_data_column_sidecar__reject_index_out_of_range(spec, state):
 
     yield get_filename(sidecar), sidecar
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, sidecar.signed_block_header.message.slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, sidecar.signed_block_header.message.slot
+    )
 
     subnet_id = spec.SubnetID(0)
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         sidecar=sidecar,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
     )
     assert result == "reject"
@@ -173,7 +175,7 @@ def test_gossip_data_column_sidecar__reject_index_out_of_range(spec, state):
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(sidecar),
                 "expected": "reject",
                 "reason": reason,
@@ -213,16 +215,18 @@ def test_gossip_data_column_sidecar__reject_too_many_commitments(spec, state):
 
     yield get_filename(sidecar), sidecar
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, sidecar.signed_block_header.message.slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, sidecar.signed_block_header.message.slot
+    )
 
     subnet_id = correct_subnet(spec, sidecar)
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         sidecar=sidecar,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
     )
     assert result == "reject"
@@ -234,7 +238,7 @@ def test_gossip_data_column_sidecar__reject_too_many_commitments(spec, state):
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(sidecar),
                 "expected": "reject",
                 "reason": reason,
@@ -279,19 +283,19 @@ def test_gossip_data_column_sidecar__reject_wrong_subnet(spec, state):
     yield get_filename(sidecar), sidecar
 
     sidecar_slot = sidecar.slot if is_post_gloas(spec) else sidecar.signed_block_header.message.slot
-    block_time_ms = spec.compute_time_at_slot_ms(store, sidecar_slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, sidecar_slot)
 
     expected_subnet = correct_subnet(spec, sidecar)
     wrong_subnet = spec.SubnetID(
         (int(expected_subnet) + 1) % spec.config.DATA_COLUMN_SIDECAR_SUBNET_COUNT
     )
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         sidecar=sidecar,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=wrong_subnet,
     )
     assert result == "reject"
@@ -303,7 +307,7 @@ def test_gossip_data_column_sidecar__reject_wrong_subnet(spec, state):
         [
             {
                 "subnet_id": int(wrong_subnet),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(sidecar),
                 "expected": "reject",
                 "reason": reason,
@@ -337,9 +341,8 @@ def test_gossip_data_column_sidecar__ignore_future_slot(spec, state):
     yield get_filename(sidecar), sidecar
 
     sidecar_slot = sidecar.slot if is_post_gloas(spec) else sidecar.signed_block_header.message.slot
-    slot_time_ms = spec.compute_time_at_slot_ms(store, sidecar_slot)
-    current_time_ms = slot_time_ms - spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY - 1
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, sidecar_slot)
+    current_time_ms -= spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY + 1
 
     subnet_id = correct_subnet(spec, sidecar)
     result, reason = run_validate_gossip(
@@ -359,7 +362,7 @@ def test_gossip_data_column_sidecar__ignore_future_slot(spec, state):
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(sidecar),
                 "expected": "ignore",
                 "reason": reason,
@@ -404,9 +407,8 @@ def test_gossip_data_column_sidecar__valid_slot_within_clock_disparity(spec, sta
     yield get_filename(sidecar), sidecar
 
     sidecar_slot = sidecar.slot if is_post_gloas(spec) else sidecar.signed_block_header.message.slot
-    slot_time_ms = spec.compute_time_at_slot_ms(store, sidecar_slot)
-    current_time_ms = slot_time_ms - spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, sidecar_slot)
+    current_time_ms -= spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
 
     subnet_id = correct_subnet(spec, sidecar)
     result, reason = run_validate_gossip(
@@ -426,7 +428,7 @@ def test_gossip_data_column_sidecar__valid_slot_within_clock_disparity(spec, sta
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(sidecar),
                 "expected": "valid",
             }
@@ -472,16 +474,16 @@ def test_gossip_data_column_sidecar__ignore_not_later_than_finalized_slot(spec, 
 
     yield get_filename(sidecar), sidecar
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, block_header.slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, block_header.slot)
 
     subnet_id = correct_subnet(spec, sidecar)
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         sidecar=sidecar,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
     )
     assert result == "ignore"
@@ -493,7 +495,7 @@ def test_gossip_data_column_sidecar__ignore_not_later_than_finalized_slot(spec, 
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(sidecar),
                 "expected": "ignore",
                 "reason": reason,
@@ -526,16 +528,18 @@ def test_gossip_data_column_sidecar__reject_proposer_index_out_of_range(spec, st
 
     yield get_filename(sidecar), sidecar
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, sidecar.signed_block_header.message.slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, sidecar.signed_block_header.message.slot
+    )
 
     subnet_id = correct_subnet(spec, sidecar)
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         sidecar=sidecar,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
     )
     assert result == "reject"
@@ -547,7 +551,7 @@ def test_gossip_data_column_sidecar__reject_proposer_index_out_of_range(spec, st
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(sidecar),
                 "expected": "reject",
                 "reason": reason,
@@ -581,16 +585,18 @@ def test_gossip_data_column_sidecar__reject_invalid_proposer_signature(spec, sta
 
     yield get_filename(sidecar), sidecar
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, sidecar.signed_block_header.message.slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, sidecar.signed_block_header.message.slot
+    )
 
     subnet_id = correct_subnet(spec, sidecar)
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         sidecar=sidecar,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
     )
     assert result == "reject"
@@ -602,7 +608,7 @@ def test_gossip_data_column_sidecar__reject_invalid_proposer_signature(spec, sta
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(sidecar),
                 "expected": "reject",
                 "reason": reason,
@@ -638,16 +644,18 @@ def test_gossip_data_column_sidecar__ignore_parent_not_seen(spec, state):
 
     yield get_filename(sidecar), sidecar
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, sidecar.signed_block_header.message.slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, sidecar.signed_block_header.message.slot
+    )
 
     subnet_id = correct_subnet(spec, sidecar)
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         sidecar=sidecar,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
     )
     assert result == "ignore"
@@ -659,7 +667,7 @@ def test_gossip_data_column_sidecar__ignore_parent_not_seen(spec, state):
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(sidecar),
                 "expected": "ignore",
                 "reason": reason,
@@ -712,16 +720,18 @@ def test_gossip_data_column_sidecar__reject_parent_failed_validation(spec, state
 
     yield get_filename(sidecar), sidecar
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, sidecar.signed_block_header.message.slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, sidecar.signed_block_header.message.slot
+    )
 
     subnet_id = correct_subnet(spec, sidecar)
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         sidecar=sidecar,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
     )
     assert result == "reject"
@@ -733,7 +743,7 @@ def test_gossip_data_column_sidecar__reject_parent_failed_validation(spec, state
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(sidecar),
                 "expected": "reject",
                 "reason": reason,
@@ -786,16 +796,18 @@ def test_gossip_data_column_sidecar__reject_slot_not_higher_than_parent(spec, st
 
     yield get_filename(sidecar), sidecar
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, sidecar.signed_block_header.message.slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, sidecar.signed_block_header.message.slot
+    )
 
     subnet_id = correct_subnet(spec, sidecar)
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         sidecar=sidecar,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
     )
     assert result == "reject"
@@ -807,7 +819,7 @@ def test_gossip_data_column_sidecar__reject_slot_not_higher_than_parent(spec, st
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(sidecar),
                 "expected": "reject",
                 "reason": reason,
@@ -846,16 +858,18 @@ def test_gossip_data_column_sidecar__reject_non_ancestor_finalized_checkpoint(sp
     yield "finalized_checkpoint", "meta", {"epoch": 0, "root": "0x" + "ab" * 32}
     yield get_filename(sidecar), sidecar
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, sidecar.signed_block_header.message.slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, sidecar.signed_block_header.message.slot
+    )
 
     subnet_id = correct_subnet(spec, sidecar)
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         sidecar=sidecar,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
     )
     assert result == "reject"
@@ -867,7 +881,7 @@ def test_gossip_data_column_sidecar__reject_non_ancestor_finalized_checkpoint(sp
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(sidecar),
                 "expected": "reject",
                 "reason": reason,
@@ -901,16 +915,18 @@ def test_gossip_data_column_sidecar__reject_invalid_inclusion_proof(spec, state)
 
     yield get_filename(sidecar), sidecar
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, sidecar.signed_block_header.message.slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, sidecar.signed_block_header.message.slot
+    )
 
     subnet_id = correct_subnet(spec, sidecar)
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         sidecar=sidecar,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
     )
     assert result == "reject"
@@ -922,7 +938,7 @@ def test_gossip_data_column_sidecar__reject_invalid_inclusion_proof(spec, state)
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(sidecar),
                 "expected": "reject",
                 "reason": reason,
@@ -972,16 +988,16 @@ def test_gossip_data_column_sidecar__reject_invalid_kzg_proofs(spec, state):
     yield get_filename(sidecar), sidecar
 
     sidecar_slot = sidecar.slot if is_post_gloas(spec) else sidecar.signed_block_header.message.slot
-    block_time_ms = spec.compute_time_at_slot_ms(store, sidecar_slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, sidecar_slot)
 
     subnet_id = correct_subnet(spec, sidecar)
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         sidecar=sidecar,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
     )
     assert result == "reject"
@@ -993,7 +1009,150 @@ def test_gossip_data_column_sidecar__reject_invalid_kzg_proofs(spec, state):
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(sidecar),
+                "expected": "reject",
+                "reason": reason,
+            }
+        ],
+    )
+
+
+@with_fulu_and_later
+@spec_state_test
+def test_gossip_data_column_sidecar__reject_malformed_kzg_proof(spec, state):
+    """Test that a data column sidecar with a malformed KZG cell proof is rejected."""
+    yield "topic", "meta", "data_column_sidecar"
+
+    if not is_post_gloas(spec):
+        state = build_state_with_complete_transition(spec, state)
+    anchor_state = state.copy()
+    yield "state", anchor_state
+
+    seen = get_seen(spec)
+    store, anchor_block = setup_store_with_anchor(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    yield get_filename(signed_anchor), signed_anchor
+
+    block, blobs, _, _ = build_block_with_blobs_for_next_slot(spec, state)
+
+    blocks_meta = [{"block": get_filename(signed_anchor)}]
+    if is_post_gloas(spec):
+        signed_block = state_transition_and_sign_block(spec, state, block)
+        # gloas's validator requires the sidecar's referenced block to be in store.
+        block_root = signed_block.message.hash_tree_root()
+        store.blocks[block_root] = signed_block.message
+        store.block_states[block_root] = state.copy()
+        yield get_filename(signed_block), signed_block
+        blocks_meta.append({"block": get_filename(signed_block)})
+    else:
+        signed_block = sign_block(spec, state, block)
+    yield "blocks", "meta", blocks_meta
+
+    sidecars = get_data_column_sidecars(spec, signed_block, blobs)
+    sidecar = sidecars[0]
+    # Corrupt the first KZG proof to bytes that are not a valid G1 point, so
+    # that verification raises rather than returning False.
+    sidecar.kzg_proofs[0] = spec.KZGProof(b"\xff" * 48)
+
+    yield get_filename(sidecar), sidecar
+
+    sidecar_slot = sidecar.slot if is_post_gloas(spec) else sidecar.signed_block_header.message.slot
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, sidecar_slot)
+
+    subnet_id = correct_subnet(spec, sidecar)
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        sidecar=sidecar,
+        current_time_ms=current_time_ms,
+        subnet_id=subnet_id,
+    )
+    assert result == "reject"
+    assert reason == "invalid sidecar kzg proofs"
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "subnet_id": int(subnet_id),
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(sidecar),
+                "expected": "reject",
+                "reason": reason,
+            }
+        ],
+    )
+
+
+@with_fulu_and_later
+@spec_state_test
+def test_gossip_data_column_sidecar__reject_malformed_cell(spec, state):
+    """Test that a data column sidecar with a non-canonical cell is rejected."""
+    yield "topic", "meta", "data_column_sidecar"
+
+    if not is_post_gloas(spec):
+        state = build_state_with_complete_transition(spec, state)
+    anchor_state = state.copy()
+    yield "state", anchor_state
+
+    seen = get_seen(spec)
+    store, anchor_block = setup_store_with_anchor(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    yield get_filename(signed_anchor), signed_anchor
+
+    block, blobs, _, _ = build_block_with_blobs_for_next_slot(spec, state)
+
+    blocks_meta = [{"block": get_filename(signed_anchor)}]
+    if is_post_gloas(spec):
+        signed_block = state_transition_and_sign_block(spec, state, block)
+        # gloas's validator requires the sidecar's referenced block to be in store.
+        block_root = signed_block.message.hash_tree_root()
+        store.blocks[block_root] = signed_block.message
+        store.block_states[block_root] = state.copy()
+        yield get_filename(signed_block), signed_block
+        blocks_meta.append({"block": get_filename(signed_block)})
+    else:
+        signed_block = sign_block(spec, state, block)
+    yield "blocks", "meta", blocks_meta
+
+    sidecars = get_data_column_sidecars(spec, signed_block, blobs)
+    sidecar = sidecars[0]
+    # Corrupt the first field element of the first cell to a value that is not
+    # less than the BLS modulus, so that verification raises rather than
+    # returning False.
+    cell = bytes(sidecar.column[0])
+    bad_field_element = b"\xff" * spec.BYTES_PER_FIELD_ELEMENT
+    sidecar.column[0] = spec.Cell(bad_field_element + cell[spec.BYTES_PER_FIELD_ELEMENT :])
+
+    yield get_filename(sidecar), sidecar
+
+    sidecar_slot = sidecar.slot if is_post_gloas(spec) else sidecar.signed_block_header.message.slot
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, sidecar_slot)
+
+    subnet_id = correct_subnet(spec, sidecar)
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        sidecar=sidecar,
+        current_time_ms=current_time_ms,
+        subnet_id=subnet_id,
+    )
+    assert result == "reject"
+    assert reason == "invalid sidecar kzg proofs"
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "subnet_id": int(subnet_id),
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(sidecar),
                 "expected": "reject",
                 "reason": reason,
@@ -1029,37 +1188,40 @@ def test_gossip_data_column_sidecar__ignore_already_seen(spec, state):
 
     yield get_filename(sidecar), sidecar
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, sidecar.signed_block_header.message.slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, sidecar.signed_block_header.message.slot
+    )
 
     subnet_id = correct_subnet(spec, sidecar)
 
     # First delivery passes.
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         sidecar=sidecar,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
     )
     assert result == "valid"
     messages.append(
         {
             "subnet_id": int(subnet_id),
-            "offset_ms": 500,
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(sidecar),
             "expected": "valid",
         }
     )
 
     # Second delivery of the same sidecar is ignored.
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         sidecar=sidecar,
-        current_time_ms=block_time_ms + 600,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
     )
     assert result == "ignore"
@@ -1067,7 +1229,7 @@ def test_gossip_data_column_sidecar__ignore_already_seen(spec, state):
     messages.append(
         {
             "subnet_id": int(subnet_id),
-            "offset_ms": 600,
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(sidecar),
             "expected": "ignore",
             "reason": reason,
@@ -1105,16 +1267,18 @@ def test_gossip_data_column_sidecar__reject_wrong_proposer_index(spec, state):
 
     yield get_filename(sidecar), sidecar
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, sidecar.signed_block_header.message.slot)
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, sidecar.signed_block_header.message.slot
+    )
 
     subnet_id = correct_subnet(spec, sidecar)
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         sidecar=sidecar,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
     )
     assert result == "reject"
@@ -1126,7 +1290,7 @@ def test_gossip_data_column_sidecar__reject_wrong_proposer_index(spec, state):
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(sidecar),
                 "expected": "reject",
                 "reason": reason,

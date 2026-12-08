@@ -61,9 +61,9 @@ def test_on_block_peerdas__ok(spec, state):
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
     yield "anchor_state", state
     yield "anchor_block", anchor_block
-    current_time = state.slot * spec.config.SLOT_DURATION_MS // 1000 + store.genesis_time
-    on_tick_and_append_step(spec, store, current_time, test_steps)
-    assert store.time == current_time
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+    on_tick_and_append_step(spec, store, current_time_ms, test_steps)
+    assert store.time_ms == current_time_ms
 
     # On receiving a block of `GENESIS_SLOT + 1` slot
     block, blobs, kzg_commitments, _ = build_block_with_blobs_for_next_slot(
@@ -104,9 +104,9 @@ def run_on_block_peerdas_invalid_test(spec, state, fn):
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
     yield "anchor_state", state
     yield "anchor_block", anchor_block
-    current_time = state.slot * spec.config.SLOT_DURATION_MS // 1000 + store.genesis_time
-    on_tick_and_append_step(spec, store, current_time, test_steps)
-    assert store.time == current_time
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+    on_tick_and_append_step(spec, store, current_time_ms, test_steps)
+    assert store.time_ms == current_time_ms
 
     block, blobs, kzg_commitments, _ = build_block_with_blobs_for_next_slot(
         spec, state, rng=rng, blob_count=2
@@ -352,3 +352,38 @@ def test_on_block_peerdas__invalid_wrong_proof_2(spec, state):
         return sidecars
 
     yield from run_on_block_peerdas_invalid_test(spec, state, invalid_wrong_proof)
+
+
+@with_all_phases_from_to(FULU, GLOAS)
+@spec_state_test
+def test_on_block_peerdas__invalid_wrong_block(spec, state):
+    """
+    Test a sidecar of a different block for negative PeerDAS on_block test.
+    """
+    alt_sidecars = get_alt_sidecars(spec, state)
+
+    def invalid_wrong_block(sidecars, alt_sidecars=alt_sidecars):
+        # A well-formed sidecar whose header does not hash to the block root
+        sidecars[0] = alt_sidecars[0]
+        return sidecars
+
+    yield from run_on_block_peerdas_invalid_test(spec, state, invalid_wrong_block)
+
+
+@with_all_phases_from_to(FULU, GLOAS)
+@spec_state_test
+def test_on_block_peerdas__invalid_wrong_commitments_with_proofs(spec, state):
+    """
+    Test commitments not included in the block for negative PeerDAS on_block test.
+    """
+    alt_sidecars = get_alt_sidecars(spec, state)
+
+    def invalid_wrong_commitments_with_proofs(sidecars, alt_sidecars=alt_sidecars):
+        # The column, commitments and proofs are consistent with each other,
+        # but the commitments are not the ones included in the block
+        sidecars[0].column = alt_sidecars[0].column
+        sidecars[0].kzg_commitments = alt_sidecars[0].kzg_commitments
+        sidecars[0].kzg_proofs = alt_sidecars[0].kzg_proofs
+        return sidecars
+
+    yield from run_on_block_peerdas_invalid_test(spec, state, invalid_wrong_commitments_with_proofs)

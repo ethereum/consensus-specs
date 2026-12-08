@@ -21,9 +21,6 @@ def run_fork_test(post_spec, pre_state):
         "block_roots",
         "state_roots",
         "historical_roots",
-        "eth1_data",
-        "eth1_data_votes",
-        "eth1_deposit_index",
         "validators",
         "balances",
         "randao_mixes",
@@ -41,7 +38,6 @@ def run_fork_test(post_spec, pre_state):
         "next_withdrawal_index",
         "next_withdrawal_validator_index",
         "historical_summaries",
-        "deposit_requests_start_index",
         "deposit_balance_to_consume",
         "exit_balance_to_consume",
         "earliest_exit_epoch",
@@ -59,6 +55,8 @@ def run_fork_test(post_spec, pre_state):
         "latest_execution_payload_bid",
         "payload_expected_withdrawals",
         "ptc_window",
+        "validator_pq_registrations",
+        "builder_pq_registrations",
     ]
     for field in stable_fields:
         assert getattr(pre_state, field) == getattr(post_state, field)

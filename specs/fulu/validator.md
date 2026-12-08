@@ -62,7 +62,7 @@ class CellKZGProofs(List[KZGProof]):
     The KZG cell proofs for every blob in a block, one proof per cell.
     """
 
-    LIMIT = FIELD_ELEMENTS_PER_EXT_BLOB * MAX_BLOB_COMMITMENTS_PER_BLOCK
+    LIMIT = CELLS_PER_EXT_BLOB * MAX_BLOB_COMMITMENTS_PER_BLOCK
 ```
 
 ## Helpers
@@ -126,9 +126,11 @@ A node with validators attached downloads and custodies a higher minimum of
 custody groups per slot, determined by
 `get_validators_custody_requirement(state, validator_indices)`. Here, `state` is
 the latest finalized `BeaconState` and `validator_indices` is the list of
-indices corresponding to validators attached to the node. Any node with at least
-one validator attached, and with the sum of the effective balances of all
-attached validators being `total_node_balance`, downloads and custodies
+indices corresponding to validators attached to the node. An index that is not
+yet in `state.validators` (e.g. a validator whose deposit is not yet finalized)
+contributes no balance. Any node with at least one validator attached, and with
+the sum of the effective balances of all attached validators being
+`total_node_balance`, downloads and custodies
 `total_node_balance // BALANCE_PER_ADDITIONAL_CUSTODY_GROUP` custody groups per
 slot, with a minimum of `VALIDATOR_CUSTODY_REQUIREMENT` and of course a maximum
 of `NUMBER_OF_CUSTODY_GROUPS`.
@@ -138,7 +140,9 @@ def get_validators_custody_requirement(
     state: BeaconState, validator_indices: Sequence[ValidatorIndex]
 ) -> Uint64:
     total_node_balance = sum(
-        state.validators[index].effective_balance for index in validator_indices
+        state.validators[index].effective_balance
+        for index in validator_indices
+        if index < len(state.validators)
     )
     count = total_node_balance // BALANCE_PER_ADDITIONAL_CUSTODY_GROUP
     return min(max(count, VALIDATOR_CUSTODY_REQUIREMENT), NUMBER_OF_CUSTODY_GROUPS)
@@ -205,8 +209,7 @@ cells_and_kzg_proofs = []
 for i, blob in enumerate(blobs_bundle.blobs):
     start = i * CELLS_PER_EXT_BLOB
     end = (i + 1) * CELLS_PER_EXT_BLOB
-    cell_proofs = zip(kzg.compute_cells(blob), blobs_bundle.proofs[start:end], strict=True)
-    cells_and_kzg_proofs.extend(cell_proofs)
+    cells_and_kzg_proofs.append((kzg.compute_cells(blob), blobs_bundle.proofs[start:end]))
 ```
 
 *Note*: The function `kzg.compute_cells` is defined in
@@ -234,13 +237,15 @@ def get_data_column_sidecars(
     signed_block_header: SignedBeaconBlockHeader,
     kzg_commitments: BlobKZGCommitments,
     kzg_commitments_inclusion_proof: KZGCommitmentsInclusionProof,
-    cells_and_kzg_proofs: Sequence[Tuple[Cells, Proofs]],
+    cells_and_kzg_proofs: Sequence[tuple[Cells, Proofs]],
 ) -> Sequence[DataColumnSidecar]:
     """
     Given a signed block header and the commitments, inclusion proof, cells/proofs associated with
     each blob in the block, assemble the sidecars which can be distributed to peers.
     """
     assert len(cells_and_kzg_proofs) == len(kzg_commitments)
+    if len(kzg_commitments) == 0:
+        return []
 
     sidecars = []
     for column_index in range(NUMBER_OF_COLUMNS):
@@ -267,7 +272,7 @@ def get_data_column_sidecars(
 ```python
 def get_data_column_sidecars_from_block(
     signed_block: SignedBeaconBlock,
-    cells_and_kzg_proofs: Sequence[Tuple[Cells, Proofs]],
+    cells_and_kzg_proofs: Sequence[tuple[Cells, Proofs]],
 ) -> Sequence[DataColumnSidecar]:
     """
     Given a signed block and the cells/proofs associated with each blob in the
@@ -294,7 +299,7 @@ def get_data_column_sidecars_from_block(
 ```python
 def get_data_column_sidecars_from_column_sidecar(
     sidecar: DataColumnSidecar,
-    cells_and_kzg_proofs: Sequence[Tuple[Cells, Proofs]],
+    cells_and_kzg_proofs: Sequence[tuple[Cells, Proofs]],
 ) -> Sequence[DataColumnSidecar]:
     """
     Given a data column sidecar and the cells/proofs associated with each blob corresponding

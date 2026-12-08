@@ -15,7 +15,7 @@ from eth_consensus_specs.test.helpers.attestations import (
     get_valid_attestation,
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block
-from eth_consensus_specs.test.helpers.constants import FULU, PHASE0
+from eth_consensus_specs.test.helpers.constants import FULU, HEZE, PHASE0
 from eth_consensus_specs.test.helpers.keys import privkeys, pubkeys
 from eth_consensus_specs.test.helpers.state import next_epoch
 from eth_consensus_specs.utils import bls
@@ -51,8 +51,9 @@ def run_is_candidate_block(spec, eth1_block, period_start, success=True):
 
 def get_min_new_period_epochs(spec):
     return (
-        (spec.config.SECONDS_PER_ETH1_BLOCK * spec.config.ETH1_FOLLOW_DISTANCE * 2)  # to seconds
-        * 1000
+        spec.seconds_to_milliseconds(
+            spec.config.SECONDS_PER_ETH1_BLOCK * spec.config.ETH1_FOLLOW_DISTANCE * 2
+        )
         // spec.config.SLOT_DURATION_MS
         // spec.Uint64(spec.SLOTS_PER_EPOCH)
     )
@@ -148,7 +149,7 @@ def test_get_epoch_signature(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_from_to(PHASE0, HEZE)
 @spec_state_test
 def test_is_candidate_block(spec, state):
     distance_duration = spec.config.SECONDS_PER_ETH1_BLOCK * spec.config.ETH1_FOLLOW_DISTANCE
@@ -479,6 +480,22 @@ def test_get_aggregate_signature(spec, state):
     domain = spec.get_domain(state, spec.DOMAIN_BEACON_ATTESTER, attestation_data.target.epoch)
     signing_root = spec.compute_signing_root(attestation_data, domain)
     assert bls.FastAggregateVerify(attesting_pubkeys, signing_root, signature)
+
+
+@with_phases([PHASE0])
+@spec_state_test
+@always_bls
+def test_get_aggregate_signature_cancelling_participants(spec, state):
+    attestation_data = build_attestation_data(spec, state, slot=state.slot, index=0)
+    signature = spec.get_attestation_signature(state, attestation_data, privkeys[0])
+    attestations = [
+        spec.Attestation(data=attestation_data, signature=signature),
+        spec.Attestation(
+            data=attestation_data,
+            signature=bls.G2_to_bytes96(bls.neg(bls.bytes96_to_G2(signature))),
+        ),
+    ]
+    assert spec.get_aggregate_signature(attestations) is None
 
 
 @with_all_phases

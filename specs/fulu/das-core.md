@@ -151,17 +151,17 @@ specification.
 
 ### Blob
 
-| Name                          | Value                                                    | Description                                              |
-| ----------------------------- | -------------------------------------------------------- | -------------------------------------------------------- |
-| `FIELD_ELEMENTS_PER_EXT_BLOB` | `2 * FIELD_ELEMENTS_PER_BLOB`                            | Number of field elements in a Reed-Solomon extended blob |
-| `FIELD_ELEMENTS_PER_CELL`     | `Uint64(64)`                                             | Number of field elements in a cell                       |
-| `CELLS_PER_EXT_BLOB`          | `FIELD_ELEMENTS_PER_EXT_BLOB // FIELD_ELEMENTS_PER_CELL` | The number of cells in an extended blob                  |
+| Name                          | Value                                                    |
+| ----------------------------- | -------------------------------------------------------- |
+| `FIELD_ELEMENTS_PER_EXT_BLOB` | `2 * FIELD_ELEMENTS_PER_BLOB`                            |
+| `FIELD_ELEMENTS_PER_CELL`     | `Uint64(64)`                                             |
+| `CELLS_PER_EXT_BLOB`          | `FIELD_ELEMENTS_PER_EXT_BLOB // FIELD_ELEMENTS_PER_CELL` |
 
 ### Size parameters
 
-| Name                | Value                                | Description                                   |
-| ------------------- | ------------------------------------ | --------------------------------------------- |
-| `NUMBER_OF_COLUMNS` | `Uint64(CELLS_PER_EXT_BLOB)` (= 128) | Number of columns in the extended data matrix |
+| Name                | Value                                |
+| ------------------- | ------------------------------------ |
+| `NUMBER_OF_COLUMNS` | `Uint64(CELLS_PER_EXT_BLOB)` (= 128) |
 
 ## Configs
 
@@ -207,7 +207,7 @@ def get_custody_groups(node_id: NodeID, custody_group_count: Uint64) -> Sequence
 
     # Skip computation if all groups are custodied
     if custody_group_count == NUMBER_OF_CUSTODY_GROUPS:
-        return [CustodyIndex(i) for i in range(NUMBER_OF_CUSTODY_GROUPS)]
+        return [CustodyIndex(index) for index in range(NUMBER_OF_CUSTODY_GROUPS)]
 
     current_id = Uint256(node_id)
     custody_groups: list[CustodyIndex] = []
@@ -234,7 +234,8 @@ def compute_columns_for_custody_group(custody_group: CustodyIndex) -> Sequence[C
     assert custody_group < NUMBER_OF_CUSTODY_GROUPS
     columns_per_group = NUMBER_OF_COLUMNS // NUMBER_OF_CUSTODY_GROUPS
     return [
-        ColumnIndex(NUMBER_OF_CUSTODY_GROUPS * i + custody_group) for i in range(columns_per_group)
+        ColumnIndex(NUMBER_OF_CUSTODY_GROUPS * index + custody_group)
+        for index in range(columns_per_group)
     ]
 ```
 
@@ -270,7 +271,7 @@ following signature:
 <!-- eth_consensus_specs: skip -->
 
 ```python
-def compute_cells_and_kzg_proofs(blob: Blob) -> Tuple[Cells, Proofs]:
+def compute_cells_and_kzg_proofs(blob: Blob) -> tuple[Cells, Proofs]:
     """
     Extend ``blob`` and return all the cells and proofs of the extended blob.
     """
@@ -316,7 +317,7 @@ following signature:
 ```python
 def recover_cells_and_kzg_proofs(
     cell_indices: Sequence[CellIndex], cells: Sequence[Cell]
-) -> Tuple[Cells, Proofs]:
+) -> tuple[Cells, Proofs]:
     """
     Recover all the cells and proofs of an extended blob given at least half of
     its cells.
@@ -347,10 +348,10 @@ The particular columns/groups that a node custodies are selected pseudo-randomly
 as a function (`get_custody_groups`) of the node-id and custody size --
 importantly this function can be run by any party as the inputs are all public.
 
-*Note*: Increasing the `custody_size` parameter for a given `node_id` extends
-the returned list (rather than being an entirely new shuffle) such that if
-`custody_size` is unknown, the default `CUSTODY_REQUIREMENT` will be correct for
-a subset of the node's custody.
+*Note*: Increasing the `custody_group_count` parameter for a given `node_id`
+extends the returned list (rather than being an entirely new shuffle) such that
+if `custody_group_count` is unknown, the default `CUSTODY_REQUIREMENT` will be
+correct for a subset of the node's custody.
 
 ## Custody sampling
 
@@ -416,8 +417,7 @@ are they sent in aggregate forms.
 
 In the one-dimensional construction, a node samples the peers by requesting the
 whole `DataColumnSidecar`. In reconstruction, a node can reconstruct all the
-blobs by 50% of the columns. Note that nodes can still download the row via
-`blob_sidecar_{subnet_id}` subnets.
+blobs by 50% of the columns.
 
 The potential benefits of having row custody could include:
 

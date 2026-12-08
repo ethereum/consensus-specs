@@ -3,7 +3,10 @@ from random import Random
 from eth_consensus_specs.test.context import (
     always_bls,
     GLOAS,
+    HEZE,
     spec_state_test,
+    spec_state_test_with_matching_config,
+    with_all_phases_from_to,
     with_gloas_and_later,
     with_phases,
 )
@@ -115,7 +118,7 @@ def _attempt_payload_with_withdrawals(spec, state, withdrawals):
         prev_randao=committed_bid.prev_randao,
         gas_limit=committed_bid.gas_limit,
         block_hash=committed_bid.block_hash,
-        timestamp=spec.compute_time_at_slot(test_state, test_state.slot),
+        timestamp=spec.compute_time_at_slot(test_state.genesis_time, test_state.slot),
         withdrawals=spec.Withdrawals(data=withdrawals),
         slot_number=test_state.slot,
     )
@@ -383,7 +386,7 @@ def test_missed_payload_next_block_without_withdrawals_unsatisfying_payload(spec
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 def test_invalid_payload_attestation_wrong_beacon_block_root(spec, state):
     """
     Test that payload attestation with wrong beacon_block_root fails.
@@ -452,7 +455,7 @@ def test_max_proposer_slashings(spec, state):
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 def test_invalid_payload_attestation_too_old_slot(spec, state):
     """
     Test that payload attestation for slot too far in past fails.
@@ -516,6 +519,62 @@ def test_max_attester_slashings(spec, state):
 
 @with_gloas_and_later
 @spec_state_test
+def test_builder_payment_removed_when_proposer_slashes_itself(spec, state):
+    """
+    Test that a proposer cannot keep its builder payment by slashing itself in
+    the block that carries the bid. The slashing also removes the payment of an
+    earlier block of the proposer, in the previous epoch.
+    """
+    # Advance to get finalization
+    for _ in range(4):
+        next_epoch_with_full_participation(spec, state)
+    assert state.finalized_checkpoint.epoch == 2
+
+    block = build_empty_block_for_next_slot(spec, state)
+    builder_index = 0
+    value = spec.Gwei(1000000)  # 0.001 ETH
+
+    bid = block.body.signed_execution_payload_bid.message
+    bid.builder_index = builder_index
+    bid.value = value
+    signature = spec.get_execution_payload_bid_signature(
+        state, bid, builder_privkeys[builder_index]
+    )
+    block.body.signed_execution_payload_bid = spec.SignedExecutionPayloadBid(
+        message=bid,
+        signature=signature,
+    )
+    state.builders[builder_index].balance = spec.MIN_DEPOSIT_AMOUNT + value
+
+    attester_slashing = get_valid_attester_slashing_by_indices(
+        spec, state, [block.proposer_index], signed_1=True, signed_2=True
+    )
+    block.body.attester_slashings = spec.AttesterSlashings(data=[attester_slashing])
+
+    previous_payment_index = block.slot % spec.SLOTS_PER_EPOCH
+    state.builder_pending_payments[previous_payment_index] = spec.BuilderPendingPayment(
+        withdrawal=spec.BuilderPendingWithdrawal(
+            amount=value,
+            builder_index=builder_index + 1,  # Not the bid's builder, so the bid stays covered
+        ),
+        proposer_index=block.proposer_index,
+    )
+
+    yield "pre", state
+
+    signed_block = state_transition_and_sign_block(spec, state, block)
+
+    yield "blocks", [signed_block]
+    yield "post", state
+
+    assert state.validators[block.proposer_index].slashed
+    payment_index = spec.SLOTS_PER_EPOCH + block.slot % spec.SLOTS_PER_EPOCH
+    assert state.builder_pending_payments[payment_index] == spec.BuilderPendingPayment()
+    assert state.builder_pending_payments[previous_payment_index] == spec.BuilderPendingPayment()
+
+
+@with_gloas_and_later
+@spec_state_test
 def test_max_attestations(spec, state):
     rng = Random(2000)
 
@@ -533,7 +592,7 @@ def test_max_attestations(spec, state):
     yield "post", state
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, HEZE)
 @spec_state_test
 def test_max_deposits(spec, state):
     yield "pre", state
@@ -586,7 +645,7 @@ def test_max_bls_to_execution_changes(spec, state):
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 def test_max_payload_attestations(spec, state):
     rng = Random(3000)
 
@@ -608,7 +667,7 @@ def test_max_payload_attestations(spec, state):
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 @always_bls
 def test_invalid_payload_attestation_invalid_signature(spec, state):
     """

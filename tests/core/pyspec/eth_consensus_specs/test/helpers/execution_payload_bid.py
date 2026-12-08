@@ -1,5 +1,5 @@
 from eth_consensus_specs.test.context import expect_assertion_error
-from eth_consensus_specs.test.helpers.forks import is_post_heze
+from eth_consensus_specs.test.helpers.forks import is_post_eip7805
 from eth_consensus_specs.test.helpers.keys import builder_privkeys
 
 
@@ -98,7 +98,7 @@ def prepare_signed_execution_payload_bid(
     }
     if execution_requests_root is not None:
         bid_kwargs["execution_requests_root"] = execution_requests_root
-    if is_post_heze(spec) and inclusion_list_bits is not None:
+    if is_post_eip7805(spec) and inclusion_list_bits is not None:
         bid_kwargs["inclusion_list_bits"] = inclusion_list_bits
 
     bid = spec.ExecutionPayloadBid(**bid_kwargs)

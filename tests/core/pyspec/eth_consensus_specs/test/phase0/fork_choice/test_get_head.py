@@ -13,6 +13,7 @@ from eth_consensus_specs.test.helpers.attestations import (
 from eth_consensus_specs.test.helpers.block import (
     apply_empty_block,
     build_empty_block_for_next_slot,
+    get_proposer_index_maybe,
 )
 from eth_consensus_specs.test.helpers.constants import (
     ALTAIR,
@@ -78,7 +79,7 @@ def test_genesis(spec, state):
     test_steps.append(
         {
             "checks": {
-                "genesis_time": int(store.genesis_time),
+                "genesis_time": int(spec.milliseconds_to_seconds(store.genesis_time_ms)),
                 "head": get_formatted_head_output(spec, store),
             }
         }
@@ -148,8 +149,8 @@ def test_split_tie_breaker_no_attestations(spec, state):
     signed_block_2 = state_transition_and_sign_block(spec, block_2_state, block_2)
 
     # Tick time past slot 1 so proposer score boost does not apply
-    time = store.genesis_time + (block_2.slot + 1) * spec.config.SLOT_DURATION_MS // 1000
-    on_tick_and_append_step(spec, store, time, test_steps)
+    time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, block_2.slot + 1)
+    on_tick_and_append_step(spec, store, time_ms, test_steps)
 
     yield from add_block(spec, store, signed_block_1, test_steps)
     yield from add_block(spec, store, signed_block_2, test_steps)
@@ -224,8 +225,8 @@ def test_filtered_block_tree(spec, state):
     assert state.current_justified_checkpoint.epoch > prev_state.current_justified_checkpoint.epoch
 
     # tick time forward and add blocks and attestations to store
-    current_time = state.slot * spec.config.SLOT_DURATION_MS // 1000 + store.genesis_time
-    on_tick_and_append_step(spec, store, current_time, test_steps)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+    on_tick_and_append_step(spec, store, current_time_ms, test_steps)
     for signed_block in signed_blocks:
         yield from add_block(spec, store, signed_block, test_steps)
 
@@ -266,10 +267,10 @@ def test_filtered_block_tree(spec, state):
             attestations.append(attestation)
 
     # tick time forward to be able to include up to the latest attestation
-    current_time = (
-        attestations[-1].data.slot + 1
-    ) * spec.config.SLOT_DURATION_MS // 1000 + store.genesis_time
-    on_tick_and_append_step(spec, store, current_time, test_steps)
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, attestations[-1].data.slot + 1
+    )
+    on_tick_and_append_step(spec, store, current_time_ms, test_steps)
 
     # include rogue block and associated attestations in the store
     yield from add_block(spec, store, signed_rogue_block, test_steps)
@@ -317,8 +318,8 @@ def test_proposer_boost_correct_head(spec, state):
     assert spec.hash_tree_root(block_1) < spec.hash_tree_root(block_2)
 
     # Tick to block_1 slot time
-    time = store.genesis_time + block_1.slot * spec.config.SLOT_DURATION_MS // 1000
-    on_tick_and_append_step(spec, store, time, test_steps)
+    time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, block_1.slot)
+    on_tick_and_append_step(spec, store, time_ms, test_steps)
 
     # Process block_2
     yield from add_block(spec, store, signed_block_2, test_steps)
@@ -332,10 +333,75 @@ def test_proposer_boost_correct_head(spec, state):
     check_head_against_root(spec, store, spec.hash_tree_root(block_1))
 
     # After block_1.slot, the head should revert to block_2
-    time = store.genesis_time + (block_1.slot + 1) * spec.config.SLOT_DURATION_MS // 1000
-    on_tick_and_append_step(spec, store, time, test_steps)
+    time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, block_1.slot + 1)
+    on_tick_and_append_step(spec, store, time_ms, test_steps)
     assert store.proposer_boost_root == spec.Root()
     check_head_against_root(spec, store, spec.hash_tree_root(block_2))
+    output_head_check(spec, store, test_steps)
+
+    yield "steps", test_steps
+
+
+@with_altair_and_later
+@spec_state_test
+def test_proposer_boost_excludes_slashed_validators(spec, state):
+    # Slash every validator except the block proposers and the slot 1 committee
+    proposer_1 = get_proposer_index_maybe(spec, state, state.slot + 1)
+    proposer_2 = get_proposer_index_maybe(spec, state, state.slot + 2)
+    committee_1 = spec.get_beacon_committee(state, state.slot + 1, spec.CommitteeIndex(0))
+    for index in spec.get_active_validator_indices(state, spec.get_current_epoch(state)):
+        if index not in committee_1 and index not in (proposer_1, proposer_2):
+            spec.slash_validator(state, index)
+
+    test_steps = []
+    genesis_state = state.copy()
+
+    # Initialization
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    yield "anchor_state", state
+    yield "anchor_block", anchor_block
+    anchor_root = get_anchor_root(spec, state)
+    check_head_against_root(spec, store, anchor_root)
+    output_head_check(spec, store, test_steps)
+
+    # Build block_1 at slot 1
+    state_1 = genesis_state.copy()
+    block_1 = build_empty_block_for_next_slot(spec, state_1)
+    signed_block_1 = state_transition_and_sign_block(spec, state_1, block_1)
+
+    # Build block_2 at slot 2, a sibling of block_1
+    state_2 = genesis_state.copy()
+    next_slots(spec, state_2, 1)
+    block_2 = build_empty_block_for_next_slot(spec, state_2)
+    signed_block_2 = state_transition_and_sign_block(spec, state_2, block_2)
+
+    # Tick to block_2 slot time, so only block_2 receives the proposer boost
+    time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, block_2.slot)
+    on_tick_and_append_step(spec, store, time_ms, test_steps)
+    yield from add_block(spec, store, signed_block_1, test_steps)
+    yield from add_block(spec, store, signed_block_2, test_steps)
+    assert store.proposer_boost_root == spec.hash_tree_root(block_2)
+    check_head_against_root(spec, store, spec.hash_tree_root(block_2))
+
+    # Attest to block_1 with just enough weight to outweigh the proposer boost
+    effective_balance = state.validators[committee_1[0]].effective_balance
+    participant_num = spec.get_proposer_score(store) // effective_balance + 1
+
+    # This weight would not outweigh a proposer boost that included slashed validators
+    committee_weight = spec.get_total_active_balance(state) // spec.Uint64(spec.SLOTS_PER_EPOCH)
+    assert participant_num * effective_balance < (
+        committee_weight * spec.config.PROPOSER_SCORE_BOOST // 100
+    )
+
+    attestation = get_valid_attestation(
+        spec,
+        state_1,
+        block_1.slot,
+        signed=True,
+        filter_participant_set=lambda participants: list(participants)[:participant_num],
+    )
+    yield from tick_and_run_on_attestation(spec, store, attestation, test_steps)
+    check_head_against_root(spec, store, spec.hash_tree_root(block_1))
     output_head_check(spec, store, test_steps)
 
     yield "steps", test_steps
@@ -388,8 +454,8 @@ def test_discard_equivocations_on_attester_slashing(spec, state):
     assert spec.hash_tree_root(block_1) < spec.hash_tree_root(block_2)
 
     # Tick to (block_eqv.slot + 2) slot time
-    time = store.genesis_time + (block_eqv.slot + 2) * spec.config.SLOT_DURATION_MS // 1000
-    on_tick_and_append_step(spec, store, time, test_steps)
+    time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, block_eqv.slot + 2)
+    on_tick_and_append_step(spec, store, time_ms, test_steps)
 
     # Process block_1
     yield from add_block(spec, store, signed_block_1, test_steps)
@@ -460,9 +526,9 @@ def test_discard_equivocations_slashed_validator_censoring(spec, state):
     store = spec.get_forkchoice_store(anchor_state, anchor_block)
 
     # Now generate the store checks
-    current_time = anchor_state.slot * spec.config.SLOT_DURATION_MS // 1000 + store.genesis_time
-    on_tick_and_append_step(spec, store, current_time, test_steps)
-    assert store.time == current_time
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, anchor_state.slot)
+    on_tick_and_append_step(spec, store, current_time_ms, test_steps)
+    assert store.time_ms == current_time_ms
 
     # Create two competing blocks at eqv_slot
     next_slots(spec, state, eqv_slot - state.slot - 1)
@@ -495,8 +561,8 @@ def test_discard_equivocations_slashed_validator_censoring(spec, state):
     assert block_low_root < block_high_root
 
     # Tick to next slot so proposer boost does not apply
-    current_time = store.genesis_time + (block_1.slot + 1) * spec.config.SLOT_DURATION_MS // 1000
-    on_tick_and_append_step(spec, store, current_time, test_steps)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, block_1.slot + 1)
+    on_tick_and_append_step(spec, store, current_time_ms, test_steps)
 
     # Check that block with higher root wins
     check_head_against_root(spec, store, block_high_root)
@@ -534,15 +600,15 @@ def test_voting_source_within_two_epoch(spec, state):
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
     yield "anchor_state", state
     yield "anchor_block", anchor_block
-    current_time = state.slot * spec.config.SLOT_DURATION_MS // 1000 + store.genesis_time
-    on_tick_and_append_step(spec, store, current_time, test_steps)
-    assert store.time == current_time
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+    on_tick_and_append_step(spec, store, current_time_ms, test_steps)
+    assert store.time_ms == current_time_ms
 
     next_epoch(spec, state)
     on_tick_and_append_step(
         spec,
         store,
-        store.genesis_time + state.slot * spec.config.SLOT_DURATION_MS // 1000,
+        spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot),
         test_steps,
     )
 
@@ -620,15 +686,15 @@ def test_voting_source_beyond_two_epoch(spec, state):
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
     yield "anchor_state", state
     yield "anchor_block", anchor_block
-    current_time = state.slot * spec.config.SLOT_DURATION_MS // 1000 + store.genesis_time
-    on_tick_and_append_step(spec, store, current_time, test_steps)
-    assert store.time == current_time
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+    on_tick_and_append_step(spec, store, current_time_ms, test_steps)
+    assert store.time_ms == current_time_ms
 
     next_epoch(spec, state)
     on_tick_and_append_step(
         spec,
         store,
-        store.genesis_time + state.slot * spec.config.SLOT_DURATION_MS // 1000,
+        spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot),
         test_steps,
     )
 
@@ -707,7 +773,7 @@ We cannot generate a block that:
 - is a descendant of store.justified_checkpoint.root
 
 The block being a descendant of store.justified_checkpoint.root is necessary because
-filter_block_tree descends the tree starting at store.justified_checkpoint.root
+filter_node_tree descends the tree starting at store.justified_checkpoint.root
 
 @with_altair_and_later
 @spec_state_test
@@ -721,12 +787,12 @@ def test_incorrect_finalized(spec, state):
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
     yield 'anchor_state', state
     yield 'anchor_block', anchor_block
-    current_time = state.slot * spec.config.SLOT_DURATION_MS // 1000 + store.genesis_time
-    on_tick_and_append_step(spec, store, current_time, test_steps)
-    assert store.time == current_time
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+    on_tick_and_append_step(spec, store, current_time_ms, test_steps)
+    assert store.time_ms == current_time_ms
 
     next_epoch(spec, state)
-    on_tick_and_append_step(spec, store, store.genesis_time + state.slot * spec.config.SLOT_DURATION_MS // 1000, test_steps)
+    on_tick_and_append_step(spec, store, spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot), test_steps)
 
     # Fill epoch 1 to 4
     for _ in range(4):

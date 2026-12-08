@@ -61,7 +61,7 @@ the lookahead.
 ```python
 def get_ptc_assignment(
     state: BeaconState, epoch: Epoch, validator_index: ValidatorIndex
-) -> Optional[Slot]:
+) -> Slot | None:
     """
     Returns the slot during the requested epoch in which the validator with
     index ``validator_index`` is a member of the PTC. Returns None if no
@@ -113,7 +113,8 @@ alias `data = attestation.data`, the validator should set this field as follows:
 ### Sync Committee participations
 
 Sync committee duties are not changed for validators, however the submission
-deadline is changed with `SYNC_MESSAGE_DUE_BPS_GLOAS`.
+deadlines are changed with `SYNC_MESSAGE_DUE_BPS_GLOAS` for sync committee
+messages and `CONTRIBUTION_DUE_BPS_GLOAS` for contributions.
 
 ### Block and sidecar proposal
 
@@ -179,7 +180,11 @@ def get_signed_proposer_preferences(
         fee_recipient=fee_recipient,
         target_gas_limit=target_gas_limit,
     )
-    domain = get_domain(state, DOMAIN_PROPOSER_PREFERENCES, proposal_epoch)
+    domain = compute_domain(
+        DOMAIN_PROPOSER_PREFERENCES,
+        compute_fork_version(proposal_epoch),
+        state.genesis_validators_root,
+    )
     signing_root = compute_signing_root(preferences, domain)
     signature = bls.Sign(privkey, signing_root)
     return SignedProposerPreferences(message=preferences, signature=signature)
@@ -208,15 +213,28 @@ top of a `state` MUST take the following actions in order to construct the
   - For self-builds, set `bid.builder_index` to `BUILDER_INDEX_SELF_BUILD`.
   - For self-builds, the signature MUST be `bls.G2_POINT_AT_INFINITY` and the
     `bid.value` MUST be zero.
+  - For external builders, the builder is active and is a payload builder.
   - The builder balance can cover the `bid.value`.
+  - The number of `bid.blob_kzg_commitments` is within the blob limit of the
+    current epoch.
   - The `bid.slot` is for the proposal block slot.
   - The `bid.parent_block_hash` equals
     `state.latest_execution_payload_bid.block_hash` if
-    `should_build_on_full(store, head, get_current_slot(store))` is true,
-    otherwise `state.latest_execution_payload_bid.parent_block_hash`.
+    `should_build_on_full(store, head, state.slot)` is true, otherwise
+    `state.latest_execution_payload_bid.parent_block_hash`.
+  - The `bid.block_hash` differs from `bid.parent_block_hash`.
   - The `bid.parent_block_root` equals the current block's `parent_root`.
   - The `bid.prev_randao` equals
     `get_randao_mix(state, get_current_epoch(state))`.
+  - For external builders, regardless of how the `signed_execution_payload_bid`
+    was obtained, `bid.fee_recipient` equals the proposer's fee recipient for
+    the proposal slot and `bid.gas_limit` satisfies
+    `is_gas_limit_target_compatible(parent_gas_limit, bid.gas_limit, target_gas_limit)`
+    for the proposer's `target_gas_limit`, where `parent_gas_limit` is the
+    `gas_limit` of the execution payload with block hash
+    `bid.parent_block_hash`. If the proposer broadcast
+    `SignedProposerPreferences` for the proposal slot, these are the
+    `fee_recipient` and `target_gas_limit` in it.
 - Select one bid and set
   `block.body.signed_execution_payload_bid = signed_execution_payload_bid`.
 
@@ -240,6 +258,9 @@ construct the `payload_attestations` field in `BeaconBlockBody`:
   `aggregation_bits` field by using the relative position of the validator
   indices with respect to the PTC that is obtained from
   `get_ptc(state, Slot(block_slot - 1))`.
+- The proposer aggregates the signatures of a `PayloadAttestation` with
+  `bls_aggregate_signatures`. If it returns `None`, the proposer MUST NOT
+  include the `PayloadAttestation`.
 
 ##### Parent execution requests
 
@@ -248,8 +269,8 @@ parent's execution payload. The proposer constructs this field as follows:
 
 - If the parent block is pre-Gloas (first Gloas block), set
   `parent_execution_requests` to `ExecutionRequests.empty()`.
-- If `should_build_on_full(store, head, get_current_slot(store))` returns `True`
-  (the proposer is building on the parent's full payload), set
+- If `should_build_on_full(store, head, state.slot)` returns `True` (the
+  proposer is building on the parent's full payload), set
   `parent_execution_requests` to `store.payloads[head.root].execution_requests`.
 - Otherwise (the proposer is building on the parent's empty variant), set
   `parent_execution_requests` to `ExecutionRequests.empty()`.
@@ -320,10 +341,15 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
 
 *Note*: `prepare_execution_payload` is modified to build on the parent's full
 payload or its empty variant, as decided by
-`should_build_on_full(store, head, get_current_slot(store))`, which determines
-the withdrawals source and the execution head for the new payload. When building
-on a full parent, `apply_parent_execution_payload` is called so that withdrawals
-are computed against the post-processing state.
+`should_build_on_full(store, head, state.slot)`, which determines the
+withdrawals source and the execution head for the new payload. The decision is
+made for the proposal slot `state.slot` rather than the wall-clock slot, so that
+a payload prepared during the previous slot agrees with the
+`signed_execution_payload_bid` constructed at the proposal slot. Since the PTC
+view of the parent can change until the proposal slot, the proposer SHOULD call
+`prepare_execution_payload` again once the parent's payload attestations are in.
+When building on a full parent, `apply_parent_execution_payload` is called so
+that withdrawals are computed against the post-processing state.
 
 ```python
 def prepare_execution_payload(
@@ -338,10 +364,10 @@ def prepare_execution_payload(
     # [New in Gloas]
     target_gas_limit: Uint64,
     execution_engine: ExecutionEngine,
-) -> Optional[PayloadId]:
+) -> PayloadId | None:
     # [New in Gloas:EIP7732]
     parent_bid = state.latest_execution_payload_bid
-    if should_build_on_full(store, head, get_current_slot(store)):
+    if should_build_on_full(store, head, state.slot):
         envelope = store.payloads[head.root]
         # Make a copy of the state to avoid mutability issues
         state = state.copy()
@@ -355,7 +381,7 @@ def prepare_execution_payload(
 
     # Set the forkchoice head and initiate the payload build process
     payload_attributes = PayloadAttributes(
-        timestamp=compute_time_at_slot(state, state.slot),
+        timestamp=compute_time_at_slot(state.genesis_time, state.slot),
         prev_randao=get_randao_mix(state, get_current_epoch(state)),
         suggested_fee_recipient=suggested_fee_recipient,
         # [Modified in Gloas:EIP7732]
@@ -448,7 +474,7 @@ def get_payload_attestation_message_signature(
 ```python
 def get_data_column_sidecars_from_column_sidecar(
     sidecar: DataColumnSidecar,
-    cells_and_kzg_proofs: Sequence[Tuple[Cells, Proofs]],
+    cells_and_kzg_proofs: Sequence[tuple[Cells, Proofs]],
 ) -> Sequence[DataColumnSidecar]:
     """
     Given a data column sidecar and the cells/proofs associated with each blob

@@ -39,6 +39,9 @@ blocks: [{                   -- Optional. Blocks to import before validation (ol
     payload: string,         -- Optional. `SignedExecutionPayloadEnvelope` file for
                              -- this block. The envelope has been received and
                              -- verified, as recorded by `on_execution_payload_envelope`.
+    late: bool,              -- Optional. If true, the block was received after its
+                             -- slot's attestation deadline, as recorded by
+                             -- `record_block_timeliness` (`is_head_late` returns true).
 }]
 finalized_checkpoint:        -- Optional. Custom finalized checkpoint. Use it wherever
                              -- validation consults finalization: the store's finalized
@@ -53,9 +56,10 @@ seen_partial_data_column_headers: [{
     block_root: string,      -- Hex-encoded partial message group root.
     header: string,          -- `PartialDataColumnHeader` file to cache.
 }]
-current_time_ms: int         -- The base time in milliseconds since genesis.
 messages: [{                 -- List of messages to validate in sequence.
-    offset_ms: int,          -- Time offset from current_time_ms when message is received.
+    current_time_ms: int,    -- Optional. The Unix time in milliseconds when the
+                             -- message is received. Present if and only if the
+                             -- validation function takes `current_time_ms`.
     subnet_id: int,          -- Optional. The subnet ID for subnet-scoped topics.
     column_index: int,       -- Optional. The column index for
                              -- `partial_data_column_sidecar` vectors.
@@ -85,23 +89,22 @@ An SSZ-snappy encoded `BeaconState`: the anchor state on which the blocks in
 Message files are named with a prefix indicating their type and the 32-byte hash
 tree root:
 
-| Topic                                   | File prefix                       | SSZ type                             |
-| --------------------------------------- | --------------------------------- | ------------------------------------ |
-| `beacon_block`                          | `block_`                          | `SignedBeaconBlock`                  |
-| `beacon_attestation`                    | `attestation_`                    | `Attestation`                        |
-| `beacon_aggregate_and_proof`            | `aggregate_`                      | `SignedAggregateAndProof`            |
-| `proposer_slashing`                     | `proposer_slashing_`              | `ProposerSlashing`                   |
-| `attester_slashing`                     | `attester_slashing_`              | `AttesterSlashing`                   |
-| `voluntary_exit`                        | `voluntary_exit_`                 | `SignedVoluntaryExit`                |
-| `sync_committee_contribution_and_proof` | `contribution_`                   | `SignedContributionAndProof`         |
-| `sync_committee`                        | `sync_committee_message_`         | `SyncCommitteeMessage`               |
-| `bls_to_execution_change`               | `bls_to_execution_change_`        | `SignedBLSToExecutionChange`         |
-| `blob_sidecar`                          | `blob_sidecar_`                   | `BlobSidecar`                        |
-| `data_column_sidecar`                   | `data_column_sidecar_`            | `DataColumnSidecar`                  |
-| `partial_data_column_group_id`          | `partial_data_column_group_id_`   | `PartialDataColumnGroupID`           |
-| `partial_data_column_header`            | `partial_data_column_header_`     | `PartialDataColumnHeader`            |
-| `partial_data_column_sidecar`           | `partial_data_column_sidecar_`    | `PartialDataColumnSidecar`           |
-| `randao_commitment_registration`        | `randao_commitment_registration_` | `SignedRandaoCommitmentRegistration` |
+| Topic                                   | File prefix                     | SSZ type                     |
+| --------------------------------------- | ------------------------------- | ---------------------------- |
+| `beacon_block`                          | `block_`                        | `SignedBeaconBlock`          |
+| `beacon_attestation`                    | `attestation_`                  | `Attestation`                |
+| `beacon_aggregate_and_proof`            | `aggregate_`                    | `SignedAggregateAndProof`    |
+| `proposer_slashing`                     | `proposer_slashing_`            | `ProposerSlashing`           |
+| `attester_slashing`                     | `attester_slashing_`            | `AttesterSlashing`           |
+| `voluntary_exit`                        | `voluntary_exit_`               | `SignedVoluntaryExit`        |
+| `sync_committee_contribution_and_proof` | `contribution_`                 | `SignedContributionAndProof` |
+| `sync_committee`                        | `sync_committee_message_`       | `SyncCommitteeMessage`       |
+| `bls_to_execution_change`               | `bls_to_execution_change_`      | `SignedBLSToExecutionChange` |
+| `blob_sidecar`                          | `blob_sidecar_`                 | `BlobSidecar`                |
+| `data_column_sidecar`                   | `data_column_sidecar_`          | `DataColumnSidecar`          |
+| `partial_data_column_group_id`          | `partial_data_column_group_id_` | `PartialDataColumnGroupID`   |
+| `partial_data_column_header`            | `partial_data_column_header_`   | `PartialDataColumnHeader`    |
+| `partial_data_column_sidecar`           | `partial_data_column_sidecar_`  | `PartialDataColumnSidecar`   |
 
 Block files (`block_<root>.ssz_snappy`) serve multiple purposes:
 
@@ -126,6 +129,9 @@ Block files (`block_<root>.ssz_snappy`) serve multiple purposes:
    - If `payload` is present, record the referenced envelope's message for that
      block as `on_execution_payload_envelope` would (e.g. add it to
      `store.payloads`).
+   - If `late: true`, record the block as received after its slot's attestation
+     deadline, as `record_block_timeliness` would. Otherwise the block is
+     timely.
    - If `payload_status` is present, track the execution payload status for that
      block.
      - `VALID`: the block's execution payload is known valid.
@@ -142,10 +148,10 @@ Block files (`block_<root>.ssz_snappy`) serve multiple purposes:
    `PartialDataColumnHeader` into `seen.partial_data_column_headers` using its
    `block_root`.
 5. Iterate sequentially through `messages`:
-   - Set `current_time_ms` to `meta.current_time_ms + message.offset_ms`.
-     `offset_ms` values are independent and need not be monotonic.
    - Deserialize the message file based on the topic type.
    - Execute the appropriate validation function using the store built above.
+     - If the validation function takes `current_time_ms`, pass
+       `message.current_time_ms`. Values need not be monotonic.
      - For subnet-scoped topics such as `beacon_attestation`, `blob_sidecar`,
        and `data_column_sidecar`, pass `message.subnet_id`.
      - For `partial_data_column_sidecar`, pass the `PartialDataColumnGroupID`

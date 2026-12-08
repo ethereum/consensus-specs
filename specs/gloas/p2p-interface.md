@@ -18,14 +18,20 @@
 - [Helpers](#helpers)
   - [Modified `Seen`](#modified-seen)
   - [Modified `compute_fork_version`](#modified-compute_fork_version)
+  - [Modified `compute_min_epochs_for_block_requests`](#modified-compute_min_epochs_for_block_requests)
   - [Modified `verify_data_column_sidecar_kzg_proofs`](#modified-verify_data_column_sidecar_kzg_proofs)
   - [Modified `verify_data_column_sidecar`](#modified-verify_data_column_sidecar)
   - [New `compute_max_data_column_sidecar_size`](#new-compute_max_data_column_sidecar_size)
+  - [New `get_builder_bid_limit`](#new-get_builder_bid_limit)
   - [New `is_current_or_next_slot`](#new-is_current_or_next_slot)
   - [New `is_past_slot`](#new-is_past_slot)
   - [New `is_gas_limit_target_compatible`](#new-is_gas_limit_target_compatible)
   - [New `is_bid_compatible_with_head`](#new-is_bid_compatible_with_head)
+  - [New `get_max_payload_gas_limit`](#new-get_max_payload_gas_limit)
   - [New `verify_attestation_payload_status`](#new-verify_attestation_payload_status)
+  - [New `keccak256`](#new-keccak256)
+  - [New `compute_ordered_trie_root`](#new-compute_ordered_trie_root)
+  - [New `compute_execution_block_hash`](#new-compute_execution_block_hash)
 - [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
   - [Topics and messages](#topics-and-messages)
     - [Global topics](#global-topics)
@@ -43,6 +49,7 @@
   - [Messages](#messages)
     - [BeaconBlocksByRange v2](#beaconblocksbyrange-v2)
     - [BeaconBlocksByRoot v2](#beaconblocksbyroot-v2)
+    - [BeaconBlocksByHead v1](#beaconblocksbyhead-v1)
     - [ExecutionPayloadEnvelopesByRange v1](#executionpayloadenvelopesbyrange-v1)
     - [ExecutionPayloadEnvelopesByRoot v1](#executionpayloadenvelopesbyroot-v1)
 
@@ -57,9 +64,16 @@ specifications of previous upgrades, and assumes them as pre-requisite.
 
 ## Configs
 
-| Name                   | Value                  |
-| ---------------------- | ---------------------- |
-| `MAX_REQUEST_PAYLOADS` | `Uint64(2**7)` (= 128) |
+*Note*: `MIN_TRANSACTION_GAS` is a lower bound on the gas used by a single
+transaction, it bounds the number of transactions an execution payload can
+contain for a given gas limit. The value is set well below the cheapest
+transaction in Glamsterdam (12,000 gas). It may need to be changed in a future
+fork if the execution layer reduces the cost of a transaction below this value.
+
+| Name                   | Value                     |
+| ---------------------- | ------------------------- |
+| `MAX_REQUEST_PAYLOADS` | `Uint64(2**7)` (= 128)    |
+| `MIN_TRANSACTION_GAS`  | `Uint64(2**12)` (= 4,096) |
 
 ## Types
 
@@ -172,33 +186,33 @@ class SignedProposerPreferences(Container):
 ```python
 @dataclass
 class Seen:
-    proposer_slots: Set[Tuple[Slot, ValidatorIndex]]
-    aggregator_epochs: Set[Tuple[Epoch, ValidatorIndex]]
-    aggregate_data_roots: Dict[Tuple[Root, CommitteeIndex], Set[Tuple[bool, ...]]]
-    voluntary_exit_indices: Set[ValidatorIndex]
-    proposer_slashing_indices: Set[ValidatorIndex]
-    attester_slashing_indices: Set[ValidatorIndex]
-    attestation_validator_epochs: Set[Tuple[Epoch, ValidatorIndex]]
-    sync_contribution_aggregator_slots: Set[Tuple[Slot, ValidatorIndex, Uint64]]
-    sync_contribution_data: Dict[Tuple[Slot, Root, Uint64], Set[Tuple[bool, ...]]]
-    sync_message_validator_slots: Set[Tuple[Slot, ValidatorIndex, Uint64]]
-    bls_to_execution_change_indices: Set[ValidatorIndex]
+    proposer_slots: set[tuple[Slot, ValidatorIndex]]
+    aggregator_epochs: set[tuple[Epoch, ValidatorIndex]]
+    aggregate_data_roots: dict[tuple[Root, CommitteeIndex], set[tuple[bool, ...]]]
+    voluntary_exit_indices: set[ValidatorIndex]
+    proposer_slashing_indices: set[ValidatorIndex]
+    attester_slashing_indices: set[ValidatorIndex]
+    attestation_validator_epochs: set[tuple[Epoch, ValidatorIndex]]
+    sync_contribution_aggregator_slots: set[tuple[Slot, ValidatorIndex, Uint64]]
+    sync_contribution_data: dict[tuple[Slot, Root, Uint64], set[tuple[bool, ...]]]
+    sync_message_validator_slots: set[tuple[Slot, ValidatorIndex, Uint64]]
+    bls_to_execution_change_indices: set[ValidatorIndex]
     # [Modified in Gloas:EIP7732]
-    data_column_sidecar_tuples: Set[Tuple[Root, ColumnIndex]]
+    data_column_sidecar_tuples: set[tuple[Root, ColumnIndex]]
     # [Modified in Gloas:EIP7732]
     # Removed `partial_data_column_headers`
     # [New in Gloas:EIP7732]
-    execution_payloads: Dict[Hash32, ExecutionPayload]
+    execution_payloads: dict[Hash32, ExecutionPayload]
     # [New in Gloas:EIP7732]
-    execution_payload_envelopes: Set[Tuple[Root, BuilderIndex]]
+    execution_payload_envelopes: set[tuple[Root, BuilderIndex]]
     # [New in Gloas:EIP7732]
-    payload_attestation_validators: Set[Tuple[Slot, ValidatorIndex]]
+    payload_attestation_validators: set[tuple[Slot, ValidatorIndex]]
     # [New in Gloas:EIP7732]
-    execution_payload_bids: Set[Tuple[Slot, Hash32, Root, BuilderIndex]]
+    execution_payload_bid_counts: Counter[tuple[Slot, Hash32, Root, BuilderIndex]]
     # [New in Gloas:EIP7732]
-    best_execution_payload_bid: Dict[Tuple[Slot, Hash32, Root], Gwei]
+    best_execution_payload_bid: dict[tuple[Slot, Hash32, Root], Gwei]
     # [New in Gloas:EIP7732]
-    proposer_preferences: Dict[Tuple[Slot, Root], ProposerPreferences]
+    proposer_preferences: dict[tuple[Slot, Root], ProposerPreferences]
 ```
 
 ### Modified `compute_fork_version`
@@ -225,6 +239,25 @@ def compute_fork_version(epoch: Epoch) -> Version:
     return GENESIS_FORK_VERSION
 ```
 
+### Modified `compute_min_epochs_for_block_requests`
+
+*Note*: `compute_min_epochs_for_block_requests` is modified to use the
+arithmetic from `compute_weak_subjectivity_period` found in the
+[weak subjectivity guide](./weak-subjectivity.md). In the worst case of a very
+large validator set, the capped activation churn is negligible, which leaves the
+exit churn (weighted 2/3) and the consolidation churn (weighted 1).
+
+```python
+def compute_min_epochs_for_block_requests() -> Epoch:
+    """
+    Return the minimum epoch range over which a node must serve blocks.
+    """
+    # [Modified in Gloas:EIP8061]
+    numerator = 3 * CHURN_LIMIT_QUOTIENT_GLOAS * CONSOLIDATION_CHURN_LIMIT_QUOTIENT
+    denominator = 2 * CONSOLIDATION_CHURN_LIMIT_QUOTIENT + 3 * CHURN_LIMIT_QUOTIENT_GLOAS
+    return MIN_VALIDATOR_WITHDRAWABILITY_DELAY + (numerator // denominator) // 2
+```
+
 ### Modified `verify_data_column_sidecar_kzg_proofs`
 
 ```python
@@ -240,13 +273,16 @@ def verify_data_column_sidecar_kzg_proofs(
     cell_indices = [CellIndex(sidecar.index)] * len(sidecar.column)
 
     # Batch verify that the cells match the corresponding commitments and proofs
-    return kzg.verify_cell_kzg_proof_batch(
-        # [Modified in Gloas:EIP7732]
-        commitments_bytes=kzg_commitments,
-        cell_indices=cell_indices,
-        cells=sidecar.column,
-        proofs_bytes=sidecar.kzg_proofs,
-    )
+    try:
+        return kzg.verify_cell_kzg_proof_batch(
+            # [Modified in Gloas:EIP7732]
+            commitments_bytes=kzg_commitments,
+            cell_indices=cell_indices,
+            cells=sidecar.column,
+            proofs_bytes=sidecar.kzg_proofs,
+        )
+    except Exception:
+        return False
 ```
 
 ### Modified `verify_data_column_sidecar`
@@ -309,6 +345,18 @@ def compute_max_data_column_sidecar_size() -> Uint64:
     return Uint64(len(ssz_serialize(sidecar)))
 ```
 
+### New `get_builder_bid_limit`
+
+```python
+def get_builder_bid_limit(state: BeaconState, builder_index: BuilderIndex) -> Uint64:
+    """
+    Return the number of bids the builder may submit for each slot and parent.
+    """
+    balance = state.builders[builder_index].balance
+    pending_withdrawals_amount = get_pending_balance_to_withdraw_for_builder(state, builder_index)
+    return Uint64(saturating_sub(balance, pending_withdrawals_amount) // ETH_TO_GWEI)
+```
+
 ### New `is_current_or_next_slot`
 
 ```python
@@ -338,7 +386,9 @@ def is_past_slot(
     Check if the given slot is in the past
     (with MAXIMUM_GOSSIP_CLOCK_DISPARITY allowance).
     """
-    slot_time_ms = compute_time_at_slot_ms(store, slot)
+    if is_future_slot(store, slot, current_time_ms):
+        return False
+    slot_time_ms = compute_time_at_slot_ms(store.genesis_time_ms, slot)
     return current_time_ms > slot_time_ms + MAXIMUM_GOSSIP_CLOCK_DISPARITY
 ```
 
@@ -352,7 +402,7 @@ def is_gas_limit_target_compatible(
     Check if ``gas_limit`` is compatible with ``target_gas_limit`` under the
     EIP-1559 transition rule from ``parent_gas_limit``.
     """
-    max_gas_limit_difference = max(parent_gas_limit // 1024, 1) - 1
+    max_gas_limit_difference = saturating_sub(parent_gas_limit // 1024, 1)
     min_gas_limit = parent_gas_limit - max_gas_limit_difference
     max_gas_limit = parent_gas_limit + max_gas_limit_difference
 
@@ -378,7 +428,11 @@ def is_bid_compatible_with_head(store: Store, bid: ExecutionPayloadBid) -> bool:
     builds_on_parent_payload = bid.parent_block_hash == head_bid.parent_block_hash
 
     if builds_on_parent_block and builds_on_parent_payload:
-        return True
+        # A proposer only builds on the head's parent to re-org the head
+        bid_slot_ok = head_block.slot + 1 == bid.slot
+        head_late = is_head_late(store, head_node.root)
+        proposer_equivocation = is_proposer_equivocation(store, head_node.root)
+        return bid_slot_ok and (head_late or proposer_equivocation)
 
     if bid.parent_block_root != head_node.root:
         return False
@@ -391,13 +445,32 @@ def is_bid_compatible_with_head(store: Store, bid: ExecutionPayloadBid) -> bool:
     return builds_on_parent_payload
 ```
 
+### New `get_max_payload_gas_limit`
+
+```python
+def get_max_payload_gas_limit(store: Store, block: BeaconBlock) -> Uint64:
+    """
+    Return the highest gas limit the EIP-1559 transition rule allows for the
+    execution payload of ``block``, given the gas limit of the parent payload,
+    i.e. the payload of the closest full ancestor. If no ancestor in the store
+    is full, the parent payload is unknown and the bid's gas limit is the bound.
+    """
+    bid = block.body.signed_execution_payload_bid.message
+    while block.parent_root in store.blocks:
+        if is_parent_node_full(store, block):
+            parent_gas_limit = store.payloads[block.parent_root].payload.gas_limit
+            return parent_gas_limit + saturating_sub(parent_gas_limit // 1024, 1)
+        block = store.blocks[block.parent_root]
+    return bid.gas_limit
+```
+
 ### New `verify_attestation_payload_status`
 
 ```python
 def verify_attestation_payload_status(
     store: Store,
     data: AttestationData,
-    block_payload_statuses: Dict[Root, PayloadValidationStatus],
+    block_payload_statuses: dict[Root, PayloadValidationStatus],
 ) -> None:
     """
     Verify that the attested payload status is consistent with the block's payload.
@@ -428,6 +501,91 @@ def verify_attestation_payload_status(
     # [REJECT] The attested execution payload is processed and invalid
     if payload_status == PAYLOAD_STATUS_INVALIDATED:
         raise GossipReject("attested payload is invalid")
+```
+
+### New `keccak256`
+
+```python
+def keccak256(data: Sequence[int]) -> Bytes32:
+    """
+    Return the Keccak-256 hash of ``data``.
+    """
+    return Bytes32(keccak256_hash(bytes(data)))
+```
+
+### New `compute_ordered_trie_root`
+
+```python
+def compute_ordered_trie_root(values: Sequence[Sequence[int]]) -> Bytes32:
+    """
+    Return the root of the Merkle Patricia Trie that maps ``rlp_encode(index)``
+    to the value at each index of ``values``.
+    """
+    trie = HexaryTrie(db={})
+    for index, value in enumerate(values):
+        trie.set(rlp_encode(index), bytes(value))
+    return Bytes32(trie.root_hash)
+```
+
+### New `compute_execution_block_hash`
+
+```python
+def compute_execution_block_hash(
+    payload: ExecutionPayload,
+    parent_beacon_block_root: Root,
+    execution_requests: ExecutionRequests,
+) -> Hash32:
+    """
+    Return the hash of the execution block header described by ``payload``.
+    """
+    ommers_hash = keccak256(rlp_encode([]))
+    transactions_root = compute_ordered_trie_root(payload.transactions)
+    withdrawals_root = compute_ordered_trie_root([
+        rlp_encode([
+            withdrawal.index,
+            withdrawal.validator_index,
+            withdrawal.address,
+            withdrawal.amount,
+        ])
+        for withdrawal in payload.withdrawals
+    ])
+    request_hashes = b""
+    for request in get_execution_requests_list(execution_requests):
+        request_hashes += sha256(request)
+    requests_hash = sha256(request_hashes)
+    block_access_list_hash = keccak256(payload.block_access_list)
+
+    return Hash32(
+        keccak256(
+            rlp_encode([
+                payload.parent_hash,
+                ommers_hash,
+                payload.fee_recipient,
+                payload.state_root,
+                transactions_root,
+                payload.receipts_root,
+                payload.logs_bloom,
+                # Difficulty
+                0,
+                payload.block_number,
+                payload.gas_limit,
+                payload.gas_used,
+                payload.timestamp,
+                payload.extra_data,
+                payload.prev_randao,
+                # Nonce
+                Bytes8(),
+                payload.base_fee_per_gas,
+                withdrawals_root,
+                payload.blob_gas_used,
+                payload.excess_blob_gas,
+                parent_beacon_block_root,
+                requests_hash,
+                block_access_list_hash,
+                payload.slot_number,
+            ])
+        )
+    )
 ```
 
 ## The gossip domain: gossipsub
@@ -578,7 +736,7 @@ def validate_beacon_aggregate_and_proof_gossip(
     signed_aggregate_and_proof: SignedAggregateAndProof,
     current_time_ms: Uint64,
     # [New in Gloas:EIP7732]
-    block_payload_statuses: Dict[Root, PayloadValidationStatus],
+    block_payload_statuses: dict[Root, PayloadValidationStatus],
 ) -> None:
     """
     Validate a SignedAggregateAndProof for gossip propagation.
@@ -749,9 +907,21 @@ def validate_execution_payload_envelope_gossip(
     if block.slot != payload.slot_number:
         raise GossipReject("block's slot does not match payload's slot number")
 
+    # [REJECT] The envelope's parent beacon block root matches the block's parent root
+    if envelope.parent_beacon_block_root != block.parent_root:
+        raise GossipReject("envelope's parent beacon block root does not match the block's")
+
     # [REJECT] The envelope is from the builder committed to by the bid
     if envelope.builder_index != bid.builder_index:
         raise GossipReject("envelope's builder index does not match the bid's builder index")
+
+    # [REJECT] The payload's previous randao matches the bid's previous randao
+    if payload.prev_randao != bid.prev_randao:
+        raise GossipReject("payload's previous randao does not match the bid's previous randao")
+
+    # [REJECT] The payload's gas limit matches the bid's gas limit
+    if payload.gas_limit != bid.gas_limit:
+        raise GossipReject("payload's gas limit does not match the bid's gas limit")
 
     # [REJECT] The payload's block hash matches the bid's block hash
     if payload.block_hash != bid.block_hash:
@@ -760,6 +930,37 @@ def validate_execution_payload_envelope_gossip(
     # [REJECT] The envelope's execution requests root matches the bid's execution requests root
     if hash_tree_root(envelope.execution_requests) != bid.execution_requests_root:
         raise GossipReject("envelope's execution requests root does not match the bid's")
+
+    # [REJECT] The number of transactions is within the limit implied by the parent payload's gas limit
+    max_gas_limit = get_max_payload_gas_limit(store, block)
+    max_payload_transactions = max_gas_limit // MIN_TRANSACTION_GAS
+    if len(payload.transactions) > max_payload_transactions:
+        raise GossipReject("too many transactions")
+
+    # [REJECT] The payload builds on the execution head of the block's post-state
+    if payload.parent_hash != state.latest_block_hash:
+        raise GossipReject("payload's parent hash does not match the latest block hash")
+
+    # [REJECT] The payload's timestamp is correct with respect to the slot
+    if payload.timestamp != compute_time_at_slot(state.genesis_time, block.slot):
+        raise GossipReject("incorrect execution payload timestamp")
+
+    # [REJECT] The payload contains no empty transactions
+    if any(len(transaction) == 0 for transaction in payload.transactions):
+        raise GossipReject("payload contains an empty transaction")
+
+    # [REJECT] The payload's withdrawals match the withdrawals expected by the block's post-state
+    if hash_tree_root(payload.withdrawals) != hash_tree_root(state.payload_expected_withdrawals):
+        raise GossipReject("payload's withdrawals do not match the expected withdrawals")
+
+    # [REJECT] The payload's block hash is computed correctly
+    block_hash = compute_execution_block_hash(
+        payload,
+        envelope.parent_beacon_block_root,
+        envelope.execution_requests,
+    )
+    if payload.block_hash != block_hash:
+        raise GossipReject("payload's block hash is not computed correctly")
 
     # [REJECT] The envelope signature is valid
     if not verify_execution_payload_envelope_signature(state, signed_execution_payload_envelope):
@@ -787,6 +988,10 @@ def validate_payload_attestation_message_gossip(
     """
     data = payload_attestation_message.data
     validator_index = payload_attestation_message.validator_index
+
+    # [REJECT] The payload attestation's slot is at or after the Gloas fork
+    if compute_epoch_at_slot(data.slot) < GLOAS_FORK_EPOCH:
+        raise GossipReject("payload attestation's slot is pre-gloas")
 
     # [IGNORE] This is the first valid payload attestation from this validator index
     payload_attestation_key = (data.slot, validator_index)
@@ -835,6 +1040,15 @@ def validate_payload_attestation_message_gossip(
 
 This topic is used to propagate signed bids as `SignedExecutionPayloadBid`.
 
+*Note*: The proposer for `bid.slot` SHOULD consider higher-value bids from a
+builder for its block regardless of how many bids it has already seen from that
+builder for the same slot and parent. Otherwise, a builder could send low-value
+bids to the proposer and a high-value bid to the rest of the network. Nodes that
+accepted the high-value bid would not forward competing bids with lower values,
+and the proposer would ignore the high-value bid, leaving it with only the
+low-value bids. A bid past the builder's bid limit is still ignored for gossip,
+so the proposer does not forward it.
+
 ```python
 def validate_execution_payload_bid_gossip(
     seen: Seen,
@@ -848,11 +1062,6 @@ def validate_execution_payload_bid_gossip(
     """
     bid = signed_execution_payload_bid.message
 
-    # [IGNORE] This is the first bid for this slot, parent, and builder
-    bid_key = (bid.slot, bid.parent_block_hash, bid.parent_block_root, bid.builder_index)
-    if bid_key in seen.execution_payload_bids:
-        raise GossipIgnore("already seen valid bid for this slot, parent, and builder")
-
     # [IGNORE] This is the highest value bid seen for the slot and parent
     best_bid_key = (bid.slot, bid.parent_block_hash, bid.parent_block_root)
     if best_bid_key in seen.best_execution_payload_bid:
@@ -862,6 +1071,12 @@ def validate_execution_payload_bid_gossip(
     # [IGNORE] The bid's slot is the current slot or the next slot
     if not is_current_or_next_slot(store, bid.slot, current_time_ms):
         raise GossipIgnore("bid's slot is not the current or next slot")
+
+    # [IGNORE] The bid is received after the payload attestation deadline of the previous slot
+    previous_slot_time_ms = compute_time_at_slot_ms(store.genesis_time_ms, bid.slot - 1)
+    payload_attestation_due_time_ms = previous_slot_time_ms + get_payload_attestation_due_ms()
+    if current_time_ms < payload_attestation_due_time_ms:
+        raise GossipIgnore("bid is received before the payload attestation deadline")
 
     # [REJECT] The bid's execution payment is zero
     if bid.execution_payment != 0:
@@ -945,6 +1160,12 @@ def validate_execution_payload_bid_gossip(
     if not is_active_builder(state, bid.builder_index):
         raise GossipReject("builder is not active")
 
+    # [IGNORE] The builder has not reached its bid limit for this slot and parent
+    bid_key = (bid.slot, bid.parent_block_hash, bid.parent_block_root, bid.builder_index)
+    bid_limit = get_builder_bid_limit(state, bid.builder_index)
+    if seen.execution_payload_bid_counts[bid_key] >= bid_limit:
+        raise GossipIgnore("builder has reached its bid limit for this slot and parent")
+
     # [IGNORE] The builder can cover the bid
     if not can_builder_cover_bid(state, bid.builder_index, bid.value):
         raise GossipIgnore("builder cannot cover bid value")
@@ -961,8 +1182,8 @@ def validate_execution_payload_bid_gossip(
     if not verify_execution_payload_bid_signature(state, signed_execution_payload_bid):
         raise GossipReject("invalid bid signature")
 
-    # Mark this bid as seen and update the highest-value bid for this slot/parent
-    seen.execution_payload_bids.add(bid_key)
+    # Count this bid and update the highest-value bid for this slot/parent
+    seen.execution_payload_bid_counts[bid_key] += 1
     seen.best_execution_payload_bid[best_bid_key] = bid.value
 ```
 
@@ -1032,17 +1253,22 @@ def validate_proposer_preferences_gossip(
     if not is_valid_dependent_root(store, preferences.dependent_root, dependent_slot):
         raise GossipIgnore("dependent block is not a possible dependent block")
 
-    # [REJECT] The validator is the proposer for the given slot in the proposer lookahead
     state = store.block_states[preferences.dependent_root].copy()
     if state.slot < lookahead_start_slot:
         process_slots(state, lookahead_start_slot)
+
+    # [REJECT] The validator is the proposer for the given slot in the proposer lookahead
     lookahead_index = preferences.proposal_slot - lookahead_start_slot
     if state.proposer_lookahead[lookahead_index] != preferences.validator_index:
         raise GossipReject("validator is not the proposer for the given slot")
 
     # [REJECT] The signature is valid
     validator = state.validators[preferences.validator_index]
-    domain = get_domain(state, DOMAIN_PROPOSER_PREFERENCES, proposal_epoch)
+    domain = compute_domain(
+        DOMAIN_PROPOSER_PREFERENCES,
+        compute_fork_version(proposal_epoch),
+        state.genesis_validators_root,
+    )
     signing_root = compute_signing_root(preferences, domain)
     if not bls.Verify(validator.pubkey, signing_root, signed_proposer_preferences.signature):
         raise GossipReject("invalid proposer preferences signature")
@@ -1069,7 +1295,7 @@ def validate_beacon_attestation_gossip(
     current_time_ms: Uint64,
     subnet_id: SubnetID,
     # [New in Gloas:EIP7732]
-    block_payload_statuses: Dict[Root, PayloadValidationStatus],
+    block_payload_statuses: dict[Root, PayloadValidationStatus],
 ) -> None:
     """
     Validate a SingleAttestation for gossip propagation on a subnet.
@@ -1271,6 +1497,26 @@ beacon block type.
 | `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
 | `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
 
+#### BeaconBlocksByHead v1
+
+**Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_head/1/`
+
+The Gloas fork-digest is introduced to the `context` enum to specify Gloas
+beacon block type.
+
+<!-- eth_consensus_specs: skip -->
+
+| `fork_version`           | Chunk SSZ type                |
+| ------------------------ | ----------------------------- |
+| `GENESIS_FORK_VERSION`   | `phase0.SignedBeaconBlock`    |
+| `ALTAIR_FORK_VERSION`    | `altair.SignedBeaconBlock`    |
+| `BELLATRIX_FORK_VERSION` | `bellatrix.SignedBeaconBlock` |
+| `CAPELLA_FORK_VERSION`   | `capella.SignedBeaconBlock`   |
+| `DENEB_FORK_VERSION`     | `deneb.SignedBeaconBlock`     |
+| `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
+| `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
+| `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
+
 #### ExecutionPayloadEnvelopesByRange v1
 
 **Protocol ID:**
@@ -1363,6 +1609,10 @@ Clients MUST support requesting payload envelopes on the epoch range
 If any root in the request content references a block earlier than this range,
 peers MAY respond with error code `3: ResourceUnavailable` or not include the
 payload envelope in the response.
+
+*Note*: Clients MUST also keep a record of all payload envelopes more recent
+than their latest finalized checkpoint and MUST support serving requests of
+these payload envelopes, even if outside of this range.
 
 Clients MUST respond with at least one payload envelope, if they have it.
 Clients MAY limit the number of payload envelopes in the response.

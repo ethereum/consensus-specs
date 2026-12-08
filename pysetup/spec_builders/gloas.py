@@ -13,6 +13,10 @@ from ssz.bitfields import ProgressiveBitList
 from ssz.container import active_fields, ProgressiveContainer
 
 from eth_consensus_specs.fulu import {preset_name} as fulu
+from eth_hash.auto import keccak as keccak256_hash
+from trie import HexaryTrie
+
+from eth_consensus_specs.utils.execution import rlp_encode
 """
 
     @classmethod
@@ -37,6 +41,16 @@ from eth_consensus_specs.fulu import {preset_name} as fulu
     def deprecate_constants(cls) -> set[str]:
         return {
             "MAX_DEPOSIT_REQUESTS_PER_PAYLOAD",
+        }
+
+    @classmethod
+    def deprecate_config_vars(cls) -> set[str]:
+        return {
+            "AGGREGATE_DUE_BPS",
+            "ATTESTATION_DUE_BPS",
+            "CONTRIBUTION_DUE_BPS",
+            "MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT",
+            "SYNC_MESSAGE_DUE_BPS",
         }
 
     @classmethod
@@ -83,8 +97,8 @@ class NoopExecutionEngine(ExecutionEngine):
                                   head_block_hash: Hash32,
                                   safe_block_hash: Hash32,
                                   finalized_block_hash: Hash32,
-                                  payload_attributes: Optional[PayloadAttributes],
-                                  custody_columns: Optional[CustodyColumnBits]) -> Optional[PayloadId]:
+                                  payload_attributes: PayloadAttributes | None,
+                                  custody_columns: CustodyColumnBits | None) -> PayloadId | None:
         pass
 
     def get_payload(self: ExecutionEngine, payload_id: PayloadId) -> GetPayloadResponse:

@@ -282,7 +282,7 @@ helper via `get_committee_assignment(state, epoch, validator_index)` where
 ```python
 def get_committee_assignment(
     state: BeaconState, epoch: Epoch, validator_index: ValidatorIndex
-) -> Optional[Tuple[Sequence[ValidatorIndex], CommitteeIndex, Slot]]:
+) -> tuple[Sequence[ValidatorIndex], CommitteeIndex, Slot] | None:
     """
     Return the committee assignment in the ``epoch`` for ``validator_index``.
     ``assignment`` returned is a tuple of the following form:
@@ -463,7 +463,7 @@ def voting_period_start_time(state: BeaconState) -> Uint64:
     eth1_voting_period_start_slot = state.slot - state.slot % (
         Uint64(EPOCHS_PER_ETH1_VOTING_PERIOD) * SLOTS_PER_EPOCH
     )
-    return compute_time_at_slot(state, eth1_voting_period_start_slot)
+    return compute_time_at_slot(state.genesis_time, eth1_voting_period_start_slot)
 ```
 
 ```python
@@ -762,14 +762,33 @@ Let `aggregate_attestation.aggregation_bits` be an `AggregationBits` of length
 
 ##### Aggregate signature
 
+Signatures are aggregated with `bls_aggregate_signatures`:
+
+```python
+def bls_aggregate_signatures(signatures: Sequence[BLSSignature]) -> BLSSignature | None:
+    """
+    Wrapper to ``bls.Aggregate`` returning ``None`` for an aggregate at the
+    point at infinity, which ``bls.FastAggregateVerify`` rejects. Valid
+    signatures on a shared message add up to it when their signers' public keys
+    do, e.g., ``P`` and ``-P``.
+    """
+    signature = bls.Aggregate(signatures)
+    if signature == bls.G2_POINT_AT_INFINITY:
+        return None
+    return signature
+```
+
 Set `aggregate_attestation.signature = aggregate_signature` where
 `aggregate_signature` is obtained from:
 
 ```python
-def get_aggregate_signature(attestations: Sequence[Attestation]) -> BLSSignature:
+def get_aggregate_signature(attestations: Sequence[Attestation]) -> BLSSignature | None:
     signatures = [attestation.signature for attestation in attestations]
-    return bls.Aggregate(signatures)
+    return bls_aggregate_signatures(signatures)
 ```
+
+If `aggregate_signature` is `None`, the validator MUST NOT broadcast the
+aggregate.
 
 #### Broadcast aggregate
 

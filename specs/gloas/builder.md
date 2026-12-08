@@ -163,14 +163,25 @@ After building the `bid`, the builder obtains a `signature` of the bid by using:
 def get_execution_payload_bid_signature(
     state: BeaconState, bid: ExecutionPayloadBid, privkey: int
 ) -> BLSSignature:
-    domain = get_domain(state, DOMAIN_BEACON_BUILDER, compute_epoch_at_slot(bid.slot))
+    domain = compute_domain(
+        DOMAIN_BEACON_BUILDER,
+        compute_fork_version(compute_epoch_at_slot(bid.slot)),
+        state.genesis_validators_root,
+    )
     signing_root = compute_signing_root(bid, domain)
     return bls.Sign(privkey, signing_root)
 ```
 
 Then the builder assembles
 `signed_execution_payload_bid = SignedExecutionPayloadBid(message=bid, signature=signature)`
-and broadcasts it on the `execution_payload_bid` global gossip topic.
+and broadcasts it on the `execution_payload_bid` global gossip topic, no earlier
+than `get_payload_attestation_due_ms()` into slot `bid.slot - 1`, as bids
+received before it are ignored on gossip.
+
+A builder may broadcast multiple bids for the same slot and parent, for example
+to raise its bid value. Nodes forward at most
+`get_builder_bid_limit(state, bid.builder_index)` such bids per builder and
+ignore the rest.
 
 ### Constructing the `DataColumnSidecar`s
 
@@ -188,13 +199,16 @@ def get_data_column_sidecars(
     # Removed `kzg_commitments`
     # [Modified in Gloas:EIP7732]
     # Removed `kzg_commitments_inclusion_proof`
-    cells_and_kzg_proofs: Sequence[Tuple[Cells, Proofs]],
+    cells_and_kzg_proofs: Sequence[tuple[Cells, Proofs]],
 ) -> Sequence[DataColumnSidecar]:
     """
     Given a beacon block root and the cells/proofs associated with each blob
     in the corresponding payload, assemble the sidecars which can be
     distributed to peers.
     """
+    if len(cells_and_kzg_proofs) == 0:
+        return []
+
     sidecars = []
     for column_index in range(NUMBER_OF_COLUMNS):
         column_cells = DataColumn()
@@ -223,7 +237,7 @@ def get_data_column_sidecars(
 ```python
 def get_data_column_sidecars_from_block(
     signed_block: SignedBeaconBlock,
-    cells_and_kzg_proofs: Sequence[Tuple[Cells, Proofs]],
+    cells_and_kzg_proofs: Sequence[tuple[Cells, Proofs]],
 ) -> Sequence[DataColumnSidecar]:
     """
     Given a signed block and the cells/proofs associated with each blob in the

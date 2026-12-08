@@ -20,7 +20,7 @@ Warning: this configuration is not definitive.
 
 | Name                   | Value                                 |
 | ---------------------- | ------------------------------------- |
-| `EIP8148_FORK_VERSION` | `Version('0xe8148000')`               |
+| `EIP8148_FORK_VERSION` | `Version("0xe8148000")`               |
 | `EIP8148_FORK_EPOCH`   | `Epoch(18446744073709551615)` **TBD** |
 
 ## Fork to EIP-8148
@@ -31,6 +31,18 @@ change is made to upgrade to EIP-8148.
 
 The upgrade occurs after the completion of the inner loop of `process_slots`
 that sets `state.slot` equal to `EIP8148_FORK_EPOCH * SLOTS_PER_EPOCH`.
+
+*Note*: The threshold of every existing compounding validator is set to the
+default, `MAX_EFFECTIVE_BALANCE_ELECTRA`, regardless of what its credentials
+carried before. This changes the withdrawal credentials of every compounding
+validator.
+
+*Note*: `latest_execution_payload_bid` is copied unchanged. Its
+`execution_requests_root` may commit to the pre-fork `ExecutionRequests` type,
+whose root differs from the extended type even for identical content; the
+upgrade cannot recompute it because the state stores only the commitment. The
+coordinated upgrade that activates this feature must define how the first
+post-fork block validates a full pre-fork parent.
 
 ```python
 def upgrade_to_eip8148(pre: heze.BeaconState) -> BeaconState:
@@ -49,9 +61,6 @@ def upgrade_to_eip8148(pre: heze.BeaconState) -> BeaconState:
         block_roots=pre.block_roots,
         state_roots=pre.state_roots,
         historical_roots=pre.historical_roots,
-        eth1_data=pre.eth1_data,
-        eth1_data_votes=pre.eth1_data_votes,
-        eth1_deposit_index=pre.eth1_deposit_index,
         validators=pre.validators,
         balances=pre.balances,
         randao_mixes=pre.randao_mixes,
@@ -69,7 +78,6 @@ def upgrade_to_eip8148(pre: heze.BeaconState) -> BeaconState:
         next_withdrawal_index=pre.next_withdrawal_index,
         next_withdrawal_validator_index=pre.next_withdrawal_validator_index,
         historical_summaries=pre.historical_summaries,
-        deposit_requests_start_index=pre.deposit_requests_start_index,
         deposit_balance_to_consume=pre.deposit_balance_to_consume,
         exit_balance_to_consume=pre.exit_balance_to_consume,
         earliest_exit_epoch=pre.earliest_exit_epoch,
@@ -87,15 +95,14 @@ def upgrade_to_eip8148(pre: heze.BeaconState) -> BeaconState:
         latest_execution_payload_bid=pre.latest_execution_payload_bid,
         payload_expected_withdrawals=pre.payload_expected_withdrawals,
         ptc_window=pre.ptc_window,
-        # [New in EIP8148]
-        validator_sweep_thresholds=SweepThresholds(),
+        validator_pq_registrations=pre.validator_pq_registrations,
+        builder_pq_registrations=pre.builder_pq_registrations,
     )
 
+    # [New in EIP8148]
     for validator in post.validators:
         if has_compounding_withdrawal_credential(validator):
-            post.validator_sweep_thresholds.append(MAX_EFFECTIVE_BALANCE_ELECTRA)
-        else:
-            post.validator_sweep_thresholds.append(Gwei(0))
+            set_sweep_threshold(validator, MAX_EFFECTIVE_BALANCE_ELECTRA)
 
     return post
 ```
