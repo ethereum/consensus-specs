@@ -210,13 +210,11 @@ def run_fork_test(post_spec, pre_state):
             and index not in signers
         )
         assert post_spec.is_reserve_validator(post_state, index, fork_epoch) == is_reserve
-        # Only the signers have attester records, which hold for the epoch
-        # before the fork too
+        # Only the signers have attester records, which start at the fork, so
+        # no validator attests in the epoch before it
         assert (index in post_spec.get_attester_indices(post_state)) == (index in signers)
         if fork_epoch > 0:
-            assert post_spec.is_attesting_validator(post_state, index, fork_epoch - 1) == (
-                index in signers and is_active(pre_validator)
-            )
+            assert not post_spec.is_attesting_validator(post_state, index, fork_epoch - 1)
         assert post_validator.activation_eligibility_epoch == (
             pre_validator.activation_eligibility_epoch
         )

@@ -36,7 +36,7 @@ one.
 
 The registered validators that are active at the upgrade form the attesting set,
 up to `MAX_ACTIVE_VALIDATORS`, by effective balance, ties broken by the lower
-index: each gets an attester record from `GENESIS_EPOCH`, with no exit. No
+index: each gets an attester record from the upgrade epoch, with no exit. No
 registered validator is exiting or slashed, since Heze removes the registration
 of a validator that initiates an exit or a consolidation, and slashing initiates
 an exit. Every other validator that stays is in the reserve: a registered
@@ -53,15 +53,16 @@ epoch is finalized, it takes a seat or is exited and refunded. So every
 validator that is active after the upgrade was activated with a finalized
 eligibility epoch.
 
-The attester records also hold for the epoch before the upgrade, so its votes
-are weighed, in justification and rewards, by the attesting set alone, against
-the attesting set's stake. Votes of that epoch from other validators, the
-reserve and the validators the upgrade exits, do not count. Blocks after the
-upgrade cannot include BLS attestations from before it, but can include XMSS
-attestations of the attesting set for that epoch. So the records never hold more
-than the attesting set. A validator that the upgrade exits is active, and so in
-the reserve, in the epoch before the upgrade, and is paid for it as the reserve
-is.
+The attesting set starts at the upgrade epoch, so the epoch before it is left to
+Heze: in the upgraded state no validator attests in it, so the committees a
+later state computes for it are empty and no attestation for it can be included.
+Its BLS votes count in justification only through the processing of that epoch,
+before the upgrade. At the end of the upgrade epoch no validator attested in the
+epoch before, so none is rewarded or penalized for it, and every validator
+active in it is paid for it as the reserve is, including the validators the
+upgrade exits. The committees of the upgrade epoch and the next change at the
+upgrade, after their seeds are fixed, so duties and committee caches for them
+must be computed from the upgraded state.
 
 A builder that did not register has no key to bid with. It keeps its balance and
 leaves with a builder exit request, which names it by its BLS public key.
@@ -158,7 +159,7 @@ def compute_attester_records(pre: heze.BeaconState) -> AttesterRecords:
         data=[
             AttesterRecord(
                 validator_index=index,
-                attester_activation_epoch=GENESIS_EPOCH,
+                attester_activation_epoch=epoch,
                 attester_exit_epoch=FAR_FUTURE_EPOCH,
             )
             for index in sorted(ranked[:MAX_ACTIVE_VALIDATORS])

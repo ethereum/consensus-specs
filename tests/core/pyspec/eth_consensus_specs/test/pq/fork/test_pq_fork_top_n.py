@@ -179,3 +179,46 @@ def test_fork_activates_waiting_registered_validator_only_if_finalized(spec, pha
     assert not post_spec.is_active_validator(waiting, epoch)
     assert not post_spec.is_reserve_validator(post_state, 1, epoch)
     assert 1 not in post_state.proposer_lookahead
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@_with_config_overrides_emit({"MAX_ACTIVE_VALIDATORS": CAP}, emitted_fork=PQ)
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_epoch_before_paid_as_reserve(spec, phases, state):
+    """
+    The attesting set starts at the upgrade epoch, so in the upgraded state no
+    validator attests in the epoch before it. Its Heze participation earns no
+    attestation reward and no penalty, and does not change inactivity scores:
+    every validator active in it is paid as the reserve is.
+    """
+    next_epoch(spec, state)
+    next_epoch(spec, state)
+    count = len(state.validators)
+    set_credentials(spec, state, range(count), spec.COMPOUNDING_WITHDRAWAL_PREFIX)
+    register_xmss_pubkeys(spec, state, [index for index in range(count) if index % 2 == 0])
+    # Full participation in the epoch before the upgrade, the previous epoch
+    # at the upgrade
+    all_flags = spec.ParticipationFlags(0)
+    for flag_index in range(len(spec.PARTICIPATION_FLAG_WEIGHTS)):
+        all_flags = spec.add_flag(all_flags, flag_index)
+    for index in range(count):
+        state.previous_epoch_participation[index] = all_flags
+
+    post_state = yield from run_fork_test(phases[PQ], state)
+
+    post_spec = phases[PQ]
+    epoch = post_state.fork.epoch
+    assert len(post_spec.get_active_validator_indices(post_state, epoch - 1)) == 0
+    # The rewards of the epoch before the upgrade, processed at its end
+    state = post_state.copy()
+    pre_balances = list(state.balances)
+    pre_scores = list(state.inactivity_scores)
+    post_spec.process_inactivity_updates(state)
+    post_spec.process_rewards_and_penalties(state)
+    assert list(state.balances) == pre_balances
+    assert list(state.inactivity_scores) == pre_scores
+    post_spec.process_reserve_rewards(state)
+    for index in range(count):
+        assert state.balances[index] > pre_balances[index]

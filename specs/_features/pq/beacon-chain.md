@@ -734,7 +734,12 @@ class ValidatorPreregistration(Container):
 `attester_exit_epoch`, while it is active. These are separate from the
 validator's own `activation_epoch` and `exit_epoch`, which keep their meaning. A
 record with `attester_exit_epoch` at `FAR_FUTURE_EPOCH` holds a seat; one with
-an earlier `attester_exit_epoch` hands its seat over at that epoch.
+an earlier `attester_exit_epoch` hands its seat over at that epoch. Every epoch
+that a record is given after the upgrade is at least
+`compute_activation_exit_epoch` of the epoch in which it is written, so the
+attesting set of an epoch is fixed before its seed, as the active set is, and
+caches keyed by seed or by the dependent root stay correct. The records that the
+upgrade writes are the one exception.
 
 ```python
 class AttesterRecord(Container):
