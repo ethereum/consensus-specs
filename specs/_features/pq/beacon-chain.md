@@ -290,6 +290,8 @@ class ValidatorPreregistrationRequests(ProgressiveList[ValidatorPreregistrationR
     The validator preregistration requests pertaining to a single execution
     payload.
     """
+
+    LIMIT = MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD
 ```
 
 ### New `ValidatorPreregistrations`
@@ -301,6 +303,8 @@ class ValidatorPreregistrations(ProgressiveList[ValidatorPreregistration]):
     """
     The validator preregistrations stored in the beacon state.
     """
+
+    LIMIT = None
 ```
 
 ### New `AttesterRecords`
@@ -312,6 +316,8 @@ class AttesterRecords(ProgressiveList[AttesterRecord]):
     """
     The attester records stored in the beacon state.
     """
+
+    LIMIT = None
 ```
 
 ### New `VoluntaryExitRequests`
@@ -323,6 +329,8 @@ class VoluntaryExitRequests(ProgressiveList[VoluntaryExitRequest]):
     """
     The voluntary exit requests pertaining to a single execution payload.
     """
+
+    LIMIT = MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD
 ```
 
 ### Modified `PayloadTimelinessCommittee`
@@ -883,11 +891,7 @@ def is_valid_indexed_attestation(
     """
     # Verify indices are sorted and unique
     indices = indexed_attestation.attesting_indices
-    if (
-        len(indices) == 0
-        or len(indices) > MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT
-        or list(indices) != sorted(set(indices))
-    ):
+    if len(indices) == 0 or list(indices) != sorted(set(indices)):
         return False
     # [Modified in PQ]
     # Verify one signature for each index
@@ -2158,25 +2162,6 @@ def apply_parent_execution_payload(
     parent_slot = state.latest_block_header.slot
     parent_epoch = compute_epoch_at_slot(parent_slot)
 
-    assert len(requests.withdrawals) <= MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD
-    assert len(requests.consolidations) <= MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD
-    assert len(requests.builder_deposits) <= MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD
-    assert len(requests.builder_exits) <= MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD
-    assert (
-        len(requests.validator_pq_registrations)
-        <= MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
-    )
-    assert (
-        len(requests.builder_pq_registrations) <= MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
-    )
-    # [New in PQ]
-    assert len(requests.voluntary_exits) <= MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD
-    # [New in PQ:EIP8205]
-    assert (
-        len(requests.validator_preregistrations)
-        <= MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD
-    )
-
     # Settle the builder payment before the requests so that a builder exit
     # request is rejected while the payment is pending
     if parent_epoch == get_current_epoch(state):
@@ -2414,17 +2399,8 @@ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: S
         for operation in operations:
             fn(state, operation, *args)
 
-    assert len(body.proposer_slashings) <= MAX_PROPOSER_SLASHINGS
-    assert len(body.attester_slashings) <= MAX_ATTESTER_SLASHINGS_ELECTRA
-    assert len(body.attestations) <= MAX_ATTESTATIONS_ELECTRA
     # [New in PQ]
     assert get_attestation_signature_count(body) <= MAX_ATTESTATION_SIGNATURES_PER_BLOCK
-    # [Modified in PQ]
-    # Removed the voluntary exit limit
-    # [Modified in PQ]
-    # Removed the BLS to execution change limit
-    # [Modified in PQ]
-    # Removed the payload attestation limit
 
     for_ops(body.proposer_slashings, process_proposer_slashing)
     for_ops(body.attester_slashings, process_attester_slashing)

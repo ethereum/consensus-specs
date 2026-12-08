@@ -60,11 +60,11 @@ def test_voluntary_exit_after_parent_payload_pq_registration(spec, state):
 @spec_state_test
 def test_bls_to_execution_change_and_parent_payload_pq_registration(spec, state):
     """
-    Test that a validator with BLS credentials cannot switch to compounding and
-    register PQ data with parent payload requests processed in the same block
-    as its BLS to execution change, because the parent's execution requests are
-    processed before the block's operations. The same requests in that block's
-    own payload are processed in the next block, after the change, and succeed.
+    Test that a validator with BLS credentials cannot register PQ data with
+    parent payload requests processed in the same block as its BLS to execution
+    change, because the parent's execution requests are processed before the
+    block's operations. The same requests in that block's own payload are
+    processed in the next block, after the change, and succeed.
     """
     validator_index = 0
     validator = state.validators[validator_index]
@@ -72,13 +72,6 @@ def test_bls_to_execution_change_and_parent_payload_pq_registration(spec, state)
 
     address = b"\x22" * 20
     requests = spec.ExecutionRequests(
-        consolidations=spec.ConsolidationRequests.of(
-            spec.ConsolidationRequest(
-                source_address=address,
-                source_pubkey=validator.pubkey,
-                target_pubkey=validator.pubkey,
-            )
-        ),
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
             spec.ValidatorPQRegistrationRequest(
                 source_address=address,
@@ -116,7 +109,7 @@ def test_bls_to_execution_change_and_parent_payload_pq_registration(spec, state)
     yield "blocks", [signed_block_1, signed_block_2]
     yield "post", state
 
-    assert spec.has_compounding_withdrawal_credential(state.validators[validator_index])
+    assert spec.has_eth1_withdrawal_credential(state.validators[validator_index])
     assert [registration.validator_index for registration in state.validator_pq_registrations] == [
         validator_index
     ]

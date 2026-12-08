@@ -25,7 +25,6 @@ from eth_consensus_specs.test.helpers.pq.fork import (
 from eth_consensus_specs.test.helpers.withdrawals import (
     prepare_withdrawal_request,
     set_compounding_withdrawal_credential,
-    set_eth1_withdrawal_credential_with_balance,
     set_parent_block_full,
 )
 from eth_consensus_specs.test.heze.block_processing.test_process_builder_pq_registration_request import (
@@ -49,39 +48,6 @@ def run_parent_execution_requests_processing(spec, state, requests):
 
     spec.process_slots(state, block.slot)
     yield from run_parent_execution_payload_processing(spec, state, block)
-
-
-@with_heze_and_later
-@spec_state_test
-def test_process_parent_execution_payload__switch_to_compounding_and_pq_registration(spec, state):
-    """
-    Test that a validator with 0x01 credentials can switch to compounding and
-    register PQ data in the same payload, because consolidation requests are
-    processed before validator PQ registration requests.
-    """
-    skip_pq_registrations_ignored(spec)
-    address = b"\x22" * 20
-    set_eth1_withdrawal_credential_with_balance(spec, state, 0, address=address)
-    pubkey = state.validators[0].pubkey
-    requests = spec.ExecutionRequests(
-        consolidations=spec.ConsolidationRequests.of(
-            spec.ConsolidationRequest(
-                source_address=address,
-                source_pubkey=pubkey,
-                target_pubkey=pubkey,
-            )
-        ),
-        validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 64)
-        ),
-    )
-
-    yield from run_parent_execution_requests_processing(spec, state, requests)
-
-    assert spec.has_compounding_withdrawal_credential(state.validators[0])
-    assert [registration.validator_index for registration in state.validator_pq_registrations] == [
-        0
-    ]
 
 
 @with_heze_and_later

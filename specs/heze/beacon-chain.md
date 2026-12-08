@@ -43,7 +43,6 @@
     - [Execution payload](#execution-payload)
       - [Modified `get_execution_requests_list`](#modified-get_execution_requests_list)
     - [Operations](#operations)
-      - [Modified `process_operations`](#modified-process_operations)
       - [Validator PQ registration requests](#validator-pq-registration-requests)
         - [New `process_validator_pq_registration_request`](#new-process_validator_pq_registration_request)
       - [Builder PQ registration requests](#builder-pq-registration-requests)
@@ -75,6 +74,8 @@ class ValidatorPQRegistrationRequests(ProgressiveList[ValidatorPQRegistrationReq
     """
     The validator PQ registration requests pertaining to a single execution payload.
     """
+
+    LIMIT = MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
 ```
 
 ### New `ValidatorPQRegistrations`
@@ -84,6 +85,8 @@ class ValidatorPQRegistrations(ProgressiveList[ValidatorPQRegistration]):
     """
     The registered validator PQ material, at most one entry per validator.
     """
+
+    LIMIT = None
 ```
 
 ### New `BuilderPQRegistrationRequests`
@@ -93,6 +96,8 @@ class BuilderPQRegistrationRequests(ProgressiveList[BuilderPQRegistrationRequest
     """
     The builder PQ registration requests pertaining to a single execution payload.
     """
+
+    LIMIT = MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
 ```
 
 ### New `BuilderPQRegistrations`
@@ -102,6 +107,8 @@ class BuilderPQRegistrations(ProgressiveList[BuilderPQRegistration]):
     """
     The registered builder PQ material, at most one entry per builder.
     """
+
+    LIMIT = None
 ```
 
 ## Constants
@@ -473,20 +480,6 @@ def apply_parent_execution_payload(
     parent_slot = state.latest_block_header.slot
     parent_epoch = compute_epoch_at_slot(parent_slot)
 
-    assert len(requests.withdrawals) <= MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD
-    assert len(requests.consolidations) <= MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD
-    assert len(requests.builder_deposits) <= MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD
-    assert len(requests.builder_exits) <= MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD
-    # [New in Heze:EIP8483]
-    assert (
-        len(requests.validator_pq_registrations)
-        <= MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
-    )
-    # [New in Heze:EIP8483]
-    assert (
-        len(requests.builder_pq_registrations) <= MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
-    )
-
     # Settle the builder payment before the requests so that a builder exit
     # request is rejected while the payment is pending
     if parent_epoch == get_current_epoch(state):
@@ -595,40 +588,16 @@ def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequen
 
 #### Operations
 
-##### Modified `process_operations`
-
-*Note*: `process_operations` removes the check that `body.deposits` is empty.
-
-```python
-def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: Slot) -> None:
-    def for_ops(operations: Sequence[Any], fn: Callable[..., None], *args: Any) -> None:
-        for operation in operations:
-            fn(state, operation, *args)
-
-    assert len(body.proposer_slashings) <= MAX_PROPOSER_SLASHINGS
-    assert len(body.attester_slashings) <= MAX_ATTESTER_SLASHINGS_ELECTRA
-    assert len(body.attestations) <= MAX_ATTESTATIONS_ELECTRA
-    assert len(body.voluntary_exits) <= MAX_VOLUNTARY_EXITS
-    assert len(body.bls_to_execution_changes) <= MAX_BLS_TO_EXECUTION_CHANGES
-    assert len(body.payload_attestations) <= MAX_PAYLOAD_ATTESTATIONS
-
-    for_ops(body.proposer_slashings, process_proposer_slashing)
-    for_ops(body.attester_slashings, process_attester_slashing)
-    for_ops(body.attestations, process_attestation, parent_slot)
-    for_ops(body.voluntary_exits, process_voluntary_exit)
-    for_ops(body.bls_to_execution_changes, process_bls_to_execution_change)
-    for_ops(body.payload_attestations, process_payload_attestation)
-```
-
 ##### Validator PQ registration requests
 
 ###### New `process_validator_pq_registration_request`
 
-*Note*: Invalid requests are ignored. Validators with `0x00` or `0x01`
-withdrawal credentials cannot register, and must switch to `0x02` credentials
+*Note*: Invalid requests are ignored. Validators with `0x00` withdrawal
+credentials cannot register, and must switch to `0x01` or `0x02` credentials
 before registering. Pending and active validators can register PQ material, as
 long as the request comes from their withdrawal address and the first 32 bytes
-of its PQ data are not already registered. Exited validators cannot register.
+of its PQ data are not registered by another validator. Exited validators cannot
+register.
 
 *Note*: The first 32 bytes of the PQ data are intended for a PQ public key.
 Before accepting a request, the predeploy contract checks a proof of possession
@@ -650,8 +619,8 @@ def process_validator_pq_registration_request(
     if validator.exit_epoch != FAR_FUTURE_EPOCH:
         return
 
-    # Verify the validator has compounding withdrawal credentials
-    if not has_compounding_withdrawal_credential(validator):
+    # Verify the validator has execution withdrawal credentials
+    if not has_execution_withdrawal_credential(validator):
         return
 
     # Verify the request comes from the validator's withdrawal address
@@ -660,6 +629,8 @@ def process_validator_pq_registration_request(
 
     # Verify the first 32 bytes of the PQ data are not already registered
     for registration in state.validator_pq_registrations:
+        if registration.validator_index == validator_index:
+            continue
         if registration.pq_data[:32] == request.pq_data[:32]:
             return
 
@@ -683,7 +654,7 @@ def process_validator_pq_registration_request(
 
 *Note*: Invalid requests are ignored. Pending and active builders can register
 PQ material, as long as the request comes from their execution address and its
-PQ data is not already registered. Exited builders cannot register.
+PQ data is not registered by another builder. Exited builders cannot register.
 
 ```python
 def process_builder_pq_registration_request(

@@ -165,7 +165,11 @@ def test_process_validator_pq_registration_request__eth1_withdrawal_credentials(
     )
     request = prepare_validator_pq_registration_request(spec, state, 0, b"\x22" * 64)
 
-    yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
+    yield from run_validator_pq_registration_request_processing(spec, state, request)
+
+    assert len(state.validator_pq_registrations) == 1
+    assert state.validator_pq_registrations[0].validator_index == 0
+    assert state.validator_pq_registrations[0].pq_data == b"\x22" * 64
 
 
 @with_all_phases_from_except(HEZE, [PQ])
@@ -242,6 +246,22 @@ def test_process_validator_pq_registration_request__first_part_already_registere
     request = prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 32 + b"\x33" * 32)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
+
+
+@with_all_phases_from_except(HEZE, [PQ])
+@spec_state_test
+def test_process_validator_pq_registration_request__overwrites_second_part(spec, state):
+    set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x22" * 64)
+    )
+    # Same first part, different second part
+    request = prepare_validator_pq_registration_request(spec, state, 0, b"\x22" * 32 + b"\x33" * 32)
+
+    yield from run_validator_pq_registration_request_processing(spec, state, request)
+
+    assert len(state.validator_pq_registrations) == 1
+    assert state.validator_pq_registrations[0].pq_data == b"\x22" * 32 + b"\x33" * 32
 
 
 @with_all_phases_from_except(HEZE, [PQ])

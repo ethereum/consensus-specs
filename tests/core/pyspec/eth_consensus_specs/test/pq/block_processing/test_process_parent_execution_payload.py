@@ -146,23 +146,6 @@ def test_parent_payload_builder_pq_registration_ignored(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_invalid_too_many_validator_pq_registration_requests(spec, state):
-    """
-    Registration requests are not processed after the fork, but their limit
-    still holds.
-    """
-    requests = spec.ExecutionRequests(
-        validator_pq_registrations=spec.ValidatorPQRegistrationRequests(
-            data=[spec.ValidatorPQRegistrationRequest()]
-            * (spec.MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD + 1)
-        ),
-    )
-
-    yield from run_parent_execution_payload_processing(spec, state, requests, valid=False)
-
-
-@with_phases([PQ])
-@spec_state_test
 def test_parent_payload_voluntary_exit_request(spec, state):
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
     validator_index = 0
@@ -191,18 +174,6 @@ def test_max_voluntary_exit_requests(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_invalid_too_many_voluntary_exit_requests(spec, state):
-    requests = spec.ExecutionRequests(
-        voluntary_exits=spec.VoluntaryExitRequests(
-            data=[spec.VoluntaryExitRequest()] * (spec.MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD + 1)
-        ),
-    )
-
-    yield from run_parent_execution_payload_processing(spec, state, requests, valid=False)
-
-
-@with_phases([PQ])
-@spec_state_test
 def test_parent_payload_validator_preregistration_request(spec, state):
     key_index = len(state.validators)
     request = spec.ValidatorPreregistrationRequest(
@@ -217,19 +188,6 @@ def test_parent_payload_validator_preregistration_request(spec, state):
     yield from run_parent_execution_payload_processing(spec, state, requests)
 
     assert spec.get_validator_preregistration(state, request.pubkey) is not None
-
-
-@with_phases([PQ])
-@spec_state_test
-def test_invalid_too_many_validator_preregistration_requests(spec, state):
-    requests = spec.ExecutionRequests(
-        validator_preregistrations=spec.ValidatorPreregistrationRequests(
-            data=[spec.ValidatorPreregistrationRequest()]
-            * (spec.MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD + 1)
-        ),
-    )
-
-    yield from run_parent_execution_payload_processing(spec, state, requests, valid=False)
 
 
 @with_phases([PQ])

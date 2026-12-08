@@ -58,7 +58,6 @@ get_attesting_indices = cache_this(
     def deprecate_constants(cls) -> set[str]:
         return {
             "CURRENT_SYNC_COMMITTEE_GINDEX_GLOAS",
-            "DATA_AVAILABILITY_TIMELY_THRESHOLD",
             "DOMAIN_AGGREGATE_AND_PROOF",
             "DOMAIN_BLS_TO_EXECUTION_CHANGE",
             "DOMAIN_CONTRIBUTION_AND_PROOF",
@@ -68,7 +67,6 @@ get_attesting_indices = cache_this(
             "DOMAIN_VOLUNTARY_EXIT",
             "MAX_REQUEST_LIGHT_CLIENT_UPDATES",
             "NEXT_SYNC_COMMITTEE_GINDEX_GLOAS",
-            "PAYLOAD_TIMELY_THRESHOLD",
             "SYNC_COMMITTEE_SUBNET_COUNT",
             "TARGET_AGGREGATORS_PER_COMMITTEE",
             "TARGET_AGGREGATORS_PER_SYNC_SUBCOMMITTEE",
@@ -78,11 +76,8 @@ get_attesting_indices = cache_this(
     def deprecate_presets(cls) -> set[str]:
         return {
             "EPOCHS_PER_SYNC_COMMITTEE_PERIOD",
-            "MAX_ATTESTER_SLASHING_SIZE",
             "MAX_BLS_TO_EXECUTION_CHANGES",
             "MAX_PAYLOAD_ATTESTATIONS",
-            "MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE",
-            "MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE",
             "MAX_VOLUNTARY_EXITS",
             "MIN_SYNC_COMMITTEE_PARTICIPANTS",
             "PTC_SIZE",

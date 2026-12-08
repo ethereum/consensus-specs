@@ -109,7 +109,7 @@ def payload_attestation_to_messages(spec, state, payload_attestation, signed=Fal
 
 
 def choose_payload_attestation_vote_count(spec, ptc, rnd: random.Random):
-    threshold = int(spec.PAYLOAD_TIMELY_THRESHOLD)
+    threshold = int(spec.PTC_SIZE // spec.PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR)
     max_voters = len(ptc)
     mode = rnd.choice(["below_threshold", "edge", "above_threshold"])
 
