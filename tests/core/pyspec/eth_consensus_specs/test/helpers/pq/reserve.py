@@ -1,3 +1,5 @@
+from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
+
 ADDRESS = b"\x22" * 20
 
 
@@ -5,9 +7,12 @@ def move_to_reserve(spec, state, index, registered=True):
     """
     Leave the validator at ``index`` as the fork leaves one that stays but does
     not sign: an execution withdrawal address, not yet active and not exiting.
-    A registered one is marked to fill freed seats, with its eligibility epoch
-    at the fork epoch; one that did not register keeps an earlier epoch, or
-    none at PQ genesis, so it is never promoted.
+    A registered one competes for a seat, with its eligibility epoch at the
+    fork epoch. One that did not register has no registration, so it is never
+    a seat candidate, and keeps an earlier epoch, or the fork epoch at PQ
+    genesis: never after the fork, which would make it an entrant by deposit,
+    and never ``FAR_FUTURE_EPOCH``, which the activation queue would set to the
+    next epoch.
     """
     validator = state.validators[index]
     validator.withdrawal_credentials = spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
@@ -16,10 +21,20 @@ def move_to_reserve(spec, state, index, registered=True):
     validator.withdrawable_epoch = spec.FAR_FUTURE_EPOCH
     if registered:
         validator.activation_eligibility_epoch = state.fork.epoch
-    elif state.fork.epoch > spec.GENESIS_EPOCH:
+        return
+    state.validator_pq_registrations = spec.ValidatorPQRegistrations(
+        data=[
+            registration
+            for registration in state.validator_pq_registrations
+            if registration.validator_index != index
+        ]
+    )
+    if state.fork.epoch > spec.GENESIS_EPOCH:
         validator.activation_eligibility_epoch = state.fork.epoch - 1
     else:
-        validator.activation_eligibility_epoch = spec.FAR_FUTURE_EPOCH
+        validator.activation_eligibility_epoch = state.fork.epoch
+    assert spec.get_validator_xmss_pubkey(state, index) == spec.XMSSPubkey()
+    assert spec.is_reserve_validator(validator, spec.get_current_epoch(state))
 
 
 def set_fork_in_past(spec, state, epochs=3):
@@ -53,3 +68,48 @@ def set_previous_participation(spec, state, participants):
         state.previous_epoch_participation[index] = (
             all_flags if index in participants else spec.ParticipationFlags(0)
         )
+
+
+def prepare_xmss_deposit(spec, key_index, eth, compounding=True):
+    """
+    A pending deposit for a new validator named by ``XMSS_DEPOSIT_PREFIX`` and
+    the XMSS public key at ``key_index``, with its VRF root in the first 32
+    bytes of the signature field.
+    """
+    prefix = (
+        spec.COMPOUNDING_WITHDRAWAL_PREFIX if compounding else spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX
+    )
+    return spec.PendingDeposit(
+        pubkey=spec.BLSPubkey(spec.XMSS_DEPOSIT_PREFIX + xmss_pubkeys[key_index]),
+        withdrawal_credentials=prefix + b"\x00" * 11 + ADDRESS,
+        amount=eth * spec.EFFECTIVE_BALANCE_INCREMENT,
+        signature=spec.BLSSignature(get_vrf_root(key_index) + b"\x00" * 64),
+        slot=spec.GENESIS_SLOT,
+    )
+
+
+def add_entrant(spec, state, eth, compounding=True):
+    """
+    Apply a deposit for a new validator named by an unregistered XMSS public
+    key, which registers it as an entrant, and return its index.
+    """
+    index = len(state.validators)
+    spec.apply_pending_deposit(state, prepare_xmss_deposit(spec, index, eth, compounding))
+    validator = state.validators[index]
+    assert validator.activation_eligibility_epoch == spec.get_current_epoch(state) + 1
+    assert validator.activation_epoch == spec.FAR_FUTURE_EPOCH
+    assert validator.exit_epoch == spec.FAR_FUTURE_EPOCH
+    return index
+
+
+def finalize_entry(spec, state, index):
+    """
+    Advance to the epoch after the entry epoch of the entrant at ``index``,
+    and finalize its entry epoch, so that it is a seat candidate.
+    """
+    epoch = state.validators[index].activation_eligibility_epoch
+    spec.process_slots(state, spec.compute_start_slot_at_epoch(epoch + 1))
+    # Its entry was not finalized in the epochs it waited
+    assert state.validators[index].activation_epoch == spec.FAR_FUTURE_EPOCH
+    assert state.validators[index].exit_epoch == spec.FAR_FUTURE_EPOCH
+    state.finalized_checkpoint.epoch = epoch

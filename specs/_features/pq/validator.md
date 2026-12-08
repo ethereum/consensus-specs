@@ -167,9 +167,9 @@ it cached for them before the upgrade. The PTC window is carried over.
 
 A validator in the reserve does not attest. A registered one proposes in the
 slots that `state.proposer_lookahead` gives it, as an active validator does,
-until it exits. It can also be activated into a seat that exits free at any
-finalized epoch, with no action of its own, so its client should keep running,
-propose, and watch for its activation.
+until it exits. It can also be activated into a seat at any epoch, with no
+action of its own, when its effective balance ranks it among the seats, so its
+client should keep running, propose, and watch for its activation.
 
 A replaced validator keeps its duties until the epoch at which it leaves the
 active set, its `activation_eligibility_epoch`, and can still be slashed for
@@ -184,9 +184,9 @@ A new validator deposits to the deposit contract with `XMSS_DEPOSIT_PREFIX`
 followed by its XMSS public key as the public key, and its VRF root as the first
 32 bytes of the signature, the rest of which is ignored. It enters only if its
 key is not registered, its first deposit alone is at least
-`MIN_ACTIVATION_BALANCE`, and its effective balance is larger than that of the
-smallest active validator when the deposit is applied, while consolidations are
-not stopped; otherwise the validator sweep refunds it and the key cannot be used
+`MIN_ACTIVATION_BALANCE`, and, once the epoch after its deposit is finalized,
+its effective balance ranks it among the seats while consolidations are not
+stopped; otherwise the validator sweep refunds it and the key cannot be used
 again. Its withdrawal credentials must have the `0x01` or `0x02` prefix, since a
 deposit with `0x00` credentials for a new validator is dropped. The deposit is
 not signed, so another deposit with the same public key that is applied first

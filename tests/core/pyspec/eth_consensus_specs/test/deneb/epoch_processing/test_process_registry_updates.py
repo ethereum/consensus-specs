@@ -129,6 +129,7 @@ def test_activation_churn_limit__equal_to_activation_limit(spec, state):
 )
 @spec_state_test
 def test_activation_churn_limit__less_than_activation_limit(spec, state):
+    skip_no_activations(spec)
     if not is_post_electra(spec):
         assert (
             spec.get_validator_activation_churn_limit(state)

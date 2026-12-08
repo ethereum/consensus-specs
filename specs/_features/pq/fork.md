@@ -49,9 +49,9 @@ weighed, in justification and rewards, without the reserve. A validator that did
 not register and is exited at the upgrade, such as one with `0x00` credentials,
 stays active in that epoch. A registered validator that was pending activation
 joins the reserve and is paid for that epoch. A registered validator's
-activation eligibility epoch becomes the upgrade epoch, which marks it to fill a
-seat that exits free. A validator that did not register keeps its earlier
-eligibility epoch, so it is never activated.
+activation eligibility epoch becomes the upgrade epoch, so it competes for a
+seat once the upgrade epoch is finalized. A validator that did not register
+keeps its earlier eligibility epoch, so it is never activated.
 
 A builder that did not register has no key to bid with. It keeps its balance and
 leaves with a builder exit request, which names it by its BLS public key.

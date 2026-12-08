@@ -2,6 +2,8 @@ from eth_consensus_specs.test.context import spec_configured_state_test, with_ph
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
 from eth_consensus_specs.test.helpers.pq.reserve import (
+    add_entrant,
+    finalize_entry,
     free_places,
     move_to_reserve,
     set_fork_in_past,
@@ -45,18 +47,26 @@ def promoted(spec, state, indices):
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
 def test_refill_largest_balance_first(spec, state):
+    """
+    The seats go to the top seat candidates. The active validators hold 48 ETH
+    here, so that the two freed seats are the only ones the reserve can win:
+    2 is largest, and 3 and 4 tie with the active validators, which rank first,
+    and then with each other, where the lower index ranks first.
+    """
     inactive = [1, 2, 3, 4]
     setup_full_active_set(spec, state, inactive)
+    for index in spec.get_active_validator_indices(state, spec.get_current_epoch(state)):
+        set_balance(spec, state, index, 48)
     for index, eth in ((1, 40), (2, 64), (3, 48), (4, 48)):
         set_balance(spec, state, index, eth)
     free_places(spec, state, [10, 11])
 
     yield from run_process_registry_updates(spec, state)
 
-    # 2 is largest; 3 and 4 tie and the lower index goes
     assert promoted(spec, state, inactive) == [2, 3]
     assert state.validators[2].activation_epoch <= state.validators[3].activation_epoch
     assert state.validators[3].activation_epoch > spec.get_current_epoch(state)
+    assert not any(spec.is_replaced_validator(validator) for validator in state.validators)
     epoch = state.validators[3].activation_epoch
     assert len(spec.get_active_validator_indices(state, epoch)) == CAP
 
@@ -130,6 +140,13 @@ def test_refill_stops_without_consolidation_churn(spec, state):
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
 def test_refill_charges_consolidation_churn(spec, state):
+    """
+    Each entry is booked on consolidation churn for its whole effective
+    balance. The four validators of the reserve hold more than the active
+    validators, so all four win seats: three take the freed seats, and the
+    fourth replaces the smallest active validator, 63, the highest index of
+    those that tie.
+    """
     inactive = [1, 2, 3, 4]
     setup_full_active_set(spec, state, inactive)
     # More than one epoch of consolidation churn each
@@ -140,10 +157,16 @@ def test_refill_charges_consolidation_churn(spec, state):
 
     yield from run_process_registry_updates(spec, state)
 
-    epochs = [state.validators[index].activation_epoch for index in promoted(spec, state, inactive)]
-    assert len(epochs) == 3
-    assert epochs[0] < epochs[1] < epochs[2]
-    assert state.earliest_consolidation_epoch == epochs[2] > pre_earliest
+    assert promoted(spec, state, inactive) == inactive
+    epochs = [state.validators[index].activation_epoch for index in inactive]
+    assert epochs[0] < epochs[1] < epochs[2] < epochs[3]
+    assert state.earliest_consolidation_epoch == epochs[3] > pre_earliest
+    assert state.validators[63].activation_eligibility_epoch == epochs[3]
+    assert [
+        index
+        for index, validator in enumerate(state.validators)
+        if spec.is_replaced_validator(validator)
+    ] == [63]
 
 
 @with_phases([PQ])
@@ -208,3 +231,262 @@ def test_refill_returns_replaced_validator(spec, state):
     assert validator.activation_eligibility_epoch == spec.config.PQ_FORK_EPOCH
     assert not spec.is_replaced_validator(validator)
     assert promoted(spec, state, [2, 3, 4]) == []
+
+
+# Seat updates: the top seat candidates win the seats
+
+
+def replaced(spec, state):
+    return [
+        index
+        for index, validator in enumerate(state.validators)
+        if spec.is_replaced_validator(validator)
+    ]
+
+
+@with_phases([PQ])
+@spec_configured_state_test(
+    {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
+)
+def test_larger_reserve_validator_replaces_smallest(spec, state):
+    """
+    With no freed seat, a registered validator of the reserve that holds more
+    than the smallest active validator takes its seat, which it leaves when
+    the new validator joins the active set.
+    """
+    inactive = [1, 2, 3, 4]
+    setup_full_active_set(spec, state, inactive)
+    set_balance(spec, state, 2, 40)
+    current_epoch = spec.get_current_epoch(state)
+
+    yield from run_process_registry_updates(spec, state)
+
+    assert promoted(spec, state, inactive) == [2]
+    activation_epoch = state.validators[2].activation_epoch
+    assert current_epoch < activation_epoch < spec.FAR_FUTURE_EPOCH
+    assert state.earliest_consolidation_epoch == activation_epoch
+    # Every active validator holds 32 ETH: the highest index is replaced
+    assert replaced(spec, state) == [63]
+    smallest = state.validators[63]
+    assert smallest.activation_eligibility_epoch == activation_epoch
+    assert spec.is_active_validator(smallest, activation_epoch - 1)
+    assert not spec.is_active_validator(smallest, activation_epoch)
+    assert spec.is_reserve_validator(smallest, activation_epoch)
+    assert len(spec.get_active_validator_indices(state, activation_epoch)) == CAP
+
+
+@with_phases([PQ])
+@spec_configured_state_test(
+    {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
+)
+def test_tie_keeps_holder(spec, state):
+    """
+    On a tie in effective balance, a validator that holds a seat ranks before
+    one of the reserve, even one of lower index. 1 holds more than 5, the
+    smallest active validator, and replaces it; 2, 3 and 4 hold as much as
+    the other active validators, so they win no seat.
+    """
+    inactive = [1, 2, 3, 4]
+    setup_full_active_set(spec, state, inactive)
+    set_balance(spec, state, 5, 31)
+
+    yield from run_process_registry_updates(spec, state)
+
+    assert promoted(spec, state, inactive) == [1]
+    assert replaced(spec, state) == [5]
+    assert state.validators[5].activation_eligibility_epoch == state.validators[1].activation_epoch
+
+
+@with_phases([PQ])
+@spec_configured_state_test(
+    {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
+)
+def test_exiting_holder_keeps_seat(spec, state):
+    """
+    An exiting validator keeps its seat until its exit epoch, and the seat
+    candidates compete for the other seats only. 10 is exiting, so the
+    entrant and the other 59 active validators compete for 59 seats: the
+    entrant wins one, and replaces the smallest active validator, 63. Were
+    the exiting seat counted, both the entrant and 63 would win one of 60
+    seats, none free, and the entrant would be exited.
+    """
+    setup_full_active_set(spec, state, [1, 2, 3, 4])
+    entrant = add_entrant(spec, state, 64)
+    finalize_entry(spec, state, entrant)
+    current_epoch = spec.get_current_epoch(state)
+    state.validators[10].exit_epoch = current_epoch + 4
+    state.validators[10].withdrawable_epoch = current_epoch + 8
+    assert len(spec.get_seat_holders(state)) == CAP
+
+    yield from run_process_registry_updates(spec, state)
+
+    activation_epoch = state.validators[entrant].activation_epoch
+    assert current_epoch < activation_epoch < spec.FAR_FUTURE_EPOCH
+    assert state.validators[entrant].exit_epoch == spec.FAR_FUTURE_EPOCH
+    assert replaced(spec, state) == [63]
+    assert state.validators[63].activation_eligibility_epoch == activation_epoch
+    # The exiting validator keeps its seat until its exit epoch
+    assert state.validators[10].exit_epoch == current_epoch + 4
+    holders = spec.get_seat_holders(state)
+    assert 10 in holders
+    assert entrant in holders
+    assert 63 not in holders
+    assert len(holders) == CAP
+
+
+@with_phases([PQ])
+@spec_configured_state_test(
+    {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
+)
+def test_entrant_replaces_smallest_active_validator(spec, state):
+    """
+    A validator that entered by deposit, once its entry is finalized, takes
+    the seat of the smallest active validator, which leaves the active set
+    when the entrant joins it.
+    """
+    setup_full_active_set(spec, state, [1, 2, 3, 4])
+    index = add_entrant(spec, state, 64)
+    finalize_entry(spec, state, index)
+    set_balance(spec, state, 5, 31)
+    current_epoch = spec.get_current_epoch(state)
+
+    yield from run_process_registry_updates(spec, state)
+
+    entrant = state.validators[index]
+    smallest = state.validators[5]
+    activation_epoch = entrant.activation_epoch
+    assert current_epoch < activation_epoch < spec.FAR_FUTURE_EPOCH
+    # Booked on consolidation churn for its whole effective balance
+    assert state.earliest_consolidation_epoch == activation_epoch
+    assert entrant.exit_epoch == spec.FAR_FUTURE_EPOCH
+    # The replaced validator leaves the active set when the entrant joins it
+    assert replaced(spec, state) == [5]
+    assert smallest.activation_eligibility_epoch == activation_epoch
+    for epoch in (current_epoch, activation_epoch - 1):
+        assert spec.is_active_validator(smallest, epoch)
+        assert not spec.is_reserve_validator(smallest, epoch)
+        assert not spec.is_active_validator(entrant, epoch)
+        assert not spec.is_reserve_validator(entrant, epoch)
+    assert not spec.is_active_validator(smallest, activation_epoch)
+    assert spec.is_reserve_validator(smallest, activation_epoch)
+    assert spec.is_active_validator(entrant, activation_epoch)
+    # The entrant holds the seat from now on, and the active set stays at the cap
+    assert spec.has_seat_validator(entrant, current_epoch)
+    assert not spec.has_seat_validator(smallest, current_epoch)
+    assert len(spec.get_active_validator_indices(state, activation_epoch)) == CAP
+    # The validators of the reserve hold as much as the active ones
+    assert promoted(spec, state, [1, 2, 3, 4]) == []
+
+
+@with_phases([PQ])
+@spec_configured_state_test(
+    {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
+)
+def test_entrant_waits_for_finalized_entry(spec, state):
+    """
+    An entrant whose entry epoch is not finalized neither takes a seat nor is
+    exited.
+    """
+    setup_full_active_set(spec, state, [1, 2, 3, 4])
+    index = add_entrant(spec, state, 64)
+    finalize_entry(spec, state, index)
+    state.finalized_checkpoint.epoch = state.validators[index].activation_eligibility_epoch - 1
+    pre_earliest = state.earliest_consolidation_epoch
+
+    yield from run_process_registry_updates(spec, state)
+
+    entrant = state.validators[index]
+    assert entrant.activation_epoch == spec.FAR_FUTURE_EPOCH
+    assert entrant.exit_epoch == spec.FAR_FUTURE_EPOCH
+    assert state.earliest_consolidation_epoch == pre_earliest
+    assert replaced(spec, state) == []
+
+
+@with_phases([PQ])
+@spec_configured_state_test(
+    {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
+)
+def test_entrant_equal_to_smallest_exited(spec, state):
+    """
+    An entrant must hold strictly more than the validator it replaces, so that
+    booking its effective balance covers both for the weak subjectivity
+    period. One that holds as much as the smallest active validator wins no
+    seat, and is exited without consuming exit churn, so the sweep refunds it.
+    """
+    setup_full_active_set(spec, state, [1, 2, 3, 4])
+    # All active validators hold 32 ETH
+    index = add_entrant(spec, state, 32, compounding=False)
+    finalize_entry(spec, state, index)
+    pre_earliest = state.earliest_consolidation_epoch
+    pre_earliest_exit = state.earliest_exit_epoch
+    pre_exit_balance_to_consume = state.exit_balance_to_consume
+
+    yield from run_process_registry_updates(spec, state)
+
+    current_epoch = spec.get_current_epoch(state)
+    entrant = state.validators[index]
+    assert entrant.activation_epoch == spec.FAR_FUTURE_EPOCH
+    assert entrant.exit_epoch == current_epoch
+    assert entrant.withdrawable_epoch == (
+        current_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    )
+    assert not spec.is_reserve_validator(entrant, current_epoch)
+    assert state.earliest_consolidation_epoch == pre_earliest
+    assert state.earliest_exit_epoch == pre_earliest_exit
+    assert state.exit_balance_to_consume == pre_exit_balance_to_consume
+    assert replaced(spec, state) == []
+
+
+@with_phases([PQ])
+@spec_configured_state_test(
+    {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
+)
+def test_entrant_exited_when_every_active_validator_exits(spec, state):
+    """
+    When every active validator is exiting, each keeps its seat until its
+    exit epoch, so no seat is left to win even with churn to spare, and the
+    entrant is exited.
+    """
+    setup_full_active_set(spec, state, [1, 2, 3, 4])
+    index = add_entrant(spec, state, 64)
+    finalize_entry(spec, state, index)
+    current_epoch = spec.get_current_epoch(state)
+    for active_index in spec.get_active_validator_indices(state, current_epoch):
+        state.validators[active_index].exit_epoch = current_epoch + 10
+        state.validators[active_index].withdrawable_epoch = current_epoch + 20
+    assert spec.get_consolidation_churn_limit(state) > spec.MIN_ACTIVATION_BALANCE
+    pre_earliest = state.earliest_consolidation_epoch
+
+    yield from run_process_registry_updates(spec, state)
+
+    entrant = state.validators[index]
+    assert entrant.activation_epoch == spec.FAR_FUTURE_EPOCH
+    assert entrant.exit_epoch == current_epoch
+    assert state.earliest_consolidation_epoch == pre_earliest
+    assert replaced(spec, state) == []
+
+
+@with_phases([PQ])
+@spec_configured_state_test(
+    {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2, "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 64},
+    activate_at_genesis=True,
+)
+def test_entrant_exited_without_consolidation_churn(spec, state):
+    """
+    While consolidations stop, no validator wins a seat, but an entrant whose
+    entry is finalized is still exited, so the sweep refunds it.
+    """
+    setup_full_active_set(spec, state, [1, 2, 3, 4])
+    index = add_entrant(spec, state, 64)
+    finalize_entry(spec, state, index)
+    free_places(spec, state, [10])
+    assert spec.get_consolidation_churn_limit(state) <= spec.MIN_ACTIVATION_BALANCE
+
+    yield from run_process_registry_updates(spec, state)
+
+    current_epoch = spec.get_current_epoch(state)
+    entrant = state.validators[index]
+    assert entrant.activation_epoch == spec.FAR_FUTURE_EPOCH
+    assert entrant.exit_epoch == current_epoch
+    assert promoted(spec, state, [1, 2, 3, 4]) == []
+    assert replaced(spec, state) == []

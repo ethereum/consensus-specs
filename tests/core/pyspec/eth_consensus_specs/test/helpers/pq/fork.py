@@ -24,8 +24,9 @@ def skip_new_validator_exited(spec):
     """
     Skip a test inherited from an earlier fork that expects a deposit applied
     after the PQ fork to create a validator that stays. A new validator named by
-    a BLS public key, or one that does not replace the smallest active
-    validator, is exited at once and the sweep refunds it.
+    a BLS public key is exited at once, and one named by an XMSS public key
+    that wins no seat once its entry is finalized is exited then, and the sweep
+    refunds it.
     """
     if is_post_pq(spec):
         dump_skipping_message("pq: a new validator after the fork is exited and refunded")
@@ -34,11 +35,11 @@ def skip_new_validator_exited(spec):
 def skip_no_activations(spec):
     """
     Skip a test inherited from an earlier fork that expects validators to be
-    activated after the PQ fork. Only refill candidates fill seats that exits
-    free, and new validators enter only by replacing the smallest active one.
+    activated after the PQ fork. Only seat candidates, registered validators
+    whose entry is finalized, win seats in the seat update.
     """
     if is_post_pq(spec):
-        dump_skipping_message("pq: only the registered validators of the reserve fills free seats")
+        dump_skipping_message("pq: only seat candidates win seats")
 
 
 def skip_pq_registrations_ignored(spec):
