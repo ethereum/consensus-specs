@@ -27,63 +27,8 @@ This document describes the process of the PQ upgrade.
 
 Before the fork, validators register their XMSS public key and VRF root, and
 builders their XMSS public key, through [Heze](../../heze/beacon-chain.md) PQ
-registrations. At the fork, each validator and builder that registered takes its
-XMSS public key in place of its BLS public key, and each validator its VRF root.
-Validators and builders keep their indices.
-
-A validator that did not register takes
-`keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN)` of its BLS public key as its
-XMSS public key, and `keccak256(pubkey + LEGACY_VRF_ROOT_DOMAIN)` as its VRF
-root. No signature verifies against that key. The validator is exited at the
-fork and becomes withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`
-epochs later, unless it was already due to become withdrawable sooner, and the
-validator sweep then withdraws its balance. A slashed validator instead keeps
-its withdrawable epoch, so `process_slashings` still applies its slashing
-penalty before the sweep. A validator with `0x00` withdrawal credentials has no
-withdrawal address, so its balance stays locked until a later upgrade adds a
-quantum-safe way to set one.
-
-A builder that did not register takes
-`keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN)` of its BLS public key as its
-XMSS public key, as a validator does, so a legacy deposit for it still tops it
-up. It becomes withdrawable at the fork. Builder withdrawals pay its settled
-builder payments to their fee recipients, and the builder sweep then withdraws
-the rest of its balance to its execution address. Its unsettled payments are
-settled at the fork if they have reached the payment quorum, and dropped
-otherwise.
-
-A registration is ignored if its XMSS public key is
-`keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN)`, where `pubkey` is the BLS
-public key of a validator, or of a builder for a builder registration. This is
-the key a validator or builder takes when it does not register, and anyone can
-compute it. Otherwise, someone could register it for their own validator or
-builder, so that two would share the same XMSS public key.
-
-Pending deposits name their validator by BLS public key. The fork renames a
-pending deposit for an existing validator to 16 zero bytes followed by that
-validator's XMSS public key, so it still tops up that validator. A top-up for a
-validator that did not register is postponed until the validator is
-withdrawable, as for any exiting validator, and is then applied without
-consuming churn, so the validator sweep withdraws it.
-
-A pending deposit for a new validator is kept as is. It names a BLS public key,
-so it is a legacy deposit. Its validator takes the XMSS public key and VRF root
-that a validator that did not register takes, and it is exited at once, so the
-validator sweep refunds its balance after the withdrawability delay.
-
-The proposer lookahead and the PTC window are kept, so the slots and votes they
-assign to validators that did not register are missed. Each committee in the PTC
-window keeps only its first `PTC_SIZE_PQ` members, which are the members that
-`compute_ptc` selects for the smaller committee.
-
-*TODO*: Prevent registrations from stealing new deposits. A deposit for a new
-validator or builder that is applied after the fork looks for the XMSS public
-key `keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN)` of its BLS public key.
-Anyone who sees the deposit before the fork, whether pending or still on the
-execution layer, can register that key for their own validator or builder. The
-deposit then tops up theirs instead of creating the depositor's. One option is
-for the PQ registration system contracts to require a proof of possession of
-each registered XMSS public key.
+registrations. At the fork, each takes its registered keys in place of its BLS
+public key, and each without a PQ registration is exited.
 
 ## Configs
 
@@ -99,6 +44,10 @@ Warning: this configuration is not definitive.
 ### New `get_validator_pq_registrations`
 
 *[New in PQ:EIP8530]*
+
+*Note*: Anyone can compute the key derived from a validator's BLS public key, so
+a registration of it is ignored. Otherwise, two validators could share the same
+XMSS public key.
 
 ```python
 def get_validator_pq_registrations(
@@ -120,6 +69,9 @@ def get_validator_pq_registrations(
 
 *[New in PQ:EIP8530]*
 
+*Note*: A registration of the key derived from a builder's BLS public key is
+ignored, as in `get_validator_pq_registrations`.
+
 ```python
 def get_builder_pq_registrations(
     pre: heze.BeaconState,
@@ -139,6 +91,9 @@ def get_builder_pq_registrations(
 ### New `compute_validators`
 
 *[New in PQ:EIP8530]*
+
+*Note*: A slashed validator without a PQ registration keeps its withdrawable
+epoch, so `process_slashings` still applies its penalty.
 
 ```python
 def compute_validators(pre: heze.BeaconState) -> Validators:
@@ -226,6 +181,10 @@ def compute_builders(pre: heze.BeaconState) -> Builders:
 ### New `compute_pending_deposits`
 
 *[New in PQ:EIP8530]*
+
+*Note*: A pending deposit for a validator that does not exist yet keeps its BLS
+public key. The validator it creates after the fork is exited at once, so the
+deposit is refunded.
 
 ```python
 def compute_pending_deposits(pre: heze.BeaconState, validators: Validators) -> PendingDeposits:
@@ -345,8 +304,9 @@ which may commit to the pre-fork `ExecutionRequests` type, whose root differs
 from that of the upgraded type even for identical content. The upgrade cannot
 recompute it because the state stores only the commitment.
 
-*Note*: `ptc_window` keeps the first `PTC_SIZE_PQ` members of each committee,
-which assumes `PTC_SIZE_PQ <= PTC_SIZE`.
+*Note*: Each committee in `ptc_window` keeps its first `PTC_SIZE_PQ` members,
+which are the members that `compute_ptc` selects for the smaller committee,
+assuming `PTC_SIZE_PQ <= PTC_SIZE`.
 
 ```python
 def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
