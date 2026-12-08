@@ -66,9 +66,6 @@ that `tick` is in seconds, while `on_tick` takes milliseconds.
 }
 ```
 
-After successful `on_block` processing, process each contained attester slashing
-with `on_attester_slashing(store, attester_slashing, is_from_block=True)`.
-
 After this step, the `store` object may have been updated.
 
 #### `on_attestation` execution step
@@ -122,6 +119,9 @@ an exception (not enough data sampled). If this field is not provided,
 Post-Deneb and pre-Fulu, `columns` should not be present. Post-Fulu `blobs` and
 `proofs` should not be present.
 
+After successful `on_block` processing, process each contained attester slashing
+with `on_attester_slashing(store, attester_slashing, is_from_block=True)`.
+
 After this step, the `store` object may have been updated.
 
 #### `on_merge_block` execution step
@@ -142,13 +142,16 @@ match.
 #### `on_attester_slashing` execution step
 
 The parameter that is required for executing
-`on_attester_slashing(store, attester_slashing)`. This is standalone wire input
-with the default `is_from_block=False`.
+`on_attester_slashing(store, attester_slashing, state)`. This is standalone wire
+input with the default `is_from_block=False`. Derive `state` locally from a copy
+of the selected head post-state advanced to the current store slot, including
+every intervening epoch and scheduled fork upgrade as required by the handler.
+This state is not an additional serialized test input.
 
 ```yaml
 {
     attester_slashing: string  -- the name of the `attester_slashing_<32-byte-root>.ssz_snappy` file.
-                            To execute `on_attester_slashing(store, attester_slashing)` with the given attester slashing.
+                            To execute `on_attester_slashing(store, attester_slashing, state)` with the given attester slashing.
     valid: bool          -- optional, default to `true`.
                             If it's `false`, this execution step is expected to be invalid.
 }

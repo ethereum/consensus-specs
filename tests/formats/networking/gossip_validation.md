@@ -84,6 +84,12 @@ An SSZ-snappy encoded `BeaconState`: the anchor state on which the blocks in
 - `finalized_checkpoint`: Used for finalization checks (unless overridden).
 - Validator public keys: Used for signature verification.
 
+For `attester_slashing`, derive the validation function's `state` input locally
+from a copy of the selected head post-state advanced to the current store slot,
+including all intervening epoch processing and scheduled fork upgrades. Follow
+the head-state contract in `on_attester_slashing`; do not mutate a stored block
+state. This derived state is not an additional serialized test input.
+
 ### Message files
 
 Message files are named with a prefix indicating their type and the 32-byte hash

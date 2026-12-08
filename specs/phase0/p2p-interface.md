@@ -944,16 +944,25 @@ def validate_proposer_slashing_gossip(
 The `attester_slashing` topic is used solely for propagating attester slashings
 to proposers on the network. Attester slashings are sent in their entirety.
 
+The `state` input MUST satisfy the locally derived, current-slot head-state
+contract of [`on_attester_slashing`](./fork-choice.md#on_attester_slashing),
+including all intervening epoch processing and scheduled fork upgrades. It is
+not part of the gossip message. Derive it again if the head or current slot
+changes before validation.
+
 ```python
 def validate_attester_slashing_gossip(
     seen: Seen,
     store: Store,
     attester_slashing: AttesterSlashing,
+    state: BeaconState,
 ) -> None:
     """
     Validate an AttesterSlashing for gossip propagation.
     Raises GossipIgnore or GossipReject on validation failure.
     """
+    assert state.slot == get_current_slot(store)
+
     attestation_1 = attester_slashing.attestation_1
     attestation_2 = attester_slashing.attestation_2
 
@@ -969,8 +978,6 @@ def validate_attester_slashing_gossip(
     # [REJECT] The attestation data is slashable (double vote or surround vote)
     if not is_slashable_attestation_data(attestation_1.data, attestation_2.data):
         raise GossipReject("attestation data is not slashable")
-
-    state = store.block_states[get_head(store).root]
 
     # [REJECT] All validator indices in the first indexed attestation are valid
     if any(index >= len(state.validators) for index in attestation_1.attesting_indices):

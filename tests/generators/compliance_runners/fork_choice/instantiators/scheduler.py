@@ -1,6 +1,8 @@
 from dataclasses import dataclass, field
 from enum import Enum
 
+from eth_consensus_specs.test.helpers.fork_choice import get_current_head_state
+
 from .helpers import payload_attestation_to_messages
 
 
@@ -135,7 +137,10 @@ class MessageScheduler:
 
     def process_slashing(self, slashing, is_from_block=False):
         try:
-            self.spec.on_attester_slashing(self.store, slashing, is_from_block=is_from_block)
+            state = None if is_from_block else get_current_head_state(self.spec, self.store)
+            self.spec.on_attester_slashing(
+                self.store, slashing, state=state, is_from_block=is_from_block
+            )
             return True
         except AssertionError:
             return False

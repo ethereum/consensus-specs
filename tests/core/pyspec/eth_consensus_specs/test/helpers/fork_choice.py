@@ -458,14 +458,26 @@ def add_execution_payload(spec, store, signed_envelope, test_steps, valid=True):
     output_store_checks(spec, store, test_steps)
 
 
+def get_current_head_state(spec, store):
+    """Derive wire context for single-fork tests; cross-fork tests dispatch upgrades explicitly."""
+    state = store.block_states[spec.get_head(store).root].copy()
+    current_slot = spec.get_current_slot(store)
+    if state.slot < current_slot:
+        spec.process_slots(state, current_slot)
+    return state
+
+
 def run_on_attester_slashing(spec, store, attester_slashing, valid=True, is_from_block=False):
+    state = None if is_from_block else get_current_head_state(spec, store)
     if not valid:
         expect_assertion_error(
-            lambda: spec.on_attester_slashing(store, attester_slashing, is_from_block=is_from_block)
+            lambda: spec.on_attester_slashing(
+                store, attester_slashing, state=state, is_from_block=is_from_block
+            )
         )
         return
 
-    spec.on_attester_slashing(store, attester_slashing, is_from_block=is_from_block)
+    spec.on_attester_slashing(store, attester_slashing, state=state, is_from_block=is_from_block)
 
 
 def add_attester_slashing(spec, store, attester_slashing, test_steps, valid=True):

@@ -91,8 +91,8 @@ update `store` by running:
   received
 - `on_attestation(store, attestation)` whenever an attestation `attestation` is
   received
-- `on_attester_slashing(store, attester_slashing)` whenever an attester slashing
-  `attester_slashing` is received directly on the wire, or
+- `on_attester_slashing(store, attester_slashing, state)` whenever an attester
+  slashing `attester_slashing` is received directly on the wire, or
   `on_attester_slashing(store, attester_slashing, is_from_block=True)` for each
   slashing in a block after successful `on_block` processing
 
@@ -1038,9 +1038,22 @@ def on_attestation(store: Store, attestation: Attestation, is_from_block: bool =
 maintain the equivocation set of `AttesterSlashing`s from at least the latest
 finalized checkpoint.
 
+For direct wire input, `state` MUST be locally derived from a copy of
+`store.block_states[get_head(store).root]`, advanced to
+`get_current_slot(store)` without processing a block. This advancement MUST
+process every intervening slot and epoch, applying all scheduled fork upgrades
+at their boundaries in protocol order, including co-scheduled upgrades, as
+specified in each `fork.md`. Stored block states MUST NOT be modified. The state
+MUST NOT be supplied by a peer or substituted with an unrelated state at the
+same slot. If the head or current slot changes before the handler runs, derive
+the state again. The slot assertion below checks freshness, not provenance.
+
 ```python
 def on_attester_slashing(
-    store: Store, attester_slashing: AttesterSlashing, is_from_block: bool = False
+    store: Store,
+    attester_slashing: AttesterSlashing,
+    state: BeaconState | None = None,
+    is_from_block: bool = False,
 ) -> None:
     """
     Run ``on_attester_slashing`` immediately upon receiving a new attester slashing
@@ -1052,7 +1065,8 @@ def on_attester_slashing(
     attestation_2 = attester_slashing.attestation_2
     assert is_slashable_attestation_data(attestation_1.data, attestation_2.data)
     if not is_from_block:
-        state = store.block_states[get_head(store).root]
+        assert state is not None
+        assert state.slot == get_current_slot(store)
         assert is_valid_indexed_attestation(state, attestation_1)
         assert is_valid_indexed_attestation(state, attestation_2)
 

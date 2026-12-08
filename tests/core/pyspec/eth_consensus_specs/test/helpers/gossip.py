@@ -9,6 +9,7 @@ from eth_consensus_specs.test.helpers.block import (
     sign_block,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
+    get_current_head_state,
     get_genesis_forkchoice_store_and_block,
 )
 from eth_consensus_specs.test.helpers.forks import is_post_gloas
@@ -231,6 +232,8 @@ def run_validate_gossip(spec, **kwargs):
     assert len(matches) == 1, f"expected exactly one gossip message kwarg, got {len(matches)}"
     func_name = _MESSAGE_INFO[type(matches[0]).__name__]["validation_fn"]
     spec_func = getattr(spec, func_name)
+    if func_name == "validate_attester_slashing_gossip" and "state" not in kwargs:
+        kwargs["state"] = get_current_head_state(spec, kwargs["store"])
     extras = set(kwargs) - set(inspect.signature(spec_func).parameters)
     assert not extras, f"unexpected kwargs for {func_name}: {sorted(extras)}"
 

@@ -13,7 +13,10 @@ from eth_consensus_specs.test.context import (
     get_copy_of_spec,
     spec_with_config_overrides,
 )
-from eth_consensus_specs.test.helpers.fork_choice import get_viable_for_head_checks
+from eth_consensus_specs.test.helpers.fork_choice import (
+    get_current_head_state,
+    get_viable_for_head_checks,
+)
 from eth_consensus_specs.test.helpers.forks import is_post_gloas
 from eth_consensus_specs.test.helpers.specs import spec_targets
 from eth_consensus_specs.utils import bls
@@ -130,7 +133,7 @@ def run_test(test_info):
             valid = step.get("valid", True)
             assert valid
             slashing = slashings[slashing_id]
-            spec.on_attester_slashing(store, slashing)
+            spec.on_attester_slashing(store, slashing, get_current_head_state(spec, store))
         elif "execution_payload" in step:
             envelope_id = step["execution_payload"]
             valid = step.get("valid", True)
