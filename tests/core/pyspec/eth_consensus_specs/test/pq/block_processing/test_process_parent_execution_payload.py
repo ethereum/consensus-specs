@@ -5,8 +5,7 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.constants import PQ
-from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
-from eth_consensus_specs.test.helpers.keys import privkeys, pubkeys, xmss_builder_pubkeys
+from eth_consensus_specs.test.helpers.keys import privkeys, xmss_builder_pubkeys, xmss_pubkeys
 from eth_consensus_specs.test.helpers.preregistrations import (
     build_pq_builder_preregistration_request,
     build_pq_validator_preregistration_request,
@@ -64,14 +63,13 @@ def test_parent_payload_validator_preregistration_stored(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_parent_payload_deposit_first_for_same_pubkey(spec, state):
-    deposit_request = prepare_deposit_request(
-        spec,
-        len(state.validators),
-        spec.MIN_ACTIVATION_BALANCE,
-        pubkey=pubkeys[FRESH_INDEX],
-        privkey=privkeys[FRESH_INDEX],
+def test_parent_payload_preregistration_before_deposit_for_same_pubkey(spec, state):
+    # A deposit for the same key with other withdrawal credentials, in the same payload
+    deposit_request = spec.DepositRequest(
+        pubkey=spec.XMSS_DEPOSIT_PREFIX + xmss_pubkeys[FRESH_INDEX],
         withdrawal_credentials=preregistration_withdrawal_credentials(spec, b"\x77"),
+        amount=spec.MIN_ACTIVATION_BALANCE,
+        index=len(state.validators),
     )
     preregistration_request = build_pq_validator_preregistration_request(
         spec, FRESH_INDEX, preregistration_withdrawal_credentials(spec)
@@ -86,8 +84,9 @@ def test_parent_payload_deposit_first_for_same_pubkey(spec, state):
 
     yield from run_parent_execution_payload_processing(spec, state, requests)
 
-    assert len(state.pending_deposits) == pre_pending_deposits + 1
-    assert len(state.validator_preregistrations) == 0
+    assert len(state.pending_deposits) == pre_pending_deposits
+    assert len(state.validator_preregistrations) == 1
+    assert state.validator_preregistrations[0].pubkey == preregistration_request.pubkey
 
 
 @with_phases([PQ])
