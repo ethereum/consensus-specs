@@ -345,6 +345,9 @@ which may commit to the pre-fork `ExecutionRequests` type, whose root differs
 from the PQ type even for identical content. The upgrade cannot recompute it
 because the state stores only the commitment.
 
+*Note*: `ptc_window` keeps the first `PTC_SIZE_PQ` members of each committee,
+which assumes `PTC_SIZE_PQ <= PTC_SIZE`.
+
 ```python
 def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
     """

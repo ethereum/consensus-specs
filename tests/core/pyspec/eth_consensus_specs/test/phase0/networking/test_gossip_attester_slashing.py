@@ -2,10 +2,12 @@ from eth_consensus_specs.test.context import (
     always_bls,
     spec_state_test,
     with_all_phases,
+    with_all_phases_except,
 )
 from eth_consensus_specs.test.helpers.attester_slashings import (
     get_valid_attester_slashing,
 )
+from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
@@ -136,7 +138,7 @@ def test_gossip_attester_slashing__reject_not_slashable_data(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 @always_bls
 def test_gossip_attester_slashing__reject_invalid_attestation_1(spec, state):
@@ -176,7 +178,7 @@ def test_gossip_attester_slashing__reject_invalid_attestation_1(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 @always_bls
 def test_gossip_attester_slashing__reject_invalid_attestation_2(spec, state):
@@ -380,7 +382,7 @@ def test_gossip_attester_slashing__ignore_empty_attesting_indices_2(spec, state)
     )
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_gossip_attester_slashing__reject_unsorted_indices_1(spec, state):
     """
@@ -429,7 +431,7 @@ def test_gossip_attester_slashing__reject_unsorted_indices_1(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_gossip_attester_slashing__reject_unsorted_indices_2(spec, state):
     """

@@ -311,7 +311,8 @@ class XMSSPubkey(Bytes32):
 ```python
 class XMSSSignature(ByteVector):
     """
-    A leanXMSS signature, the leaf index followed by one signature per layer.
+    A leanXMSS signature: the leaf index, the randomizer, the chain values, then
+    the authentication path.
     """
 
     LENGTH = XMSS_SIGNATURE_SIZE
@@ -427,7 +428,7 @@ class AggregationCommitteeWindow(Vector[AggregationCommittees]):
 
 | Name                  | Value          |
 | --------------------- | -------------- |
-| `XMSS_SIGNATURE_SIZE` | `Uint64(2404)` |
+| `XMSS_SIGNATURE_SIZE` | `Uint64(1556)` |
 
 ### VRF
 
@@ -476,10 +477,10 @@ class AggregationCommitteeWindow(Vector[AggregationCommittees]):
 
 *[New in PQ:EIP8530]*
 
-| Name                         | Value                  |
-| ---------------------------- | ---------------------- |
-| `MAX_COMMITTEES_PER_SLOT_PQ` | `Uint64(2**4)` (= 16)  |
-| `PTC_SIZE_PQ`                | `Uint64(2**7)` (= 128) |
+| Name                         | Value                 |
+| ---------------------------- | --------------------- |
+| `MAX_COMMITTEES_PER_SLOT_PQ` | `Uint64(2**4)` (= 16) |
+| `PTC_SIZE_PQ`                | `Uint64(2**5)` (= 32) |
 
 ### Time parameters
 
@@ -2291,6 +2292,10 @@ def process_stark(state: BeaconState, body: BeaconBlockBody) -> None:
     """
     Verify ``body.proof`` over the signatures of the block's attestations.
     """
+    # A STARK cannot prove an empty set of claims
+    if len(body.attestations) == 0:
+        assert body.proof == AttestationProof()
+        return
     statements = []
     for attestation in body.attestations:
         statements.extend(get_attestation_statements(state, attestation))

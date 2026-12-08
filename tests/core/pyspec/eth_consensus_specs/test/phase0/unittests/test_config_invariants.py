@@ -3,8 +3,10 @@ from eth_consensus_specs.test.context import (
     with_all_phases,
 )
 from eth_consensus_specs.test.helpers.attestations import (
+    get_attestation_subnet_count,
     get_max_committees_per_slot,
     get_min_attestation_inclusion_delay,
+    get_subnets_per_node,
 )
 from eth_consensus_specs.test.helpers.constants import UINT64_MAX
 from eth_consensus_specs.test.helpers.forks import (
@@ -39,6 +41,9 @@ def test_validators(spec, state):
     check_bound(
         spec.config.MIN_GENESIS_ACTIVE_VALIDATOR_COUNT, spec.TARGET_COMMITTEE_SIZE, UINT64_MAX
     )
+    if is_post_pq(spec):
+        # The fork cuts each committee of the PTC window to its first `PTC_SIZE_PQ` members
+        check_bound(spec.PTC_SIZE_PQ, 1, spec.PTC_SIZE)
 
 
 @with_all_phases
@@ -98,7 +103,7 @@ def test_time(spec, state):
 @with_all_phases
 @spec_state_test
 def test_networking(spec, state):
-    assert spec.config.SUBNETS_PER_NODE <= spec.config.ATTESTATION_SUBNET_COUNT
+    assert get_subnets_per_node(spec) <= get_attestation_subnet_count(spec)
     node_id_length = spec.NodeID(1).get_byte_length()  # in bytes
     assert node_id_length * 8 == spec.NODE_ID_BITS  # in bits
 
