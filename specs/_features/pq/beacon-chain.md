@@ -12,6 +12,7 @@
   - [New `VRFProof`](#new-vrfproof)
   - [New `ValidatorPreregistrationRequests`](#new-validatorpreregistrationrequests)
   - [New `ValidatorPreregistrations`](#new-validatorpreregistrations)
+  - [New `AttesterRecords`](#new-attesterrecords)
   - [New `VoluntaryExitRequests`](#new-voluntaryexitrequests)
   - [Modified `PayloadTimelinessCommittee`](#modified-payloadtimelinesscommittee)
 - [Constants](#constants)
@@ -42,6 +43,7 @@
   - [New containers](#new-containers)
     - [`ValidatorPreregistrationRequest`](#validatorpreregistrationrequest)
     - [`ValidatorPreregistration`](#validatorpreregistration)
+    - [`AttesterRecord`](#attesterrecord)
     - [`VoluntaryExitRequest`](#voluntaryexitrequest)
 - [Helpers](#helpers)
   - [Crypto](#crypto)
@@ -51,36 +53,38 @@
     - [Modified `compute_ptc`](#modified-compute_ptc)
     - [New `compute_vrf_leaf`](#new-compute_vrf_leaf)
   - [Predicates](#predicates)
-    - [New `is_replaced_validator`](#new-is_replaced_validator)
-    - [New `is_unscheduled_reserve_validator`](#new-is_unscheduled_reserve_validator)
-    - [Modified `is_active_validator`](#modified-is_active_validator)
-    - [Modified `get_max_effective_balance`](#modified-get_max_effective_balance)
     - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
     - [Modified `is_valid_indexed_attestation`](#modified-is_valid_indexed_attestation)
+    - [New `is_attesting_validator`](#new-is_attesting_validator)
     - [New `is_reserve_validator`](#new-is_reserve_validator)
-    - [New `has_seat_validator`](#new-has_seat_validator)
+    - [New `is_registered_validator`](#new-is_registered_validator)
+    - [New `has_seat`](#new-has_seat)
     - [New `is_refill_candidate`](#new-is_refill_candidate)
     - [New `is_seat_candidate`](#new-is_seat_candidate)
   - [Beacon state accessors](#beacon-state-accessors)
     - [New `get_validator_xmss_pubkey`](#new-get_validator_xmss_pubkey)
     - [New `get_validator_vrf_root`](#new-get_validator_vrf_root)
     - [New `get_builder_xmss_pubkey`](#new-get_builder_xmss_pubkey)
+    - [New `get_attester_record`](#new-get_attester_record)
+    - [Modified `get_active_validator_indices`](#modified-get_active_validator_indices)
+    - [Modified `get_eligible_validator_indices`](#modified-get_eligible_validator_indices)
     - [New `get_reserve_validator_indices`](#new-get_reserve_validator_indices)
     - [New `get_total_reserve_balance`](#new-get_total_reserve_balance)
     - [Modified `get_beacon_proposer_indices`](#modified-get_beacon_proposer_indices)
-    - [New `get_smallest_active_validator_index`](#new-get_smallest_active_validator_index)
+    - [New `get_smallest_attesting_validator_index`](#new-get_smallest_attesting_validator_index)
+    - [New `get_seat_effective_balance`](#new-get_seat_effective_balance)
     - [New `get_seat_holders`](#new-get_seat_holders)
     - [New `get_top_seat_candidates`](#new-get_top_seat_candidates)
     - [New `get_attestation_signature_count`](#new-get_attestation_signature_count)
     - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
     - [New `get_validator_preregistration`](#new-get_validator_preregistration)
   - [Beacon state mutators](#beacon-state-mutators)
-    - [New `initiate_reserve_exit`](#new-initiate_reserve_exit)
     - [Modified `initiate_validator_exit`](#modified-initiate_validator_exit)
     - [Modified `initiate_validator_consolidation`](#modified-initiate_validator_consolidation)
     - [Modified `initiate_builder_exit`](#modified-initiate_builder_exit)
-    - [New `move_to_active_validator`](#new-move_to_active_validator)
-    - [New `replace_smallest_active_validator`](#new-replace_smallest_active_validator)
+    - [New `move_to_attesting_set`](#new-move_to_attesting_set)
+    - [New `replace_attesting_validator`](#new-replace_attesting_validator)
+    - [New `replace_smallest_attesting_validator`](#new-replace_smallest_attesting_validator)
     - [New `remove_validator_preregistration`](#new-remove_validator_preregistration)
 - [Beacon chain state transition function](#beacon-chain-state-transition-function)
   - [Modified `verify_block_signature`](#modified-verify_block_signature)
@@ -88,9 +92,11 @@
     - [Modified `process_epoch`](#modified-process_epoch)
     - [New `process_reserve_rewards`](#new-process_reserve_rewards)
     - [Modified `process_registry_updates`](#modified-process_registry_updates)
+    - [New `prune_attester_records`](#new-prune_attester_records)
     - [New `process_seat_updates`](#new-process_seat_updates)
     - [New `exit_unseated_entrants`](#new-exit_unseated_entrants)
     - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
+    - [Modified `process_effective_balance_updates`](#modified-process_effective_balance_updates)
     - [New `process_preregistration_expiry`](#new-process_preregistration_expiry)
   - [Block processing](#block-processing)
     - [Modified `process_block`](#modified-process_block)
@@ -109,8 +115,6 @@
       - [Modified `process_proposer_slashing`](#modified-process_proposer_slashing)
       - [Deposit requests](#deposit-requests)
         - [Modified `process_deposit_request`](#modified-process_deposit_request)
-      - [Execution-layer withdrawal requests](#execution-layer-withdrawal-requests)
-        - [Modified `process_withdrawal_request`](#modified-process_withdrawal_request)
       - [Validator preregistration requests](#validator-preregistration-requests)
         - [New `process_validator_preregistration_request`](#new-process_validator_preregistration_request)
       - [Voluntary exit requests](#voluntary-exit-requests)
@@ -153,26 +157,28 @@ indices, as in an indexed attestation. A block carries at most
 its attester slashings. There are no aggregators: the proposer builds the
 attestations of its block from the single attestations it receives.
 
-**Active set.** The active set is capped at `MAX_ACTIVE_VALIDATORS`, which
-bounds the signatures a slot needs. At the upgrade, the registered validators
-with the largest effective balances stay active, up to the cap. Every other
-validator that stays joins the reserve: a registered validator beyond the cap or
-not yet active, and a validator that did not register but was active and not
-exiting, with an execution withdrawal address. The upgrade makes it not yet
-active, as a validator waiting for activation is. So it keeps its balance, casts
-no votes, cannot be slashed and counts in no total of active stake. A registered
-validator in the reserve still proposes: proposers are drawn by effective
-balance from the active set and the registered validators of the reserve. Each
-epoch, once the upgrade epoch is finalized, the seats go to the registered
-validators with the largest effective balances, active or in the reserve, at the
-pace of consolidation churn: a validator in the reserve takes a seat that an
-exit frees, or that of a smaller active validator, which joins the reserve.
-Other validators enter only by deposit, as described below. A validator in the
-reserve is paid the attestation reward of an active validator that attested,
-less `1 / RESERVE_REWARD_QUOTIENT` of it, and base rewards follow the curve over
-the active set and the reserve together. It stays in the reserve until its
-withdrawal address asks for a full exit, which makes it leave the reserve and
-become withdrawable at the next epoch, or a later upgrade changes it.
+**Attesting set.** Only the validators of the attesting set attest, which bounds
+the signatures a slot needs. It has `MAX_ACTIVE_VALIDATORS` seats. The state
+holds an attester record for each validator that holds a seat or is handing one
+over: the epoch at which it joins the attesting set and the epoch at which it
+leaves it. A validator attests while it is active and between those two epochs.
+Committees, the payload timeliness committee and every total of active stake
+count only the attesting set. An active validator outside it is in the reserve.
+At the upgrade, the registered validators with the largest effective balances
+form the attesting set, up to the cap. Every other validator that stays is in
+the reserve: a registered validator beyond the cap or not yet active, and a
+validator that did not register but was active and not exiting, with an
+execution withdrawal address. A validator in the reserve is otherwise active as
+before: a registered one proposes, any can be slashed, and each exits, withdraws
+and consolidates as an active validator does, but its exit consumes no churn,
+since it casts no votes. Its effective balance does not rise. Each epoch the
+seats go to the registered validators with the largest effective balances, in
+the attesting set or in the reserve, at the pace of consolidation churn: a
+validator in the reserve takes a seat that an exit frees, or that of a smaller
+attesting validator, which joins the reserve. Other validators enter only by
+deposit, as described below. A validator in the reserve is paid the attestation
+reward of a validator that attested, less `1 / RESERVE_REWARD_QUOTIENT` of it,
+and base rewards follow the curve over all active stake.
 
 **Deposits.** Deposits continue, but a new validator enters only by winning a
 seat. As in EIP-8530, a deposit for a new validator names `XMSS_DEPOSIT_PREFIX`
@@ -181,17 +187,15 @@ are its VRF root. When the deposit is applied, the new validator is registered
 if its key is not already registered and it holds at least
 `MIN_ACTIVATION_BALANCE`; otherwise it is exited at once, so that the validator
 sweep refunds it, as is a new validator named by a BLS public key. Once its
-entry is finalized, it takes a seat in the epoch's seat update if its effective
-balance ranks it among the seats, booked on consolidation churn for its whole
-effective balance, and the validator it replaces leaves the active set at the
-epoch the new validator joins it. Otherwise it is exited and refunded. A top-up
-is credited. A top-up to a refill candidate makes it enter at once by replacing
-the smallest active validator when its effective balance would be larger;
-otherwise the effective balance of a validator in the reserve with no activation
-scheduled, or of a replaced validator, does not grow, so the sweep withdraws the
-top-up. A replaced validator stays slashable, can exit as an active validator
-does, and can win a seat again once it has left. A deposit carries no signature,
-so anyone who sees a deposit for a new XMSS public key can get a deposit for the
+eligibility epoch is finalized, as for an activation before the upgrade, it
+takes a seat in the epoch's seat update if its effective balance ranks it among
+the seats, and is activated as it joins the attesting set. Otherwise it is
+exited and refunded. A top-up is credited. A top-up to a registered validator of
+the reserve without a seat makes it enter at once, in place of the smallest
+attesting validator, when the effective balance its balance gives is larger;
+otherwise it stays in its balance, since the effective balance of an active
+validator without a seat does not rise. A deposit carries no signature, so
+anyone who sees a deposit for a new XMSS public key can get a deposit for the
 same key with its own withdrawal credentials applied first; the later deposit
 then tops up that validator. As in EIP-8530, only a preregistration, described
 below, protects against this, so a deposit made without one stays exposed.
@@ -289,6 +293,17 @@ class ValidatorPreregistrationRequests(ProgressiveList[ValidatorPreregistrationR
 class ValidatorPreregistrations(ProgressiveList[ValidatorPreregistration]):
     """
     The validator preregistrations stored in the beacon state.
+    """
+```
+
+### New `AttesterRecords`
+
+*[New in PQ]*
+
+```python
+class AttesterRecords(ProgressiveList[AttesterRecord]):
+    """
+    The attester records stored in the beacon state.
     """
 ```
 
@@ -421,10 +436,10 @@ room for several distinct votes per slot in such a block.
 | `MAX_ACTIVE_VALIDATORS`   | `Uint64(2**14)` (= 16,384) |
 | `RESERVE_REWARD_QUOTIENT` | `Uint64(10)`               |
 
-*Note*: A validator in the reserve earns the attestation reward of an active
-validator that attested, less `1 / RESERVE_REWARD_QUOTIENT` of it, 9/10 of it
-with 10. Being active adds the rest. Proposer rewards and execution layer fees
-go to proposers in the active set and the reserve alike.
+*Note*: A validator in the reserve earns the attestation reward of a validator
+that attested, less `1 / RESERVE_REWARD_QUOTIENT` of it, 9/10 of it with 10.
+Holding a seat adds the rest. Proposer rewards and execution layer fees go to
+the registered validators of the reserve and the attesting set alike.
 
 ## Containers
 
@@ -535,10 +550,16 @@ class ExecutionRequests(ProgressiveContainer):
 XMSS public keys of the validators and builders that registered, and of the
 validators that entered by deposit after the upgrade, which every signature
 after the upgrade is verified against, and the VRF roots of the validators.
+`attester_records` holds one record for each validator that holds a seat in the
+attesting set or is handing one over, and none for any other validator. Records
+that no longer attest at the current epoch are pruned at the start of
+`process_registry_updates`, before any seat is written, so there are at most
+`2 * MAX_ACTIVE_VALIDATORS`: at most `MAX_ACTIVE_VALIDATORS` that hold a seat,
+and one handing over for each validator scheduled to take its seat.
 
 ```python
 class BeaconState(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=49, gaps=(8, 9, 10, 22, 23, 28))
+    ACTIVE_FIELDS = active_fields(width=50, gaps=(8, 9, 10, 22, 23, 28))
 
     genesis_time: Uint64
     genesis_validators_root: Root
@@ -588,6 +609,8 @@ class BeaconState(ProgressiveContainer):
     builder_pq_registrations: BuilderPQRegistrations
     # [New in PQ:EIP8205]
     validator_preregistrations: ValidatorPreregistrations
+    # [New in PQ]
+    attester_records: AttesterRecords
 ```
 
 #### `PayloadAttestationMessage`
@@ -676,6 +699,23 @@ class ValidatorPreregistration(Container):
     withdrawal_credentials: Bytes32
     vrf_root: Root
     expiry_epoch: Epoch
+```
+
+#### `AttesterRecord`
+
+*[New in PQ]*
+
+*Note*: A validator attests from `attester_activation_epoch` until
+`attester_exit_epoch`, while it is active. These are separate from the
+validator's own `activation_epoch` and `exit_epoch`, which keep their meaning. A
+record with `attester_exit_epoch` at `FAR_FUTURE_EPOCH` holds a seat; one with
+an earlier `attester_exit_epoch` hands its seat over at that epoch.
+
+```python
+class AttesterRecord(Container):
+    validator_index: ValidatorIndex
+    attester_activation_epoch: Epoch
+    attester_exit_epoch: Epoch
 ```
 
 #### `VoluntaryExitRequest`
@@ -772,84 +812,6 @@ def compute_vrf_leaf(secret: Bytes32, index: Uint64) -> Bytes32:
 
 ### Predicates
 
-#### New `is_replaced_validator`
-
-*[New in PQ]*
-
-*Note*: A validator that a new validator replaces keeps its activation epoch, so
-it stays slashable, and its `activation_eligibility_epoch` is set to the epoch
-at which it leaves the active set. Every other validator is made eligible before
-it is activated.
-
-```python
-def is_replaced_validator(validator: Validator) -> bool:
-    """
-    Check if ``validator`` is replaced, or is being replaced.
-    """
-    return validator.activation_epoch < validator.activation_eligibility_epoch
-```
-
-#### New `is_unscheduled_reserve_validator`
-
-*[New in PQ]*
-
-*Note*: A validator that is eligible but neither activated nor exiting is in the
-reserve, with no activation scheduled.
-
-```python
-def is_unscheduled_reserve_validator(validator: Validator) -> bool:
-    """
-    Check if ``validator`` is in the reserve with no activation scheduled.
-    """
-    return (
-        validator.activation_eligibility_epoch < FAR_FUTURE_EPOCH
-        and validator.activation_epoch == FAR_FUTURE_EPOCH
-        and validator.exit_epoch == FAR_FUTURE_EPOCH
-    )
-```
-
-#### Modified `is_active_validator`
-
-*[Modified in PQ]*
-
-```python
-def is_active_validator(validator: Validator, epoch: Epoch) -> bool:
-    """
-    Check if ``validator`` is active.
-    """
-    # [New in PQ]
-    # A replaced validator leaves the active set when the validator replacing it
-    # joins
-    if is_replaced_validator(validator) and validator.activation_eligibility_epoch <= epoch:
-        return False
-    return validator.activation_epoch <= epoch < validator.exit_epoch
-```
-
-#### Modified `get_max_effective_balance`
-
-*[Modified in PQ]*
-
-*Note*: The effective balance of a validator in the reserve with no activation
-scheduled, or of a replaced validator, does not grow, so the sweep withdraws a
-top-up that does not make it enter, and its rewards.
-
-```python
-def get_max_effective_balance(validator: Validator) -> Gwei:
-    """
-    Get max effective balance for ``validator``.
-    """
-    # [New in PQ]
-    if is_unscheduled_reserve_validator(validator):
-        return validator.effective_balance
-    # [New in PQ]
-    if is_replaced_validator(validator) and validator.exit_epoch == FAR_FUTURE_EPOCH:
-        return validator.effective_balance
-    if has_compounding_withdrawal_credential(validator):
-        return MAX_EFFECTIVE_BALANCE_ELECTRA
-    else:
-        return MIN_ACTIVATION_BALANCE
-```
-
 #### New `is_valid_vrf_proof`
 
 *[New in PQ]*
@@ -909,111 +871,108 @@ def is_valid_indexed_attestation(
     return True
 ```
 
+#### New `is_attesting_validator`
+
+*[New in PQ]*
+
+```python
+def is_attesting_validator(state: BeaconState, index: ValidatorIndex, epoch: Epoch) -> bool:
+    """
+    Check if the validator at ``index`` is in the attesting set at ``epoch``.
+    """
+    record = get_attester_record(state, index)
+    if record is None:
+        return False
+    return (
+        is_active_validator(state.validators[index], epoch)
+        and record.attester_activation_epoch <= epoch < record.attester_exit_epoch
+    )
+```
+
 #### New `is_reserve_validator`
 
 *[New in PQ]*
 
-*Note*: The upgrade moves a validator to the reserve by making it not yet
-active, with no exit or withdrawable epoch, so every such validator is in the
-reserve, until it exits or is activated into a free seat. A full exit from the
-reserve sets both epochs to the next epoch, so a validator leaves the reserve
-only at an epoch boundary, and the stake the base reward counts does not change
-within an epoch. Every other exit sets a withdrawable epoch later than the exit
-epoch, so a validator that was exited without ever being active, such as one
-that did not register and was pending at the upgrade, or one created after the
-upgrade, is never in the reserve. This relies on
-`MIN_VALIDATOR_WITHDRAWABILITY_DELAY` and
-`UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` being nonzero.
-
-A validator that enters by deposit is scheduled with an eligibility epoch after
-the upgrade, and is not in the reserve before its activation epoch. A replaced
-validator is in the reserve from when it leaves the active set until its exit
-epoch, and, unlike the rest of the reserve, can still be slashed.
+*Note*: Every exit epoch and every attester record epoch is set for a later
+epoch, so a validator joins or leaves the reserve only at an epoch boundary, and
+the stake the base reward counts does not change within an epoch.
 
 ```python
-def is_reserve_validator(validator: Validator, epoch: Epoch) -> bool:
+def is_reserve_validator(state: BeaconState, index: ValidatorIndex, epoch: Epoch) -> bool:
     """
-    Check if ``validator`` is in the reserve at ``epoch``.
+    Check if the validator at ``index`` is in the reserve at ``epoch``.
     """
-    # A replaced validator is in the reserve from when it leaves the active set
-    # until its exit epoch
-    if is_replaced_validator(validator):
-        return validator.activation_eligibility_epoch <= epoch < validator.exit_epoch
-    # An activated validator is not in the reserve
-    if validator.activation_epoch <= epoch:
-        return False
-    # A validator that entered by a deposit, whose eligibility epoch is after
-    # the upgrade, is not in the reserve before its activation epoch
-    if PQ_FORK_EPOCH < validator.activation_eligibility_epoch < FAR_FUTURE_EPOCH:
-        return False
-    # A validator not yet active, moved to the reserve at the upgrade or
-    # scheduled to fill a seat: in the reserve while not exiting,
-    # and after a full exit request until its exit epoch, which is also its
-    # withdrawable epoch
-    return epoch < validator.exit_epoch == validator.withdrawable_epoch
+    validator = state.validators[index]
+    return is_active_validator(validator, epoch) and not is_attesting_validator(state, index, epoch)
 ```
 
-#### New `has_seat_validator`
+#### New `is_registered_validator`
 
 *[New in PQ]*
 
-*Note*: A seat in the active set is held by a validator that is active or
-scheduled to be, until its exit epoch.
+```python
+def is_registered_validator(state: BeaconState, index: ValidatorIndex) -> bool:
+    """
+    Check if the validator at ``index`` has an XMSS key.
+    """
+    return index in [
+        registration.validator_index for registration in state.validator_pq_registrations
+    ]
+```
+
+#### New `has_seat`
+
+*[New in PQ]*
+
+*Note*: A validator holds a seat from when its record is written until its exit
+epoch, unless it hands the seat over.
 
 ```python
-def has_seat_validator(validator: Validator, epoch: Epoch) -> bool:
+def has_seat(state: BeaconState, index: ValidatorIndex) -> bool:
     """
-    Check if ``validator`` holds a seat in the active set at ``epoch``.
+    Check if the validator at ``index`` holds a seat in the attesting set.
     """
-    # A validator that has exited holds no seat, including one that the upgrade
-    # exited while it was scheduled to be activated
-    if validator.exit_epoch <= epoch:
+    record = get_attester_record(state, index)
+    if record is None:
         return False
-    # A replaced validator gives its seat to the validator replacing it
-    if is_replaced_validator(validator):
-        return False
-    # An active validator, or one scheduled to fill a seat, holds one
-    return validator.activation_epoch != FAR_FUTURE_EPOCH
+    return (
+        record.attester_exit_epoch == FAR_FUTURE_EPOCH
+        and get_current_epoch(state) < state.validators[index].exit_epoch
+    )
 ```
 
 #### New `is_refill_candidate`
 
 *[New in PQ]*
 
-*Note*: The validators that can fill a seat that exits free are those in the
-reserve whose `activation_eligibility_epoch` the upgrade set to `PQ_FORK_EPOCH`,
-which are the registered ones, once the upgrade epoch is finalized, and the
-replaced validators, once they have left the active set. A validator that did
-not register keeps an earlier eligibility epoch: it has no key to sign with.
+*Note*: A validator in the reserve without an attester record neither holds a
+seat nor is handing one over. A replaced validator has its record until the
+epoch after it hands its seat over, so it is not a refill candidate before then.
 
 ```python
-def is_refill_candidate(state: BeaconState, validator: Validator) -> bool:
+def is_refill_candidate(state: BeaconState, index: ValidatorIndex) -> bool:
     """
-    Check if ``validator`` can fill a seat that exits free.
+    Check if the validator at ``index`` is a registered validator of the
+    reserve without an attester record.
     """
-    # A validator that is exiting cannot
+    validator = state.validators[index]
     if validator.exit_epoch != FAR_FUTURE_EPOCH:
         return False
-    # A replaced validator, once it has left the active set
-    if is_replaced_validator(validator):
-        return validator.activation_eligibility_epoch < get_current_epoch(state)
-    # A registered validator in the reserve, once the upgrade epoch is finalized
-    return (
-        is_eligible_for_activation(state, validator)
-        and validator.activation_eligibility_epoch == PQ_FORK_EPOCH
-    )
+    if not is_registered_validator(state, index):
+        return False
+    if get_attester_record(state, index) is not None:
+        return False
+    return is_active_validator(validator, get_current_epoch(state))
 ```
 
 #### New `is_seat_candidate`
 
 *[New in PQ]*
 
-*Note*: A seat candidate has a registered key, is not exiting, its entry to the
-registry is finalized and it holds at least `MIN_ACTIVATION_BALANCE`. These are
-the validators that hold a seat and have not begun to exit, the registered
-validators of the reserve, once the upgrade epoch is finalized, the replaced
-validators, once their handover epoch is finalized, and the validators that
-entered by deposit, once their entry is finalized.
+*Note*: The seat candidates are the validators that hold a seat and have not
+begun to exit, the refill candidates, and the validators that entered by
+deposit, once their eligibility epoch is finalized. Each needs
+`MIN_ACTIVATION_BALANCE`, so that it is not ejected once it attests.
 
 ```python
 def is_seat_candidate(state: BeaconState, index: ValidatorIndex) -> bool:
@@ -1021,16 +980,14 @@ def is_seat_candidate(state: BeaconState, index: ValidatorIndex) -> bool:
     Check if the validator at ``index`` can compete for a seat.
     """
     validator = state.validators[index]
-    return (
-        # It has a registered key
-        get_validator_xmss_pubkey(state, index) != XMSSPubkey()
-        # It is not exiting
-        and validator.exit_epoch == FAR_FUTURE_EPOCH
-        # Its entry to the registry is finalized
-        and validator.activation_eligibility_epoch <= state.finalized_checkpoint.epoch
-        # It holds enough
-        and validator.effective_balance >= MIN_ACTIVATION_BALANCE
-    )
+    if validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return False
+    if validator.effective_balance < MIN_ACTIVATION_BALANCE:
+        return False
+    if has_seat(state, index) or is_refill_candidate(state, index):
+        return True
+    # A validator that entered by deposit, once its entry is finalized
+    return is_registered_validator(state, index) and is_eligible_for_activation(state, validator)
 ```
 
 ### Beacon state accessors
@@ -1090,6 +1047,63 @@ def get_builder_xmss_pubkey(state: BeaconState, builder_index: BuilderIndex) -> 
     return XMSSPubkey()
 ```
 
+#### New `get_attester_record`
+
+*[New in PQ]*
+
+*Note*: A validator has at most one attester record.
+
+```python
+def get_attester_record(state: BeaconState, index: ValidatorIndex) -> AttesterRecord | None:
+    """
+    Return the attester record of the validator at ``index``, if any.
+    """
+    for record in state.attester_records:
+        if record.validator_index == index:
+            return record
+    return None
+```
+
+#### Modified `get_active_validator_indices`
+
+*[Modified in PQ]*
+
+*Note*: The active validators that committees and every total of active stake
+count are those of the attesting set, in the order of their indices.
+`is_active_validator` keeps its meaning, so a validator in the reserve is still
+active for proposals, slashings, exits, withdrawals and consolidations.
+
+```python
+def get_active_validator_indices(state: BeaconState, epoch: Epoch) -> Sequence[ValidatorIndex]:
+    """
+    Return the sequence of attesting validator indices at ``epoch``.
+    """
+    # [Modified in PQ]
+    return sorted(
+        record.validator_index
+        for record in state.attester_records
+        if is_attesting_validator(state, record.validator_index, epoch)
+    )
+```
+
+#### Modified `get_eligible_validator_indices`
+
+*[Modified in PQ]*
+
+```python
+def get_eligible_validator_indices(state: BeaconState) -> Sequence[ValidatorIndex]:
+    previous_epoch = get_previous_epoch(state)
+    # [New in PQ]
+    attesting_indices = set(get_active_validator_indices(state, previous_epoch))
+    return [
+        ValidatorIndex(index)
+        for index, validator in enumerate(state.validators)
+        # [Modified in PQ]
+        if index in attesting_indices
+        or (validator.slashed and previous_epoch + 1 < validator.withdrawable_epoch)
+    ]
+```
+
 #### New `get_reserve_validator_indices`
 
 *[New in PQ]*
@@ -1099,10 +1113,11 @@ def get_reserve_validator_indices(state: BeaconState, epoch: Epoch) -> Sequence[
     """
     Return the indices of the validators in the reserve at ``epoch``.
     """
+    attesting_indices = set(get_active_validator_indices(state, epoch))
     return [
         ValidatorIndex(index)
         for index, validator in enumerate(state.validators)
-        if is_reserve_validator(validator, epoch)
+        if is_active_validator(validator, epoch) and index not in attesting_indices
     ]
 ```
 
@@ -1128,13 +1143,9 @@ def get_total_reserve_balance(state: BeaconState) -> Gwei:
 
 *[Modified in PQ]*
 
-*Note*: Proposers are drawn by effective balance from the active set and from
-the registered validators of the reserve. A validator that moves between the
-active set and the reserve stays a candidate, so the lookahead does not depend
-on where the boundary lies. A validator that enters by deposit is a candidate
-from its activation epoch, and one that exits from the reserve until its exit
-epoch. A validator in the reserve cannot be slashed, so nothing it proposes is
-slashable.
+*Note*: Proposers are drawn by effective balance from the active validators that
+registered, so from the attesting set and the registered validators of the
+reserve. A validator that did not register has no key to sign a block with.
 
 ```python
 def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerIndices:
@@ -1146,44 +1157,63 @@ def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerInd
     indices = [
         ValidatorIndex(index)
         for index, validator in enumerate(state.validators)
-        if not validator.slashed
         # [Modified in PQ]
-        and (
-            is_active_validator(validator, epoch)
-            or (is_reserve_validator(validator, epoch) and ValidatorIndex(index) in registered)
-        )
+        if is_active_validator(validator, epoch)
+        and ValidatorIndex(index) in registered
+        and not validator.slashed
     ]
     seed = get_seed(state, epoch, DOMAIN_BEACON_PROPOSER)
     return compute_proposer_indices(state, epoch, seed, indices)
 ```
 
-#### New `get_smallest_active_validator_index`
+#### New `get_smallest_attesting_validator_index`
 
 *[New in PQ]*
 
-*Note*: Only an active validator that is neither exiting nor replaced can be
-replaced. Of those with the smallest effective balance, the one with the highest
-index is returned, as the upgrade keeps lower indices. When every active
-validator is exiting or replaced, there is none.
+*Note*: Only an attesting validator that holds its seat and is not exiting can
+be replaced. Of those with the smallest effective balance, the one with the
+highest index is returned, as the upgrade keeps lower indices. When there is
+none, it returns none.
 
 ```python
-def get_smallest_active_validator_index(state: BeaconState) -> ValidatorIndex | None:
+def get_smallest_attesting_validator_index(state: BeaconState) -> ValidatorIndex | None:
     """
-    Return the index of the active validator that a new validator replaces.
+    Return the index of the attesting validator that a new validator replaces.
     """
     current_epoch = get_current_epoch(state)
     replaceable_indices = [
-        ValidatorIndex(index)
-        for index, validator in enumerate(state.validators)
-        if is_active_validator(validator, current_epoch)
-        and validator.exit_epoch == FAR_FUTURE_EPOCH
-        and not is_replaced_validator(validator)
+        index
+        for index in get_active_validator_indices(state, current_epoch)
+        if has_seat(state, index) and state.validators[index].exit_epoch == FAR_FUTURE_EPOCH
     ]
     if len(replaceable_indices) == 0:
         return None
     return min(
         replaceable_indices,
         key=lambda i: (state.validators[i].effective_balance, len(state.validators) - i),
+    )
+```
+
+#### New `get_seat_effective_balance`
+
+*[New in PQ]*
+
+*Note*: The effective balance of an active validator without a seat does not
+rise, so its balance can hold more than it. This is the effective balance it has
+once it takes a seat, which the churn books: the larger of its effective balance
+and the one its balance gives.
+
+```python
+def get_seat_effective_balance(state: BeaconState, index: ValidatorIndex) -> Gwei:
+    """
+    Return the effective balance that the validator at ``index`` has once it
+    takes a seat.
+    """
+    validator = state.validators[index]
+    balance = state.balances[index]
+    return max(
+        validator.effective_balance,
+        min(balance - balance % EFFECTIVE_BALANCE_INCREMENT, get_max_effective_balance(validator)),
     )
 ```
 
@@ -1194,13 +1224,12 @@ def get_smallest_active_validator_index(state: BeaconState) -> ValidatorIndex | 
 ```python
 def get_seat_holders(state: BeaconState) -> Sequence[ValidatorIndex]:
     """
-    Return the validators that hold a seat in the active set.
+    Return the validators that hold a seat in the attesting set.
     """
-    epoch = get_current_epoch(state)
     return [
-        ValidatorIndex(index)
-        for index, validator in enumerate(state.validators)
-        if has_seat_validator(validator, epoch)
+        record.validator_index
+        for record in state.attester_records
+        if has_seat(state, record.validator_index)
     ]
 ```
 
@@ -1221,12 +1250,8 @@ def get_top_seat_candidates(state: BeaconState) -> Sequence[ValidatorIndex]:
     Return the seat candidates that win the seats not held by exiting
     validators, best first.
     """
-    epoch = get_current_epoch(state)
-    exiting = [
-        index
-        for index in get_seat_holders(state)
-        if state.validators[index].exit_epoch != FAR_FUTURE_EPOCH
-    ]
+    holders = get_seat_holders(state)
+    exiting = [index for index in holders if state.validators[index].exit_epoch != FAR_FUTURE_EPOCH]
     seats = MAX_ACTIVE_VALIDATORS - min(len(exiting), MAX_ACTIVE_VALIDATORS)
     candidates = [
         ValidatorIndex(index)
@@ -1236,7 +1261,7 @@ def get_top_seat_candidates(state: BeaconState) -> Sequence[ValidatorIndex]:
     candidates.sort(
         key=lambda index: (
             MAX_EFFECTIVE_BALANCE_ELECTRA - state.validators[index].effective_balance,
-            not has_seat_validator(state.validators[index], epoch),
+            index not in holders,
             index,
         )
     )
@@ -1267,8 +1292,8 @@ def get_attestation_signature_count(body: BeaconBlockBody) -> Uint64:
 
 *[Modified in PQ]*
 
-*Note*: The base reward follows the curve over the stake of the active set and
-the reserve together, so moving a validator to the reserve changes no other
+*Note*: The base reward follows the curve over the stake of the attesting set
+and the reserve together, so moving a validator to the reserve changes no other
 validator's base reward.
 
 ```python
@@ -1300,44 +1325,16 @@ def get_validator_preregistration(
 
 ### Beacon state mutators
 
-#### New `initiate_reserve_exit`
-
-*[New in PQ]*
-
-*Note*: A validator in the reserve casts no votes and cannot be slashed, so its
-exit consumes no churn and it is withdrawable at the next epoch, when it leaves
-the reserve. One already scheduled to fill a seat is in the shuffling of its
-activation epoch, so it exits as an active validator does.
-
-```python
-def initiate_reserve_exit(state: BeaconState, index: ValidatorIndex) -> bool:
-    """
-    Exit the validator at ``index`` at the next epoch if it is in the reserve
-    with no activation scheduled, and return whether it was.
-    """
-    validator = state.validators[index]
-    current_epoch = get_current_epoch(state)
-    if not is_reserve_validator(validator, current_epoch):
-        return False
-    if has_seat_validator(validator, current_epoch):
-        return False
-    # [New in PQ]
-    # A replaced validator can still be slashed, so it exits as an active
-    # validator does
-    if is_replaced_validator(validator):
-        return False
-    validator.exit_epoch = current_epoch + 1
-    validator.withdrawable_epoch = current_epoch + 1
-    return True
-```
-
 #### Modified `initiate_validator_exit`
 
 *[Modified in PQ]*
 
 *Note*: The registration holds the validator's XMSS public key, which it signs
 with until it exits, and which slashing evidence against it is verified with. An
-exit no longer removes it.
+exit no longer removes it. A validator in the reserve without a seat casts no
+votes and will not, so its exit consumes no churn. It still waits
+`MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs to be withdrawable, so it can be
+slashed for what it proposed.
 
 ```python
 def initiate_validator_exit(state: BeaconState, index: ValidatorIndex) -> None:
@@ -1350,7 +1347,12 @@ def initiate_validator_exit(state: BeaconState, index: ValidatorIndex) -> None:
         return
 
     # Compute exit queue epoch
-    exit_queue_epoch = compute_exit_epoch_and_update_churn(state, validator.effective_balance)
+    current_epoch = get_current_epoch(state)
+    # [New in PQ]
+    if is_reserve_validator(state, index, current_epoch) and not has_seat(state, index):
+        exit_queue_epoch = compute_activation_exit_epoch(current_epoch)
+    else:
+        exit_queue_epoch = compute_exit_epoch_and_update_churn(state, validator.effective_balance)
 
     # Set validator exit epoch and withdrawable epoch
     validator.exit_epoch = exit_queue_epoch
@@ -1407,62 +1409,86 @@ def initiate_builder_exit(state: BeaconState, builder_index: BuilderIndex) -> No
     # Removed `remove_builder_pq_registration`
 ```
 
-#### New `move_to_active_validator`
+#### New `move_to_attesting_set`
 
 *[New in PQ]*
 
-*Note*: A validator is activated at the consolidation epoch for
+*Note*: A validator joins the attesting set at the consolidation epoch for
 `effective_balance`, which `compute_weak_subjectivity_period` counts in full, so
-the weak subjectivity period still holds. A replaced validator returns as one
-that the upgrade marked.
+the weak subjectivity period still holds. A validator that entered by deposit is
+activated as it joins. The caller ensures that the validator has no record.
 
 ```python
-def move_to_active_validator(
+def move_to_attesting_set(
     state: BeaconState, index: ValidatorIndex, effective_balance: Gwei
 ) -> None:
     """
-    Schedule the activation of the validator at ``index``, booked on
+    Schedule the validator at ``index`` to join the attesting set, booked on
     consolidation churn for ``effective_balance``.
     """
-    validator = state.validators[index]
-    if is_replaced_validator(validator):
-        validator.activation_eligibility_epoch = PQ_FORK_EPOCH
-    validator.activation_epoch = compute_consolidation_epoch_and_update_churn(
-        state, effective_balance
+    epoch = compute_consolidation_epoch_and_update_churn(state, effective_balance)
+    state.attester_records.append(
+        AttesterRecord(
+            validator_index=index,
+            attester_activation_epoch=epoch,
+            attester_exit_epoch=FAR_FUTURE_EPOCH,
+        )
     )
+    validator = state.validators[index]
+    if validator.activation_epoch == FAR_FUTURE_EPOCH:
+        validator.activation_epoch = epoch
 ```
 
-#### New `replace_smallest_active_validator`
+#### New `replace_attesting_validator`
 
 *[New in PQ]*
 
-*Note*: The replaced validator leaves the active set at the epoch the entering
-validator joins it, with no churn of its own. The entering validator must hold
-strictly more than the replaced validator, so the amount booked for it is the
-larger of the two effective balances, and the weak subjectivity period still
-holds. As for seat updates, no validator enters while consolidations stop, when
+*Note*: The replaced validator leaves the attesting set at the epoch the
+entering validator joins it, with no churn of its own. It keeps its record until
+then, so it holds no seat but is still in the committees it was drawn into. The
+entering validator must hold strictly more than the replaced validator, so the
+amount booked for it is the larger of the two effective balances, and the weak
+subjectivity period still holds.
+
+```python
+def replace_attesting_validator(
+    state: BeaconState, replaced: ValidatorIndex, index: ValidatorIndex, effective_balance: Gwei
+) -> None:
+    """
+    Schedule the validator at ``index`` to join the attesting set in place of
+    the validator at ``replaced``.
+    """
+    move_to_attesting_set(state, index, effective_balance)
+    entering_record = get_attester_record(state, index)
+    replaced_record = get_attester_record(state, replaced)
+    assert entering_record is not None and replaced_record is not None
+    replaced_record.attester_exit_epoch = entering_record.attester_activation_epoch
+```
+
+#### New `replace_smallest_attesting_validator`
+
+*[New in PQ]*
+
+*Note*: As for seat updates, no validator enters while consolidations stop, when
 the churn is too small for a single validator.
 
 ```python
-def replace_smallest_active_validator(
+def replace_smallest_attesting_validator(
     state: BeaconState, index: ValidatorIndex, effective_balance: Gwei
 ) -> bool:
     """
-    Activate the validator at ``index`` in place of the smallest active
-    validator if ``effective_balance`` is larger, and return whether it was.
+    Schedule the validator at ``index`` to join the attesting set in place of
+    the smallest attesting validator if ``effective_balance`` is larger, and
+    return whether it was.
     """
     if get_consolidation_churn_limit(state) <= MIN_ACTIVATION_BALANCE:
         return False
-    smallest = get_smallest_active_validator_index(state)
+    smallest = get_smallest_attesting_validator_index(state)
     if smallest is None:
         return False
     if effective_balance <= state.validators[smallest].effective_balance:
         return False
-    move_to_active_validator(state, index, effective_balance)
-    # The smallest validator is replaced: it leaves the active set when the new
-    # validator joins it
-    validator = state.validators[index]
-    state.validators[smallest].activation_eligibility_epoch = validator.activation_epoch
+    replace_attesting_validator(state, smallest, index, effective_balance)
     return True
 ```
 
@@ -1539,9 +1565,9 @@ def process_epoch(state: BeaconState) -> None:
 
 *[New in PQ]*
 
-*Note*: A validator in the reserve is paid each flag's reward of an active
-validator that attested in the previous epoch, on its own effective balance,
-less `1 / RESERVE_REWARD_QUOTIENT` of it. It is paid nothing in a leak or in the
+*Note*: A validator in the reserve is paid each flag's reward of a validator
+that attested in the previous epoch, on its own effective balance, less
+`1 / RESERVE_REWARD_QUOTIENT` of it. It is paid nothing in a leak or in the
 genesis epoch, and never penalized. A flag's participating balance is
 `get_total_balance`, which is at least `EFFECTIVE_BALANCE_INCREMENT` even when
 nobody attested.
@@ -1563,7 +1589,7 @@ def process_reserve_rewards(state: BeaconState) -> None:
         for flag_index in range(len(PARTICIPATION_FLAG_WEIGHTS))
     ]
     for index in get_reserve_validator_indices(state, previous_epoch):
-        # A replaced validator that is slashed is paid nothing
+        # A slashed validator is paid nothing
         if state.validators[index].slashed:
             continue
         base_reward = get_base_reward(state, index)
@@ -1579,11 +1605,17 @@ def process_reserve_rewards(state: BeaconState) -> None:
 *[Modified in PQ]*
 
 *Note*: Activations are replaced by seat updates, which give the seats to the
-top seat candidates, and the finalized entrants that win no seat are exited.
+top seat candidates, and the entrants that win no seat once their eligibility
+epoch is finalized are exited. Attester records are pruned first, so that seat
+updates and the replacements of later deposits in this epoch see only the
+records that still matter.
 
 ```python
 def process_registry_updates(state: BeaconState) -> None:
     current_epoch = get_current_epoch(state)
+
+    # [New in PQ]
+    prune_attester_records(state)
 
     # Process activation eligibility and ejections
     for index, validator in enumerate(state.validators):
@@ -1602,22 +1634,46 @@ def process_registry_updates(state: BeaconState) -> None:
     exit_unseated_entrants(state)
 ```
 
+#### New `prune_attester_records`
+
+*[New in PQ]*
+
+*Note*: A record that does not attest at the current epoch or later is no longer
+needed: once this epoch ends, attestations can be included only for it and the
+next. Removal preserves the order of the remaining records, which the state root
+commits to. After pruning, a validator that handed its seat over has no record,
+so it can take a seat again.
+
+```python
+def prune_attester_records(state: BeaconState) -> None:
+    """
+    Remove the attester records that no longer attest.
+    """
+    current_epoch = get_current_epoch(state)
+    state.attester_records = AttesterRecords(
+        data=[
+            record
+            for record in state.attester_records
+            if current_epoch < record.attester_exit_epoch
+            and current_epoch < state.validators[record.validator_index].exit_epoch
+        ]
+    )
+```
+
 #### New `process_seat_updates`
 
 *[New in PQ]*
 
 *Note*: Each newcomer in the top set takes a seat, in rank order: first the free
-seats, then those of the active, non-exiting holders outside the top set,
-smallest first and, on a tie, highest index first. A displaced holder leaves the
-active set when its replacement joins it, with no churn of its own. A newcomer
-ranks above the holder it displaces, so it holds strictly more, the amount
-booked for it is the larger of the two effective balances, and the weak
-subjectivity period still holds. As for activations before the upgrade, a
-validator needs `MIN_ACTIVATION_BALANCE`, so that it is not ejected once active.
-Each entry is charged to consolidation churn, which
-`compute_weak_subjectivity_period` counts in full, and its activation epoch is
-the consolidation epoch. No validator enters while consolidations stop, when the
-churn is too small for a single validator.
+seats, then those of the attesting holders outside the top set that are not
+exiting, smallest first and, on a tie, highest index first. A holder scheduled
+but not yet attesting keeps its seat. A displaced holder leaves the attesting
+set when its replacement joins it, with no churn of its own. A newcomer ranks
+above the holder it displaces, so it holds strictly more, the amount booked for
+it is the larger of the two effective balances, and the weak subjectivity period
+still holds. Each entry is charged to consolidation churn, which
+`compute_weak_subjectivity_period` counts in full. No validator enters while
+consolidations stop, when the churn is too small for a single validator.
 
 ```python
 def process_seat_updates(state: BeaconState) -> None:
@@ -1631,14 +1687,14 @@ def process_seat_updates(state: BeaconState) -> None:
     top = get_top_seat_candidates(state)
     newcomers = [index for index in top if index not in holders]
     free_seats = MAX_ACTIVE_VALIDATORS - min(len(holders), MAX_ACTIVE_VALIDATORS)
-    # Active, non-exiting holders outside the top set, smallest first
+    # Attesting, non-exiting holders outside the top set, smallest first
     displaced = sorted(
         [
             index
             for index in holders
             if index not in top
             and state.validators[index].exit_epoch == FAR_FUTURE_EPOCH
-            and is_active_validator(state.validators[index], epoch)
+            and is_attesting_validator(state, index, epoch)
         ],
         key=lambda index: (
             state.validators[index].effective_balance,
@@ -1647,23 +1703,23 @@ def process_seat_updates(state: BeaconState) -> None:
     )
     # Newcomers take the free seats first, in rank order
     for index in newcomers[:free_seats]:
-        move_to_active_validator(state, index, state.validators[index].effective_balance)
-    # Each remaining newcomer replaces the next displaced holder, which leaves the
-    # active set when the newcomer joins it
+        move_to_attesting_set(state, index, state.validators[index].effective_balance)
+    # Each remaining newcomer replaces the next displaced holder
     for index, replaced in zip(newcomers[free_seats:], displaced, strict=False):
-        validator = state.validators[index]
-        move_to_active_validator(state, index, validator.effective_balance)
-        state.validators[replaced].activation_eligibility_epoch = validator.activation_epoch
+        replace_attesting_validator(
+            state, replaced, index, state.validators[index].effective_balance
+        )
 ```
 
 #### New `exit_unseated_entrants`
 
 *[New in PQ]*
 
-*Note*: A validator that entered by deposit and won no seat once its entry is
-finalized is exited, without consuming exit churn since it was never active, so
-the validator sweep refunds its deposit. This also runs while consolidations
-stop.
+*Note*: A validator that entered by deposit and won no seat once its eligibility
+epoch is finalized is exited, without consuming exit churn since it was never
+active, so the validator sweep refunds its deposit. Every other validator that
+stays is active from the upgrade on, so only such entrants are still waiting for
+activation. This also runs while consolidations stop.
 
 ```python
 def exit_unseated_entrants(state: BeaconState) -> None:
@@ -1672,12 +1728,8 @@ def exit_unseated_entrants(state: BeaconState) -> None:
     """
     epoch = get_current_epoch(state)
     for validator in state.validators:
-        if (
-            validator.activation_epoch == FAR_FUTURE_EPOCH
-            and validator.exit_epoch == FAR_FUTURE_EPOCH
-            and PQ_FORK_EPOCH
-            < validator.activation_eligibility_epoch
-            <= state.finalized_checkpoint.epoch
+        if validator.exit_epoch == FAR_FUTURE_EPOCH and is_eligible_for_activation(
+            state, validator
         ):
             validator.exit_epoch = epoch
             validator.withdrawable_epoch = epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
@@ -1688,52 +1740,31 @@ def exit_unseated_entrants(state: BeaconState) -> None:
 *[Modified in PQ]*
 
 *Note*: A new validator named by `XMSS_DEPOSIT_PREFIX` is registered if its key
-is not already registered and it holds at least `MIN_ACTIVATION_BALANCE`. It
-becomes a seat candidate once the epoch after its deposit is finalized, and wins
-a seat or is exited then. A deposit carries no signature, so it is not verified;
-the VRF root is the first 32 bytes of its signature field. Every other new
-validator is exited at once, without consuming exit churn since it was never
-active, and becomes withdrawable after `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`
-epochs, as after any exit, so the validator sweep refunds its deposit. A top-up
-to a refill candidate makes it replace the smallest active validator in the same
-way when its effective balance would be larger.
-
-For a top-up, the effective balance compared and booked is the one the balance
-gives, which can differ from the stored one: hysteresis can leave the stored
-effective balance up to an increment lower, and a partial withdrawal that
-matured since the last update can leave it higher. The weak subjectivity period
-still holds. The effective balance is updated in the same epoch processing,
-before the validator is activated, so the stake that joins the active set is the
-booked amount, plus deposits applied to it since, which are charged to the
-deposit churn, and rewards and hysteresis, which are not charged for any
-validator. The replaced validator's effective balance does not grow, so the
-stake that leaves is less than the booked amount.
+is not already registered and it holds at least `MIN_ACTIVATION_BALANCE`.
+`process_registry_updates` then gives it an eligibility epoch, as before the
+upgrade, and it competes for a seat once that epoch is finalized. A deposit
+carries no signature, so it is not verified; the VRF root is the first 32 bytes
+of its signature field. Every other new validator is exited at once, without
+consuming exit churn since it was never active, and becomes withdrawable after
+`MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs, as after any exit, so the
+validator sweep refunds its deposit. A top-up to a refill candidate makes it
+replace the smallest attesting validator when the effective balance its balance
+gives would be larger.
 
 ```python
 def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     """
     Applies ``deposit`` to the ``state`` without creating validators with BLS withdrawal credentials.
     """
-    # [New in PQ]
-    current_epoch = get_current_epoch(state)
     validator_pubkeys = [validator.pubkey for validator in state.validators]
     if deposit.pubkey in validator_pubkeys:
         validator_index = ValidatorIndex(validator_pubkeys.index(deposit.pubkey))
         increase_balance(state, validator_index, deposit.amount)
         # [New in PQ]
-        validator = state.validators[validator_index]
-        if not is_refill_candidate(state, validator):
-            return
-        balance = state.balances[validator_index]
-        max_effective_balance = (
-            MAX_EFFECTIVE_BALANCE_ELECTRA
-            if has_compounding_withdrawal_credential(validator)
-            else MIN_ACTIVATION_BALANCE
-        )
-        effective_balance = min(
-            balance - balance % EFFECTIVE_BALANCE_INCREMENT, max_effective_balance
-        )
-        replace_smallest_active_validator(state, validator_index, effective_balance)
+        if is_refill_candidate(state, validator_index):
+            replace_smallest_attesting_validator(
+                state, validator_index, get_seat_effective_balance(state, validator_index)
+            )
         return
 
     # Do not create validators with BLS withdrawal credentials
@@ -1762,16 +1793,50 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
             xmss_pubkey not in registered_pubkeys
             and validator.effective_balance >= MIN_ACTIVATION_BALANCE
         ):
-            # A seat candidate once this epoch is finalized
-            validator.activation_eligibility_epoch = current_epoch + 1
             pq_data = Bytes64(xmss_pubkey + deposit.signature[:32])
             state.validator_pq_registrations.append(
                 ValidatorPQRegistration(validator_index=index, pq_data=pq_data)
             )
             return
     # Every other new validator is exited at once
+    current_epoch = get_current_epoch(state)
     validator.exit_epoch = current_epoch
     validator.withdrawable_epoch = current_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+```
+
+#### Modified `process_effective_balance_updates`
+
+*[Modified in PQ]*
+
+*Note*: The effective balance of an active validator without a seat, in the
+reserve or handing its seat over, can fall but not rise, so what it receives
+stays in its balance until it takes a seat. Capital added to the reserve earns
+nothing there.
+
+```python
+def process_effective_balance_updates(state: BeaconState) -> None:
+    # [New in PQ]
+    current_epoch = get_current_epoch(state)
+    # [New in PQ]
+    seat_holders = set(get_seat_holders(state))
+    # Update effective balances with hysteresis
+    for index, validator in enumerate(state.validators):
+        balance = state.balances[index]
+        HYSTERESIS_INCREMENT = Uint64(EFFECTIVE_BALANCE_INCREMENT // HYSTERESIS_QUOTIENT)
+        DOWNWARD_THRESHOLD = HYSTERESIS_INCREMENT * HYSTERESIS_DOWNWARD_MULTIPLIER
+        UPWARD_THRESHOLD = HYSTERESIS_INCREMENT * HYSTERESIS_UPWARD_MULTIPLIER
+        max_effective_balance = get_max_effective_balance(validator)
+        # [New in PQ]
+        if is_active_validator(validator, current_epoch) and index not in seat_holders:
+            max_effective_balance = min(max_effective_balance, validator.effective_balance)
+
+        if (
+            balance + DOWNWARD_THRESHOLD < validator.effective_balance
+            or validator.effective_balance + UPWARD_THRESHOLD < balance
+        ):
+            validator.effective_balance = min(
+                balance - balance % EFFECTIVE_BALANCE_INCREMENT, max_effective_balance
+            )
 ```
 
 #### New `process_preregistration_expiry`
@@ -2212,91 +2277,6 @@ def process_deposit_request(state: BeaconState, deposit_request: DepositRequest)
     )
 ```
 
-##### Execution-layer withdrawal requests
-
-###### Modified `process_withdrawal_request`
-
-*[Modified in PQ]*
-
-```python
-def process_withdrawal_request(state: BeaconState, withdrawal_request: WithdrawalRequest) -> None:
-    amount = withdrawal_request.amount
-    is_full_exit_request = amount == FULL_EXIT_REQUEST_AMOUNT
-
-    # If partial withdrawal queue is full, only full exits are processed
-    if (
-        len(state.pending_partial_withdrawals) == PENDING_PARTIAL_WITHDRAWALS_LIMIT
-        and not is_full_exit_request
-    ):
-        return
-
-    validator_pubkeys = [validator.pubkey for validator in state.validators]
-    # Verify pubkey exists
-    request_pubkey = withdrawal_request.validator_pubkey
-    if request_pubkey not in validator_pubkeys:
-        return
-    index = ValidatorIndex(validator_pubkeys.index(request_pubkey))
-    validator = state.validators[index]
-
-    # Verify withdrawal credentials
-    has_correct_credential = has_execution_withdrawal_credential(validator)
-    is_correct_source_address = (
-        validator.withdrawal_credentials[12:] == withdrawal_request.source_address
-    )
-    if not (has_correct_credential and is_correct_source_address):
-        return
-    # [New in PQ]
-    # A full exit from the reserve takes effect at the next epoch; a partial
-    # withdrawal from it is ignored, as it is not active
-    if is_full_exit_request and initiate_reserve_exit(state, index):
-        return
-    # Verify the validator is active
-    # [Modified in PQ]
-    # A replaced validator exits as an active validator does
-    if not (
-        is_active_validator(validator, get_current_epoch(state)) or is_replaced_validator(validator)
-    ):
-        return
-    # Verify exit has not been initiated
-    if validator.exit_epoch != FAR_FUTURE_EPOCH:
-        return
-    # Verify the validator has been active long enough
-    if get_current_epoch(state) < validator.activation_epoch + SHARD_COMMITTEE_PERIOD:
-        return
-
-    pending_balance_to_withdraw = get_pending_balance_to_withdraw(state, index)
-
-    if is_full_exit_request:
-        # Only exit validator if it has no pending withdrawals in the queue
-        if pending_balance_to_withdraw == 0:
-            initiate_validator_exit(state, index)
-        return
-
-    has_sufficient_effective_balance = validator.effective_balance >= MIN_ACTIVATION_BALANCE
-    has_excess_balance = (
-        state.balances[index] > MIN_ACTIVATION_BALANCE + pending_balance_to_withdraw
-    )
-
-    # Only allow partial withdrawals with compounding withdrawal credentials
-    if (
-        has_compounding_withdrawal_credential(validator)
-        and has_sufficient_effective_balance
-        and has_excess_balance
-    ):
-        to_withdraw = min(
-            state.balances[index] - MIN_ACTIVATION_BALANCE - pending_balance_to_withdraw, amount
-        )
-        exit_queue_epoch = compute_exit_epoch_and_update_churn(state, to_withdraw)
-        withdrawable_epoch = exit_queue_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-        state.pending_partial_withdrawals.append(
-            PendingPartialWithdrawal(
-                validator_index=index,
-                amount=to_withdraw,
-                withdrawable_epoch=withdrawable_epoch,
-            )
-        )
-```
-
 ##### Validator preregistration requests
 
 ###### New `process_validator_preregistration_request`
@@ -2363,13 +2343,7 @@ def process_voluntary_exit_request(state: BeaconState, request: VoluntaryExitReq
     index = validator_indices[0]
     validator = state.validators[index]
 
-    # A validator in the reserve exits at the next epoch
-    if initiate_reserve_exit(state, index):
-        return
-    # A replaced validator exits as an active validator does
-    if not (
-        is_active_validator(validator, get_current_epoch(state)) or is_replaced_validator(validator)
-    ):
+    if not is_active_validator(validator, get_current_epoch(state)):
         return
     if validator.exit_epoch != FAR_FUTURE_EPOCH:
         return

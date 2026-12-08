@@ -8,6 +8,7 @@
 - [Configs](#configs)
 - [Helpers](#helpers)
   - [New `compute_validators`](#new-compute_validators)
+  - [New `compute_attester_records`](#new-compute_attester_records)
 - [Fork to PQ](#fork-to-pq)
   - [Fork trigger](#fork-trigger)
   - [Upgrading the state](#upgrading-the-state)
@@ -33,25 +34,27 @@ sweep. A validator with `0x00` withdrawal credentials has no withdrawal address,
 so its balance stays locked until a later upgrade adds a quantum-safe way to set
 one.
 
-The registered validators that are active at the upgrade stay active up to
-`MAX_ACTIVE_VALIDATORS`, by effective balance, ties broken by the lower index.
-No registered validator is exiting or slashed, since Heze removes the
-registration of a validator that initiates an exit or a consolidation, and
-slashing initiates an exit. Every other validator that stays joins the reserve:
-a registered validator beyond the cap or not yet active, and a validator that
-did not register but was active and not exiting, with an execution withdrawal
-address. The upgrade sets its activation, exit and withdrawable epochs to
-`FAR_FUTURE_EPOCH`, so it keeps its balance and is paid a share of an active
-validator's reward until its withdrawal address asks for a full exit, see
-[`is_reserve_validator`](./beacon-chain.md#new-is_reserve_validator). It is not
-active in the epoch before the upgrade either, so that epoch's votes are
-weighed, in justification and rewards, without the reserve. A validator that did
-not register and is exited at the upgrade, such as one with `0x00` credentials,
-stays active in that epoch. A registered validator that was pending activation
-joins the reserve and is paid for that epoch. A registered validator's
-activation eligibility epoch becomes the upgrade epoch, so it competes for a
-seat once the upgrade epoch is finalized. A validator that did not register
-keeps its earlier eligibility epoch, so it is never activated.
+The registered validators that are active at the upgrade form the attesting set,
+up to `MAX_ACTIVE_VALIDATORS`, by effective balance, ties broken by the lower
+index: each gets an attester record from `GENESIS_EPOCH`, with no exit. No
+registered validator is exiting or slashed, since Heze removes the registration
+of a validator that initiates an exit or a consolidation, and slashing initiates
+an exit. Every other validator that stays is in the reserve: a registered
+validator beyond the cap or not yet active, and a validator that did not
+register but was active and not exiting, with an execution withdrawal address.
+Its validator record does not change, except that a registered validator that
+was not yet active is activated at the upgrade. So it stays active, keeps its
+balance and is paid a share of an attesting validator's reward, see
+[`is_reserve_validator`](./beacon-chain.md#new-is_reserve_validator).
+
+The attester records also hold for the epoch before the upgrade, so its votes
+are weighed, in justification and rewards, by the attesting set alone, against
+the attesting set's stake. Votes of that epoch from other validators, the
+reserve and the validators the upgrade exits, do not count, and blocks after the
+upgrade cannot include attestations from before it. So the records never hold
+more than the attesting set. A validator that the upgrade exits is active, and
+so in the reserve, in the epoch before the upgrade, and is paid for it as the
+reserve is.
 
 A builder that did not register has no key to bid with. It keeps its balance and
 leaves with a builder exit request, which names it by its BLS public key.
@@ -90,39 +93,26 @@ Warning: this configuration is not definitive.
 ```python
 def compute_validators(pre: heze.BeaconState) -> Validators:
     """
-    Return the validators, with those that stay but do not sign moved to the
-    reserve, and the other validators that did not register exited.
+    Return the validators, with those that registered active, and the other
+    validators that did not register exited unless they stay in the reserve.
     """
     epoch = heze.get_current_epoch(pre)
     # A registered validator is not exiting or slashed and has compounding
     # withdrawal credentials, since Heze removes the registration on an exit
     registered = {registration.validator_index for registration in pre.validator_pq_registrations}
-    # The registered validators that are active sign, up to the cap, largest
-    # effective balance first and ties by lowest index
-    ranked = sorted(
-        [index for index in registered if heze.is_active_validator(pre.validators[index], epoch)],
-        key=lambda index: (
-            MAX_EFFECTIVE_BALANCE_ELECTRA - pre.validators[index].effective_balance,
-            index,
-        ),
-    )
-    signers = set(ranked[:MAX_ACTIVE_VALIDATORS])
     validators = Validators()
     for index, validator in enumerate(pre.validators):
         validator = validator.copy()
-        if ValidatorIndex(index) in signers:
-            pass
-        elif ValidatorIndex(index) in registered:
-            # Reserve, marked to fill seats freed after the fork
-            validator.activation_eligibility_epoch = epoch
-            validator.activation_epoch = FAR_FUTURE_EPOCH
+        if ValidatorIndex(index) in registered:
+            # Active, from the upgrade if it was not yet
+            validator.activation_epoch = min(validator.activation_epoch, epoch)
         elif (
             heze.is_active_validator(validator, epoch)
             and validator.exit_epoch == FAR_FUTURE_EPOCH
             and heze.has_execution_withdrawal_credential(validator)
         ):
-            # Reserve, never activated
-            validator.activation_epoch = FAR_FUTURE_EPOCH
+            # Active, in the reserve
+            pass
         else:
             # Exited
             validator.exit_epoch = min(validator.exit_epoch, epoch)
@@ -133,6 +123,38 @@ def compute_validators(pre: heze.BeaconState) -> Validators:
                 )
         validators.append(validator)
     return validators
+```
+
+### New `compute_attester_records`
+
+*[New in PQ]*
+
+```python
+def compute_attester_records(pre: heze.BeaconState) -> AttesterRecords:
+    """
+    Return the attester records of the registered validators that are active,
+    up to the cap, largest effective balance first and ties by lowest index, in
+    the order of their indices.
+    """
+    epoch = heze.get_current_epoch(pre)
+    registered = {registration.validator_index for registration in pre.validator_pq_registrations}
+    ranked = sorted(
+        [index for index in registered if heze.is_active_validator(pre.validators[index], epoch)],
+        key=lambda index: (
+            MAX_EFFECTIVE_BALANCE_ELECTRA - pre.validators[index].effective_balance,
+            index,
+        ),
+    )
+    return AttesterRecords(
+        data=[
+            AttesterRecord(
+                validator_index=index,
+                attester_activation_epoch=GENESIS_EPOCH,
+                attester_exit_epoch=FAR_FUTURE_EPOCH,
+            )
+            for index in sorted(ranked[:MAX_ACTIVE_VALIDATORS])
+        ]
+    )
 ```
 
 ## Fork to PQ
@@ -210,6 +232,8 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         builder_pq_registrations=pre.builder_pq_registrations,
         # [New in PQ:EIP8205]
         validator_preregistrations=ValidatorPreregistrations(),
+        # [New in PQ]
+        attester_records=compute_attester_records(pre),
     )
 
     # [New in PQ]

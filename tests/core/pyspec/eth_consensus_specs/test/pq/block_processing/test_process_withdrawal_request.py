@@ -108,72 +108,83 @@ def test_partial_withdrawal_request(spec, state):
     assert state.pending_partial_withdrawals[0].amount == amount
 
 
+def age_past_shard_committee_period(spec, state):
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+
+
+def assert_exit_without_churn(spec, state, validator_index, current_epoch, pre_churn):
+    """
+    The validator exits at the earliest epoch with no churn, and stays slashable
+    for the usual delay.
+    """
+    validator = state.validators[validator_index]
+    assert validator.exit_epoch == spec.compute_activation_exit_epoch(current_epoch)
+    assert validator.withdrawable_epoch == (
+        validator.exit_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    )
+    assert (state.earliest_exit_epoch, state.exit_balance_to_consume) == pre_churn
+
+
 @with_phases([PQ])
 @spec_state_test
-def test_reserve_full_exit_at_next_epoch(spec, state):
+def test_reserve_full_exit_without_churn(spec, state):
+    age_past_shard_committee_period(spec, state)
     validator_index = 1
     move_to_reserve(spec, state, validator_index)
     current_epoch = spec.get_current_epoch(state)
-    pre_earliest_exit_epoch = state.earliest_exit_epoch
-    pre_exit_balance_to_consume = state.exit_balance_to_consume
+    pre_churn = (state.earliest_exit_epoch, state.exit_balance_to_consume)
     withdrawal_request = prepare_withdrawal_request(
         spec, state, validator_index, ADDRESS, spec.FULL_EXIT_REQUEST_AMOUNT
     )
 
     yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
 
-    validator = state.validators[validator_index]
-    assert validator.exit_epoch == current_epoch + 1
-    assert validator.withdrawable_epoch == current_epoch + 1
-    assert spec.is_reserve_validator(validator, current_epoch)
-    assert not spec.is_reserve_validator(validator, current_epoch + 1)
-    assert state.earliest_exit_epoch == pre_earliest_exit_epoch
-    assert state.exit_balance_to_consume == pre_exit_balance_to_consume
+    assert_exit_without_churn(spec, state, validator_index, current_epoch, pre_churn)
+    exit_epoch = state.validators[validator_index].exit_epoch
+    assert spec.is_reserve_validator(state, validator_index, exit_epoch - 1)
+    assert not spec.is_reserve_validator(state, validator_index, exit_epoch)
 
 
 @with_phases([PQ])
 @spec_state_test
-def test_reserve_unregistered_full_exit_at_next_epoch(spec, state):
+def test_reserve_unregistered_full_exit_without_churn(spec, state):
     """
     A validator in the reserve that did not register has a withdrawal
     address, so its full exit works as for a registered one.
     """
+    age_past_shard_committee_period(spec, state)
     validator_index = 1
     move_to_reserve(spec, state, validator_index, registered=False)
-    state.validator_pq_registrations = spec.ValidatorPQRegistrations(
-        data=[
-            registration
-            for registration in state.validator_pq_registrations
-            if registration.validator_index != validator_index
-        ]
-    )
     current_epoch = spec.get_current_epoch(state)
+    pre_churn = (state.earliest_exit_epoch, state.exit_balance_to_consume)
     withdrawal_request = prepare_withdrawal_request(
         spec, state, validator_index, ADDRESS, spec.FULL_EXIT_REQUEST_AMOUNT
     )
 
     yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
 
-    validator = state.validators[validator_index]
-    assert validator.exit_epoch == current_epoch + 1
-    assert validator.withdrawable_epoch == current_epoch + 1
+    assert_exit_without_churn(spec, state, validator_index, current_epoch, pre_churn)
 
 
 @with_phases([PQ])
 @spec_state_test
-def test_reserve_partial_withdrawal_ignored(spec, state):
+def test_reserve_partial_withdrawal(spec, state):
+    """
+    A validator in the reserve is active, so its partial withdrawal is queued
+    as an active validator's is.
+    """
+    age_past_shard_committee_period(spec, state)
     validator_index = 1
     move_to_reserve(spec, state, validator_index)
     state.balances[validator_index] += spec.EFFECTIVE_BALANCE_INCREMENT
-    pre_validator = state.validators[validator_index].copy()
     withdrawal_request = prepare_withdrawal_request(
         spec, state, validator_index, ADDRESS, spec.EFFECTIVE_BALANCE_INCREMENT
     )
 
     yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
 
-    assert state.validators[validator_index] == pre_validator
-    assert len(state.pending_partial_withdrawals) == 0
+    assert len(state.pending_partial_withdrawals) == 1
+    assert state.pending_partial_withdrawals[0].validator_index == validator_index
 
 
 @with_phases([PQ])
@@ -193,48 +204,51 @@ def test_reserve_full_exit_from_other_address_ignored(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_reserve_scheduled_full_exit_ignored(spec, state):
+def test_reserve_scheduled_full_exit_with_churn(spec, state):
+    """
+    A validator of the reserve scheduled to fill a seat can attest before it
+    exits, so it exits through the exit queue.
+    """
+    age_past_shard_committee_period(spec, state)
     validator_index = 1
     move_to_reserve(spec, state, validator_index)
-    # Scheduled to fill a seat: it is in the shuffling of its activation epoch
-    state.validators[validator_index].activation_epoch = spec.get_current_epoch(state) + 1
-    pre_validator = state.validators[validator_index].copy()
+    current_epoch = spec.get_current_epoch(state)
+    state.attester_activation_epochs[validator_index] = current_epoch + 1
+    assert spec.has_seat(state, validator_index)
+    pre_churn = (state.earliest_exit_epoch, state.exit_balance_to_consume)
     withdrawal_request = prepare_withdrawal_request(
         spec, state, validator_index, ADDRESS, spec.FULL_EXIT_REQUEST_AMOUNT
     )
 
     yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
 
-    assert state.validators[validator_index] == pre_validator
+    assert state.validators[validator_index].exit_epoch < spec.FAR_FUTURE_EPOCH
+    assert (state.earliest_exit_epoch, state.exit_balance_to_consume) != pre_churn
 
 
 @with_phases([PQ])
 @spec_state_test
-def test_replaced_validator_full_exit_with_churn(spec, state):
+def test_replaced_validator_full_exit_with_churn_until_it_leaves(spec, state):
     """
-    A replaced validator in the reserve stays slashable, so it exits as an
-    active validator does, through the exit queue.
+    A replaced validator attests until it leaves the attesting set, so until
+    then it exits through the exit queue; after it, as the rest of the reserve.
     """
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    age_past_shard_committee_period(spec, state)
     validator_index = 1
     set_compounding_withdrawal_credential_with_balance(
         spec, state, validator_index, effective_balance=spec.MIN_ACTIVATION_BALANCE, address=ADDRESS
     )
     current_epoch = spec.get_current_epoch(state)
-    # Replaced, and left the active set at the current epoch
-    state.validators[validator_index].activation_eligibility_epoch = current_epoch
-    validator = state.validators[validator_index]
-    assert spec.is_replaced_validator(validator)
-    assert spec.is_reserve_validator(validator, current_epoch)
-    assert not spec.is_active_validator(validator, current_epoch)
+    # Replaced, and leaving the attesting set at the next epoch
+    state.attester_exit_epochs[validator_index] = current_epoch + 1
+    assert spec.is_attesting_validator(state, validator_index, current_epoch)
+    assert not spec.has_seat(state, validator_index)
+    pre_churn = (state.earliest_exit_epoch, state.exit_balance_to_consume)
     withdrawal_request = prepare_withdrawal_request(
         spec, state, validator_index, ADDRESS, spec.FULL_EXIT_REQUEST_AMOUNT
     )
 
     yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
 
-    validator = state.validators[validator_index]
-    assert validator.exit_epoch == spec.compute_activation_exit_epoch(current_epoch)
-    assert validator.withdrawable_epoch == (
-        validator.exit_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-    )
+    assert state.validators[validator_index].exit_epoch < spec.FAR_FUTURE_EPOCH
+    assert (state.earliest_exit_epoch, state.exit_balance_to_consume) != pre_churn

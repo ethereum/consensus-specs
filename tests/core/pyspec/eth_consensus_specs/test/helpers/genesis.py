@@ -168,6 +168,20 @@ def create_genesis_state(spec, validator_balances, activation_threshold, builder
             state.current_epoch_participation.append(spec.ParticipationFlags(0b0000_0000))
             state.inactivity_scores.append(spec.Uint64(0))
 
+    if is_post_pq(spec):
+        # Every validator active at genesis is in the attesting set
+        state.attester_records = spec.AttesterRecords(
+            data=[
+                spec.AttesterRecord(
+                    validator_index=index,
+                    attester_activation_epoch=spec.GENESIS_EPOCH,
+                    attester_exit_epoch=spec.FAR_FUTURE_EPOCH,
+                )
+                for index, validator in enumerate(state.validators)
+                if validator.activation_epoch == spec.GENESIS_EPOCH
+            ]
+        )
+
     # Set genesis validators root for domain separation and chain versioning
     state.genesis_validators_root = spec.hash_tree_root(state.validators)
 

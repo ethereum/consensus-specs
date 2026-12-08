@@ -24,18 +24,27 @@ def expected_reward(spec, state, index):
     a base reward over active and inactive stake.
     """
     previous_epoch = spec.get_previous_epoch(state)
+    current_epoch = spec.get_current_epoch(state)
     increment = int(spec.EFFECTIVE_BALANCE_INCREMENT)
-    active = [
-        validator
-        for validator in state.validators
-        if validator.activation_epoch <= spec.get_current_epoch(state) < validator.exit_epoch
-    ]
-    total_active = sum(int(validator.effective_balance) for validator in active)
+
+    def is_active(validator, epoch):
+        return validator.activation_epoch <= epoch < validator.exit_epoch
+
+    def attests(i, epoch):
+        return (
+            is_active(state.validators[i], epoch)
+            and state.attester_activation_epochs[i] <= epoch < state.attester_exit_epochs[i]
+        )
+
+    total_active = sum(
+        int(validator.effective_balance)
+        for i, validator in enumerate(state.validators)
+        if attests(i, current_epoch)
+    )
     total_inactive = sum(
         int(validator.effective_balance)
-        for validator in state.validators
-        if spec.get_current_epoch(state) < validator.activation_epoch
-        and validator.exit_epoch == spec.FAR_FUTURE_EPOCH
+        for i, validator in enumerate(state.validators)
+        if is_active(validator, current_epoch) and not attests(i, current_epoch)
     )
     per_increment = (
         increment
@@ -51,7 +60,7 @@ def expected_reward(spec, state, index):
             sum(
                 int(validator.effective_balance)
                 for i, validator in enumerate(state.validators)
-                if validator.activation_epoch <= previous_epoch < validator.exit_epoch
+                if attests(i, previous_epoch)
                 and not validator.slashed
                 and spec.has_flag(state.previous_epoch_participation[i], flag_index)
             ),
@@ -151,14 +160,16 @@ def test_reserve_unpaid_in_leak(spec, state):
 @spec_state_test
 def test_full_exit_paid_for_epoch_before_exit(spec, state):
     """
-    A validator that fully exited from the reserve is in it until its
-    exit epoch, so it is paid for the epoch before.
+    A validator that exited from the reserve is in it until its exit epoch, so
+    it is paid for the epoch before.
     """
     move_to_reserve(spec, state, 1, registered=False)
     next_epoch(spec, state)
-    # Its full exit, processed in the previous epoch, set both epochs to now
+    # Its exit epoch is now
     state.validators[1].exit_epoch = spec.get_current_epoch(state)
-    state.validators[1].withdrawable_epoch = spec.get_current_epoch(state)
+    state.validators[1].withdrawable_epoch = (
+        spec.get_current_epoch(state) + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    )
     set_previous_participation(
         spec, state, set(spec.get_active_validator_indices(state, spec.get_previous_epoch(state)))
     )
@@ -173,9 +184,8 @@ def test_full_exit_paid_for_epoch_before_exit(spec, state):
 @spec_state_test
 def test_validators_exited_without_being_active_unpaid(spec, state):
     """
-    A validator that exited without ever being active, with a withdrawable
-    epoch after its exit epoch, is not in the reserve even for the epoch
-    before its exit, so it is not paid for it.
+    A validator that exited without ever being active is not in the reserve
+    even for the epoch before its exit, so it is not paid for it.
     """
     move_to_reserve(spec, state, 1, registered=False)
     next_epoch(spec, state)
@@ -187,6 +197,7 @@ def test_validators_exited_without_being_active_unpaid(spec, state):
         (3, spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY),
     ):
         move_to_reserve(spec, state, index, registered=False)
+        state.validators[index].activation_epoch = spec.FAR_FUTURE_EPOCH
         state.validators[index].exit_epoch = current_epoch
         state.validators[index].withdrawable_epoch = current_epoch + delay
     set_previous_participation(

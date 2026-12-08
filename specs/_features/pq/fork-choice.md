@@ -14,6 +14,9 @@
   - [Modified `payload_data_availability`](#modified-payload_data_availability)
   - [New `has_payload_vote_margin`](#new-has_payload_vote_margin)
   - [Modified `should_extend_payload`](#modified-should_extend_payload)
+  - [Modified `get_node_support_between_slots`](#modified-get_node_support_between_slots)
+  - [Modified `compute_committee_weight_between_slots`](#modified-compute_committee_weight_between_slots)
+  - [Modified `get_equivocation_score`](#modified-get_equivocation_score)
 
 <!-- mdformat-toc end -->
 
@@ -25,7 +28,8 @@ Blocks no longer carry payload attestations, so the votes of the payload
 timeliness committee reach fork choice only from the wire. The committee has
 `PTC_SIZE_PQ` members, and its thresholds are taken from the number of votes a
 block can receive. A payload vote margin protects a proposer that builds on an
-empty payload from members that equivocate their votes.
+empty payload from members that equivocate their votes. Fast confirmation weighs
+only the attesting set, as every total of active stake does.
 
 ## Handlers
 
@@ -294,5 +298,132 @@ def should_extend_payload(store: Store, root: Root) -> bool:
         or proposer_root == Root()
         or store.blocks[proposer_root].parent_root != root
         or is_parent_node_full(store, store.blocks[proposer_root])
+    )
+```
+
+### Modified `get_node_support_between_slots`
+
+*[Modified in PQ]*
+
+*Note*: The committees of the slots are drawn from the attesting set, and a
+validator in the reserve is active, so a participant is kept only if it attests
+at the epoch of `balance_source`, as `get_total_active_balance` counts it. A
+validator that joins the attesting set from the reserve after that epoch is
+otherwise counted in the support but not in the total.
+
+```python
+def get_node_support_between_slots(
+    store: Store,
+    balance_source: BeaconState,
+    nodes: set[ForkChoiceNode],
+    start_slot: Slot,
+    end_slot: Slot,
+) -> Gwei:
+    """
+    Return support of any of the ``nodes`` by validators assigned to slots
+    between ``start_slot`` and ``end_slot`` (inclusive of both).
+    """
+    participants: set[ValidatorIndex] = set()
+    for slot in range(start_slot, end_slot + 1):
+        participants.update(get_slot_committee(store, Slot(slot)))
+
+    # [Modified in PQ]
+    # Keep validators that attested at the balance_source epoch to be consistent
+    # with get_total_active_balance() computation, also filter out slashed validators
+    unslashed_and_active_indices = [
+        index
+        for index in participants
+        if (
+            not balance_source.validators[index].slashed
+            and is_attesting_validator(balance_source, index, get_current_epoch(balance_source))
+        )
+    ]
+
+    return Gwei(
+        sum(
+            balance_source.validators[index].effective_balance
+            for index in unslashed_and_active_indices
+            # Check that validator has voted in the support of any of the nodes
+            # and has not been slashed
+            if (
+                index in store.latest_messages
+                and get_supported_node(store, store.latest_messages[index]) in nodes
+                and index not in store.equivocating_indices
+            )
+        )
+    )
+```
+
+### Modified `compute_committee_weight_between_slots`
+
+*[Modified in PQ]*
+
+```python
+def compute_committee_weight_between_slots(
+    store: Store, balance_source: BeaconState, start_slot: Slot, end_slot: Slot
+) -> Gwei:
+    """
+    Compute total weight of committees
+    between ``start_slot`` and ``end_slot`` (inclusive of both).
+    """
+
+    # Sanity check
+    if start_slot > end_slot:
+        return Gwei(0)
+
+    # If an entire epoch is covered by the range, return the total active balance
+    if is_full_validator_set_covered(start_slot, end_slot):
+        return get_total_active_balance(balance_source)
+
+    # Get indices of validators assigned to committees between the slots
+    participants: set[ValidatorIndex] = set()
+    for slot in range(start_slot, end_slot + 1):
+        participants.update(get_slot_committee(store, Slot(slot)))
+
+    # Sort out validators not active in the view of a balance source
+    active_participants: set[ValidatorIndex] = set()
+    current_epoch = get_current_epoch(balance_source)
+    for index in participants:
+        # [Modified in PQ]
+        if is_attesting_validator(balance_source, index, current_epoch):
+            active_participants.add(index)
+
+    # Return total balance of the participants
+    return get_total_balance(balance_source, active_participants)
+```
+
+### Modified `get_equivocation_score`
+
+*[Modified in PQ]*
+
+```python
+def get_equivocation_score(
+    store: Store,
+    balance_source: BeaconState,
+    start_slot: Slot,
+    end_slot: Slot,
+) -> Gwei:
+    """
+    Return total weight of equivocating participants of all committees
+    in the slots between ``start_slot`` and ``end_slot`` (inclusive of both).
+    """
+    committee_indices: set[ValidatorIndex] = set()
+    for slot in range(start_slot, end_slot + 1):
+        committee_indices.update(get_slot_committee(store, Slot(slot)))
+
+    # [Modified in PQ]
+    # Keep equivocating validators that attested at the balance_source epoch to be consistent
+    # with get_total_active_balance() computation
+    active_equivocating_indices = [
+        index
+        for index in committee_indices.intersection(store.equivocating_indices)
+        if is_attesting_validator(balance_source, index, get_current_epoch(balance_source))
+    ]
+
+    return Gwei(
+        sum(
+            balance_source.validators[index].effective_balance
+            for index in active_equivocating_indices
+        )
     )
 ```

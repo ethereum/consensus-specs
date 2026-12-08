@@ -142,9 +142,9 @@ def test_fork_no_registrations(spec, phases, state):
     for index, validator in enumerate(post_state.validators):
         if index == signer:
             continue
-        assert not post_spec.is_active_validator(validator, epoch)
+        assert not post_spec.is_attesting_validator(post_state, index, epoch)
         if post_spec.has_execution_withdrawal_credential(validator):
-            assert post_spec.is_reserve_validator(validator, epoch)
+            assert post_spec.is_reserve_validator(post_state, index, epoch)
         else:
             assert validator.exit_epoch == epoch
             assert validator.withdrawable_epoch == (

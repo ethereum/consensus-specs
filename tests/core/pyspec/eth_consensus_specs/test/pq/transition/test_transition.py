@@ -234,7 +234,7 @@ def test_transition_with_reserve(state, fork_epoch, spec, post_spec, pre_tag, po
     spec.process_slots(state, fork_slot)
     state = post_spec.upgrade_to_pq(state)
     for index in unregistered:
-        assert post_spec.is_reserve_validator(state.validators[index], fork_epoch)
+        assert post_spec.is_reserve_validator(state, index, fork_epoch)
     pre_balances = [int(balance) for balance in state.balances]
 
     for fill_prev_epoch in (False, True):
@@ -245,7 +245,7 @@ def test_transition_with_reserve(state, fork_epoch, spec, post_spec, pre_tag, po
 
     current_epoch = post_spec.get_current_epoch(state)
     for index in unregistered:
-        assert post_spec.is_reserve_validator(state.validators[index], current_epoch)
+        assert post_spec.is_reserve_validator(state, index, current_epoch)
         assert int(state.balances[index]) > pre_balances[index]
     yield "blocks", blocks
     yield "post", state

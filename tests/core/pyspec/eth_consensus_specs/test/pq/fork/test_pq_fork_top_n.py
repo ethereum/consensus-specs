@@ -91,8 +91,7 @@ def test_fork_proposers_are_registered(spec, phases, state):
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_reserve_registered_and_unregistered(spec, phases, state):
-    # A fork after genesis, so that eligibility epochs from before it are
-    # earlier than the fork epoch
+    # A fork after genesis
     next_epoch(spec, state)
     next_epoch(spec, state)
     count = len(state.validators)
@@ -117,10 +116,9 @@ def test_fork_reserve_registered_and_unregistered(spec, phases, state):
         assert post_state.validators[index].exit_epoch == epoch
         assert index not in inactive
         assert index not in active
-    # Only registered ones are marked to fill freed seats
+    # Only registered ones can fill freed seats
     for index in inactive:
-        marked = post_state.validators[index].activation_eligibility_epoch == epoch
-        assert marked == (index in registered)
+        assert post_spec.is_registered_validator(post_state, index) == (index in registered)
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
@@ -130,8 +128,7 @@ def test_fork_reserve_registered_and_unregistered(spec, phases, state):
 def test_fork_unregistered_scheduled_validator_has_no_seat(spec, phases, state):
     """
     A validator that did not register and was scheduled to be activated is
-    exited by the upgrade but keeps its activation epoch, so only its exit epoch
-    shows it holds no seat.
+    exited by the upgrade but keeps its activation epoch; it holds no seat.
     """
     register_xmss_pubkeys(spec, state, range(1, len(state.validators)))
     epoch = spec.get_current_epoch(state)
@@ -145,5 +142,5 @@ def test_fork_unregistered_scheduled_validator_has_no_seat(spec, phases, state):
     validator = post_state.validators[0]
     assert epoch < validator.activation_epoch == activation_epoch
     assert validator.exit_epoch == epoch
-    assert not post_spec.has_seat_validator(validator, epoch)
-    assert not post_spec.is_reserve_validator(validator, epoch)
+    assert not post_spec.has_seat(post_state, 0)
+    assert not post_spec.is_reserve_validator(post_state, 0, epoch)

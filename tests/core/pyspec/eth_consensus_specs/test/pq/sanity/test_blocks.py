@@ -64,10 +64,10 @@ def test_reserve_paid_and_refilled_over_epochs(spec, state):
     for index in inactive:
         assert int(state.balances[index]) > pre_balances[index]
     # 3 (40 ETH) and then 1 (lower index) fill the two seats; 4 never does
-    assert state.validators[3].activation_epoch < spec.FAR_FUTURE_EPOCH
-    assert state.validators[1].activation_epoch < spec.FAR_FUTURE_EPOCH
-    assert state.validators[2].activation_epoch == spec.FAR_FUTURE_EPOCH
-    assert state.validators[4].activation_epoch == spec.FAR_FUTURE_EPOCH
+    assert state.attester_activation_epochs[3] < spec.FAR_FUTURE_EPOCH
+    assert state.attester_activation_epochs[1] < spec.FAR_FUTURE_EPOCH
+    assert state.attester_activation_epochs[2] == spec.FAR_FUTURE_EPOCH
+    assert state.attester_activation_epochs[4] == spec.FAR_FUTURE_EPOCH
     assert len(spec.get_active_validator_indices(state, current_epoch)) <= CAP
 
 
@@ -118,7 +118,11 @@ def test_reserve_full_exit_then_attestations_same_epoch(spec, state):
     inactive = [1, 2]
     for index in inactive:
         move_to_reserve(spec, state, index, registered=False)
-    spec.process_slots(state, state.slot + spec.SLOTS_PER_EPOCH)
+    # Old enough to exit
+    spec.process_slots(
+        state,
+        state.slot + (int(spec.config.SHARD_COMMITTEE_PERIOD) + 1) * int(spec.SLOTS_PER_EPOCH),
+    )
     pre_total = spec.get_total_reserve_balance(state)
     pre_per_increment = spec.get_base_reward_per_increment(state)
     requests = spec.ExecutionRequests(
@@ -157,13 +161,13 @@ def test_reserve_full_exit_then_attestations_same_epoch(spec, state):
         )
     )
     current_epoch = spec.get_current_epoch(state)
-    assert state.validators[1].exit_epoch == current_epoch + 1
+    assert state.validators[1].exit_epoch == spec.compute_activation_exit_epoch(current_epoch)
     # A later block of the same epoch, with attestations
     blocks.append(
         state_transition_with_attestations(spec, state, fill_cur_epoch=True, fill_prev_epoch=False)
     )
     assert spec.get_current_epoch(state) == current_epoch
-    assert spec.is_reserve_validator(state.validators[1], current_epoch)
+    assert spec.is_reserve_validator(state, 1, current_epoch)
     assert spec.get_total_reserve_balance(state) == pre_total
     assert spec.get_base_reward_per_increment(state) == pre_per_increment
     yield "blocks", blocks
