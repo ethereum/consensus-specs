@@ -144,3 +144,38 @@ def test_fork_unregistered_scheduled_validator_has_no_seat(spec, phases, state):
     assert validator.exit_epoch == epoch
     assert not post_spec.has_seat(post_state, 0)
     assert not post_spec.is_reserve_validator(post_state, 0, epoch)
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_activates_waiting_registered_validator_only_if_finalized(spec, phases, state):
+    """
+    A registered validator that was waiting for activation is activated by the
+    upgrade only if its eligibility epoch is finalized, as an activation before
+    the upgrade needs. Otherwise it keeps waiting, as an entrant does: it is not
+    active, not in the reserve and draws no proposals.
+    """
+    next_epoch(spec, state)
+    next_epoch(spec, state)
+    register_xmss_pubkeys(spec, state, range(len(state.validators)))
+    finalized_epoch = state.finalized_checkpoint.epoch
+    # A registered validator has compounding withdrawal credentials
+    set_credentials(spec, state, [0, 1], spec.COMPOUNDING_WITHDRAWAL_PREFIX)
+    for index, eligibility_epoch in ((0, finalized_epoch), (1, finalized_epoch + 1)):
+        state.validators[index].activation_eligibility_epoch = eligibility_epoch
+        state.validators[index].activation_epoch = spec.FAR_FUTURE_EPOCH
+
+    post_state = yield from run_fork_test(phases[PQ], state)
+
+    post_spec = phases[PQ]
+    epoch = post_state.fork.epoch
+    assert post_state.validators[0].activation_epoch == epoch
+    assert post_spec.is_reserve_validator(post_state, 0, epoch)
+    waiting = post_state.validators[1]
+    assert waiting.activation_epoch == post_spec.FAR_FUTURE_EPOCH
+    assert waiting.exit_epoch == post_spec.FAR_FUTURE_EPOCH
+    assert not post_spec.is_active_validator(waiting, epoch)
+    assert not post_spec.is_reserve_validator(post_state, 1, epoch)
+    assert 1 not in post_state.proposer_lookahead

@@ -1732,11 +1732,12 @@ def process_seat_updates(state: BeaconState) -> None:
 
 *[New in PQ]*
 
-*Note*: A validator that entered by deposit and won no seat once its eligibility
-epoch is finalized is exited, without consuming exit churn since it was never
-active, so the validator sweep refunds its deposit. Every other validator that
-stays is active from the upgrade on, so only such entrants are still waiting for
-activation. This also runs while consolidations stop.
+*Note*: A validator that entered by deposit, or that registered and was still
+waiting at the upgrade, and won no seat once its eligibility epoch is finalized
+is exited, without consuming exit churn since it was never active, so the
+validator sweep refunds its deposit. Every other validator that stays is active
+from the upgrade on, so only such entrants are still waiting for activation.
+This also runs while consolidations stop.
 
 ```python
 def exit_unseated_entrants(state: BeaconState) -> None:

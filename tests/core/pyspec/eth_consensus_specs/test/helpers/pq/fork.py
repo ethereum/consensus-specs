@@ -197,11 +197,16 @@ def run_fork_test(post_spec, pre_state):
         else:
             assert post_spec.get_validator_xmss_pubkey(post_state, index) == post_spec.XMSSPubkey()
             assert post_spec.get_validator_vrf_root(post_state, index) == post_spec.Root()
+        # A registered validator that was waiting is activated only if its
+        # eligibility is finalized
+        is_finalized = (
+            pre_validator.activation_eligibility_epoch <= pre_state.finalized_checkpoint.epoch
+        )
         is_reserve = (
             pre_validator.exit_epoch == far
             and pre_validator.withdrawal_credentials[:1]
             in (post_spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX, post_spec.COMPOUNDING_WITHDRAWAL_PREFIX)
-            and (index in registered or is_active(pre_validator))
+            and ((index in registered and is_finalized) or is_active(pre_validator))
             and index not in signers
         )
         assert post_spec.is_reserve_validator(post_state, index, fork_epoch) == is_reserve
@@ -216,10 +221,14 @@ def run_fork_test(post_spec, pre_state):
             pre_validator.activation_eligibility_epoch
         )
         if index in registered:
-            # Active, from the fork if it was not yet
-            assert post_validator.activation_epoch == min(
-                pre_validator.activation_epoch, fork_epoch
-            )
+            # Active, from the fork if it was not yet and its eligibility is
+            # finalized; otherwise still waiting
+            if is_finalized:
+                assert post_validator.activation_epoch == min(
+                    pre_validator.activation_epoch, fork_epoch
+                )
+            else:
+                assert post_validator.activation_epoch == pre_validator.activation_epoch
             assert post_validator.exit_epoch == pre_validator.exit_epoch
             assert post_validator.withdrawable_epoch == pre_validator.withdrawable_epoch
         elif is_reserve:

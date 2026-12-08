@@ -43,9 +43,15 @@ an exit. Every other validator that stays is in the reserve: a registered
 validator beyond the cap or not yet active, and a validator that did not
 register but was active and not exiting, with an execution withdrawal address.
 Its validator record does not change, except that a registered validator that
-was not yet active is activated at the upgrade. So it stays active, keeps its
-balance and is paid a share of an attesting validator's reward, see
-[`is_reserve_validator`](./beacon-chain.md#new-is_reserve_validator).
+was not yet active is activated at the upgrade if its eligibility epoch is
+finalized, as an activation before the upgrade needs. So it stays active, keeps
+its balance and is paid a share of an attesting validator's reward, see
+[`is_reserve_validator`](./beacon-chain.md#new-is_reserve_validator). A
+registered validator whose eligibility epoch is not finalized keeps waiting, as
+a validator that entered by deposit after the upgrade does: once its eligibility
+epoch is finalized, it takes a seat or is exited and refunded. So every
+validator that is active after the upgrade was activated with a finalized
+eligibility epoch.
 
 The attester records also hold for the epoch before the upgrade, so its votes
 are weighed, in justification and rewards, by the attesting set alone, against
@@ -104,8 +110,10 @@ def compute_validators(pre: heze.BeaconState) -> Validators:
     for index, validator in enumerate(pre.validators):
         validator = validator.copy()
         if ValidatorIndex(index) in registered:
-            # Active, from the upgrade if it was not yet
-            validator.activation_epoch = min(validator.activation_epoch, epoch)
+            # Active, from the upgrade if it was not yet and its eligibility is
+            # finalized; otherwise it waits as an entrant
+            if validator.activation_eligibility_epoch <= pre.finalized_checkpoint.epoch:
+                validator.activation_epoch = min(validator.activation_epoch, epoch)
         elif (
             heze.is_active_validator(validator, epoch)
             and validator.exit_epoch == FAR_FUTURE_EPOCH
