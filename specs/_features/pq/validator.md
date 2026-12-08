@@ -23,6 +23,7 @@
     - [Constructing the `BeaconBlockBody`](#constructing-the-beaconblockbody)
       - [Randao reveal](#randao-reveal)
       - [Attestations](#attestations)
+      - [Attester slashings](#attester-slashings)
       - [Voluntary exits](#voluntary-exits)
       - [Sync committee](#sync-committee)
       - [BLS to execution changes](#bls-to-execution-changes)
@@ -355,6 +356,21 @@ proposer orders the single attestations by the reward they bring:
    range at the next epoch boundary.
 3. Within a slot, data with more attesters comes first, so the attestation limit
    leaves out the fewest signatures.
+
+##### Attester slashings
+
+*[New in PQ]*
+
+A block carries at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` attestation
+signatures, counting both indexed attestations of its attester slashing, and the
+`attester_slashing` topic rejects a slashing with more. Each attesting index has
+a signature of its own, so any subset of the indices that both attestations
+share, with their signatures from each attestation, is itself a valid attester
+slashing. A validator that builds or includes an attester slashing therefore
+keeps in each indexed attestation only the indices that both share, and splits
+them into attester slashings of at most
+`MAX_ATTESTATION_SIGNATURES_PER_BLOCK // 2` indices each, which later blocks
+include one by one.
 
 ##### Voluntary exits
 

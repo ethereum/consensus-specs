@@ -19,6 +19,7 @@
     - [Global topics](#global-topics)
       - [Modified `beacon_block`](#modified-beacon_block)
       - [Removed `voluntary_exit`](#removed-voluntary_exit)
+      - [Modified `attester_slashing`](#modified-attester_slashing)
       - [Modified `proposer_slashing`](#modified-proposer_slashing)
       - [Modified `payload_attestation_message`](#modified-payload_attestation_message)
       - [Modified `proposer_preferences`](#modified-proposer_preferences)
@@ -57,8 +58,9 @@ which were sized for BLS signatures.
 | `MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_PQ` | `Uint64(199240)` (= ~195 KiB) |
 
 *Note*: An `AttesterSlashing` carries one XMSS signature for each attesting
-index, so it has no type-specific bound smaller than `MAX_PAYLOAD_SIZE`, which
-bounds the `attester_slashing` topic.
+index, so it has no type-specific bound. The `attester_slashing` topic rejects
+one with more than `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures, which
+bounds it.
 
 ## Containers
 
@@ -332,6 +334,83 @@ def validate_beacon_block_gossip(
 
 Voluntary exits are execution layer requests in PQ, so this topic is no longer
 used.
+
+##### Modified `attester_slashing`
+
+*[Modified in PQ]*
+
+*Note*: A block carries at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`
+attestation signatures, counting both indexed attestations of its attester
+slashing, so the topic rejects an attester slashing that carries more, which no
+block could include. Each attesting index has a signature of its own, so a
+larger slashing can be trimmed and split, see
+[Attester slashings](./validator.md#attester-slashings).
+
+```python
+def validate_attester_slashing_gossip(
+    seen: Seen,
+    store: Store,
+    attester_slashing: AttesterSlashing,
+) -> None:
+    """
+    Validate an AttesterSlashing for gossip propagation.
+    Raises GossipIgnore or GossipReject on validation failure.
+    """
+    attestation_1 = attester_slashing.attestation_1
+    attestation_2 = attester_slashing.attestation_2
+
+    attesting_indices_1 = set(attestation_1.attesting_indices)
+    attesting_indices_2 = set(attestation_2.attesting_indices)
+    slashable_indices = attesting_indices_1.intersection(attesting_indices_2)
+
+    # [New in PQ]
+    # [REJECT] The attester slashing carries no more signatures than a block can
+    if (
+        len(attestation_1.attesting_indices) + len(attestation_2.attesting_indices)
+        > MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+    ):
+        raise GossipReject("too many attester slashing signatures")
+
+    # [IGNORE] At least one index in the intersection has not yet been seen
+    new_indices = slashable_indices.difference(seen.attester_slashing_indices)
+    if len(new_indices) == 0:
+        raise GossipIgnore("all attester slashing indices already seen")
+
+    # [REJECT] The attestation data is slashable (double vote or surround vote)
+    if not is_slashable_attestation_data(attestation_1.data, attestation_2.data):
+        raise GossipReject("attestation data is not slashable")
+
+    state = store.block_states[get_head(store).root]
+
+    # [REJECT] All validator indices in the first indexed attestation are valid
+    if any(index >= len(state.validators) for index in attestation_1.attesting_indices):
+        raise GossipReject("validator index out of range in indexed attestation 1")
+
+    # [REJECT] The first indexed attestation has valid properties
+    if not is_valid_indexed_attestation(state, attestation_1):
+        raise GossipReject("invalid indexed attestation 1")
+
+    # [REJECT] All validator indices in the second indexed attestation are valid
+    if any(index >= len(state.validators) for index in attestation_2.attesting_indices):
+        raise GossipReject("validator index out of range in indexed attestation 2")
+
+    # [REJECT] The second indexed attestation has valid properties
+    if not is_valid_indexed_attestation(state, attestation_2):
+        raise GossipReject("invalid indexed attestation 2")
+
+    # [REJECT] At least one validator in the intersection is slashable
+    slashable_any = False
+    current_epoch = get_current_epoch(state)
+    for index in slashable_indices:
+        if is_slashable_validator(state.validators[index], current_epoch):
+            slashable_any = True
+            break
+    if not slashable_any:
+        raise GossipReject("no slashable validators in intersection")
+
+    # Mark these indices as seen
+    seen.attester_slashing_indices.update(slashable_indices)
+```
 
 ##### Modified `proposer_slashing`
 
