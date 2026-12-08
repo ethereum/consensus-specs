@@ -949,6 +949,8 @@ def has_seat(state: BeaconState, index: ValidatorIndex) -> bool:
 *Note*: A validator in the reserve without an attester record neither holds a
 seat nor is handing one over. A replaced validator has its record until the
 epoch after it hands its seat over, so it is not a refill candidate before then.
+As for an activation before the upgrade, its eligibility epoch must be
+finalized, so that its index exists at the finalized checkpoint.
 
 ```python
 def is_refill_candidate(state: BeaconState, index: ValidatorIndex) -> bool:
@@ -963,6 +965,8 @@ def is_refill_candidate(state: BeaconState, index: ValidatorIndex) -> bool:
         return False
     if index in get_attester_indices(state):
         return False
+    if validator.activation_eligibility_epoch > state.finalized_checkpoint.epoch:
+        return False
     return is_active_validator(validator, get_current_epoch(state))
 ```
 
@@ -972,8 +976,10 @@ def is_refill_candidate(state: BeaconState, index: ValidatorIndex) -> bool:
 
 *Note*: The seat candidates are the validators that hold a seat and have not
 begun to exit, the refill candidates, and the validators that entered by
-deposit, once their eligibility epoch is finalized. Each needs
-`MIN_ACTIVATION_BALANCE`, so that it is not ejected once it attests.
+deposit. Each but a holder needs its eligibility epoch finalized, so every
+validator that takes a seat has an index that exists at the finalized
+checkpoint. Each needs `MIN_ACTIVATION_BALANCE`, so that it is not ejected once
+it attests.
 
 ```python
 def is_seat_candidate(state: BeaconState, index: ValidatorIndex) -> bool:

@@ -119,6 +119,28 @@ def test_refill_skips_unregistered_and_exited(spec, state):
 
 @with_phases([PQ])
 @spec_configured_state_test(
+    {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
+)
+def test_refill_waits_for_finalized_eligibility(spec, state):
+    """
+    A validator of the reserve whose eligibility epoch is not finalized takes
+    no seat, as for an activation before the upgrade, so that every validator
+    that takes a seat has an index at the finalized checkpoint.
+    """
+    inactive = [1, 2, 3, 4]
+    setup_full_active_set(spec, state, inactive)
+    set_balance(spec, state, 1, 64)
+    state.validators[1].activation_eligibility_epoch = state.finalized_checkpoint.epoch + 1
+    free_places(spec, state, [10])
+
+    yield from run_process_registry_updates(spec, state)
+
+    assert not spec.is_refill_candidate(state, 1)
+    assert promoted(spec, state, inactive) == [2]
+
+
+@with_phases([PQ])
+@spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2, "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 64},
     activate_at_genesis=True,
 )
