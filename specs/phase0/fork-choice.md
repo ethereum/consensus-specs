@@ -65,6 +65,8 @@
       - [`compute_shuffling_dependent_slot`](#compute_shuffling_dependent_slot)
       - [`get_shuffling_dependent_root`](#get_shuffling_dependent_root)
       - [`update_proposer_boost_root`](#update_proposer_boost_root)
+    - [`on_attester_slashing` helpers](#on_attester_slashing-helpers)
+      - [`is_valid_indexed_attestation_for_fork_choice`](#is_valid_indexed_attestation_for_fork_choice)
   - [Handlers](#handlers)
     - [`on_tick`](#on_tick)
     - [`on_block`](#on_block)
@@ -938,6 +940,34 @@ def update_proposer_boost_root(store: Store, head: Root, root: Root) -> None:
         store.proposer_boost_root = root
 ```
 
+#### `on_attester_slashing` helpers
+
+##### `is_valid_indexed_attestation_for_fork_choice`
+
+*Note*: This is `is_valid_indexed_attestation` with the domain computed from the
+fork version scheduled at the target epoch. The `fork` of the justified state is
+stale while the justified checkpoint root is a pre-fork block.
+
+```python
+def is_valid_indexed_attestation_for_fork_choice(
+    state: BeaconState, indexed_attestation: IndexedAttestation
+) -> bool:
+    """
+    Check if ``indexed_attestation`` is not empty, has sorted and unique indices and has a valid aggregate signature
+    under the fork version of its target epoch.
+    """
+    # Verify indices are sorted and unique
+    indices = indexed_attestation.attesting_indices
+    if len(indices) == 0 or list(indices) != sorted(set(indices)):
+        return False
+    # Verify aggregate signature
+    pubkeys = [state.validators[index].pubkey for index in indices]
+    fork_version = compute_fork_version(indexed_attestation.data.target.epoch)
+    domain = compute_domain(DOMAIN_BEACON_ATTESTER, fork_version, state.genesis_validators_root)
+    signing_root = compute_signing_root(indexed_attestation.data, domain)
+    return bls.FastAggregateVerify(pubkeys, signing_root, indexed_attestation.signature)
+```
+
 ### Handlers
 
 #### `on_tick`
@@ -1046,8 +1076,8 @@ def on_attester_slashing(store: Store, attester_slashing: AttesterSlashing) -> N
     attestation_2 = attester_slashing.attestation_2
     assert is_slashable_attestation_data(attestation_1.data, attestation_2.data)
     state = store.block_states[store.justified_checkpoint.root]
-    assert is_valid_indexed_attestation(state, attestation_1)
-    assert is_valid_indexed_attestation(state, attestation_2)
+    assert is_valid_indexed_attestation_for_fork_choice(state, attestation_1)
+    assert is_valid_indexed_attestation_for_fork_choice(state, attestation_2)
 
     indices = set(attestation_1.attesting_indices).intersection(attestation_2.attesting_indices)
     for index in indices:
