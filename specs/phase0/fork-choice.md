@@ -1045,14 +1045,11 @@ def on_attester_slashing(store: Store, attester_slashing: AttesterSlashing) -> N
     attestation_1 = attester_slashing.attestation_1
     attestation_2 = attester_slashing.attestation_2
     assert is_slashable_attestation_data(attestation_1.data, attestation_2.data)
-    # Advance the justified state to the current epoch so that its `fork` is current
-    checkpoint = Checkpoint(
-        epoch=get_current_store_epoch(store), root=store.justified_checkpoint.root
-    )
-    store_target_checkpoint_state(store, checkpoint)
-    state = store.checkpoint_states[checkpoint]
-    assert is_valid_indexed_attestation(state, attestation_1)
-    assert is_valid_indexed_attestation(state, attestation_2)
+    state = store.block_states[store.justified_checkpoint.root]
+    for attestation in (attestation_1, attestation_2):
+        fork_version = compute_fork_version(attestation.data.target.epoch)
+        domain = compute_domain(DOMAIN_BEACON_ATTESTER, fork_version, state.genesis_validators_root)
+        assert is_valid_indexed_attestation(state, attestation, domain)
 
     indices = set(attestation_1.attesting_indices).intersection(attestation_2.attesting_indices)
     for index in indices:

@@ -30,11 +30,6 @@ def test_on_attester_slashing_with_pre_fork_justified_state(spec, phases, state)
 
     transition_until_fork(spec, state, 1)
     state, _ = do_fork(state, spec, post_spec, 1, with_block=False)
-    store.time_ms = post_spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
-    # pyspec `process_slots` does not apply the fork upgrade, so store the advanced state directly
-    checkpoint = post_spec.Checkpoint(epoch=1, root=store.justified_checkpoint.root)
-    store.checkpoint_states[checkpoint] = state.copy()
-
     attester_slashing = get_valid_attester_slashing(post_spec, state, signed_1=True, signed_2=True)
 
     post_spec.on_attester_slashing(store, attester_slashing)
