@@ -179,15 +179,17 @@ def test_reserve_full_exit(spec, state):
     )
 
     validator = state.validators[1]
-    # It casts no votes, so it exits at the earliest epoch with no churn, and
-    # stays slashable for the usual delay, for what it proposed
+    # It exits through exit churn, as an attesting validator does, and stays
+    # slashable for the usual delay, for what it proposed
     exit_epoch = spec.compute_activation_exit_epoch(current_epoch)
     assert validator.exit_epoch == exit_epoch
     assert (
         validator.withdrawable_epoch == exit_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
     )
-    assert state.earliest_exit_epoch == pre_earliest_exit_epoch
-    assert state.exit_balance_to_consume == pre_exit_balance_to_consume
+    assert (state.earliest_exit_epoch, state.exit_balance_to_consume) != (
+        pre_earliest_exit_epoch,
+        pre_exit_balance_to_consume,
+    )
     # In the reserve, and paid, until its exit epoch
     assert spec.get_total_reserve_balance(state) == pre_reserve_balance
     assert spec.is_reserve_validator(state, 1, exit_epoch - 1)

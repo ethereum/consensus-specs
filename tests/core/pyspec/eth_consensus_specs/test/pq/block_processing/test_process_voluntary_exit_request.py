@@ -221,10 +221,10 @@ def test_voluntary_exit_request_pending_withdrawal(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_voluntary_exit_request_reserve_validator_without_churn(spec, state):
+def test_voluntary_exit_request_reserve_validator_with_churn(spec, state):
     """
-    A registered validator in the reserve exits at the earliest epoch without
-    consuming churn, as with a full exit request from its withdrawal address.
+    A registered validator in the reserve exits through exit churn, as with a
+    full exit request from its withdrawal address.
     """
     advance_past_shard_committee_period(spec, state)
     validator_index = 1
@@ -241,16 +241,19 @@ def test_voluntary_exit_request_reserve_validator_without_churn(spec, state):
     assert validator.withdrawable_epoch == (
         validator.exit_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
     )
-    assert state.earliest_exit_epoch == pre_earliest_exit_epoch
-    assert state.exit_balance_to_consume == pre_exit_balance_to_consume
+    assert state.earliest_exit_epoch == validator.exit_epoch
+    assert (state.earliest_exit_epoch, state.exit_balance_to_consume) != (
+        pre_earliest_exit_epoch,
+        pre_exit_balance_to_consume,
+    )
 
 
 @with_phases([PQ])
 @spec_state_test
-def test_voluntary_exit_request_replaced_validator_without_churn(spec, state):
+def test_voluntary_exit_request_replaced_validator_with_churn(spec, state):
     """
-    A replaced validator that has left the attesting set exits as the rest of
-    the reserve does.
+    A replaced validator that has left the attesting set exits through exit
+    churn, as the rest of the reserve does.
     """
     advance_past_shard_committee_period(spec, state)
     validator_index = 1
@@ -266,5 +269,7 @@ def test_voluntary_exit_request_replaced_validator_without_churn(spec, state):
 
     validator = state.validators[validator_index]
     assert validator.exit_epoch == spec.compute_activation_exit_epoch(current_epoch)
-    assert state.earliest_exit_epoch == pre_earliest_exit_epoch
-    assert state.exit_balance_to_consume == pre_exit_balance_to_consume
+    assert (state.earliest_exit_epoch, state.exit_balance_to_consume) != (
+        pre_earliest_exit_epoch,
+        pre_exit_balance_to_consume,
+    )

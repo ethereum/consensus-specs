@@ -81,7 +81,6 @@
     - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
     - [New `get_validator_preregistration`](#new-get_validator_preregistration)
   - [Beacon state mutators](#beacon-state-mutators)
-    - [New `compute_exit_epoch_for_validator`](#new-compute_exit_epoch_for_validator)
     - [Modified `initiate_validator_exit`](#modified-initiate_validator_exit)
     - [Modified `initiate_validator_consolidation`](#modified-initiate_validator_consolidation)
     - [Modified `initiate_builder_exit`](#modified-initiate_builder_exit)
@@ -122,8 +121,6 @@
       - [Modified `process_proposer_slashing`](#modified-process_proposer_slashing)
       - [Deposit requests](#deposit-requests)
         - [Modified `process_deposit_request`](#modified-process_deposit_request)
-      - [Execution-layer withdrawal requests](#execution-layer-withdrawal-requests)
-        - [Modified `process_withdrawal_request`](#modified-process_withdrawal_request)
       - [Validator preregistration requests](#validator-preregistration-requests)
         - [New `process_validator_preregistration_request`](#new-process_validator_preregistration_request)
       - [Voluntary exit requests](#voluntary-exit-requests)
@@ -179,15 +176,15 @@ the reserve: a registered validator beyond the cap or not yet active, and a
 validator that did not register but was active and not exiting, with an
 execution withdrawal address. A validator in the reserve is otherwise active as
 before: a registered one proposes, any can be slashed, and each exits, withdraws
-and consolidates as an active validator does, but its exit consumes no churn,
-since it casts no votes. Its effective balance does not rise. Each epoch the
-seats go to the registered validators with the largest effective balances, in
-the attesting set or in the reserve, at the pace of consolidation churn: a
-validator in the reserve takes a seat that an exit frees, or that of a smaller
-attesting validator, which joins the reserve. Other validators enter only by
-deposit, as described below. A validator in the reserve is paid the attestation
-reward of a validator that attested, less `1 / RESERVE_REWARD_QUOTIENT` of it,
-and base rewards follow the curve over all active stake.
+and consolidates as an active validator does, through the same churn. Its
+effective balance does not rise. Each epoch the seats go to the registered
+validators with the largest effective balances, in the attesting set or in the
+reserve, at the pace of consolidation churn: a validator in the reserve takes a
+seat that an exit frees, or that of a smaller attesting validator, which joins
+the reserve. Other validators enter only by deposit, as described below. A
+validator in the reserve is paid the attestation reward of a validator that
+attested, less `1 / RESERVE_REWARD_QUOTIENT` of it, and base rewards follow the
+curve over all active stake.
 
 **Deposits.** Deposits continue, but a new validator enters only by winning a
 seat. As in EIP-8530, a deposit for a new validator names `XMSS_DEPOSIT_PREFIX`
@@ -1375,38 +1372,16 @@ def get_validator_preregistration(
 
 ### Beacon state mutators
 
-#### New `compute_exit_epoch_for_validator`
-
-*[New in PQ]*
-
-*Note*: Exit churn bounds how fast the stake of the attesting set can leave, for
-the weak subjectivity period. A validator in the reserve without a seat casts no
-votes and will not, so its exit and its partial withdrawals consume none.
-
-```python
-def compute_exit_epoch_for_validator(
-    state: BeaconState, index: ValidatorIndex, amount: Gwei
-) -> Epoch:
-    """
-    Return the epoch at which ``amount`` of the validator at ``index`` leaves,
-    charged to exit churn unless the validator is in the reserve without a seat.
-    """
-    current_epoch = get_current_epoch(state)
-    if is_reserve_validator(state, index, current_epoch) and not has_seat(state, index):
-        return compute_activation_exit_epoch(current_epoch)
-    return compute_exit_epoch_and_update_churn(state, amount)
-```
-
 #### Modified `initiate_validator_exit`
 
 *[Modified in PQ]*
 
 *Note*: The registration holds the validator's XMSS public key, which it signs
 with until it exits, and which slashing evidence against it is verified with. An
-exit no longer removes it. A validator in the reserve without a seat exits
-without churn, see `compute_exit_epoch_for_validator`. It still waits
-`MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs to be withdrawable, so it can be
-slashed for what it proposed.
+exit no longer removes it. A validator in the reserve exits, and withdraws part
+of its balance, through exit churn as an attesting validator does, and
+consolidates through consolidation churn, although it casts no votes. This is
+conservative for the weak subjectivity period, and accepted for simplicity.
 
 ```python
 def initiate_validator_exit(state: BeaconState, index: ValidatorIndex) -> None:
@@ -1419,8 +1394,7 @@ def initiate_validator_exit(state: BeaconState, index: ValidatorIndex) -> None:
         return
 
     # Compute exit queue epoch
-    # [Modified in PQ]
-    exit_queue_epoch = compute_exit_epoch_for_validator(state, index, validator.effective_balance)
+    exit_queue_epoch = compute_exit_epoch_and_update_churn(state, validator.effective_balance)
 
     # Set validator exit epoch and withdrawable epoch
     validator.exit_epoch = exit_queue_epoch
@@ -2479,83 +2453,6 @@ def process_deposit_request(state: BeaconState, deposit_request: DepositRequest)
             slot=state.slot,
         )
     )
-```
-
-##### Execution-layer withdrawal requests
-
-###### Modified `process_withdrawal_request`
-
-*[Modified in PQ]*
-
-```python
-def process_withdrawal_request(state: BeaconState, withdrawal_request: WithdrawalRequest) -> None:
-    amount = withdrawal_request.amount
-    is_full_exit_request = amount == FULL_EXIT_REQUEST_AMOUNT
-
-    # If partial withdrawal queue is full, only full exits are processed
-    if (
-        len(state.pending_partial_withdrawals) == PENDING_PARTIAL_WITHDRAWALS_LIMIT
-        and not is_full_exit_request
-    ):
-        return
-
-    validator_pubkeys = [validator.pubkey for validator in state.validators]
-    # Verify pubkey exists
-    request_pubkey = withdrawal_request.validator_pubkey
-    if request_pubkey not in validator_pubkeys:
-        return
-    index = ValidatorIndex(validator_pubkeys.index(request_pubkey))
-    validator = state.validators[index]
-
-    # Verify withdrawal credentials
-    has_correct_credential = has_execution_withdrawal_credential(validator)
-    is_correct_source_address = (
-        validator.withdrawal_credentials[12:] == withdrawal_request.source_address
-    )
-    if not (has_correct_credential and is_correct_source_address):
-        return
-    # Verify the validator is active
-    if not is_active_validator(validator, get_current_epoch(state)):
-        return
-    # Verify exit has not been initiated
-    if validator.exit_epoch != FAR_FUTURE_EPOCH:
-        return
-    # Verify the validator has been active long enough
-    if get_current_epoch(state) < validator.activation_epoch + SHARD_COMMITTEE_PERIOD:
-        return
-
-    pending_balance_to_withdraw = get_pending_balance_to_withdraw(state, index)
-
-    if is_full_exit_request:
-        # Only exit validator if it has no pending withdrawals in the queue
-        if pending_balance_to_withdraw == 0:
-            initiate_validator_exit(state, index)
-        return
-
-    has_sufficient_effective_balance = validator.effective_balance >= MIN_ACTIVATION_BALANCE
-    has_excess_balance = (
-        state.balances[index] > MIN_ACTIVATION_BALANCE + pending_balance_to_withdraw
-    )
-
-    # Only allow partial withdrawals with compounding withdrawal credentials
-    if (
-        has_compounding_withdrawal_credential(validator)
-        and has_sufficient_effective_balance
-        and has_excess_balance
-    ):
-        to_withdraw = min(
-            state.balances[index] - MIN_ACTIVATION_BALANCE - pending_balance_to_withdraw, amount
-        )
-        # [Modified in PQ]
-        exit_queue_epoch = compute_exit_epoch_for_validator(state, index, to_withdraw)
-        withdrawable_epoch = exit_queue_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-        state.pending_partial_withdrawals.append(
-            PendingPartialWithdrawal(
-                validator_index=index,
-                amount=to_withdraw,
-                withdrawable_epoch=withdrawable_epoch,
-            )
-        )
 ```
 
 ##### Validator preregistration requests
