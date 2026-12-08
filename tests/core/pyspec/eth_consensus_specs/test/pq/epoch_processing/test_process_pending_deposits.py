@@ -8,6 +8,8 @@ from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
 from eth_consensus_specs.test.helpers.keys import get_vrf_root, pubkeys, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.reserve import (
+    get_attester_activation_epoch,
+    get_attester_exit_epoch,
     move_to_reserve,
     prepare_xmss_deposit,
     set_fork_in_past,
@@ -46,7 +48,7 @@ def test_new_validator_deposit_exited_at_once(spec, state):
         current_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
     )
     for epoch in (current_epoch, current_epoch + 1):
-        assert not spec.is_reserve_validator(validator, epoch)
+        assert not spec.is_reserve_validator(state, index, epoch)
     assert spec.get_validator_xmss_pubkey(state, index) == spec.XMSSPubkey()
     assert state.balances[index] == amount
     assert len(state.pending_deposits) == 0
@@ -151,7 +153,7 @@ def setup_replacement(spec, state, smallest=5, smallest_eth=31):
     The fork some epochs ago and a full active set, in which ``smallest`` has
     the smallest effective balance. The registered validators of the reserve
     hold less than the activation balance, so that the seat update earlier in
-    the same epoch processing leaves the active set alone.
+    the same epoch processing leaves the attesting set alone.
     """
     set_fork_in_past(spec, state)
     for index in (1, 2, 3, 4):
@@ -171,9 +173,8 @@ def test_xmss_deposit_registers_entrant(spec, state):
     """
     A new validator named by an unregistered XMSS public key, with at least
     the activation balance, is only registered: it takes no seat and replaces
-    nobody until its entry epoch, the next one, is finalized, and it is not in
-    the reserve meanwhile. Its effective balance is larger than that of the
-    smallest active validator, which it can replace once its entry is final.
+    nobody until its eligibility epoch, which the next registry update sets as
+    before the upgrade, is finalized, and it is not in the reserve meanwhile.
     """
     setup_replacement(spec, state)
     index = len(state.validators)
@@ -186,7 +187,7 @@ def test_xmss_deposit_registers_entrant(spec, state):
     current_epoch = spec.get_current_epoch(state)
     entrant = state.validators[index]
     assert entrant.effective_balance == 64 * spec.EFFECTIVE_BALANCE_INCREMENT
-    assert entrant.activation_eligibility_epoch == current_epoch + 1
+    assert entrant.activation_eligibility_epoch == spec.FAR_FUTURE_EPOCH
     assert entrant.activation_epoch == spec.FAR_FUTURE_EPOCH
     assert entrant.exit_epoch == spec.FAR_FUTURE_EPOCH
     assert entrant.withdrawable_epoch == spec.FAR_FUTURE_EPOCH
@@ -196,15 +197,18 @@ def test_xmss_deposit_registers_entrant(spec, state):
     assert spec.get_validator_vrf_root(state, index) == get_vrf_root(index)
     # No seat, no churn booked, and nobody replaced yet
     assert state.earliest_consolidation_epoch == pre_earliest
-    assert not any(spec.is_replaced_validator(validator) for validator in state.validators)
+    assert all(
+        record.attester_exit_epoch == spec.FAR_FUTURE_EPOCH for record in state.attester_records
+    )
+    assert index not in spec.get_attester_indices(state)
     for epoch in (current_epoch, current_epoch + 1, current_epoch + 2):
-        assert not spec.has_seat_validator(entrant, epoch)
         assert not spec.is_active_validator(entrant, epoch)
-        assert not spec.is_reserve_validator(entrant, epoch)
-    # It becomes a seat candidate once its entry epoch is finalized
+        assert not spec.is_reserve_validator(state, index, epoch)
+    # It becomes a seat candidate once its eligibility epoch is finalized
     assert not spec.is_seat_candidate(state, index)
     finalized = state.copy()
-    finalized.finalized_checkpoint.epoch = entrant.activation_eligibility_epoch
+    finalized.validators[index].activation_eligibility_epoch = current_epoch + 1
+    finalized.finalized_checkpoint.epoch = current_epoch + 1
     assert spec.is_seat_candidate(finalized, index)
 
 
@@ -235,7 +239,7 @@ def test_xmss_deposit_registered_key_exited(spec, state):
     )
     assert len(state.validator_pq_registrations) == pre_registrations
     assert state.earliest_consolidation_epoch == pre_earliest
-    assert not spec.is_replaced_validator(state.validators[5])
+    assert get_attester_exit_epoch(spec, state, 5) == spec.FAR_FUTURE_EPOCH
     assert not spec.is_seat_candidate(state, index)
 
 
@@ -245,19 +249,18 @@ def test_xmss_deposit_registered_key_exited(spec, state):
 )
 def test_top_up_to_refill_candidate_replaces_smallest(spec, state):
     setup_replacement(spec, state)
-    # 1 is a registered validator of the reserve, marked at the fork, whose
-    # effective balance after the top-up is larger than that of 5
-    assert spec.is_refill_candidate(state, state.validators[1])
+    # 1 is a registered validator of the reserve, whose effective balance after
+    # the top-up is larger than that of 5
+    assert spec.is_refill_candidate(state, 1)
     state.pending_deposits.append(
         prepare_pending_deposit(spec, 1, 32 * spec.EFFECTIVE_BALANCE_INCREMENT)
     )
 
     yield from run_process_pending_deposits(spec, state)
 
-    validator = state.validators[1]
-    assert spec.get_current_epoch(state) < validator.activation_epoch < spec.FAR_FUTURE_EPOCH
-    assert validator.activation_eligibility_epoch == spec.config.PQ_FORK_EPOCH
-    assert state.validators[5].activation_eligibility_epoch == validator.activation_epoch
+    activation_epoch = get_attester_activation_epoch(spec, state, 1)
+    assert spec.get_current_epoch(state) < activation_epoch < spec.FAR_FUTURE_EPOCH
+    assert get_attester_exit_epoch(spec, state, 5) == activation_epoch
 
 
 @with_phases([PQ])
@@ -267,7 +270,7 @@ def test_top_up_to_refill_candidate_replaces_smallest(spec, state):
 def test_top_up_to_refill_candidate_frozen_below_smallest(spec, state):
     """
     A top-up that does not make a validator of the reserve enter is credited,
-    but its effective balance does not grow, so the sweep withdraws it.
+    but its effective balance does not grow, so it stays in its balance.
     """
     setup_replacement(spec, state, smallest=63, smallest_eth=32)
     # Its effective balance would be 32 ETH, not more than the smallest
@@ -279,11 +282,10 @@ def test_top_up_to_refill_candidate_frozen_below_smallest(spec, state):
 
     yield from run_process_pending_deposits(spec, state)
 
-    validator = state.validators[1]
-    assert validator.activation_epoch == spec.FAR_FUTURE_EPOCH
+    assert 1 not in spec.get_attester_indices(state)
     # Credited, on top of its reserve reward for the previous epoch
     assert state.balances[1] >= pre_effective_balance + 8 * spec.EFFECTIVE_BALANCE_INCREMENT
-    assert spec.get_max_effective_balance(validator) == pre_effective_balance
     spec.process_effective_balance_updates(state)
     assert state.validators[1].effective_balance == pre_effective_balance
-    assert spec.is_partially_withdrawable_validator(validator, state.balances[1])
+    # It counts in full once it takes a seat
+    assert spec.get_seat_effective_balance(state, 1) == 32 * spec.EFFECTIVE_BALANCE_INCREMENT

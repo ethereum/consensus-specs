@@ -9,7 +9,12 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.constants import HEZE, PQ
 from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
 from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys, run_fork_test
-from eth_consensus_specs.test.helpers.pq.reserve import move_to_reserve
+from eth_consensus_specs.test.helpers.pq.reserve import (
+    get_attester_activation_epoch,
+    get_attester_exit_epoch,
+    move_to_reserve,
+    set_attester_record,
+)
 from eth_consensus_specs.test.helpers.state import next_epoch
 
 ADDRESS = b"\x22" * 20
@@ -33,11 +38,7 @@ def expected_flag_credits(spec, state, index, participants, inactive):
     """
     epoch = spec.get_current_epoch(state)
     increment = int(spec.EFFECTIVE_BALANCE_INCREMENT)
-    active = [
-        index
-        for index, validator in enumerate(state.validators)
-        if validator.activation_epoch <= epoch < validator.exit_epoch
-    ]
+    active = list(spec.get_active_validator_indices(state, epoch))
     total_active = sum(int(state.validators[other].effective_balance) for other in active)
     total_inactive = sum(int(state.validators[other].effective_balance) for other in inactive)
     per_increment = (
@@ -138,12 +139,11 @@ def test_reserve_unpaid_in_genesis_epoch(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_reserve_not_slashable(spec, state):
-    epoch = spec.get_current_epoch(state)
-    assert spec.is_slashable_validator(state.validators[1], epoch)
+def test_reserve_slashable(spec, state):
     move_to_reserve(spec, state, 1, registered=False)
-    assert not spec.is_slashable_validator(state.validators[1], epoch)
-    assert not spec.is_slashable_validator(state.validators[1], epoch + 1000)
+    epoch = spec.get_current_epoch(state)
+    assert spec.is_reserve_validator(state, 1, epoch)
+    assert spec.is_slashable_validator(state.validators[1], epoch)
 
 
 def withdrawal_request(spec, state, index, amount, source_address=ADDRESS):
@@ -162,44 +162,59 @@ def test_reserve_full_exit(spec, state):
     pre_reserve_balance = spec.get_total_reserve_balance(state)
     pre_earliest_exit_epoch = state.earliest_exit_epoch
     pre_exit_balance_to_consume = state.exit_balance_to_consume
+    # Old enough to exit, as before the fork
+    for _ in range(int(spec.config.SHARD_COMMITTEE_PERIOD)):
+        state.slot += spec.SLOTS_PER_EPOCH
+    current_epoch = spec.get_current_epoch(state)
 
-    # A partial request and a request from another address change nothing
-    spec.process_withdrawal_request(state, withdrawal_request(spec, state, 1, 1))
+    # A request from another address changes nothing
     spec.process_withdrawal_request(
         state,
         withdrawal_request(spec, state, 1, spec.FULL_EXIT_REQUEST_AMOUNT, b"\x33" * 20),
     )
-    assert spec.is_reserve_validator(state.validators[1], current_epoch)
-    assert len(state.pending_partial_withdrawals) == 0
+    assert state.validators[1].exit_epoch == spec.FAR_FUTURE_EPOCH
 
     spec.process_withdrawal_request(
         state, withdrawal_request(spec, state, 1, spec.FULL_EXIT_REQUEST_AMOUNT)
     )
 
     validator = state.validators[1]
-    # It casts no votes, so it leaves the set and is withdrawable at the next
-    # epoch; within this one, the set and the base reward do not change
-    assert validator.exit_epoch == current_epoch + 1
-    assert validator.withdrawable_epoch == current_epoch + 1
-    assert spec.is_reserve_validator(validator, current_epoch)
-    assert spec.get_total_reserve_balance(state) == pre_reserve_balance
-    assert not spec.is_fully_withdrawable_validator(validator, state.balances[1], current_epoch)
-    assert not spec.is_reserve_validator(validator, current_epoch + 1)
-    assert not spec.is_active_validator(validator, current_epoch + 1)
-    assert spec.is_fully_withdrawable_validator(validator, state.balances[1], current_epoch + 1)
-    # No exit churn was consumed
+    # It casts no votes, so it exits at the earliest epoch with no churn, and
+    # stays slashable for the usual delay, for what it proposed
+    exit_epoch = spec.compute_activation_exit_epoch(current_epoch)
+    assert validator.exit_epoch == exit_epoch
+    assert (
+        validator.withdrawable_epoch == exit_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    )
     assert state.earliest_exit_epoch == pre_earliest_exit_epoch
     assert state.exit_balance_to_consume == pre_exit_balance_to_consume
-    # It is paid for the epoch of its exit, and not after
-    next_epoch(spec, state)
-    assert spec.get_total_reserve_balance(state) == (
-        pre_reserve_balance - validator.effective_balance
+    # In the reserve, and paid, until its exit epoch
+    assert spec.get_total_reserve_balance(state) == pre_reserve_balance
+    assert spec.is_reserve_validator(state, 1, exit_epoch - 1)
+    assert not spec.is_reserve_validator(state, 1, exit_epoch)
+    assert spec.is_slashable_validator(validator, exit_epoch)
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_attesting_validator_exit_consumes_churn(spec, state):
+    for _ in range(int(spec.config.SHARD_COMMITTEE_PERIOD)):
+        state.slot += spec.SLOTS_PER_EPOCH
+    state.validators[1].withdrawal_credentials = (
+        spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
     )
-    set_previous_participation(spec, state, set(range(len(state.validators))))
-    assert process_rewards(spec, state)[1] > 0
-    next_epoch(spec, state)
-    set_previous_participation(spec, state, set(range(len(state.validators))))
-    assert process_rewards(spec, state)[1] == 0
+    pre_exit_balance_to_consume = state.exit_balance_to_consume
+    pre_earliest_exit_epoch = state.earliest_exit_epoch
+
+    spec.process_withdrawal_request(
+        state, withdrawal_request(spec, state, 1, spec.FULL_EXIT_REQUEST_AMOUNT)
+    )
+
+    assert state.validators[1].exit_epoch < spec.FAR_FUTURE_EPOCH
+    assert (
+        state.earliest_exit_epoch != pre_earliest_exit_epoch
+        or state.exit_balance_to_consume != pre_exit_balance_to_consume
+    )
 
 
 @with_phases([PQ])
@@ -232,8 +247,9 @@ def test_validators_exited_without_being_active_not_in_reserve(spec, state):
     )
     for validator in (state.validators[1], state.validators[index]):
         assert validator.exit_epoch == current_epoch
+    for i in (1, index):
         for epoch in (current_epoch - 1, current_epoch, current_epoch + 1):
-            assert not spec.is_reserve_validator(validator, epoch)
+            assert not spec.is_reserve_validator(state, i, epoch)
 
     # Neither is paid for the epoch before its exit
     set_previous_participation(spec, state, set(range(len(state.validators))))
@@ -340,9 +356,8 @@ def test_fork_moves_validators_beyond_cap_to_reserve(spec, phases, state):
     signers = [9, 3, 7, 5, 0, 1]
     inactive = [2, 4, 6, 8, 10, 11, 12]
     for index in range(14):
-        validator = post_state.validators[index]
-        assert post_spec.is_reserve_validator(validator, epoch) == (index in inactive)
-        assert post_spec.is_active_validator(validator, epoch) == (index in signers)
+        assert post_spec.is_reserve_validator(post_state, index, epoch) == (index in inactive)
+        assert post_spec.is_attesting_validator(post_state, index, epoch) == (index in signers)
     assert post_state.validators[13].exit_epoch == epoch
     for later in range(8):
         assert set(post_spec.get_active_validator_indices(post_state, epoch + later)) <= set(
@@ -367,10 +382,6 @@ def after_fork_with_reserve(spec, state, inactive):
     )
 
 
-def finalize_current_epoch(spec, state):
-    state.finalized_checkpoint.epoch = spec.get_current_epoch(state)
-
-
 def free_places(spec, state, indices):
     current_epoch = spec.get_current_epoch(state)
     for index in indices:
@@ -383,11 +394,7 @@ def expected_consolidation_epochs(spec, state, balances):
     The epochs at which consolidations of ``balances``, in order, complete,
     from the per-epoch consolidation churn of the current active set.
     """
-    total = sum(
-        int(validator.effective_balance)
-        for validator in state.validators
-        if spec.is_active_validator(validator, spec.get_current_epoch(state))
-    )
+    total = int(spec.get_total_active_balance(state))
     increment = int(spec.EFFECTIVE_BALANCE_INCREMENT)
     churn = total // int(spec.config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)
     churn -= churn % increment
@@ -408,18 +415,16 @@ def expected_consolidation_epochs(spec, state, balances):
 def test_unregistered_inactive_validator_never_promoted(spec, state):
     inactive = [1, 2, 3, 4]
     after_fork_with_reserve(spec, state, inactive)
-    # 1 did not register: it has no key, and the fork left its eligibility
-    # from before the fork
+    # 1 did not register
     move_to_reserve(spec, state, 1, registered=False)
-    finalize_current_epoch(spec, state)
     free_places(spec, state, [10])
 
     spec.process_registry_updates(state)
 
     # The seat goes to the next registered validator
-    assert state.validators[1].activation_epoch == spec.FAR_FUTURE_EPOCH
-    assert spec.is_reserve_validator(state.validators[1], spec.get_current_epoch(state))
-    assert state.validators[2].activation_epoch < spec.FAR_FUTURE_EPOCH
+    assert get_attester_activation_epoch(spec, state, 1) == spec.FAR_FUTURE_EPOCH
+    assert spec.is_reserve_validator(state, 1, spec.get_current_epoch(state))
+    assert get_attester_activation_epoch(spec, state, 2) < spec.FAR_FUTURE_EPOCH
     yield "post", state
 
 
@@ -429,7 +434,7 @@ def test_freed_places_go_to_largest_balance_first(spec, state):
     inactive = [1, 2, 3, 4, 5]
     after_fork_with_reserve(spec, state, inactive)
     increment = spec.EFFECTIVE_BALANCE_INCREMENT
-    # The active validators hold 48 ETH, so that the two freed seats are the
+    # The attesting validators hold 48 ETH, so that the two freed seats are the
     # only ones the reserve can win
     for index in spec.get_active_validator_indices(state, spec.get_current_epoch(state)):
         state.validators[index].effective_balance = 48 * increment
@@ -437,24 +442,21 @@ def test_freed_places_go_to_largest_balance_first(spec, state):
     for index, balance in ((1, 64), (2, 40), (3, 48), (5, 48)):
         state.validators[index].effective_balance = balance * increment
         state.balances[index] = balance * increment
-    finalize_current_epoch(spec, state)
-    free_places(spec, state, [10, 11])
-    # 1 has the largest balance; 3 and 5 tie at 48 ETH with the active
-    # validators, which rank first, and then the lower index goes
+        free_places(spec, state, [10, 11])
+    # 1 has the largest balance; 3 and 5 tie at 48 ETH and the lower index goes
     epochs = expected_consolidation_epochs(spec, state, [64 * increment, 48 * increment])
 
     spec.process_registry_updates(state)
 
-    assert state.validators[1].activation_epoch == epochs[0]
-    assert state.validators[3].activation_epoch == epochs[1]
+    assert get_attester_activation_epoch(spec, state, 1) == epochs[0]
+    assert get_attester_activation_epoch(spec, state, 3) == epochs[1]
     for index in (2, 4, 5):
-        assert state.validators[index].activation_epoch == spec.FAR_FUTURE_EPOCH
-    # Each stays in the reserve, and is paid as such, until it is active
+        assert get_attester_activation_epoch(spec, state, index) == spec.FAR_FUTURE_EPOCH
+    # Each stays in the reserve, and is paid as such, until it attests
     current_epoch = spec.get_current_epoch(state)
-    assert spec.is_reserve_validator(state.validators[3], current_epoch)
-    assert spec.is_reserve_validator(state.validators[3], epochs[1] - 1)
-    assert not spec.is_reserve_validator(state.validators[3], epochs[1])
-    assert spec.is_active_validator(state.validators[3], epochs[1])
+    assert spec.is_reserve_validator(state, 3, current_epoch)
+    assert not spec.is_reserve_validator(state, 3, epochs[1])
+    assert spec.is_attesting_validator(state, 3, epochs[1])
     assert len(spec.get_active_validator_indices(state, epochs[1])) == 59
     assert state.earliest_consolidation_epoch == epochs[1]
     yield "post", state
@@ -469,13 +471,12 @@ def test_freed_place_not_filled_below_activation_balance(spec, state):
     below = spec.MIN_ACTIVATION_BALANCE - spec.EFFECTIVE_BALANCE_INCREMENT
     state.validators[1].effective_balance = below
     state.balances[1] = below
-    finalize_current_epoch(spec, state)
     free_places(spec, state, [10])
 
     spec.process_registry_updates(state)
 
-    assert state.validators[1].activation_epoch == spec.FAR_FUTURE_EPOCH
-    assert state.validators[2].activation_epoch < spec.FAR_FUTURE_EPOCH
+    assert get_attester_activation_epoch(spec, state, 1) == spec.FAR_FUTURE_EPOCH
+    assert get_attester_activation_epoch(spec, state, 2) < spec.FAR_FUTURE_EPOCH
     yield "post", state
 
 
@@ -484,42 +485,37 @@ def test_freed_place_not_filled_below_activation_balance(spec, state):
 def test_scheduled_validator_takes_place(spec, state):
     inactive = [1, 2, 3, 4]
     after_fork_with_reserve(spec, state, inactive)
-    finalize_current_epoch(spec, state)
     free_places(spec, state, [10])
 
     spec.process_registry_updates(state)
-    assert state.validators[1].activation_epoch < spec.FAR_FUTURE_EPOCH
-    # Scheduled but not yet active, it already takes the freed seat
+    assert get_attester_activation_epoch(spec, state, 1) < spec.FAR_FUTURE_EPOCH
+    # Scheduled but not yet attesting, it already takes the freed seat
     spec.process_registry_updates(state)
     for index in inactive[1:]:
-        assert state.validators[index].activation_epoch == spec.FAR_FUTURE_EPOCH
+        assert get_attester_activation_epoch(spec, state, index) == spec.FAR_FUTURE_EPOCH
     yield "post", state
 
 
 @with_phases([PQ])
 @spec_configured_state_test({"MAX_ACTIVE_VALIDATORS": 60, "PQ_FORK_EPOCH": 2})
-def test_scheduled_validator_full_exit_ignored(spec, state):
+def test_scheduled_validator_exit_consumes_churn(spec, state):
     inactive = [1, 2, 3, 4]
     after_fork_with_reserve(spec, state, inactive)
-    finalize_current_epoch(spec, state)
     free_places(spec, state, [10])
     spec.process_registry_updates(state)
-    activation_epoch = state.validators[1].activation_epoch
-    assert activation_epoch < spec.FAR_FUTURE_EPOCH
-    state.finalized_checkpoint.epoch = spec.get_previous_epoch(state)
-    # In the epoch before its activation, whose shuffling already includes it
-    while spec.get_current_epoch(state) < activation_epoch - 1:
-        next_epoch(spec, state)
-    assert spec.is_reserve_validator(state.validators[1], spec.get_current_epoch(state))
-    pre_validator = state.validators[1].copy()
+    assert spec.has_seat(state, 1)
+    assert spec.is_reserve_validator(state, 1, spec.get_current_epoch(state))
+    pre_exit_balance_to_consume = state.exit_balance_to_consume
+    pre_earliest_exit_epoch = state.earliest_exit_epoch
 
-    spec.process_withdrawal_request(
-        state, withdrawal_request(spec, state, 1, spec.FULL_EXIT_REQUEST_AMOUNT)
+    # It holds a seat, so it may attest before its exit: it exits on churn
+    spec.initiate_validator_exit(state, 1)
+
+    assert state.validators[1].exit_epoch < spec.FAR_FUTURE_EPOCH
+    assert (
+        state.earliest_exit_epoch != pre_earliest_exit_epoch
+        or state.exit_balance_to_consume != pre_exit_balance_to_consume
     )
-
-    assert state.validators[1] == pre_validator
-    next_epoch(spec, state)
-    assert spec.is_active_validator(state.validators[1], spec.get_current_epoch(state))
     yield "post", state
 
 
@@ -528,7 +524,6 @@ def test_scheduled_validator_full_exit_ignored(spec, state):
 def test_place_taken_until_exit_epoch(spec, state):
     inactive = [1, 2, 3, 4]
     after_fork_with_reserve(spec, state, inactive)
-    finalize_current_epoch(spec, state)
     current_epoch = spec.get_current_epoch(state)
     # Exiting, but not yet exited: its seat is still taken
     state.validators[10].exit_epoch = current_epoch + 1
@@ -536,39 +531,46 @@ def test_place_taken_until_exit_epoch(spec, state):
 
     spec.process_registry_updates(state)
     for index in inactive:
-        assert state.validators[index].activation_epoch == spec.FAR_FUTURE_EPOCH
+        assert get_attester_activation_epoch(spec, state, index) == spec.FAR_FUTURE_EPOCH
 
-    state.finalized_checkpoint.epoch = spec.get_previous_epoch(state)
     next_epoch(spec, state)
-    state.finalized_checkpoint.epoch = spec.get_previous_epoch(state)
     spec.process_registry_updates(state)
-    assert state.validators[1].activation_epoch < spec.FAR_FUTURE_EPOCH
+    assert get_attester_activation_epoch(spec, state, 1) < spec.FAR_FUTURE_EPOCH
     for index in inactive[1:]:
-        assert state.validators[index].activation_epoch == spec.FAR_FUTURE_EPOCH
+        assert get_attester_activation_epoch(spec, state, index) == spec.FAR_FUTURE_EPOCH
     yield "post", state
 
 
 @with_phases([PQ])
 @spec_configured_state_test({"MAX_ACTIVE_VALIDATORS": 60, "PQ_FORK_EPOCH": 2})
-def test_freed_places_wait_for_finalized_fork_epoch(spec, state):
-    inactive = [1, 2, 3, 4]
-    after_fork_with_reserve(spec, state, inactive)
-    # 2 exited from the reserve
-    state.validators[2].exit_epoch = spec.get_current_epoch(state)
-    state.validators[2].withdrawable_epoch = spec.get_current_epoch(state)
-    free_places(spec, state, [10, 11, 12])
-    # The fork epoch is not finalized yet
-    state.finalized_checkpoint.epoch = state.fork.epoch - 1
+def test_replaced_validator_competes_again_once_its_record_is_pruned(spec, state):
+    after_fork_with_reserve(spec, state, [1, 2, 3, 4])
+    # 20 was replaced and hands its seat over at the next epoch, and holds the
+    # most of the validators without a seat
+    current_epoch = spec.get_current_epoch(state)
+    set_attester_record(spec, state, 20, spec.GENESIS_EPOCH, current_epoch + 1)
+    state.validators[20].withdrawal_credentials = (
+        spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
+    )
+    state.balances[20] += 2 * spec.EFFECTIVE_BALANCE_INCREMENT
+    assert spec.is_attesting_validator(state, 20, current_epoch)
+    free_places(spec, state, [10, 11])
 
     spec.process_registry_updates(state)
-    for index in inactive:
-        assert state.validators[index].activation_epoch == spec.FAR_FUTURE_EPOCH
 
-    state.finalized_checkpoint.epoch = state.fork.epoch
+    # Its record still attests, so it keeps it and is not a seat candidate
+    assert get_attester_exit_epoch(spec, state, 20) == current_epoch + 1
+    assert not spec.is_seat_candidate(state, 20)
+    assert get_attester_activation_epoch(spec, state, 1) < spec.FAR_FUTURE_EPOCH
+
+    next_epoch(spec, state)
+    free_places(spec, state, [12])
     spec.process_registry_updates(state)
-    for index in (1, 3, 4):
-        assert state.validators[index].activation_epoch < spec.FAR_FUTURE_EPOCH
-    assert state.validators[2].activation_epoch == spec.FAR_FUTURE_EPOCH
+    # Its record was pruned, and it took a seat with a new one
+    indices = spec.get_attester_indices(state)
+    assert len(indices) == len(set(indices))
+    assert get_attester_exit_epoch(spec, state, 20) == spec.FAR_FUTURE_EPOCH
+    assert get_attester_activation_epoch(spec, state, 20) > spec.get_current_epoch(state)
     yield "post", state
 
 
@@ -578,58 +580,46 @@ def test_freed_places_wait_for_finalized_fork_epoch(spec, state):
 )
 def test_freed_place_not_filled_without_consolidation_churn(spec, state):
     after_fork_with_reserve(spec, state, [1, 2, 3, 4])
-    finalize_current_epoch(spec, state)
     free_places(spec, state, [10])
     assert spec.get_consolidation_churn_limit(state) <= spec.MIN_ACTIVATION_BALANCE
 
     spec.process_registry_updates(state)
 
-    assert state.validators[1].activation_epoch == spec.FAR_FUTURE_EPOCH
+    assert get_attester_activation_epoch(spec, state, 1) == spec.FAR_FUTURE_EPOCH
     yield "post", state
-    yield "post", state
-
-
-def remove_registration(spec, state, index):
-    state.validator_pq_registrations = spec.ValidatorPQRegistrations(
-        data=[
-            registration
-            for registration in state.validator_pq_registrations
-            if registration.validator_index != index
-        ]
-    )
 
 
 @with_phases([PQ])
 @spec_configured_state_test({"MAX_ACTIVE_VALIDATORS": 60, "PQ_FORK_EPOCH": 2})
-def test_proposers_drawn_from_registered_reserve_not_exiting(spec, state):
+def test_proposers_drawn_from_registered_active_validators(spec, state):
     inactive = [1, 2, 3, 4]
     after_fork_with_reserve(spec, state, inactive)
-    # 2 did not register, 3 asked to exit and 4 was slashed as a replaced
-    # validator would be
-    remove_registration(spec, state, 2)
-    assert spec.initiate_reserve_exit(state, 3)
+    # 2 did not register, 3 is exiting by the proposer epoch and 4 is slashed
+    move_to_reserve(spec, state, 2, registered=False)
+    epoch = spec.get_current_epoch(state) + spec.MIN_SEED_LOOKAHEAD + 1
+    state.validators[3].exit_epoch = epoch
+    state.validators[3].withdrawable_epoch = epoch + 1
     state.validators[4].slashed = True
-    # Every active validator is slashed, so only 1 can propose
+    # Every attesting validator is slashed, so only 1 can propose
     for index in range(len(state.validators)):
         if index not in inactive:
             state.validators[index].slashed = True
-    epoch = spec.get_current_epoch(state) + spec.MIN_SEED_LOOKAHEAD + 1
 
     assert set(spec.get_beacon_proposer_indices(state, epoch)) == {1}
 
 
 @with_phases([PQ])
 @spec_configured_state_test({"MAX_ACTIVE_VALIDATORS": 60, "PQ_FORK_EPOCH": 2})
-def test_proposers_unchanged_by_refill_and_replacement(spec, state):
+def test_proposers_unchanged_by_seat_changes(spec, state):
     inactive = [1, 2, 3, 4]
     after_fork_with_reserve(spec, state, inactive)
     epoch = spec.get_current_epoch(state) + spec.MIN_SEED_LOOKAHEAD + 1
     pre_proposers = spec.get_beacon_proposer_indices(state, epoch)
 
-    # 1 is scheduled to fill a seat and 10 is replaced by it, both at ``epoch``
-    state.validators[1].activation_epoch = epoch
-    state.validators[10].activation_eligibility_epoch = epoch
-    assert spec.is_active_validator(state.validators[1], epoch)
-    assert spec.is_reserve_validator(state.validators[10], epoch)
+    # 1 is scheduled to take a seat and 10 hands it over, both at ``epoch``
+    set_attester_record(spec, state, 1, epoch)
+    set_attester_record(spec, state, 10, spec.GENESIS_EPOCH, epoch)
+    assert spec.is_attesting_validator(state, 1, epoch)
+    assert spec.is_reserve_validator(state, 10, epoch)
 
     assert spec.get_beacon_proposer_indices(state, epoch) == pre_proposers

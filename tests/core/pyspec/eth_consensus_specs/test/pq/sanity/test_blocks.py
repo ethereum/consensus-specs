@@ -21,6 +21,7 @@ from eth_consensus_specs.test.helpers.pq.attestations import (
 from eth_consensus_specs.test.helpers.pq.reserve import (
     ADDRESS,
     free_places,
+    get_attester_activation_epoch,
     move_to_reserve,
     set_fork_in_past,
 )
@@ -64,10 +65,10 @@ def test_reserve_paid_and_refilled_over_epochs(spec, state):
     for index in inactive:
         assert int(state.balances[index]) > pre_balances[index]
     # 3 (40 ETH) and then 1 (lower index) fill the two seats; 4 never does
-    assert state.attester_activation_epochs[3] < spec.FAR_FUTURE_EPOCH
-    assert state.attester_activation_epochs[1] < spec.FAR_FUTURE_EPOCH
-    assert state.attester_activation_epochs[2] == spec.FAR_FUTURE_EPOCH
-    assert state.attester_activation_epochs[4] == spec.FAR_FUTURE_EPOCH
+    assert get_attester_activation_epoch(spec, state, 3) < spec.FAR_FUTURE_EPOCH
+    assert get_attester_activation_epoch(spec, state, 1) < spec.FAR_FUTURE_EPOCH
+    assert get_attester_activation_epoch(spec, state, 2) == spec.FAR_FUTURE_EPOCH
+    assert get_attester_activation_epoch(spec, state, 4) == spec.FAR_FUTURE_EPOCH
     assert len(spec.get_active_validator_indices(state, current_epoch)) <= CAP
 
 
@@ -103,7 +104,7 @@ def test_reserve_proposes_blocks(spec, state):
     assert {block.message.proposer_index for block in blocks} & set(inactive)
     current_epoch = spec.get_current_epoch(state)
     for index in inactive:
-        assert spec.is_reserve_validator(state.validators[index], current_epoch)
+        assert spec.is_reserve_validator(state, index, current_epoch)
 
 
 @with_phases([PQ])

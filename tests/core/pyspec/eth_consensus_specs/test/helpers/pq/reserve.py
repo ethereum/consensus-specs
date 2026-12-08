@@ -3,44 +3,72 @@ from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
 ADDRESS = b"\x22" * 20
 
 
+def get_attester_activation_epoch(spec, state, index):
+    """
+    The attester activation epoch of the validator at ``index``, or
+    ``FAR_FUTURE_EPOCH`` if it has no attester record.
+    """
+    if index not in spec.get_attester_indices(state):
+        return spec.FAR_FUTURE_EPOCH
+    return spec.get_attester_record(state, index).attester_activation_epoch
+
+
+def get_attester_exit_epoch(spec, state, index):
+    """
+    The attester exit epoch of the validator at ``index``, or
+    ``FAR_FUTURE_EPOCH`` if it has no attester record.
+    """
+    if index not in spec.get_attester_indices(state):
+        return spec.FAR_FUTURE_EPOCH
+    return spec.get_attester_record(state, index).attester_exit_epoch
+
+
+def remove_attester_record(spec, state, index):
+    state.attester_records = spec.AttesterRecords(
+        data=[record for record in state.attester_records if record.validator_index != index]
+    )
+
+
+def set_attester_record(spec, state, index, activation_epoch, exit_epoch=None):
+    """
+    Give the validator at ``index`` an attester record with these epochs, in
+    place of any it has.
+    """
+    remove_attester_record(spec, state, index)
+    state.attester_records.append(
+        spec.AttesterRecord(
+            validator_index=index,
+            attester_activation_epoch=activation_epoch,
+            attester_exit_epoch=spec.FAR_FUTURE_EPOCH if exit_epoch is None else exit_epoch,
+        )
+    )
+
+
 def move_to_reserve(spec, state, index, registered=True):
     """
     Leave the validator at ``index`` as the fork leaves one that stays but does
-    not sign: an execution withdrawal address, not yet active and not exiting.
-    A registered one competes for a seat, with its eligibility epoch at the
-    fork epoch. One that did not register has no registration, so it is never
-    a seat candidate, and keeps an earlier epoch, or the fork epoch at PQ
-    genesis: never after the fork, which would make it an entrant by deposit,
-    and never ``FAR_FUTURE_EPOCH``, which the activation queue would set to the
-    next epoch.
+    not sign: active, with an execution withdrawal address, and without an
+    attester record. One that did not register has no registration, so it never
+    takes a seat.
     """
     validator = state.validators[index]
     validator.withdrawal_credentials = spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
-    validator.activation_epoch = spec.FAR_FUTURE_EPOCH
-    validator.exit_epoch = spec.FAR_FUTURE_EPOCH
-    validator.withdrawable_epoch = spec.FAR_FUTURE_EPOCH
-    if registered:
-        validator.activation_eligibility_epoch = state.fork.epoch
-        return
-    state.validator_pq_registrations = spec.ValidatorPQRegistrations(
-        data=[
-            registration
-            for registration in state.validator_pq_registrations
-            if registration.validator_index != index
-        ]
-    )
-    if state.fork.epoch > spec.GENESIS_EPOCH:
-        validator.activation_eligibility_epoch = state.fork.epoch - 1
-    else:
-        validator.activation_eligibility_epoch = state.fork.epoch
-    assert spec.get_validator_xmss_pubkey(state, index) == spec.XMSSPubkey()
-    assert spec.is_reserve_validator(validator, spec.get_current_epoch(state))
+    remove_attester_record(spec, state, index)
+    if not registered:
+        state.validator_pq_registrations = spec.ValidatorPQRegistrations(
+            data=[
+                registration
+                for registration in state.validator_pq_registrations
+                if registration.validator_index != index
+            ]
+        )
+    assert spec.is_reserve_validator(state, index, spec.get_current_epoch(state))
 
 
 def set_fork_in_past(spec, state, epochs=3):
     """
     Advance ``epochs`` epochs and make the fork the epoch before the current
-    one, finalized, so that validators marked at the fork can fill seats.
+    one, finalized.
     """
     for _ in range(epochs):
         spec.process_slots(state, state.slot + spec.SLOTS_PER_EPOCH)
@@ -52,7 +80,7 @@ def set_fork_in_past(spec, state, epochs=3):
 def free_places(spec, state, indices):
     """
     Exit the validators at ``indices`` at the current epoch, so that their
-    seats in the active set are free.
+    seats in the attesting set are free.
     """
     current_epoch = spec.get_current_epoch(state)
     for index in indices:
@@ -96,7 +124,9 @@ def add_entrant(spec, state, eth, compounding=True):
     index = len(state.validators)
     spec.apply_pending_deposit(state, prepare_xmss_deposit(spec, index, eth, compounding))
     validator = state.validators[index]
-    assert validator.activation_eligibility_epoch == spec.get_current_epoch(state) + 1
+    assert validator.activation_eligibility_epoch == spec.FAR_FUTURE_EPOCH
+    # As `process_registry_updates` sets it at the end of this epoch
+    validator.activation_eligibility_epoch = spec.get_current_epoch(state) + 1
     assert validator.activation_epoch == spec.FAR_FUTURE_EPOCH
     assert validator.exit_epoch == spec.FAR_FUTURE_EPOCH
     return index

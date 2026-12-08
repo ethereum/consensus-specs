@@ -1,7 +1,7 @@
 from eth_consensus_specs.test.context import spec_state_test, with_phases
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.keys import xmss_pubkeys
-from eth_consensus_specs.test.helpers.pq.reserve import move_to_reserve
+from eth_consensus_specs.test.helpers.pq.reserve import move_to_reserve, set_attester_record
 
 
 def advance_past_shard_committee_period(spec, state):
@@ -256,7 +256,7 @@ def test_voluntary_exit_request_replaced_validator_without_churn(spec, state):
     validator_index = 1
     current_epoch = spec.get_current_epoch(state)
     # Replaced, and left the attesting set at the current epoch
-    state.attester_exit_epochs[validator_index] = current_epoch
+    set_attester_record(spec, state, validator_index, spec.GENESIS_EPOCH, current_epoch)
     assert spec.is_reserve_validator(state, validator_index, current_epoch)
     pre_earliest_exit_epoch = state.earliest_exit_epoch
     pre_exit_balance_to_consume = state.exit_balance_to_consume

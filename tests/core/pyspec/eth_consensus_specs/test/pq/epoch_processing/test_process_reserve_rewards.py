@@ -5,6 +5,8 @@ from eth_consensus_specs.test.helpers.epoch_processing import (
     run_epoch_processing_with,
 )
 from eth_consensus_specs.test.helpers.pq.reserve import (
+    get_attester_activation_epoch,
+    get_attester_exit_epoch,
     move_to_reserve,
     set_previous_participation,
 )
@@ -31,10 +33,9 @@ def expected_reward(spec, state, index):
         return validator.activation_epoch <= epoch < validator.exit_epoch
 
     def attests(i, epoch):
-        return (
-            is_active(state.validators[i], epoch)
-            and state.attester_activation_epochs[i] <= epoch < state.attester_exit_epochs[i]
-        )
+        return is_active(state.validators[i], epoch) and get_attester_activation_epoch(
+            spec, state, i
+        ) <= epoch < get_attester_exit_epoch(spec, state, i)
 
     total_active = sum(
         int(validator.effective_balance)

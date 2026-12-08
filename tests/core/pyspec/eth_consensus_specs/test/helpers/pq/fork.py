@@ -149,17 +149,13 @@ def run_fork_test(post_spec, pre_state):
     for field in stable_fields:
         assert getattr(pre_state, field) == getattr(post_state, field), field
     # Every proposer of the upgrade epoch and the next is registered and active
-    # or in the reserve then
+    # then
     epoch = post_spec.get_current_epoch(post_state)
     for i, proposer_index in enumerate(post_state.proposer_lookahead):
         proposer_epoch = post_spec.Epoch(epoch + i // int(post_spec.SLOTS_PER_EPOCH))
         validator = post_state.validators[proposer_index]
-        assert post_spec.get_validator_xmss_pubkey(post_state, proposer_index) != (
-            post_spec.XMSSPubkey()
-        )
-        assert post_spec.is_active_validator(
-            validator, proposer_epoch
-        ) or post_spec.is_reserve_validator(validator, proposer_epoch)
+        assert post_spec.is_registered_validator(post_state, proposer_index)
+        assert post_spec.is_active_validator(validator, proposer_epoch)
     assert not hasattr(post_state, "current_sync_committee")
     assert not hasattr(post_state, "next_sync_committee")
     # The preregistrations start empty
@@ -200,39 +196,37 @@ def run_fork_test(post_spec, pre_state):
         else:
             assert post_spec.get_validator_xmss_pubkey(post_state, index) == post_spec.XMSSPubkey()
             assert post_spec.get_validator_vrf_root(post_state, index) == post_spec.Root()
-        is_inactive = (
+        is_reserve = (
             pre_validator.exit_epoch == far
             and pre_validator.withdrawal_credentials[:1]
             in (post_spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX, post_spec.COMPOUNDING_WITHDRAWAL_PREFIX)
             and (index in registered or is_active(pre_validator))
             and index not in signers
         )
-        assert post_spec.is_reserve_validator(post_validator, fork_epoch) == is_inactive
-        # Not active in the epoch before the fork either
+        assert post_spec.is_reserve_validator(post_state, index, fork_epoch) == is_reserve
+        # Only the signers have attester records, which hold for the epoch
+        # before the fork too
+        assert (index in post_spec.get_attester_indices(post_state)) == (index in signers)
         if fork_epoch > 0:
-            assert post_spec.is_reserve_validator(post_validator, fork_epoch - 1) == is_inactive
-        if is_inactive:
-            assert post_validator.activation_epoch == far
-            assert post_validator.exit_epoch == far
-            assert post_validator.withdrawable_epoch == far
-            # A registered validator is marked to fill freed seats; one that
-            # did not register keeps its eligibility, so it is never activated
-            if index in registered:
-                assert post_validator.activation_eligibility_epoch == fork_epoch
-            else:
-                assert (
-                    post_validator.activation_eligibility_epoch
-                    == pre_validator.activation_eligibility_epoch
-                )
-            continue
+            assert post_spec.is_attesting_validator(post_state, index, fork_epoch - 1) == (
+                index in signers and is_active(pre_validator)
+            )
         assert post_validator.activation_eligibility_epoch == (
             pre_validator.activation_eligibility_epoch
         )
-        assert post_validator.activation_epoch == pre_validator.activation_epoch
         if index in registered:
+            # Active, from the fork if it was not yet
+            assert post_validator.activation_epoch == min(
+                pre_validator.activation_epoch, fork_epoch
+            )
             assert post_validator.exit_epoch == pre_validator.exit_epoch
             assert post_validator.withdrawable_epoch == pre_validator.withdrawable_epoch
+        elif is_reserve:
+            assert post_validator.activation_epoch == pre_validator.activation_epoch
+            assert post_validator.exit_epoch == far
+            assert post_validator.withdrawable_epoch == far
         else:
+            assert post_validator.activation_epoch == pre_validator.activation_epoch
             # Exited at the fork, and withdrawable after the delay unless due
             # sooner or slashed
             assert post_validator.exit_epoch == min(pre_validator.exit_epoch, fork_epoch)
@@ -244,7 +238,11 @@ def run_fork_test(post_spec, pre_state):
                     fork_epoch + post_spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY,
                 )
 
-    # The signers are the whole active set after the fork
+    # The records are those of the signers, in index order, at most the cap
+    assert [int(record.validator_index) for record in post_state.attester_records] == sorted(
+        signers
+    )
+    # The signers are the whole attesting set after the fork
     assert set(post_spec.get_active_validator_indices(post_state, fork_epoch)) == signers
 
     # Builders keep their keys and stay; their XMSS public keys are those they
