@@ -368,8 +368,11 @@ def is_future_slot(
     Check if the given slot is in the future
     (with MAXIMUM_GOSSIP_CLOCK_DISPARITY allowance).
     """
-    slot_time_ms = compute_time_at_slot_ms(store.genesis_time_ms, slot)
-    return current_time_ms + MAXIMUM_GOSSIP_CLOCK_DISPARITY < slot_time_ms
+    current_time_with_disparity_ms = current_time_ms + MAXIMUM_GOSSIP_CLOCK_DISPARITY
+    if current_time_with_disparity_ms < store.genesis_time_ms:
+        return True
+    current_slot = compute_slot_at_time_ms(store.genesis_time_ms, current_time_with_disparity_ms)
+    return current_slot < slot
 ```
 
 #### `is_future_epoch`
@@ -385,6 +388,8 @@ def is_future_epoch(
     (with MAXIMUM_GOSSIP_CLOCK_DISPARITY allowance).
     """
     current_time_with_disparity_ms = current_time_ms + MAXIMUM_GOSSIP_CLOCK_DISPARITY
+    if current_time_with_disparity_ms < store.genesis_time_ms:
+        return True
     current_slot = compute_slot_at_time_ms(store.genesis_time_ms, current_time_with_disparity_ms)
     return compute_epoch_at_slot(current_slot) < epoch
 ```
@@ -402,8 +407,7 @@ def is_within_slot_range(
     Check if the current time is within the inclusive slot range ``[slot, slot + slot_range]``
     (with MAXIMUM_GOSSIP_CLOCK_DISPARITY allowance on both ends).
     """
-    start_time_ms = compute_time_at_slot_ms(store.genesis_time_ms, slot)
-    if current_time_ms + MAXIMUM_GOSSIP_CLOCK_DISPARITY < start_time_ms:
+    if is_future_slot(store, slot, current_time_ms):
         return False
     end_time_ms = compute_time_at_slot_ms(store.genesis_time_ms, slot + slot_range + 1)
     if end_time_ms + MAXIMUM_GOSSIP_CLOCK_DISPARITY < current_time_ms:
@@ -443,6 +447,9 @@ def is_non_strict_superset(
     superset of ``new_bits`` (every bit set in new is also set in that prior).
     """
     for prior_bits in seen_bits_set:
+        # A bitset of a different length cannot be a superset
+        if len(prior_bits) != len(new_bits):
+            continue
         is_superset = True
         for prior_bit, new_bit in zip(prior_bits, new_bits, strict=True):
             if new_bit and not prior_bit:
@@ -1292,8 +1299,8 @@ unsigned byte:
   The response payload adheres to the schema (described below). *Note*: This
   response code is only valid as a response where specified.
 
-Clients MAY use response codes above `128` to indicate alternative, erroneous
-request-specific responses.
+Clients MAY use response codes of `128` or more to indicate alternative,
+erroneous request-specific responses.
 
 The range `[4, 127]` is RESERVED for future usages, and should be treated as
 error if not recognized expressly.
@@ -1473,7 +1480,7 @@ of the following values:
 - 2: Irrelevant network.
 - 3: Fault/error.
 
-Clients MAY use reason codes above `128` to indicate alternative, erroneous
+Clients MAY use reason codes of `128` or more to indicate alternative, erroneous
 request-specific responses.
 
 The range `[4, 127]` is RESERVED for future usage.
@@ -1512,7 +1519,7 @@ number, no block is returned. For example, if slot 4 were empty in the previous
 example, the returned array would contain `[2, 3, 5]`.
 
 `step` is deprecated and must be set to 1. Clients may respond with a single
-block if a larger step is returned during the deprecation transition period.
+block if a larger step is requested during the deprecation transition period.
 
 `/eth2/beacon_chain/req/beacon_blocks_by_range/1/` is deprecated. Clients MAY
 respond with an empty list during the deprecation transition period.

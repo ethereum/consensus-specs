@@ -33,6 +33,3 @@ G1_POINT_AT_INFINITY = b"\xc0" + b"\x00" * 47
 
 ZERO_SIGNATURE = b"\x00" * 96
 G2_POINT_AT_INFINITY = b"\xc0" + b"\x00" * 95
-
-ZERO_PRIVKEY = 0
-ZERO_PRIVKEY_BYTES = b"\x00" * 32
