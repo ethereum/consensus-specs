@@ -569,11 +569,14 @@ its previous one, which fast confirmation reads. At most `MAX_ACTIVE_VALIDATORS`
 validators hold a seat, and at most `MAX_ACTIVE_VALIDATORS` attest at any epoch:
 a validator takes a free seat at a consolidation epoch, which is no earlier than
 any epoch at which a validator hands its seat over, since those are earlier
-consolidation epochs. After pruning, a record attests at the previous epoch,
-attests at the current epoch, or begins later and holds a seat, so there are at
-most `3 * MAX_ACTIVE_VALIDATORS`. This assumes that every consolidation epoch is
-before `FAR_FUTURE_EPOCH`, as it is in any realistic run; otherwise a replaced
-validator would keep its seat.
+consolidation epochs. Records are written only in epoch processing, and after
+pruning a record that began by the previous epoch attests at it. Every other
+record begins later and either holds a seat, or held one when the previous
+epoch's processing ended and its validator exits at the current epoch. There are
+at most `MAX_ACTIVE_VALIDATORS` of each kind, so at most
+`3 * MAX_ACTIVE_VALIDATORS` in all. This assumes that every consolidation epoch
+is before `FAR_FUTURE_EPOCH`, as it is in any realistic run; otherwise a
+replaced validator would keep its seat.
 
 ```python
 class BeaconState(ProgressiveContainer):
