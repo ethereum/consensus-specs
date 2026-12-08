@@ -60,8 +60,6 @@
     - [Modified `record_block_timeliness`](#modified-record_block_timeliness)
     - [Modified `get_shuffling_dependent_root`](#modified-get_shuffling_dependent_root)
     - [Modified `update_proposer_boost_root`](#modified-update_proposer_boost_root)
-  - [`on_attester_slashing` helpers](#on_attester_slashing-helpers)
-    - [Modified `is_valid_indexed_attestation_for_fork_choice`](#modified-is_valid_indexed_attestation_for_fork_choice)
 - [Handlers](#handlers)
   - [Modified `on_block`](#modified-on_block)
   - [New `on_execution_payload_envelope`](#new-on_execution_payload_envelope)
@@ -1031,35 +1029,6 @@ def update_proposer_boost_root(store: Store, head: Root, root: Root) -> None:
     # existing block, with the same dependent root as the canonical chain head.
     if is_timely and is_first_block and is_same_dependent_root:
         store.proposer_boost_root = root
-```
-
-### `on_attester_slashing` helpers
-
-#### Modified `is_valid_indexed_attestation_for_fork_choice`
-
-```python
-def is_valid_indexed_attestation_for_fork_choice(
-    state: BeaconState, indexed_attestation: IndexedAttestation
-) -> bool:
-    """
-    Check if ``indexed_attestation`` is not empty, has sorted and unique indices and has a valid aggregate signature
-    under the fork version of its target epoch.
-    """
-    # Verify indices are sorted and unique
-    indices = indexed_attestation.attesting_indices
-    if (
-        len(indices) == 0
-        # [New in Gloas:EIP7688]
-        or len(indices) > MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT
-        or list(indices) != sorted(set(indices))
-    ):
-        return False
-    # Verify aggregate signature
-    pubkeys = [state.validators[index].pubkey for index in indices]
-    fork_version = compute_fork_version(indexed_attestation.data.target.epoch)
-    domain = compute_domain(DOMAIN_BEACON_ATTESTER, fork_version, state.genesis_validators_root)
-    signing_root = compute_signing_root(indexed_attestation.data, domain)
-    return bls.FastAggregateVerify(pubkeys, signing_root, indexed_attestation.signature)
 ```
 
 ## Handlers

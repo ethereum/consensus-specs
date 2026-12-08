@@ -958,7 +958,11 @@ def is_valid_indexed_attestation_for_fork_choice(
     """
     # Verify indices are sorted and unique
     indices = indexed_attestation.attesting_indices
-    if len(indices) == 0 or list(indices) != sorted(set(indices)):
+    if (
+        len(indices) == 0
+        or len(indices) > MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT
+        or list(indices) != sorted(set(indices))
+    ):
         return False
     # Verify aggregate signature
     pubkeys = [state.validators[index].pubkey for index in indices]
