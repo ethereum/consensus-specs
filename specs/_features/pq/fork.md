@@ -7,6 +7,7 @@
 - [Introduction](#introduction)
 - [Configs](#configs)
 - [Helpers](#helpers)
+  - [New `merge_validators_sharing_keys`](#new-merge_validators_sharing_keys)
   - [New `compute_validators`](#new-compute_validators)
   - [New `compute_attester_records`](#new-compute_attester_records)
 - [Fork to PQ](#fork-to-pq)
@@ -33,6 +34,11 @@ epoch, so `process_slashings` still applies its slashing penalty before the
 sweep. A validator with `0x00` withdrawal credentials has no withdrawal address,
 so its balance stays locked until a later upgrade adds a quantum-safe way to set
 one.
+
+Validators with the same withdrawal credentials that registered the same XMSS
+public key are first merged into one of them, with no churn, see
+[`merge_validators_sharing_keys`](#new-merge_validators_sharing_keys). Every key
+then belongs to one validator.
 
 The registered validators that are active at the upgrade form the attesting set,
 up to `MAX_ACTIVE_VALIDATORS`, by effective balance, ties broken by the lower
@@ -92,6 +98,72 @@ Warning: this configuration is not definitive.
 | `PQ_FORK_EPOCH`   | `Epoch(18446744073709551615)` **TBD** |
 
 ## Helpers
+
+### New `merge_validators_sharing_keys`
+
+*[New in PQ]*
+
+*Note*: Heze lets validators with the same withdrawal credentials register the
+same XMSS public key, so the validators that share a key have one owner. They
+are merged into one of them, the target: the lowest index among them that is
+active, or among all of them if none is. The target takes their balances, and
+its effective balance is set from its new balance at once, so the attesting set
+and the proposers are drawn by the merged stake. The sweep withdraws any balance
+above its effective balance. The others are exited at the upgrade with no
+balance and no churn, and lose their registrations, so each key belongs to one
+validator. Consolidations into them and partial withdrawals from them move to
+the target. No exiting or slashed validator is registered, so none is merged. A
+deposit for a merged validator is applied to it, and the sweep returns it.
+
+```python
+def merge_validators_sharing_keys(pre: heze.BeaconState) -> None:
+    """
+    Merge the validators that registered the same XMSS public key into one of
+    them.
+    """
+    epoch = heze.get_current_epoch(pre)
+    indices_by_pubkey: dict[XMSSPubkey, list[ValidatorIndex]] = {}
+    for registration in pre.validator_pq_registrations:
+        pubkey = XMSSPubkey(registration.pq_data[:32])
+        indices_by_pubkey.setdefault(pubkey, []).append(registration.validator_index)
+
+    target_of: dict[ValidatorIndex, ValidatorIndex] = {}
+    for indices in indices_by_pubkey.values():
+        if len(indices) == 1:
+            continue
+        target = min(
+            indices,
+            key=lambda index: (not heze.is_active_validator(pre.validators[index], epoch), index),
+        )
+        for index in indices:
+            if index == target:
+                continue
+            heze.increase_balance(pre, target, pre.balances[index])
+            pre.balances[index] = Gwei(0)
+            merged = pre.validators[index]
+            merged.effective_balance = Gwei(0)
+            merged.exit_epoch = epoch
+            merged.withdrawable_epoch = epoch
+            target_of[index] = target
+        balance = pre.balances[target]
+        pre.validators[target].effective_balance = min(
+            balance - balance % EFFECTIVE_BALANCE_INCREMENT, MAX_EFFECTIVE_BALANCE_ELECTRA
+        )
+
+    pre.validator_pq_registrations = heze.ValidatorPQRegistrations(
+        data=[
+            registration
+            for registration in pre.validator_pq_registrations
+            if registration.validator_index not in target_of
+        ]
+    )
+    for consolidation in pre.pending_consolidations:
+        if consolidation.target_index in target_of:
+            consolidation.target_index = target_of[consolidation.target_index]
+    for withdrawal in pre.pending_partial_withdrawals:
+        if withdrawal.validator_index in target_of:
+            withdrawal.validator_index = target_of[withdrawal.validator_index]
+```
 
 ### New `compute_validators`
 
@@ -181,6 +253,8 @@ is made to upgrade to PQ.
 ```python
 def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
     epoch = heze.get_current_epoch(pre)
+    # [New in PQ]
+    merge_validators_sharing_keys(pre)
 
     post = BeaconState(
         genesis_time=pre.genesis_time,
