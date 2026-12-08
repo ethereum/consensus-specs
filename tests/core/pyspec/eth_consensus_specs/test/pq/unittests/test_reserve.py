@@ -700,3 +700,29 @@ def test_prune_keeps_committees_of_previous_epoch(spec, state):
 
     assert list(spec.get_active_validator_indices(state, previous_epoch)) == pre_indices
     yield "post", state
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_consolidation_within_reserve_raises_target_effective_balance(spec, state):
+    """
+    A consolidation between two validators of the reserve raises the frozen
+    effective balance of the target by the stake it receives, so the sweep does
+    not withdraw it again.
+    """
+    increment = spec.EFFECTIVE_BALANCE_INCREMENT
+    for index in (1, 2):
+        move_to_reserve(spec, state, index)
+    current_epoch = spec.get_current_epoch(state)
+    state.validators[1].exit_epoch = current_epoch
+    state.validators[1].withdrawable_epoch = current_epoch
+    state.pending_consolidations.append(spec.PendingConsolidation(source_index=1, target_index=2))
+
+    spec.process_pending_consolidations(state)
+    spec.process_effective_balance_updates(state)
+
+    assert state.validators[2].effective_balance == 64 * increment
+    assert state.balances[2] == 64 * increment
+    state.next_withdrawal_validator_index = 2
+    withdrawals, _, _ = spec.get_validators_sweep_withdrawals(state, spec.WithdrawalIndex(0), [])
+    assert all(withdrawal.validator_index != 2 for withdrawal in withdrawals)

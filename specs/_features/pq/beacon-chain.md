@@ -88,6 +88,7 @@
     - [New `move_to_attesting_set`](#new-move_to_attesting_set)
     - [New `replace_attesting_validator`](#new-replace_attesting_validator)
     - [New `replace_smallest_attesting_validator`](#new-replace_smallest_attesting_validator)
+    - [New `increase_frozen_effective_balance`](#new-increase_frozen_effective_balance)
     - [New `remove_validator_preregistration`](#new-remove_validator_preregistration)
 - [Beacon chain state transition function](#beacon-chain-state-transition-function)
   - [Modified `verify_block_signature`](#modified-verify_block_signature)
@@ -99,6 +100,7 @@
     - [New `process_seat_updates`](#new-process_seat_updates)
     - [New `exit_unseated_entrants`](#new-exit_unseated_entrants)
     - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
+    - [Modified `process_pending_consolidations`](#modified-process_pending_consolidations)
     - [Modified `process_effective_balance_updates`](#modified-process_effective_balance_updates)
     - [New `process_preregistration_expiry`](#new-process_preregistration_expiry)
   - [Block processing](#block-processing)
@@ -1563,6 +1565,30 @@ def replace_smallest_attesting_validator(
     return True
 ```
 
+#### New `increase_frozen_effective_balance`
+
+*[New in PQ]*
+
+```python
+def increase_frozen_effective_balance(
+    state: BeaconState, index: ValidatorIndex, amount: Gwei
+) -> None:
+    """
+    Raise the effective balance of the validator at ``index`` by ``amount``, in
+    whole increments, if it is active without a seat, when it cannot rise
+    otherwise.
+    """
+    validator = state.validators[index]
+    if not is_active_validator(validator, get_current_epoch(state)):
+        return
+    if has_seat(state, index):
+        return
+    validator.effective_balance = min(
+        validator.effective_balance + amount - amount % EFFECTIVE_BALANCE_INCREMENT,
+        get_max_effective_balance(validator),
+    )
+```
+
 #### New `remove_validator_preregistration`
 
 *[New in PQ:EIP8205]*
@@ -1878,6 +1904,44 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     current_epoch = get_current_epoch(state)
     validator.exit_epoch = current_epoch
     validator.withdrawable_epoch = current_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+```
+
+#### Modified `process_pending_consolidations`
+
+*[Modified in PQ]*
+
+*Note*: The effective balance of a target in the reserve without a seat rises by
+the stake it receives, so a consolidation within the reserve is not undone by
+the sweep. The stake comes from an active validator, so no new capital enters
+the reserve.
+
+```python
+def process_pending_consolidations(state: BeaconState) -> None:
+    next_epoch = get_current_epoch(state) + 1
+    next_pending_consolidation = 0
+    for pending_consolidation in state.pending_consolidations:
+        source_validator = state.validators[pending_consolidation.source_index]
+        if source_validator.slashed:
+            next_pending_consolidation += 1
+            continue
+        if source_validator.withdrawable_epoch > next_epoch:
+            break
+
+        # Calculate the consolidated balance
+        source_effective_balance = min(
+            state.balances[pending_consolidation.source_index], source_validator.effective_balance
+        )
+
+        # Move active balance to target. Excess balance is withdrawable.
+        decrease_balance(state, pending_consolidation.source_index, source_effective_balance)
+        increase_balance(state, pending_consolidation.target_index, source_effective_balance)
+        # [New in PQ]
+        increase_frozen_effective_balance(
+            state, pending_consolidation.target_index, source_effective_balance
+        )
+        next_pending_consolidation += 1
+
+    state.pending_consolidations = state.pending_consolidations[next_pending_consolidation:]
 ```
 
 #### Modified `process_effective_balance_updates`
