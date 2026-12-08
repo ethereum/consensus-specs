@@ -9,7 +9,7 @@ from eth_consensus_specs.test.context import (
     with_presets,
 )
 from eth_consensus_specs.test.helpers.constants import MINIMAL
-from eth_consensus_specs.test.helpers.forks import is_post_eip8148, is_post_gloas
+from eth_consensus_specs.test.helpers.forks import is_post_eip8148, is_post_gloas, is_post_pq
 from eth_consensus_specs.test.helpers.withdrawals import (
     set_compounding_withdrawal_credential,
     set_compounding_withdrawal_credential_with_balance,
@@ -637,6 +637,12 @@ def test_incorrect_same_source_target(spec, state):
     set_compounding_withdrawal_credential_with_balance(
         spec, state, target_index, address=source_address
     )
+    # From PQ on, a switch request raises a compounding validator's maximum
+    # effective balance until it is the largest
+    if is_post_pq(spec):
+        spec.set_max_effective_balance(
+            state.validators[target_index], spec.MAX_EFFECTIVE_BALANCE_PQ
+        )
     consolidation = spec.ConsolidationRequest(
         source_address=source_address,
         source_pubkey=state.validators[source_index].pubkey,
@@ -1258,6 +1264,12 @@ def test_switch_to_compounding_source_compounding_withdrawal_credential(spec, st
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
     source_address = b"\x22" * 20
     set_compounding_withdrawal_credential(spec, state, source_index, address=source_address)
+    # From PQ on, a switch request raises a compounding validator's maximum
+    # effective balance until it is the largest
+    if is_post_pq(spec):
+        spec.set_max_effective_balance(
+            state.validators[source_index], spec.MAX_EFFECTIVE_BALANCE_PQ
+        )
     consolidation = spec.ConsolidationRequest(
         source_address=source_address,
         source_pubkey=state.validators[source_index].pubkey,
