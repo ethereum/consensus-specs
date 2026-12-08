@@ -191,7 +191,6 @@ get_attesting_indices = cache_this(
             "process_sync_aggregate",
             "process_sync_committee_contributions",
             "process_sync_committee_updates",
-            "process_validator_pq_registration_request",
             "process_voluntary_exit",
             "remove_builder_pq_registration",
             "remove_validator_pq_registration",
