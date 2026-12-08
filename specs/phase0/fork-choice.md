@@ -40,7 +40,6 @@
     - [`get_attestation_due_ms`](#get_attestation_due_ms)
     - [`get_proposer_reorg_cutoff_ms`](#get_proposer_reorg_cutoff_ms)
     - [`get_aggregate_due_ms`](#get_aggregate_due_ms)
-    - [`is_valid_indexed_attestation_for_fork_choice`](#is_valid_indexed_attestation_for_fork_choice)
     - [Proposer head and reorg helpers](#proposer-head-and-reorg-helpers)
       - [`is_head_late`](#is_head_late)
       - [`is_shuffling_stable`](#is_shuffling_stable)
@@ -599,29 +598,6 @@ def get_aggregate_due_ms() -> Uint64:
     return get_slot_component_duration_ms(AGGREGATE_DUE_BPS)
 ```
 
-#### `is_valid_indexed_attestation_for_fork_choice`
-
-```python
-def is_valid_indexed_attestation_for_fork_choice(
-    state: BeaconState, indexed_attestation: IndexedAttestation
-) -> bool:
-    """
-    Same as ``is_valid_indexed_attestation`` but with the domain computed from the target epoch.
-    """
-    indices = indexed_attestation.attesting_indices
-    if (
-        len(indices) == 0
-        or len(indices) > MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT
-        or list(indices) != sorted(set(indices))
-    ):
-        return False
-    pubkeys = [state.validators[index].pubkey for index in indices]
-    fork_version = compute_fork_version(indexed_attestation.data.target.epoch)
-    domain = compute_domain(DOMAIN_BEACON_ATTESTER, fork_version, state.genesis_validators_root)
-    signing_root = compute_signing_root(indexed_attestation.data, domain)
-    return bls.FastAggregateVerify(pubkeys, signing_root, indexed_attestation.signature)
-```
-
 #### Proposer head and reorg helpers
 
 _Implementing these helpers is optional_.
@@ -1069,9 +1045,14 @@ def on_attester_slashing(store: Store, attester_slashing: AttesterSlashing) -> N
     attestation_1 = attester_slashing.attestation_1
     attestation_2 = attester_slashing.attestation_2
     assert is_slashable_attestation_data(attestation_1.data, attestation_2.data)
-    state = store.block_states[store.justified_checkpoint.root]
-    assert is_valid_indexed_attestation_for_fork_choice(state, attestation_1)
-    assert is_valid_indexed_attestation_for_fork_choice(state, attestation_2)
+    # Advance the justified state to the current epoch so that its `fork` is current
+    checkpoint = Checkpoint(
+        epoch=get_current_store_epoch(store), root=store.justified_checkpoint.root
+    )
+    store_target_checkpoint_state(store, checkpoint)
+    state = store.checkpoint_states[checkpoint]
+    assert is_valid_indexed_attestation(state, attestation_1)
+    assert is_valid_indexed_attestation(state, attestation_2)
 
     indices = set(attestation_1.attesting_indices).intersection(attestation_2.attesting_indices)
     for index in indices:
