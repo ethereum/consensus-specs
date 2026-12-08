@@ -560,7 +560,9 @@ that no longer attest at the current epoch are pruned at the start of
 takes a free seat at a consolidation epoch, which is no earlier than any epoch
 at which a validator hands its seat over, since those are earlier consolidation
 epochs. After pruning, a record either attests at the current epoch or begins
-later and holds a seat, so there are at most `2 * MAX_ACTIVE_VALIDATORS`.
+later and holds a seat, so there are at most `2 * MAX_ACTIVE_VALIDATORS`. This
+assumes that every consolidation epoch is before `FAR_FUTURE_EPOCH`, as it is in
+any realistic run; otherwise a replaced validator would keep its seat.
 
 ```python
 class BeaconState(ProgressiveContainer):
