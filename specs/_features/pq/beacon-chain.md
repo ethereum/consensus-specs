@@ -161,6 +161,19 @@
 
 ## Introduction
 
+PQ is a consensus-layer upgrade containing a number of features. Including:
+
+- [EIP-8205](https://github.com/ethereum/EIPs/blob/26eb9245919439fad389fc6802a34f9589aa1929/EIPS/eip-8205.md):
+  Withdrawal credentials preregistration
+- [EIP-8530](https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md):
+  Post-Quantum Consensus Signatures
+- [EIP-8531](https://github.com/frisitano/EIPs/blob/2bf5d81f7350f936619cea70e623af2d41388630/EIPS/eip-8531.md):
+  EL-Triggered Validator Voluntary Exits
+
+*Note*: These EIPs are in draft and may change or be removed. Each link above
+points to the specific version targeted by this specification, which may differ
+from the latest published version of the EIPs.
+
 This upgrade replaces the BLS signatures used by validators and builders with
 leanXMSS, a hash-based signature scheme believed to be secure against a quantum
 adversary.
@@ -420,7 +433,7 @@ class BuilderPreregistrations(ProgressiveList[BuilderPreregistration]):
 
 ### New `VoluntaryExitRequests`
 
-*[New in PQ:EIPXXXX]*
+*[New in PQ:EIP8531]*
 
 ```python
 class VoluntaryExitRequests(ProgressiveList[VoluntaryExitRequest]):
@@ -525,7 +538,7 @@ class AggregationCommitteeWindow(Vector[AggregationCommittees]):
 | `VALIDATOR_PREREGISTRATION_REQUEST_TYPE` | `Bytes1("0x07")` |
 | `BUILDER_PREREGISTRATION_REQUEST_TYPE`   | `Bytes1("0x08")` |
 
-*[New in PQ:EIPXXXX]*
+*[New in PQ:EIP8531]*
 
 | Name                          | Value            |
 | ----------------------------- | ---------------- |
@@ -581,7 +594,7 @@ The reference concatenation fits at most
 | `PREREGISTRATIONS_LIMIT`                             | `Uint64(2**19)` (= 524,288) |
 | `PREREGISTRATION_EXPIRY_EPOCHS`                      | `Epoch(2**13)` (= 8,192)    |
 
-*[New in PQ:EIPXXXX]*
+*[New in PQ:EIP8531]*
 
 | Name                                      | Value                 |
 | ----------------------------------------- | --------------------- |
@@ -743,7 +756,7 @@ class Attestation(ProgressiveContainer):
 
 #### `BeaconBlockBody`
 
-*[Modified in PQ:EIP8530:EIPXXXX]*
+*[Modified in PQ:EIP8530:EIP8531]*
 
 ```python
 class BeaconBlockBody(ProgressiveContainer):
@@ -755,7 +768,7 @@ class BeaconBlockBody(ProgressiveContainer):
     proposer_slashings: ProposerSlashings
     attester_slashings: AttesterSlashings
     attestations: Attestations
-    # [Modified in PQ:EIPXXXX]
+    # [Modified in PQ:EIP8531]
     # Removed `voluntary_exits`
     # [Modified in PQ:EIP8530]
     # Removed `sync_aggregate`
@@ -903,7 +916,7 @@ class DepositRequest(Container):
 
 #### `ExecutionRequests`
 
-*[Modified in PQ:EIP8205:EIPXXXX]*
+*[Modified in PQ:EIP8205:EIP8531]*
 
 *Note*: The PQ registration request lists are kept but no longer processed. They
 let the first PQ block carry the requests of a full parent from before the fork,
@@ -925,7 +938,7 @@ class ExecutionRequests(ProgressiveContainer):
     validator_preregistrations: ValidatorPreregistrationRequests
     # [New in PQ:EIP8205]
     builder_preregistrations: BuilderPreregistrationRequests
-    # [New in PQ:EIPXXXX]
+    # [New in PQ:EIP8531]
     voluntary_exits: VoluntaryExitRequests
 ```
 
@@ -1118,7 +1131,7 @@ class BuilderPreregistration(Container):
 
 #### `VoluntaryExitRequest`
 
-*[New in PQ:EIPXXXX]*
+*[New in PQ:EIP8531]*
 
 *Note*: Before it emits a request, the system contract verifies that the exit is
 signed by `pubkey`. The request therefore carries no signature.
@@ -2178,7 +2191,7 @@ def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:
 
 ##### Modified `get_execution_requests_list`
 
-*[Modified in PQ:EIP8205:EIPXXXX]*
+*[Modified in PQ:EIP8205:EIP8531]*
 
 *Note*: Encodes execution requests as defined by
 [EIP-7685](https://eips.ethereum.org/EIPS/eip-7685).
@@ -2197,7 +2210,7 @@ def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequen
         (VALIDATOR_PREREGISTRATION_REQUEST_TYPE, execution_requests.validator_preregistrations),
         # [New in PQ:EIP8205]
         (BUILDER_PREREGISTRATION_REQUEST_TYPE, execution_requests.builder_preregistrations),
-        # [New in PQ:EIPXXXX]
+        # [New in PQ:EIP8531]
         (VOLUNTARY_EXIT_REQUEST_TYPE, execution_requests.voluntary_exits),
     ]
 
@@ -2306,7 +2319,7 @@ def process_execution_payload_bid(
 
 ##### Modified `process_operations`
 
-*[Modified in PQ:EIP8530:EIPXXXX]*
+*[Modified in PQ:EIP8530:EIP8531]*
 
 ```python
 def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: Slot) -> None:
@@ -2319,7 +2332,7 @@ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: S
     for_ops(body.attestations, process_attestation, parent_slot)
     # [New in PQ:EIP8530]
     process_stark(state, body)
-    # [Modified in PQ:EIPXXXX]
+    # [Modified in PQ:EIP8531]
     # Removed `process_voluntary_exit`
     # [Modified in PQ:EIP8530]
     # Removed `process_bls_to_execution_change`
@@ -2904,7 +2917,7 @@ def process_builder_preregistration_request(
 
 ###### New `process_voluntary_exit_request`
 
-*[New in PQ:EIPXXXX]*
+*[New in PQ:EIP8531]*
 
 ```python
 def process_voluntary_exit_request(state: BeaconState, request: VoluntaryExitRequest) -> None:
@@ -2933,7 +2946,7 @@ def process_voluntary_exit_request(state: BeaconState, request: VoluntaryExitReq
 
 ##### Modified `apply_parent_execution_payload`
 
-*[Modified in PQ:EIP8205:EIP8530:EIPXXXX]*
+*[Modified in PQ:EIP8205:EIP8530:EIP8531]*
 
 *Note*: This function queues the builder payment, processes the parent's
 execution requests, updates payload availability, and updates the latest block
@@ -2981,7 +2994,7 @@ def apply_parent_execution_payload(
     for_ops(requests.validator_preregistrations, process_validator_preregistration_request)
     # [New in PQ:EIP8205]
     for_ops(requests.builder_preregistrations, process_builder_preregistration_request)
-    # [New in PQ:EIPXXXX]
+    # [New in PQ:EIP8531]
     for_ops(requests.voluntary_exits, process_voluntary_exit_request)
 
     state.execution_payload_availability[parent_slot % SLOTS_PER_HISTORICAL_ROOT] = Boolean(True)
@@ -2990,7 +3003,7 @@ def apply_parent_execution_payload(
 
 ##### Modified `process_parent_execution_payload`
 
-*[Modified in PQ:EIP8205:EIP8530:EIPXXXX]*
+*[Modified in PQ:EIP8205:EIP8530:EIP8531]*
 
 *Note*: The bid of a full parent from before the fork commits to the pre-fork
 `ExecutionRequests`, so the parent's execution requests are checked against that
@@ -3011,7 +3024,7 @@ def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> 
         # [New in PQ:EIP8205]
         assert len(requests.validator_preregistrations) == 0
         assert len(requests.builder_preregistrations) == 0
-        # [New in PQ:EIPXXXX]
+        # [New in PQ:EIP8531]
         assert len(requests.voluntary_exits) == 0
         # [Modified in PQ:EIP8530]
         requests_root = compute_pre_fork_execution_requests_root(requests)

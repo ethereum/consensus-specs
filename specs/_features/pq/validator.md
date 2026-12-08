@@ -428,7 +428,7 @@ attestations keeps the empty proof, `AttestationProof()`.
 
 ##### Voluntary exits
 
-*[Modified in PQ:EIPXXXX]*
+*[Modified in PQ:EIP8531]*
 
 The block body no longer has `voluntary_exits`. To exit, a validator signs its
 exit at a new leaf and submits it with the signature to the system contract,
@@ -477,7 +477,7 @@ in `prepare_execution_payload`.
 
 ##### Execution requests
 
-*[Modified in PQ:EIP8205:EIPXXXX]*
+*[Modified in PQ:EIP8205:EIP8531]*
 
 *Note*: The function `get_execution_requests` is modified to parse validator
 preregistration, builder preregistration, and voluntary exit requests.
@@ -495,7 +495,7 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
     validator_preregistrations = ValidatorPreregistrationRequests()
     # [New in PQ:EIP8205]
     builder_preregistrations = BuilderPreregistrationRequests()
-    # [New in PQ:EIPXXXX]
+    # [New in PQ:EIP8531]
     voluntary_exits = VoluntaryExitRequests()
 
     request_types = [
@@ -510,7 +510,7 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         VALIDATOR_PREREGISTRATION_REQUEST_TYPE,
         # [New in PQ:EIP8205]
         BUILDER_PREREGISTRATION_REQUEST_TYPE,
-        # [New in PQ:EIPXXXX]
+        # [New in PQ:EIP8531]
         VOLUNTARY_EXIT_REQUEST_TYPE,
     ]
 
@@ -547,7 +547,7 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         # [New in PQ:EIP8205]
         elif request_type == BUILDER_PREREGISTRATION_REQUEST_TYPE:
             builder_preregistrations = ssz_deserialize(BuilderPreregistrationRequests, request_data)
-        # [New in PQ:EIPXXXX]
+        # [New in PQ:EIP8531]
         elif request_type == VOLUNTARY_EXIT_REQUEST_TYPE:
             voluntary_exits = ssz_deserialize(VoluntaryExitRequests, request_data)
 
@@ -563,7 +563,7 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         validator_preregistrations=validator_preregistrations,
         # [New in PQ:EIP8205]
         builder_preregistrations=builder_preregistrations,
-        # [New in PQ:EIPXXXX]
+        # [New in PQ:EIP8531]
         voluntary_exits=voluntary_exits,
     )
 ```
