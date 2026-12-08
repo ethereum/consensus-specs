@@ -5,6 +5,11 @@
 # [customized] 2**3 (= 8) validators
 PTC_SIZE_PQ: 8
 
+# Gwei values
+# ---------------------------------------------------------------
+# 2**13 * 10**9 (= 8,192,000,000,000) Gwei
+MAX_EFFECTIVE_BALANCE_PQ: 8192000000000
+
 # Max operations per block
 # ---------------------------------------------------------------
 # [customized] 2**7 (= 128) signatures

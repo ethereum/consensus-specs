@@ -107,7 +107,9 @@ Warning: this configuration is not definitive.
 same XMSS public key, so the validators that share a key have one owner. They
 are merged into one of them, the target: the lowest index among them that is
 active, or among all of them if none is. The target takes their balances, and
-its effective balance is set from its new balance at once, so the attesting set
+its effective balance is set from its new balance at once, up to
+`MAX_EFFECTIVE_BALANCE_PQ`, which it takes as its maximum effective balance if
+the merge takes it above `MAX_EFFECTIVE_BALANCE_ELECTRA`, so the attesting set
 and the proposers are drawn by the merged stake. The sweep withdraws any balance
 above its effective balance. The others are exited at the upgrade with no
 balance and no churn, and lose their registrations, so each key belongs to one
@@ -146,9 +148,13 @@ def merge_validators_sharing_keys(pre: heze.BeaconState) -> None:
             merged.withdrawable_epoch = epoch
             target_of[index] = target
         balance = pre.balances[target]
-        pre.validators[target].effective_balance = min(
-            balance - balance % EFFECTIVE_BALANCE_INCREMENT, MAX_EFFECTIVE_BALANCE_ELECTRA
+        target_validator = pre.validators[target]
+        target_validator.effective_balance = min(
+            balance - balance % EFFECTIVE_BALANCE_INCREMENT, MAX_EFFECTIVE_BALANCE_PQ
         )
+        # A target merged above the default cap keeps its effective balance
+        if target_validator.effective_balance > MAX_EFFECTIVE_BALANCE_ELECTRA:
+            set_max_effective_balance(target_validator, MAX_EFFECTIVE_BALANCE_PQ)
 
     pre.validator_pq_registrations = heze.ValidatorPQRegistrations(
         data=[
@@ -222,7 +228,7 @@ def compute_attester_records(pre: heze.BeaconState) -> AttesterRecords:
     ranked = sorted(
         [index for index in registered if heze.is_active_validator(pre.validators[index], epoch)],
         key=lambda index: (
-            MAX_EFFECTIVE_BALANCE_ELECTRA - pre.validators[index].effective_balance,
+            MAX_EFFECTIVE_BALANCE_PQ - pre.validators[index].effective_balance,
             index,
         ),
     )

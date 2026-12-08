@@ -22,6 +22,7 @@
   - [Execution-layer triggered requests](#execution-layer-triggered-requests)
 - [Presets](#presets)
   - [Misc](#misc)
+  - [Gwei values](#gwei-values)
   - [Max operations per block](#max-operations-per-block)
   - [Execution](#execution)
 - [Configs](#configs)
@@ -50,9 +51,12 @@
     - [New `xmss_sign`](#new-xmss_sign)
     - [New `xmss_verify`](#new-xmss_verify)
   - [Misc](#misc-1)
+    - [New `bytes_to_uint16`](#new-bytes_to_uint16)
+    - [Modified `compute_balance_weighted_selection`](#modified-compute_balance_weighted_selection)
     - [Modified `compute_ptc`](#modified-compute_ptc)
     - [New `compute_vrf_leaf`](#new-compute_vrf_leaf)
   - [Predicates](#predicates)
+    - [Modified `get_max_effective_balance`](#modified-get_max_effective_balance)
     - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
     - [Modified `is_valid_indexed_attestation`](#modified-is_valid_indexed_attestation)
     - [New `is_attesting_validator`](#new-is_attesting_validator)
@@ -87,6 +91,8 @@
     - [New `move_to_attesting_set`](#new-move_to_attesting_set)
     - [New `replace_attesting_validator`](#new-replace_attesting_validator)
     - [New `replace_smallest_attesting_validator`](#new-replace_smallest_attesting_validator)
+    - [New `set_max_effective_balance`](#new-set_max_effective_balance)
+    - [Modified `switch_to_compounding_validator`](#modified-switch_to_compounding_validator)
     - [New `increase_frozen_effective_balance`](#new-increase_frozen_effective_balance)
     - [New `remove_validator_preregistration`](#new-remove_validator_preregistration)
 - [Beacon chain state transition function](#beacon-chain-state-transition-function)
@@ -121,6 +127,8 @@
       - [Modified `process_proposer_slashing`](#modified-process_proposer_slashing)
       - [Deposit requests](#deposit-requests)
         - [Modified `process_deposit_request`](#modified-process_deposit_request)
+      - [Consolidation requests](#consolidation-requests)
+        - [Modified `is_valid_switch_to_compounding_request`](#modified-is_valid_switch_to_compounding_request)
       - [Validator preregistration requests](#validator-preregistration-requests)
         - [New `process_validator_preregistration_request`](#new-process_validator_preregistration_request)
       - [Voluntary exit requests](#voluntary-exit-requests)
@@ -406,6 +414,20 @@ set, so no BLS public key starts with `XMSS_DEPOSIT_PREFIX`.
 | Name          | Value                  |
 | ------------- | ---------------------- |
 | `PTC_SIZE_PQ` | `Uint64(2**7)` (= 128) |
+
+### Gwei values
+
+*[New in PQ]*
+
+| Name                       | Value                                       |
+| -------------------------- | ------------------------------------------- |
+| `MAX_EFFECTIVE_BALANCE_PQ` | `Gwei(2**13 * 10**9)` (= 8,192,000,000,000) |
+
+*Note*: A validator with compounding withdrawal credentials can choose a maximum
+effective balance up to `MAX_EFFECTIVE_BALANCE_PQ` in bytes 1 and 2 of its
+credentials, see
+[`get_max_effective_balance`](#modified-get_max_effective_balance). Every other
+one keeps `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
 ### Max operations per block
 
@@ -806,6 +828,62 @@ def xmss_verify(pubkey: XMSSPubkey, message: Bytes32, signature: XMSSSignature) 
 
 ### Misc
 
+#### New `bytes_to_uint16`
+
+*[New in PQ]*
+
+```python
+def bytes_to_uint16(data: bytes) -> Uint16:
+    """
+    Return the integer deserialization of ``data`` interpreted as ``ENDIANNESS``-endian.
+    """
+    return Uint16(int.from_bytes(data, ENDIANNESS))
+```
+
+#### Modified `compute_balance_weighted_selection`
+
+*[Modified in PQ]*
+
+*Note*: Proposers and the payload timeliness committee are drawn in proportion
+to effective balances up to `MAX_EFFECTIVE_BALANCE_PQ`.
+
+```python
+def compute_balance_weighted_selection(
+    state: BeaconState,
+    indices: Sequence[ValidatorIndex],
+    seed: Bytes32,
+    size: Uint64,
+    shuffle_indices: bool,
+) -> Sequence[ValidatorIndex]:
+    """
+    Return ``size`` indices sampled by effective balance, using ``indices``
+    as candidates. If ``shuffle_indices`` is ``True``, candidate indices
+    are themselves sampled from ``indices`` by shuffling it, otherwise
+    ``indices`` is traversed in order. The returned list can contain duplicates.
+    """
+    MAX_RANDOM_VALUE = 2**16 - 1
+    total = Uint64(len(indices))
+    assert total > 0
+    effective_balances = [state.validators[index].effective_balance for index in indices]
+    selected: list[ValidatorIndex] = []
+    i = Uint64(0)
+    while len(selected) < size:
+        offset = i % 16 * 2
+        if offset == 0:
+            random_bytes = sha256(seed + uint_to_bytes(i // 16))
+        next_index = i % total
+        if shuffle_indices:
+            next_index = compute_shuffled_index(next_index, total, seed)
+        weight = effective_balances[next_index] * MAX_RANDOM_VALUE
+        random_value = bytes_to_uint64(random_bytes[offset : offset + 2])
+        # [Modified in PQ]
+        threshold = MAX_EFFECTIVE_BALANCE_PQ * random_value
+        if weight >= threshold:
+            selected.append(indices[next_index])
+        i += 1
+    return selected
+```
+
 #### Modified `compute_ptc`
 
 *[Modified in PQ]*
@@ -852,6 +930,38 @@ def compute_vrf_leaf(secret: Bytes32, index: Uint64) -> Bytes32:
 ```
 
 ### Predicates
+
+#### Modified `get_max_effective_balance`
+
+*[Modified in PQ]*
+
+*Note*: Bytes 1 and 2 of compounding withdrawal credentials hold the maximum
+effective balance in ETH, little-endian, as in EIP-8148. Zero, which a switch to
+compounding credentials leaves, and any value outside
+`[MIN_ACTIVATION_BALANCE, MAX_EFFECTIVE_BALANCE_PQ]` mean
+`MAX_EFFECTIVE_BALANCE_ELECTRA`, so those validators keep their credentials and
+their sweep. A deposit can choose the value, including one made before the
+upgrade, which takes effect from it, an EIP-7251 switch request sets it to
+`MAX_EFFECTIVE_BALANCE_PQ`, and so does the upgrade for a validator it merges
+above `MAX_EFFECTIVE_BALANCE_ELECTRA`. Every reader of the maximum effective
+balance goes through this function, so the effective balance changes only in
+`process_effective_balance_updates`, as before.
+
+```python
+def get_max_effective_balance(validator: Validator) -> Gwei:
+    """
+    Get max effective balance for ``validator``.
+    """
+    if has_compounding_withdrawal_credential(validator):
+        # [New in PQ]
+        increments = bytes_to_uint16(validator.withdrawal_credentials[1:3])
+        max_effective_balance = Gwei(increments) * EFFECTIVE_BALANCE_INCREMENT
+        if MIN_ACTIVATION_BALANCE <= max_effective_balance <= MAX_EFFECTIVE_BALANCE_PQ:
+            return max_effective_balance
+        return MAX_EFFECTIVE_BALANCE_ELECTRA
+    else:
+        return MIN_ACTIVATION_BALANCE
+```
 
 #### New `is_valid_vrf_proof`
 
@@ -1323,7 +1433,7 @@ def get_top_seat_candidates(state: BeaconState) -> Sequence[ValidatorIndex]:
     ]
     candidates.sort(
         key=lambda index: (
-            MAX_EFFECTIVE_BALANCE_ELECTRA - state.validators[index].effective_balance,
+            MAX_EFFECTIVE_BALANCE_PQ - state.validators[index].effective_balance,
             index not in holders,
             index,
         )
@@ -1575,6 +1685,44 @@ def replace_smallest_attesting_validator(
         return False
     replace_attesting_validator(state, smallest, index, effective_balance)
     return True
+```
+
+#### New `set_max_effective_balance`
+
+*[New in PQ]*
+
+```python
+def set_max_effective_balance(validator: Validator, max_effective_balance: Gwei) -> None:
+    """
+    Store ``max_effective_balance`` in bytes 1 and 2 of the compounding
+    withdrawal credentials of ``validator``.
+    """
+    credentials = validator.withdrawal_credentials
+    increments = Uint16(max_effective_balance // EFFECTIVE_BALANCE_INCREMENT)
+    validator.withdrawal_credentials = Bytes32(
+        credentials[:1] + uint_to_bytes(increments) + credentials[3:]
+    )
+```
+
+#### Modified `switch_to_compounding_validator`
+
+*[Modified in PQ]*
+
+*Note*: A switch request from a compounding validator raises its maximum
+effective balance to `MAX_EFFECTIVE_BALANCE_PQ`. Its effective balance rises
+with its balance at the next effective balance update.
+
+```python
+def switch_to_compounding_validator(state: BeaconState, index: ValidatorIndex) -> None:
+    validator = state.validators[index]
+    # [New in PQ]
+    if has_compounding_withdrawal_credential(validator):
+        set_max_effective_balance(validator, MAX_EFFECTIVE_BALANCE_PQ)
+        return
+    validator.withdrawal_credentials = Bytes32(
+        COMPOUNDING_WITHDRAWAL_PREFIX + validator.withdrawal_credentials[1:]
+    )
+    queue_excess_active_balance(state, index)
 ```
 
 #### New `increase_frozen_effective_balance`
@@ -2472,6 +2620,56 @@ def process_deposit_request(state: BeaconState, deposit_request: DepositRequest)
             slot=state.slot,
         )
     )
+```
+
+##### Consolidation requests
+
+###### Modified `is_valid_switch_to_compounding_request`
+
+*[Modified in PQ]*
+
+```python
+def is_valid_switch_to_compounding_request(
+    state: BeaconState, consolidation_request: ConsolidationRequest
+) -> bool:
+    # Switch to compounding requires source and target be equal
+    if consolidation_request.source_pubkey != consolidation_request.target_pubkey:
+        return False
+
+    # Verify pubkey exists
+    source_pubkey = consolidation_request.source_pubkey
+    validator_pubkeys = [validator.pubkey for validator in state.validators]
+    if source_pubkey not in validator_pubkeys:
+        return False
+
+    source_validator = state.validators[ValidatorIndex(validator_pubkeys.index(source_pubkey))]
+
+    # Verify request has been authorized
+    if source_validator.withdrawal_credentials[12:] != consolidation_request.source_address:
+        return False
+
+    # [Modified in PQ]
+    # Verify source withdrawal credentials: `0x01`, or compounding below the
+    # largest maximum effective balance
+    if not (
+        has_eth1_withdrawal_credential(source_validator)
+        or (
+            has_compounding_withdrawal_credential(source_validator)
+            and get_max_effective_balance(source_validator) < MAX_EFFECTIVE_BALANCE_PQ
+        )
+    ):
+        return False
+
+    # Verify the source is active
+    current_epoch = get_current_epoch(state)
+    if not is_active_validator(source_validator, current_epoch):
+        return False
+
+    # Verify exit for source has not been initiated
+    if source_validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return False
+
+    return True
 ```
 
 ##### Validator preregistration requests
