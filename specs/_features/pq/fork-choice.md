@@ -226,9 +226,9 @@ def get_forkchoice_store(anchor_state: BeaconState, anchor_block: BeaconBlock) -
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: The threshold is half the number of votes the block can receive, which
-is the size of its payload timeliness committee. A block from before the upgrade
-thus keeps the threshold of its larger committee.
+*Note*: The threshold is derived from the number of votes the block can receive,
+which is the size of its payload timeliness committee. A block from before the
+upgrade thus keeps the threshold of its larger committee.
 
 ```python
 def payload_timeliness(store: Store, root: Root, timely: bool) -> bool:
@@ -246,9 +246,8 @@ def payload_timeliness(store: Store, root: Root, timely: bool) -> bool:
         return not timely
 
     votes = [bool(vote) for vote in store.payload_timeliness_vote[root] if vote is not None]
-    # [New in PQ:EIP8530]
-    threshold = len(store.payload_timeliness_vote[root]) // 2
     # [Modified in PQ:EIP8530]
+    threshold = len(store.payload_timeliness_vote[root]) // PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR
     return sum(vote == timely for vote in votes) > threshold
 ```
 
@@ -274,9 +273,10 @@ def payload_data_availability(store: Store, root: Root, available: bool) -> bool
         return not available
 
     votes = [bool(vote) for vote in store.payload_data_availability_vote[root] if vote is not None]
-    # [New in PQ:EIP8530]
-    threshold = len(store.payload_data_availability_vote[root]) // 2
     # [Modified in PQ:EIP8530]
+    threshold = (
+        len(store.payload_data_availability_vote[root]) // DATA_AVAILABILITY_THRESHOLD_DENOMINATOR
+    )
     return sum(vote == available for vote in votes) > threshold
 ```
 

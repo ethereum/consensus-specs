@@ -9,10 +9,6 @@ from eth_consensus_specs.test.helpers.registry import get_builders, set_builders
 from eth_consensus_specs.test.helpers.state import next_epoch
 
 
-def get_max_builder_deposit_requests(spec):
-    return spec.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD
-
-
 def run_builder_deposit_request_processing(spec, state, builder_deposit_request):
     """
     Run process_builder_deposit_request, yielding pre/post states for test vectors.

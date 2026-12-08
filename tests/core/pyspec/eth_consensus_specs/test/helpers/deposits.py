@@ -9,7 +9,6 @@ from eth_consensus_specs.test.helpers.epoch_processing import (
 from eth_consensus_specs.test.helpers.forks import (
     is_post_altair,
     is_post_electra,
-    is_post_fulu,
     is_post_heze,
     is_post_pq,
 )
@@ -28,13 +27,6 @@ from eth_consensus_specs.test.helpers.state import get_balance
 from eth_consensus_specs.utils import bls
 from eth_consensus_specs.utils.merkle_minimal import calc_merkle_tree_from_leaves, get_merkle_proof
 from tests.core.pyspec.eth_consensus_specs.test.helpers.churn import get_activation_churn_limit
-
-
-def get_max_deposits(spec):
-    # Blocks must not contain any deposits since Fulu
-    if is_post_fulu(spec):
-        return 0
-    return spec.MAX_DEPOSITS
 
 
 def make_withdrawal_credentials(spec, prefix, address_byte):

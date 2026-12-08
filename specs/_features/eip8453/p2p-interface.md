@@ -5,14 +5,11 @@
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
 
 - [Introduction](#introduction)
-- [Presets](#presets)
-  - [Type-specific SSZ bounds](#type-specific-ssz-bounds)
 - [Helpers](#helpers)
   - [Modified `Seen`](#modified-seen)
   - [Modified `compute_fork_version`](#modified-compute_fork_version)
   - [Modified `is_bid_compatible_with_head`](#modified-is_bid_compatible_with_head)
   - [Modified `get_max_payload_gas_limit`](#modified-get_max_payload_gas_limit)
-  - [Modified `verify_block_body_operation_limits`](#modified-verify_block_body_operation_limits)
   - [New `is_finalized_ancestor`](#new-is_finalized_ancestor)
   - [New `get_latest_attestation_committee_slot`](#new-get_latest_attestation_committee_slot)
   - [New `verify_head_vote_payload_status`](#new-verify_head_vote_payload_status)
@@ -55,18 +52,6 @@ the light client topics and request/response methods are no longer used.
 FG attestations replace beacon attestations on new attestation subnets, head
 votes are propagated on a new global topic, and the `Status` message carries the
 finalized slot instead of the finalized epoch.
-
-## Presets
-
-### Type-specific SSZ bounds
-
-EIP8453 changes the bound for slashing evidence to account for finality gadget
-attestations. Execution payload bids retain the bound specified in
-[PQ](../pq/p2p-interface.md#type-specific-ssz-bounds).
-
-| Name                                 | Value                        |
-| ------------------------------------ | ---------------------------- |
-| `MAX_ATTESTER_SLASHING_SIZE_EIP8453` | `Uint64(4194506)` (= ~4 MiB) |
 
 ## Helpers
 
@@ -176,36 +161,6 @@ def get_max_payload_gas_limit(store: Store, block: BeaconBlock | pq.BeaconBlock)
             return parent_gas_limit + saturating_sub(parent_gas_limit // 1024, 1)
         block = store.blocks[block.parent_root]
     return bid.gas_limit
-```
-
-### Modified `verify_block_body_operation_limits`
-
-*Note*: These checks MAY be performed when deserializing `BeaconBlockBody`.
-
-```python
-def verify_block_body_operation_limits(body: BeaconBlockBody) -> None:
-    """
-    Verify that each block body operation count is within its limit.
-    Raises GossipReject on validation failure.
-    """
-    # [REJECT] The proposer slashing count is within the limit
-    if len(body.proposer_slashings) > MAX_PROPOSER_SLASHINGS:
-        raise GossipReject("too many proposer slashings")
-
-    # [REJECT] The attester slashing count is within the limit
-    if len(body.attester_slashings) > MAX_ATTESTER_SLASHINGS_ELECTRA:
-        raise GossipReject("too many attester slashings")
-
-    # [REJECT] The attestation count is within the limit
-    if len(body.attestations) > MAX_ATTESTATIONS_PQ:
-        raise GossipReject("too many attestations")
-
-    # [New in EIP8453]
-    # [REJECT] The head vote count is within the limit
-    if len(body.head_votes) > MAX_HEAD_VOTES:
-        raise GossipReject("too many head votes")
-    if sum(len(vote.credentials) for vote in body.head_votes) > 2 * HEAD_VOTE_COMMITTEE_SIZE:
-        raise GossipReject("too many head vote credentials")
 ```
 
 ### New `is_finalized_ancestor`
@@ -377,15 +332,15 @@ def validate_beacon_block_gossip(
     if block.slot <= state.finalized_slot:
         raise GossipIgnore("block is from a finalized slot")
 
-    # [REJECT] The block body operation counts are within their limits
-    verify_block_body_operation_limits(block.body)
+    # [New in EIP8453]
+    # [REJECT] The head vote credential count is within the limit
+    if sum(len(vote.credentials) for vote in block.body.head_votes) > 2 * HEAD_VOTE_COMMITTEE_SIZE:
+        raise GossipReject("too many head vote credentials")
+
     # [New in EIP8453]
     # [REJECT] The declarations and support bits are well formed
     if not is_valid_head_vote_declarations(block.body, block.slot):
         raise GossipReject("invalid head vote declarations")
-
-    # [REJECT] The parent execution request counts are within their limits
-    verify_execution_requests_limits(block.body.parent_execution_requests)
 
     # [IGNORE] The block's parent has been seen (via gossip or non-gossip sources)
     # (MAY be queued until parent is retrieved)
@@ -463,8 +418,7 @@ def validate_beacon_block_gossip(
 
 *Note*: The `AttesterSlashing` type is modified to carry FG attestations, each
 with a `proof` of its attesters' signatures in place of an aggregate signature.
-The validation logic is unchanged. `MAX_ATTESTER_SLASHING_SIZE_EIP8453`
-supersedes `MAX_ATTESTER_SLASHING_SIZE_PQ` for this topic.
+The validation logic is unchanged.
 
 ##### New `head_vote`
 

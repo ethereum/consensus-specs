@@ -6,6 +6,9 @@
 
 - [Introduction](#introduction)
 - [Types](#types)
+  - [Modified `AggregationBits`](#modified-aggregationbits)
+  - [Modified `Attestations`](#modified-attestations)
+  - [Modified `AttestingIndices`](#modified-attestingindices)
   - [Modified `CommitteeBits`](#modified-committeebits)
   - [Modified `PayloadTimelinessCommittee`](#modified-payloadtimelinesscommittee)
   - [New `VRFProof`](#new-vrfproof)
@@ -238,6 +241,49 @@ an extra slot to receive aggregates and merge their proofs.
 
 ## Types
 
+### Modified `AggregationBits`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+class AggregationBits(ProgressiveBitList):
+    """
+    The participation bits of all committees participating in an attestation,
+    concatenated in committee order.
+    """
+
+    # [Modified in PQ:EIP8530]
+    LIMIT = MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT_PQ
+```
+
+### Modified `Attestations`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+class Attestations(ProgressiveList[Attestation]):
+    """
+    The attestations included in a beacon block.
+    """
+
+    # [Modified in PQ:EIP8530]
+    LIMIT = MAX_ATTESTATIONS_PQ
+```
+
+### Modified `AttestingIndices`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+class AttestingIndices(ProgressiveList[ValidatorIndex]):
+    """
+    The indices of the validators participating in an attestation.
+    """
+
+    # [Modified in PQ:EIP8530]
+    LIMIT = MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT_PQ
+```
+
 ### Modified `CommitteeBits`
 
 *[Modified in PQ:EIP8530]*
@@ -328,6 +374,8 @@ class ValidatorPreregistrationRequests(ProgressiveList[ValidatorPreregistrationR
     The validator preregistration requests pertaining to a single execution
     payload.
     """
+
+    LIMIT = MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD
 ```
 
 ### New `BuilderPreregistrationRequests`
@@ -340,6 +388,8 @@ class BuilderPreregistrationRequests(ProgressiveList[BuilderPreregistrationReque
     The builder preregistration requests pertaining to a single execution
     payload.
     """
+
+    LIMIT = MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD
 ```
 
 ### New `ValidatorPreregistrations`
@@ -351,6 +401,8 @@ class ValidatorPreregistrations(ProgressiveList[ValidatorPreregistration]):
     """
     The validator preregistrations stored in the beacon state.
     """
+
+    LIMIT = None
 ```
 
 ### New `BuilderPreregistrations`
@@ -362,6 +414,8 @@ class BuilderPreregistrations(ProgressiveList[BuilderPreregistration]):
     """
     The builder preregistrations stored in the beacon state.
     """
+
+    LIMIT = None
 ```
 
 ### New `VoluntaryExitRequests`
@@ -373,6 +427,8 @@ class VoluntaryExitRequests(ProgressiveList[VoluntaryExitRequest]):
     """
     The voluntary exit requests pertaining to a single execution payload.
     """
+
+    LIMIT = MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD
 ```
 
 ### New `AggregationCommittee`
@@ -384,6 +440,8 @@ class AggregationCommittee(ProgressiveList[ValidatorIndex]):
     """
     The aggregators of a beacon committee.
     """
+
+    LIMIT = None
 ```
 
 ### New `AggregationCommittees`
@@ -396,6 +454,8 @@ class AggregationCommittees(ProgressiveList[AggregationCommittee]):
     The aggregation committee of each beacon committee of a slot, in committee
     order.
     """
+
+    LIMIT = None
 ```
 
 ### New `AggregationCommitteeWindow`
@@ -1423,12 +1483,7 @@ def is_valid_indexed_attestation(
     indices and has a valid stark proof.
     """
     indices = indexed_attestation.attesting_indices
-    if (
-        len(indices) == 0
-        # [Modified in PQ:EIP8530]
-        or len(indices) > MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT_PQ
-        or list(indices) != sorted(set(indices))
-    ):
+    if len(indices) == 0 or list(indices) != sorted(set(indices)):
         return False
     pubkeys = [state.validators[index].pubkey for index in indices]
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, indexed_attestation.data.target.epoch)
@@ -2259,17 +2314,6 @@ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: S
         for operation in operations:
             fn(state, operation, *args)
 
-    assert len(body.proposer_slashings) <= MAX_PROPOSER_SLASHINGS
-    assert len(body.attester_slashings) <= MAX_ATTESTER_SLASHINGS_ELECTRA
-    # [Modified in PQ:EIP8530]
-    assert len(body.attestations) <= MAX_ATTESTATIONS_PQ
-    # [Modified in PQ:EIPXXXX]
-    # Removed the voluntary exit limit
-    # [Modified in PQ:EIP8530]
-    # Removed the BLS to execution change limit
-    # [Modified in PQ:EIP8530]
-    # Removed the payload attestation limit
-
     for_ops(body.proposer_slashings, process_proposer_slashing)
     for_ops(body.attester_slashings, process_attester_slashing)
     for_ops(body.attestations, process_attestation, parent_slot)
@@ -2904,29 +2948,6 @@ def apply_parent_execution_payload(
     parent_bid = state.latest_execution_payload_bid
     parent_slot = state.latest_block_header.slot
     parent_epoch = compute_epoch_at_slot(parent_slot)
-
-    assert len(requests.withdrawals) <= MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD
-    assert len(requests.consolidations) <= MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD
-    assert len(requests.builder_deposits) <= MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD
-    assert len(requests.builder_exits) <= MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD
-    assert (
-        len(requests.validator_pq_registrations)
-        <= MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
-    )
-    assert (
-        len(requests.builder_pq_registrations) <= MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
-    )
-    # [New in PQ:EIP8205]
-    assert (
-        len(requests.validator_preregistrations)
-        <= MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD
-    )
-    # [New in PQ:EIP8205]
-    assert (
-        len(requests.builder_preregistrations) <= MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD
-    )
-    # [New in PQ:EIPXXXX]
-    assert len(requests.voluntary_exits) <= MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD
 
     if parent_epoch == get_current_epoch(state):
         payment_index = SLOTS_PER_EPOCH + parent_slot % SLOTS_PER_EPOCH

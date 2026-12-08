@@ -10,13 +10,8 @@ from eth_consensus_specs.test.context import (
     spec_test,
     with_all_phases,
     with_custom_state,
-    with_gloas_and_later,
-    with_presets,
 )
-from eth_consensus_specs.test.helpers.attestations import (
-    get_max_committees_per_slot,
-    sign_indexed_attestation,
-)
+from eth_consensus_specs.test.helpers.attestations import sign_indexed_attestation
 from eth_consensus_specs.test.helpers.attester_slashings import (
     get_attestation_1_data,
     get_attestation_2_data,
@@ -541,35 +536,4 @@ def test_invalid_unsorted_att_2(spec, state):
     indices[1], indices[2] = indices[2], indices[1]  # unsort second and third index
     sign_indexed_attestation(spec, state, attester_slashing.attestation_2)
 
-    yield from run_attester_slashing_processing(spec, state, attester_slashing, valid=False)
-
-
-# Note(jtraglia): On an M1 MacBook Air, a test under the minimal preset with the maximum
-# number of attesting indices takes ~27 minutes to execute, which is too slow to keep.
-
-
-@with_gloas_and_later
-@with_presets(
-    [],
-    reason="needs more validators than there are pre-generated test keys",
-)
-@spec_test
-@with_custom_state(
-    balances_fn=lambda spec: (
-        [spec.MAX_EFFECTIVE_BALANCE]
-        * (spec.MAX_VALIDATORS_PER_COMMITTEE * get_max_committees_per_slot(spec) + 1)
-    ),
-    threshold_fn=lambda spec: spec.config.EJECTION_BALANCE,
-)
-@single_phase
-def test_invalid_too_many_attesting_indices(spec, state):
-    indices = [
-        spec.ValidatorIndex(i)
-        for i in range(spec.MAX_VALIDATORS_PER_COMMITTEE * get_max_committees_per_slot(spec) + 1)
-    ]
-    # A proof of this many XMSS signatures would exceed `MAX_STARK_PROOF_SIZE`
-    signed = not is_post_pq(spec)
-    attester_slashing = get_valid_attester_slashing_by_indices(
-        spec, state, indices, signed_1=signed, signed_2=signed
-    )
     yield from run_attester_slashing_processing(spec, state, attester_slashing, valid=False)

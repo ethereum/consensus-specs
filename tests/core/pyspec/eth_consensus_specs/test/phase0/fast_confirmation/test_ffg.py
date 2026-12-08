@@ -9,6 +9,7 @@ from eth_consensus_specs.test.context import (
     with_altair_and_later,
     with_custom_state,
     with_electra_and_later,
+    with_matching_spec_config,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.deposits import (
@@ -37,6 +38,7 @@ Test will_no_conflicting_checkpoint_be_justified
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_will_no_conflicting_checkpoint_be_justified_fails_at_strictly_one_third(spec, state):
     """
@@ -124,6 +126,7 @@ def test_will_no_conflicting_checkpoint_be_justified_fails_at_strictly_one_third
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_will_no_conflicting_checkpoint_be_justified_fails_with_new_validator_activated_in_head_state(
     spec, state
@@ -248,6 +251,7 @@ Test will_current_target_be_justified
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_will_current_target_be_justified_passes_at_strictly_two_third(spec, state):
     """
@@ -310,6 +314,7 @@ def test_will_current_target_be_justified_passes_at_strictly_two_third(spec, sta
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_will_current_target_be_justified_fails_with_new_validator_activated_in_head_state(
     spec, state

@@ -6,6 +6,8 @@
 
 - [Introduction](#introduction)
 - [Types](#types)
+  - [Modified `AggregationBits`](#modified-aggregationbits)
+  - [Modified `AttestingIndices`](#modified-attestingindices)
   - [New `AttestationCommittee`](#new-attestationcommittee)
   - [New `AttestationCommitteeBits`](#new-attestationcommitteebits)
   - [New `EffectiveBalanceIncrements`](#new-effectivebalanceincrements)
@@ -230,6 +232,31 @@ per attestation committee.
 
 ## Types
 
+### Modified `AggregationBits`
+
+```python
+class AggregationBits(ProgressiveBitList):
+    """
+    The participation bits of all committees participating in an attestation,
+    concatenated in committee order.
+    """
+
+    # [Modified in EIP8453]
+    LIMIT = MAX_VALIDATORS_PER_AGGREGATE
+```
+
+### Modified `AttestingIndices`
+
+```python
+class AttestingIndices(ProgressiveList[ValidatorIndex]):
+    """
+    The indices of the validators participating in an attestation.
+    """
+
+    # [Modified in EIP8453]
+    LIMIT = MAX_VALIDATORS_PER_AGGREGATE
+```
+
 ### New `AttestationCommittee`
 
 ```python
@@ -237,6 +264,8 @@ class AttestationCommittee(ProgressiveList[ValidatorIndex]):
     """
     An attestation committee of an epoch.
     """
+
+    LIMIT = None
 ```
 
 ### New `AttestationCommitteeBits`
@@ -256,6 +285,8 @@ class AttestationCommitteeBits(BitVector):
 ```python
 class EffectiveBalanceIncrements(ProgressiveList[Uint16]):
     """Effective balances in increments, in committee order."""
+
+    LIMIT = None
 ```
 
 ### New `FinalityRewardHistory`
@@ -325,6 +356,8 @@ class HeadVoteDeclarations(ProgressiveList[HeadVoteDeclaration]):
     """
     The proposer's declarations for the previous slot.
     """
+
+    LIMIT = None
 ```
 
 ### New `HeadVoteSupportBits`
@@ -334,6 +367,8 @@ class HeadVoteSupportBits(ProgressiveBitList):
     """
     One support bit per declaration, in declaration order.
     """
+
+    LIMIT = None
 ```
 
 ### New `HeadVotes`
@@ -343,6 +378,8 @@ class HeadVotes(ProgressiveList[HeadVote]):
     """
     The head votes included in a beacon block.
     """
+
+    LIMIT = MAX_HEAD_VOTES
 ```
 
 ### New `Height`
@@ -364,6 +401,8 @@ class HeightParticipation(ProgressiveList[Boolean]):
     Whether each validator in the registry voted at a height, in validator index
     order.
     """
+
+    LIMIT = None
 ```
 
 ### New `PendingFinalities`
@@ -395,6 +434,8 @@ class RoundParticipation(ProgressiveList[ParticipationFlags]):
     """
     Participation flags in registry order, or in committee order for one voting slot.
     """
+
+    LIMIT = None
 ```
 
 ## Constants
@@ -1035,12 +1076,7 @@ def is_valid_indexed_attestation(
     """
     # Verify indices are sorted and unique
     indices = indexed_attestation.attesting_indices
-    if (
-        len(indices) == 0
-        # [Modified in EIP8453]
-        or len(indices) > MAX_VALIDATORS_PER_AGGREGATE
-        or list(indices) != sorted(set(indices))
-    ):
+    if len(indices) == 0 or list(indices) != sorted(set(indices)):
         return False
     pubkeys = [state.validators[index].pubkey for index in indices]
     # [Modified in EIP8453]
@@ -2222,11 +2258,7 @@ def process_operations(
         for operation in operations:
             fn(state, operation, *args)
 
-    assert len(body.proposer_slashings) <= MAX_PROPOSER_SLASHINGS
-    assert len(body.attester_slashings) <= MAX_ATTESTER_SLASHINGS_ELECTRA
-    assert len(body.attestations) <= MAX_ATTESTATIONS_PQ
     # [New in EIP8453]
-    assert len(body.head_votes) <= MAX_HEAD_VOTES
     assert sum(len(vote.credentials) for vote in body.head_votes) <= 2 * HEAD_VOTE_COMMITTEE_SIZE
     # [New in EIP8453]
     assert is_valid_head_vote_declarations(body, state.slot)

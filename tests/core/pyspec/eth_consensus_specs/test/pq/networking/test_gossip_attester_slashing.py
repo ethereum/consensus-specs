@@ -138,10 +138,6 @@ def run_reject_two_faults(
     )
 
 
-def too_many_indices(spec, indices):
-    return [indices[0]] * (spec.MAX_VALIDATORS_PER_COMMITTEE * spec.MAX_COMMITTEES_PER_SLOT_PQ + 1)
-
-
 def unsorted_indices(spec, indices):
     return indices[::-1]
 
@@ -162,28 +158,6 @@ def unsort_indices(spec, indexed_attestation):
     indices = [int(index) for index in indexed_attestation.attesting_indices]
     assert len(indices) >= 2
     indexed_attestation.attesting_indices = spec.AttestingIndices(data=indices[::-1])
-
-
-@with_phases([PQ])
-@spec_state_test
-def test_gossip_attester_slashing__reject_too_many_indices_1(spec, state):
-    """
-    Test that attestation_1 with more than the maximum number of indices is rejected.
-    """
-    yield from run_reject_attesting_indices(
-        spec, state, 1, too_many_indices, "indexed attestation 1 has too many indices"
-    )
-
-
-@with_phases([PQ])
-@spec_state_test
-def test_gossip_attester_slashing__reject_too_many_indices_2(spec, state):
-    """
-    Test that attestation_2 with more than the maximum number of indices is rejected.
-    """
-    yield from run_reject_attesting_indices(
-        spec, state, 2, too_many_indices, "indexed attestation 2 has too many indices"
-    )
 
 
 @with_phases([PQ])

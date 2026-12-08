@@ -6,14 +6,10 @@
 
 - [Introduction](#introduction)
 - [Configs](#configs)
-- [Presets](#presets)
-  - [Type-specific SSZ bounds](#type-specific-ssz-bounds)
 - [Containers](#containers)
   - [Modified `SignedProposerPreferences`](#modified-signedproposerpreferences)
 - [Helpers](#helpers)
   - [Modified `compute_fork_version`](#modified-compute_fork_version)
-  - [Modified `verify_block_body_operation_limits`](#modified-verify_block_body_operation_limits)
-  - [Modified `verify_execution_requests_limits`](#modified-verify_execution_requests_limits)
   - [Modified `compute_attestation_subnet_prefix_bits`](#modified-compute_attestation_subnet_prefix_bits)
   - [Modified `compute_subscribed_subnet`](#modified-compute_subscribed_subnet)
   - [Modified `compute_subscribed_subnets`](#modified-compute_subscribed_subnets)
@@ -61,22 +57,6 @@ the light client topics and request/response methods are no longer used.
 | `ATTESTATION_SUBNET_COUNT_PQ` | `Uint64(2**4)` (= 16) |
 | `SUBNETS_PER_NODE_PQ`         | `Uint64(1)`           |
 
-## Presets
-
-### Type-specific SSZ bounds
-
-*[New in PQ:EIP8530]*
-
-These constants supersede the
-[Gloas type-specific SSZ bounds](../../gloas/p2p-interface.md#type-specific-ssz-bounds),
-which were sized for BLS signatures.
-
-| Name                                       | Value                          |
-| ------------------------------------------ | ------------------------------ |
-| `MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE_PQ`   | `Uint64(1054383)` (= ~1 MiB)   |
-| `MAX_ATTESTER_SLASHING_SIZE_PQ`            | `Uint64(2621720)` (= ~2.5 MiB) |
-| `MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_PQ` | `Uint64(198392)` (= ~194 KiB)  |
-
 ## Containers
 
 ### Modified `SignedProposerPreferences`
@@ -120,101 +100,6 @@ def compute_fork_version(epoch: Epoch) -> Version:
     if epoch >= ALTAIR_FORK_EPOCH:
         return ALTAIR_FORK_VERSION
     return GENESIS_FORK_VERSION
-```
-
-### Modified `verify_block_body_operation_limits`
-
-*[Modified in PQ:EIP8530:EIPXXXX]*
-
-*Note*: These checks MAY be performed when deserializing `BeaconBlockBody`.
-
-```python
-def verify_block_body_operation_limits(body: BeaconBlockBody) -> None:
-    """
-    Verify that each block body operation count is within its limit.
-    Raises GossipReject on validation failure.
-    """
-    # [REJECT] The proposer slashing count is within the limit
-    if len(body.proposer_slashings) > MAX_PROPOSER_SLASHINGS:
-        raise GossipReject("too many proposer slashings")
-
-    # [REJECT] The attester slashing count is within the limit
-    if len(body.attester_slashings) > MAX_ATTESTER_SLASHINGS_ELECTRA:
-        raise GossipReject("too many attester slashings")
-
-    # [Modified in PQ:EIP8530]
-    # [REJECT] The attestation count is within the limit
-    if len(body.attestations) > MAX_ATTESTATIONS_PQ:
-        raise GossipReject("too many attestations")
-
-    # [Modified in PQ:EIPXXXX]
-    # Removed the voluntary exit limit
-
-    # [Modified in PQ:EIP8530]
-    # Removed the BLS to execution change limit
-
-    # [Modified in PQ:EIP8530]
-    # Removed the payload attestation limit
-```
-
-### Modified `verify_execution_requests_limits`
-
-*[Modified in PQ:EIP8205:EIPXXXX]*
-
-*Note*: These checks MAY be performed when deserializing `ExecutionRequests`.
-
-```python
-def verify_execution_requests_limits(execution_requests: ExecutionRequests) -> None:
-    """
-    Verify that each execution request count is within its limit.
-    Raises GossipReject on validation failure.
-    """
-    # [REJECT] The withdrawal request count is within the limit
-    if len(execution_requests.withdrawals) > MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD:
-        raise GossipReject("too many withdrawal requests")
-
-    # [REJECT] The consolidation request count is within the limit
-    if len(execution_requests.consolidations) > MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD:
-        raise GossipReject("too many consolidation requests")
-
-    # [REJECT] The builder deposit request count is within the limit
-    if len(execution_requests.builder_deposits) > MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD:
-        raise GossipReject("too many builder deposit requests")
-
-    # [REJECT] The builder exit request count is within the limit
-    if len(execution_requests.builder_exits) > MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD:
-        raise GossipReject("too many builder exit requests")
-
-    # [REJECT] The validator PQ registration request count is within the limit
-    validator_pq_registrations = execution_requests.validator_pq_registrations
-    if len(validator_pq_registrations) > MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD:
-        raise GossipReject("too many validator PQ registration requests")
-
-    # [REJECT] The builder PQ registration request count is within the limit
-    builder_pq_registrations = execution_requests.builder_pq_registrations
-    if len(builder_pq_registrations) > MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD:
-        raise GossipReject("too many builder PQ registration requests")
-
-    # [New in PQ:EIP8205]
-    # [REJECT] The validator preregistration request count is within the limit
-    if (
-        len(execution_requests.validator_preregistrations)
-        > MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD
-    ):
-        raise GossipReject("too many validator preregistration requests")
-
-    # [New in PQ:EIP8205]
-    # [REJECT] The builder preregistration request count is within the limit
-    if (
-        len(execution_requests.builder_preregistrations)
-        > MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD
-    ):
-        raise GossipReject("too many builder preregistration requests")
-
-    # [New in PQ:EIPXXXX]
-    # [REJECT] The voluntary exit request count is within the limit
-    if len(execution_requests.voluntary_exits) > MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD:
-        raise GossipReject("too many voluntary exit requests")
 ```
 
 ### Modified `compute_attestation_subnet_prefix_bits`
@@ -326,12 +211,6 @@ def validate_beacon_block_gossip(
     finalized_slot = compute_start_slot_at_epoch(store.finalized_checkpoint.epoch)
     if block.slot <= finalized_slot:
         raise GossipIgnore("block is not from a slot greater than the latest finalized slot")
-
-    # [REJECT] The block body operation counts are within their limits
-    verify_block_body_operation_limits(block.body)
-
-    # [REJECT] The parent execution request counts are within their limits
-    verify_execution_requests_limits(block.body.parent_execution_requests)
 
     # [IGNORE] The block's parent has been seen (via gossip or non-gossip sources)
     # (MAY be queued until parent is retrieved)
@@ -637,11 +516,6 @@ def validate_attester_slashing_gossip(
         # [REJECT] The indexed attestation has at least one index
         if len(indices) == 0:
             raise GossipReject(f"indexed attestation {number} has no indices")
-
-        # [New in PQ:EIP8530]
-        # [REJECT] The indexed attestation does not exceed the maximum number of indices
-        if len(indices) > MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT_PQ:
-            raise GossipReject(f"indexed attestation {number} has too many indices")
 
         # [New in PQ:EIP8530]
         # [REJECT] The indexed attestation indices are sorted and unique

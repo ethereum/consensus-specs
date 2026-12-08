@@ -8,17 +8,7 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.p2p_size_bounds import (
     build_max_size_signed_execution_proof_envelope,
-    get_max_signed_execution_proof_envelope_size,
 )
-
-
-@with_eip8025_and_later
-@spec_test
-@single_phase
-def test_max_signed_execution_proof_envelope_size(spec):
-    encoded = build_max_size_signed_execution_proof_envelope(spec).encode_bytes()
-    assert len(encoded) == get_max_signed_execution_proof_envelope_size(spec)
-    assert len(encoded) <= spec.config.MAX_PAYLOAD_SIZE
 
 
 @with_eip8025_and_later
@@ -26,8 +16,9 @@ def test_max_signed_execution_proof_envelope_size(spec):
 @single_phase
 def test_signed_execution_proof_envelope_rejects_oversize_proof_data(spec):
     encoded = build_max_size_signed_execution_proof_envelope(spec).encode_bytes()
-    oversized = encoded + b"\x00"
-    assert len(oversized) == get_max_signed_execution_proof_envelope_size(spec) + 1
+    spec.SignedExecutionProofEnvelope.decode_bytes(encoded)
 
+    # The proof data is the only variable-size field, so an extra byte exceeds its limit
+    oversized = encoded + b"\x00"
     with pytest.raises(SSZValueError):
         spec.SignedExecutionProofEnvelope.decode_bytes(oversized)
