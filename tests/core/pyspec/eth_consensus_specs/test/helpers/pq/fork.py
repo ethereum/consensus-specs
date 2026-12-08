@@ -147,11 +147,18 @@ def run_fork_test(post_spec, pre_state):
     ]
     for field in stable_fields:
         assert getattr(pre_state, field) == getattr(post_state, field), field
-    # Every proposer of the upgrade epoch and the next is active then
+    # Every proposer of the upgrade epoch and the next is registered and active
+    # or in the reserve then
     epoch = post_spec.get_current_epoch(post_state)
     for i, proposer_index in enumerate(post_state.proposer_lookahead):
         proposer_epoch = post_spec.Epoch(epoch + i // int(post_spec.SLOTS_PER_EPOCH))
-        assert post_spec.is_active_validator(post_state.validators[proposer_index], proposer_epoch)
+        validator = post_state.validators[proposer_index]
+        assert post_spec.get_validator_xmss_pubkey(post_state, proposer_index) != (
+            post_spec.XMSSPubkey()
+        )
+        assert post_spec.is_active_validator(
+            validator, proposer_epoch
+        ) or post_spec.is_reserve_validator(validator, proposer_epoch)
     assert not hasattr(post_state, "current_sync_committee")
     assert not hasattr(post_state, "next_sync_committee")
     # The preregistrations start empty
