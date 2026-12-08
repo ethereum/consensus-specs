@@ -65,13 +65,14 @@
     - [New `get_validator_xmss_pubkey`](#new-get_validator_xmss_pubkey)
     - [New `get_validator_vrf_root`](#new-get_validator_vrf_root)
     - [New `get_builder_xmss_pubkey`](#new-get_builder_xmss_pubkey)
+    - [New `get_attester_indices`](#new-get_attester_indices)
     - [New `get_attester_record`](#new-get_attester_record)
     - [Modified `get_active_validator_indices`](#modified-get_active_validator_indices)
     - [Modified `get_eligible_validator_indices`](#modified-get_eligible_validator_indices)
     - [New `get_reserve_validator_indices`](#new-get_reserve_validator_indices)
     - [New `get_total_reserve_balance`](#new-get_total_reserve_balance)
     - [Modified `get_beacon_proposer_indices`](#modified-get_beacon_proposer_indices)
-    - [New `get_smallest_attesting_validator_index`](#new-get_smallest_attesting_validator_index)
+    - [New `get_replaceable_validator_indices`](#new-get_replaceable_validator_indices)
     - [New `get_seat_effective_balance`](#new-get_seat_effective_balance)
     - [New `get_seat_holders`](#new-get_seat_holders)
     - [New `get_top_seat_candidates`](#new-get_top_seat_candidates)
@@ -880,9 +881,9 @@ def is_attesting_validator(state: BeaconState, index: ValidatorIndex, epoch: Epo
     """
     Check if the validator at ``index`` is in the attesting set at ``epoch``.
     """
-    record = get_attester_record(state, index)
-    if record is None:
+    if index not in get_attester_indices(state):
         return False
+    record = get_attester_record(state, index)
     return (
         is_active_validator(state.validators[index], epoch)
         and record.attester_activation_epoch <= epoch < record.attester_exit_epoch
@@ -932,9 +933,9 @@ def has_seat(state: BeaconState, index: ValidatorIndex) -> bool:
     """
     Check if the validator at ``index`` holds a seat in the attesting set.
     """
-    record = get_attester_record(state, index)
-    if record is None:
+    if index not in get_attester_indices(state):
         return False
+    record = get_attester_record(state, index)
     return (
         record.attester_exit_epoch == FAR_FUTURE_EPOCH
         and get_current_epoch(state) < state.validators[index].exit_epoch
@@ -960,7 +961,7 @@ def is_refill_candidate(state: BeaconState, index: ValidatorIndex) -> bool:
         return False
     if not is_registered_validator(state, index):
         return False
-    if get_attester_record(state, index) is not None:
+    if index in get_attester_indices(state):
         return False
     return is_active_validator(validator, get_current_epoch(state))
 ```
@@ -1047,21 +1048,30 @@ def get_builder_xmss_pubkey(state: BeaconState, builder_index: BuilderIndex) -> 
     return XMSSPubkey()
 ```
 
-#### New `get_attester_record`
+#### New `get_attester_indices`
 
 *[New in PQ]*
 
 *Note*: A validator has at most one attester record.
 
 ```python
-def get_attester_record(state: BeaconState, index: ValidatorIndex) -> AttesterRecord | None:
+def get_attester_indices(state: BeaconState) -> Sequence[ValidatorIndex]:
     """
-    Return the attester record of the validator at ``index``, if any.
+    Return the indices of the validators that have an attester record.
     """
-    for record in state.attester_records:
-        if record.validator_index == index:
-            return record
-    return None
+    return [record.validator_index for record in state.attester_records]
+```
+
+#### New `get_attester_record`
+
+*[New in PQ]*
+
+```python
+def get_attester_record(state: BeaconState, index: ValidatorIndex) -> AttesterRecord:
+    """
+    Return the attester record of the validator at ``index``, which has one.
+    """
+    return state.attester_records[get_attester_indices(state).index(index)]
 ```
 
 #### Modified `get_active_validator_indices`
@@ -1166,32 +1176,25 @@ def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerInd
     return compute_proposer_indices(state, epoch, seed, indices)
 ```
 
-#### New `get_smallest_attesting_validator_index`
+#### New `get_replaceable_validator_indices`
 
 *[New in PQ]*
 
 *Note*: Only an attesting validator that holds its seat and is not exiting can
-be replaced. Of those with the smallest effective balance, the one with the
-highest index is returned, as the upgrade keeps lower indices. When there is
-none, it returns none.
+be replaced.
 
 ```python
-def get_smallest_attesting_validator_index(state: BeaconState) -> ValidatorIndex | None:
+def get_replaceable_validator_indices(state: BeaconState) -> Sequence[ValidatorIndex]:
     """
-    Return the index of the attesting validator that a new validator replaces.
+    Return the indices of the attesting validators that a new validator can
+    replace.
     """
     current_epoch = get_current_epoch(state)
-    replaceable_indices = [
+    return [
         index
         for index in get_active_validator_indices(state, current_epoch)
         if has_seat(state, index) and state.validators[index].exit_epoch == FAR_FUTURE_EPOCH
     ]
-    if len(replaceable_indices) == 0:
-        return None
-    return min(
-        replaceable_indices,
-        key=lambda i: (state.validators[i].effective_balance, len(state.validators) - i),
-    )
 ```
 
 #### New `get_seat_effective_balance`
@@ -1461,7 +1464,6 @@ def replace_attesting_validator(
     move_to_attesting_set(state, index, effective_balance)
     entering_record = get_attester_record(state, index)
     replaced_record = get_attester_record(state, replaced)
-    assert entering_record is not None and replaced_record is not None
     replaced_record.attester_exit_epoch = entering_record.attester_activation_epoch
 ```
 
@@ -1483,9 +1485,18 @@ def replace_smallest_attesting_validator(
     """
     if get_consolidation_churn_limit(state) <= MIN_ACTIVATION_BALANCE:
         return False
-    smallest = get_smallest_attesting_validator_index(state)
-    if smallest is None:
+    replaceable_indices = get_replaceable_validator_indices(state)
+    if len(replaceable_indices) == 0:
         return False
+    # Of those with the smallest effective balance, the one with the highest
+    # index, as the upgrade keeps lower indices
+    smallest = min(
+        replaceable_indices,
+        key=lambda index: (
+            state.validators[index].effective_balance,
+            len(state.validators) - index,
+        ),
+    )
     if effective_balance <= state.validators[smallest].effective_balance:
         return False
     replace_attesting_validator(state, smallest, index, effective_balance)
