@@ -60,10 +60,13 @@
     - [Modified `record_block_timeliness`](#modified-record_block_timeliness)
     - [Modified `get_shuffling_dependent_root`](#modified-get_shuffling_dependent_root)
     - [Modified `update_proposer_boost_root`](#modified-update_proposer_boost_root)
+  - [`on_attester_slashing` helpers](#on_attester_slashing-helpers)
+    - [New `is_valid_indexed_attestation_for_fork_choice`](#new-is_valid_indexed_attestation_for_fork_choice)
 - [Handlers](#handlers)
   - [Modified `on_block`](#modified-on_block)
   - [New `on_execution_payload_envelope`](#new-on_execution_payload_envelope)
   - [New `on_payload_attestation_message`](#new-on_payload_attestation_message)
+  - [Modified `on_attester_slashing`](#modified-on_attester_slashing)
 
 <!-- mdformat-toc end -->
 
@@ -1031,6 +1034,37 @@ def update_proposer_boost_root(store: Store, head: Root, root: Root) -> None:
         store.proposer_boost_root = root
 ```
 
+### `on_attester_slashing` helpers
+
+#### New `is_valid_indexed_attestation_for_fork_choice`
+
+*Note*: This is `is_valid_indexed_attestation` with the domain computed from the
+fork version scheduled at the target epoch instead of from `state.fork`.
+
+```python
+def is_valid_indexed_attestation_for_fork_choice(
+    state: BeaconState, indexed_attestation: IndexedAttestation
+) -> bool:
+    """
+    Check if ``indexed_attestation`` is not empty, has sorted and unique indices and has a valid aggregate signature
+    under the fork version of its target epoch.
+    """
+    # Verify indices are sorted and unique
+    indices = indexed_attestation.attesting_indices
+    if (
+        len(indices) == 0
+        or len(indices) > MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT
+        or list(indices) != sorted(set(indices))
+    ):
+        return False
+    # Verify aggregate signature
+    pubkeys = [state.validators[index].pubkey for index in indices]
+    fork_version = compute_fork_version(indexed_attestation.data.target.epoch)
+    domain = compute_domain(DOMAIN_BEACON_ATTESTER, fork_version, state.genesis_validators_root)
+    signing_root = compute_signing_root(indexed_attestation.data, domain)
+    return bls.FastAggregateVerify(pubkeys, signing_root, indexed_attestation.signature)
+```
+
 ## Handlers
 
 ### Modified `on_block`
@@ -1185,4 +1219,30 @@ def on_payload_attestation_message(
     for ptc_index in ptc_indices:
         payload_timeliness_vote[ptc_index] = data.payload_present
         payload_data_availability_vote[ptc_index] = data.blob_data_available
+```
+
+### Modified `on_attester_slashing`
+
+*Note*: Signatures are verified with the fork version of each attestation's
+target epoch, since the `fork` of the justified state is stale while the
+justified checkpoint root is a pre-fork block.
+
+```python
+def on_attester_slashing(store: Store, attester_slashing: AttesterSlashing) -> None:
+    """
+    Run ``on_attester_slashing`` immediately upon receiving a new attester slashing
+    from either within a block or directly on the wire.
+    """
+    attestation_1 = attester_slashing.attestation_1
+    attestation_2 = attester_slashing.attestation_2
+    assert is_slashable_attestation_data(attestation_1.data, attestation_2.data)
+    state = store.block_states[store.justified_checkpoint.root]
+    # [Modified in Gloas]
+    assert is_valid_indexed_attestation_for_fork_choice(state, attestation_1)
+    # [Modified in Gloas]
+    assert is_valid_indexed_attestation_for_fork_choice(state, attestation_2)
+
+    indices = set(attestation_1.attesting_indices).intersection(attestation_2.attesting_indices)
+    for index in indices:
+        store.equivocating_indices.add(index)
 ```
