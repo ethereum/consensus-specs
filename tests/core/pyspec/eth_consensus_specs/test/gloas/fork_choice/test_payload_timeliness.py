@@ -24,7 +24,7 @@ from eth_consensus_specs.test.helpers.payload_attestation import (
 @with_matching_spec_config()
 def test_payload_timeliness_at_threshold_returns_false(spec, state):
     """
-    Test that PAYLOAD_TIMELY_THRESHOLD timely votes return False.
+    Test that timely votes equal to the threshold return False.
     """
     store, block_root, block_state, test_steps = yield from setup_verified_parent_with_distinct_ptc(
         spec, state
@@ -35,7 +35,7 @@ def test_payload_timeliness_at_threshold_returns_false(spec, state):
         store,
         block_root,
         block_state,
-        positions=range(spec.PAYLOAD_TIMELY_THRESHOLD),
+        positions=range(spec.PTC_SIZE // spec.PAYLOAD_TIMELY_THRESHOLD_QUOTIENT),
         test_steps=test_steps,
     )
 
@@ -52,7 +52,7 @@ def test_payload_timeliness_at_threshold_returns_false(spec, state):
 @with_matching_spec_config()
 def test_payload_timeliness_above_threshold_returns_true(spec, state):
     """
-    Test that PAYLOAD_TIMELY_THRESHOLD + 1 timely votes return True.
+    Test that timely votes exceeding the threshold return True.
     """
     store, block_root, block_state, test_steps = yield from setup_verified_parent_with_distinct_ptc(
         spec, state
@@ -63,7 +63,7 @@ def test_payload_timeliness_above_threshold_returns_true(spec, state):
         store,
         block_root,
         block_state,
-        positions=range(spec.PAYLOAD_TIMELY_THRESHOLD + 1),
+        positions=range(spec.PTC_SIZE // spec.PAYLOAD_TIMELY_THRESHOLD_QUOTIENT + 1),
         test_steps=test_steps,
     )
 
