@@ -48,6 +48,15 @@ def test_reserve_paid_and_refilled_over_epochs(spec, state):
     state.validators[3].effective_balance = 40 * spec.EFFECTIVE_BALANCE_INCREMENT
     state.balances[3] = 40 * spec.EFFECTIVE_BALANCE_INCREMENT
     free_places(spec, state, [10, 11])
+    # Draw the proposer lookahead again, since 4 no longer has a key
+    epoch = spec.get_current_epoch(state)
+    state.proposer_lookahead = spec.ProposerLookahead(
+        data=[
+            proposer_index
+            for i in range(spec.MIN_SEED_LOOKAHEAD + 1)
+            for proposer_index in spec.get_beacon_proposer_indices(state, epoch + i)
+        ]
+    )
     # Advance to the start of an epoch for the attestation helper
     spec.process_slots(state, state.slot + spec.SLOTS_PER_EPOCH - state.slot % spec.SLOTS_PER_EPOCH)
     pre_balances = [int(balance) for balance in state.balances]
