@@ -495,10 +495,6 @@ class AggregationCommitteeWindow(Vector[AggregationCommittees]):
 | ---------------------- | ----------------------------- |
 | `MAX_STARK_PROOF_SIZE` | `Uint64(2**20)` (= 1,048,576) |
 
-*Note*: `MAX_STARK_PROOF_SIZE` is a placeholder for the size of a STARK proof.
-The reference concatenation fits at most
-`MAX_STARK_PROOF_SIZE // XMSS_SIGNATURE_SIZE` signatures in a proof.
-
 ### Max operations per block
 
 *[New in PQ:EIP8530]*
@@ -843,9 +839,9 @@ class DepositRequest(Container):
 *[Modified in PQ:EIP8205:EIP8531]*
 
 *Note*: The PQ registration request lists are kept but no longer processed. They
-let the first PQ block carry the requests of a full parent from before the fork,
-and are empty for every later parent, since the execution layer no longer
-produces them.
+let the first block after the upgrade carry the requests of a full parent from
+before it, and are empty for every later parent, since the execution layer no
+longer produces them.
 
 ```python
 class ExecutionRequests(ProgressiveContainer):
@@ -1003,9 +999,6 @@ class WithdrawalRequest(Container):
 
 *[New in PQ:EIP8205]*
 
-*Note*: Before it emits a request, the system contract verifies that the binding
-is signed by `pubkey`. The request therefore carries no signature.
-
 ```python
 class ValidatorPreregistrationRequest(Container):
     pubkey: XMSSPubkey
@@ -1016,10 +1009,6 @@ class ValidatorPreregistrationRequest(Container):
 #### `ValidatorPreregistration`
 
 *[New in PQ:EIP8205]*
-
-*Note*: `expiry_epoch` is the absolute deadline computed when the
-preregistration is stored. A later change to `PREREGISTRATION_EXPIRY_EPOCHS`
-therefore affects only newly stored records.
 
 ```python
 class ValidatorPreregistration(Container):
@@ -1032,9 +1021,6 @@ class ValidatorPreregistration(Container):
 #### `BuilderPreregistrationRequest`
 
 *[New in PQ:EIP8205]*
-
-*Note*: Before it emits a request, the system contract verifies that the binding
-is signed by `pubkey`. A builder has no VRF root, so the binding has none.
 
 ```python
 class BuilderPreregistrationRequest(Container):
@@ -1056,9 +1042,6 @@ class BuilderPreregistration(Container):
 #### `VoluntaryExitRequest`
 
 *[New in PQ:EIP8531]*
-
-*Note*: Before it emits a request, the system contract verifies that the exit is
-signed by `pubkey`. The request therefore carries no signature.
 
 ```python
 class VoluntaryExitRequest(Container):
@@ -1229,10 +1212,6 @@ def compute_deposit_pubkey(pubkey: Bytes48) -> XMSSPubkey:
 
 *[New in PQ:EIP8530]*
 
-*Note*: A leaf commits to its index as well as its secret, so no two leaves of a
-tree are the same, even if its secrets repeat. A validator cannot save work by
-repeating a small subtree in place of computing the whole tree.
-
 ```python
 def compute_vrf_leaf(secret: Bytes32, index: Uint64) -> Bytes32:
     """
@@ -1311,10 +1290,6 @@ def compute_aggregation_committees(state: BeaconState, slot: Slot) -> Aggregatio
 
 *[New in PQ:EIP8530]*
 
-*Note*: PQ modifies the other request containers without changing their layout,
-so each of those lists is moved to the pre-fork type by serializing and
-deserializing it.
-
 ```python
 def compute_pre_fork_execution_requests_root(requests: ExecutionRequests) -> Root:
     """
@@ -1343,10 +1318,6 @@ def compute_pre_fork_execution_requests_root(requests: ExecutionRequests) -> Roo
 #### New `is_legacy_pubkey`
 
 *[New in PQ:EIP8530]*
-
-*Note*: A request made after the upgrade names 16 zero bytes followed by an XMSS
-public key. A request made before it names a compressed BLS public key, whose
-first byte always has its top bit set as the compression flag.
 
 ```python
 def is_legacy_pubkey(pubkey: Bytes48) -> bool:
@@ -1385,8 +1356,6 @@ def is_valid_vrf_proof(
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: Deposits carry no signature, so any pending deposit for the key counts.
-
 ```python
 def is_pending_validator(
     pending_deposits: Sequence[PendingDeposit],
@@ -1406,9 +1375,6 @@ def is_pending_validator(
 #### Modified `is_valid_indexed_attestation`
 
 *[Modified in PQ:EIP8530]*
-
-*Note*: The `proof` of an indexed attestation proves one statement, over the
-public keys of its attesting indices in order.
 
 ```python
 def is_valid_indexed_attestation(
@@ -1634,10 +1600,6 @@ def get_aggregation_committee(
 
 *[New in PQ:EIP8530]*
 
-*Note*: A network aggregate covers one committee, so its `proof` proves one
-statement. Statements are per committee so that the proposer can merge those
-proofs into the block's `proof`.
-
 ```python
 def get_attestation_statements(
     state: BeaconState,
@@ -1754,8 +1716,7 @@ def queue_excess_active_balance(state: BeaconState, index: ValidatorIndex) -> No
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: PQ removes the PQ registrations from the state, so an exit no longer
-removes one.
+*Note*: This no longer removes the PQ registration.
 
 ```python
 def initiate_validator_exit(state: BeaconState, index: ValidatorIndex) -> None:
@@ -1776,8 +1737,7 @@ def initiate_validator_exit(state: BeaconState, index: ValidatorIndex) -> None:
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: PQ removes the PQ registrations from the state, so a consolidation no
-longer removes one.
+*Note*: This no longer removes the PQ registration.
 
 ```python
 def initiate_validator_consolidation(
@@ -1805,8 +1765,7 @@ def initiate_validator_consolidation(
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: PQ removes the PQ registrations from the state, so an exit no longer
-removes one.
+*Note*: This no longer removes the PQ registration.
 
 ```python
 def initiate_builder_exit(state: BeaconState, builder_index: BuilderIndex) -> None:
@@ -1820,9 +1779,6 @@ def initiate_builder_exit(state: BeaconState, builder_index: BuilderIndex) -> No
 #### New `remove_validator_preregistration`
 
 *[New in PQ:EIP8205]*
-
-*Note*: Removal preserves the order of the remaining records, which the state
-root commits to.
 
 ```python
 def remove_validator_preregistration(state: BeaconState, pubkey: XMSSPubkey) -> None:
@@ -2004,14 +1960,6 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: A legacy deposit consumes churn like any other deposit. This holds even
-when it creates a validator, which is exited at once and never becomes active,
-so that one rule covers all deposits. Such a deposit is refunded only after the
-queue reaches it, which for a deposit pending at the fork is when it would have
-been processed anyway. Exempting legacy deposits from churn would let anyone
-make a regular deposit for the XMSS public key derived from a BLS public key,
-then top up that active validator with legacy deposits without consuming churn.
-
 ```python
 def process_pending_deposits(state: BeaconState) -> None:
     next_epoch = get_current_epoch(state) + 1
@@ -2069,9 +2017,6 @@ def process_pending_deposits(state: BeaconState) -> None:
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: Without sync aggregates, the sync committee rewards are no longer
-issued, which lowers issuance by `SYNC_REWARD_WEIGHT / WEIGHT_DENOMINATOR`.
-
 ```python
 def process_block(state: BeaconState, block: BeaconBlock) -> None:
     parent_slot = state.latest_block_header.slot
@@ -2091,8 +2036,7 @@ def process_block(state: BeaconState, block: BeaconBlock) -> None:
 
 *Note*: The reveal is the proposer's VRF proof for the slot, and the secret it
 reveals is mixed in. The proposer committed to its secrets when it registered
-its VRF root, so it cannot grind the reveal and can only withhold its block, as
-with BLS.
+its VRF root, so it cannot grind the reveal and can only withhold its block.
 
 ```python
 def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:
@@ -2116,9 +2060,6 @@ def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:
 ##### Modified `get_execution_requests_list`
 
 *[Modified in PQ:EIP8205:EIP8531]*
-
-*Note*: Encodes execution requests as defined by
-[EIP-7685](https://eips.ethereum.org/EIPS/eip-7685).
 
 ```python
 def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequence[bytes]:
@@ -2314,8 +2255,9 @@ def process_proposer_slashing(state: BeaconState, proposer_slashing: ProposerSla
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: An attestation no longer carries a signature, so `process_stark`
-verifies the signatures of all attestations in the block instead.
+*Note*: The check of the attestation's signature is removed, since an
+attestation no longer carries one. Instead, `process_stark` verifies the
+signatures of all attestations in the block against the block's `proof`.
 
 ```python
 def process_attestation(
@@ -2512,11 +2454,6 @@ def add_builder_to_registry(
 ###### Modified `process_builder_deposit_request`
 
 *[Modified in PQ:EIP8205:EIP8530]*
-
-*Note*: Builder deposits carry no signature, so a deposit for a new builder is
-not verified. A builder has no VRF root, so `request.signature` is ignored. The
-builder of a legacy deposit initiates its exit at once, so the builder sweep
-refunds its balance.
 
 ```python
 def process_builder_deposit_request(state: BeaconState, request: BuilderDepositRequest) -> None:
@@ -2871,11 +2808,6 @@ def process_voluntary_exit_request(state: BeaconState, request: VoluntaryExitReq
 ##### Modified `apply_parent_execution_payload`
 
 *[Modified in PQ:EIP8205:EIP8530:EIP8531]*
-
-*Note*: This function queues the builder payment, processes the parent's
-execution requests, updates payload availability, and updates the latest block
-hash. It is called by `process_parent_execution_payload` during block processing
-and by the validator during block production before computing withdrawals.
 
 ```python
 def apply_parent_execution_payload(
