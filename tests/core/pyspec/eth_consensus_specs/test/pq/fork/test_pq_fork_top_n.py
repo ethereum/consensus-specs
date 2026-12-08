@@ -186,12 +186,13 @@ def test_fork_activates_waiting_registered_validator_only_if_finalized(spec, pha
 @_with_config_overrides_emit({"MAX_ACTIVE_VALIDATORS": CAP}, emitted_fork=PQ)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
-def test_fork_epoch_before_paid_as_reserve(spec, phases, state):
+def test_fork_epoch_before_not_rewarded_for_attesting(spec, phases, state):
     """
     The attesting set starts at the upgrade epoch, so in the upgraded state no
     validator attests in the epoch before it. Its Heze participation earns no
-    attestation reward and no penalty, and does not change inactivity scores:
-    every validator active in it is paid as the reserve is.
+    attestation reward and no penalty, and does not change inactivity scores.
+    The reserve reward for it, weighed by an empty attesting set, takes
+    nothing from anyone.
     """
     next_epoch(spec, state)
     next_epoch(spec, state)
@@ -221,4 +222,4 @@ def test_fork_epoch_before_paid_as_reserve(spec, phases, state):
     assert list(state.inactivity_scores) == pre_scores
     post_spec.process_reserve_rewards(state)
     for index in range(count):
-        assert state.balances[index] > pre_balances[index]
+        assert state.balances[index] >= pre_balances[index]

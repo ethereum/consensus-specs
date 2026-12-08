@@ -55,14 +55,20 @@ eligibility epoch.
 
 The attesting set starts at the upgrade epoch, so the epoch before it is left to
 Heze: in the upgraded state no validator attests in it, so the committees a
-later state computes for it are empty and no attestation for it can be included.
-Its BLS votes count in justification only through the processing of that epoch,
-before the upgrade. At the end of the upgrade epoch no validator attested in the
-epoch before, so none is rewarded or penalized for it, and every validator
-active in it is paid for it as the reserve is, including the validators the
-upgrade exits. The committees of the upgrade epoch and the next change at the
-upgrade, after their seeds are fixed, so duties and committee caches for them
-must be computed from the upgraded state.
+later state computes for it are empty, and no attestation whose target is before
+the upgrade epoch can be included in a block after the upgrade. Its BLS votes
+count in justification only through the processing of that epoch, before the
+upgrade; if it is not justified then, it never is. At the end of the upgrade
+epoch no validator is rewarded for it, and only a slashed validator is
+penalized: its participation flags are not counted, and the reserve reward for
+it, weighed by the participation of an empty attesting set, rounds to nothing.
+The committees of the epoch before the upgrade, of the upgrade epoch and of the
+next change at the upgrade, after their seeds are fixed, so duties, committees
+and committee caches for them must be computed from the upgraded state. Fast
+confirmation reads the committees of up to two epochs before the current one
+from the head state, and those before the upgrade are empty, so it should not
+confirm a block across the upgrade until the justified checkpoint is at or after
+the upgrade epoch.
 
 A builder that did not register has no key to bid with. It keeps its balance and
 leaves with a builder exit request, which names it by its BLS public key.

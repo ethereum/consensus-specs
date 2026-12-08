@@ -289,9 +289,9 @@ def test_reserve_deposit_applied_with_churn(spec, state):
 @spec_state_test
 def test_previous_epoch_votes_of_reserve_do_not_count(spec, state):
     """
-    The fork makes the reserve not active in the epoch before the fork, so
-    their votes in it count neither for justification nor for rewards, and the
-    staying validators' votes are weighed against the staying set.
+    Votes of the reserve in the previous epoch count neither for justification
+    nor for rewards, and the attesting validators' votes are weighed against
+    the attesting set.
     """
     for _ in range(3):
         next_epoch(spec, state)
