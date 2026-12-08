@@ -10,14 +10,15 @@ PQ_FORK_TEST_META_TAGS = {
 }
 
 
-def skip_waiting_validator_in_reserve(spec):
+def skip_waiting_validator_exited(spec):
     """
-    Skip a test inherited from an earlier fork that expects a validator waiting
-    for activation after the PQ fork to be idle. It is in the reserve: it
-    is paid, and a full exit request from its withdrawal address exits it.
+    Skip a test inherited from an earlier fork that makes a validator wait for
+    activation and expects it to stay idle. After the PQ fork only a validator
+    that entered by deposit waits for activation, and once its eligibility
+    epoch is finalized it takes a seat or is exited.
     """
     if is_post_pq(spec):
-        dump_skipping_message("pq: a validator waiting for activation is in the reserve")
+        dump_skipping_message("pq: a waiting validator takes a seat or is exited")
 
 
 def skip_new_validator_exited(spec):

@@ -6,6 +6,7 @@ from eth_consensus_specs.test.helpers.inactivity_scores import (
     randomize_inactivity_scores,
     zero_inactivity_scores,
 )
+from eth_consensus_specs.test.helpers.pq.fork import skip_waiting_validator_exited
 from eth_consensus_specs.test.helpers.random import (
     randomize_attestation_participation,
     randomize_previous_epoch_participation,
@@ -420,6 +421,7 @@ def test_randomized_state(spec, state):
     This test ensures that once a validator has exited,
     their inactivity score does not change.
     """
+    skip_waiting_validator_exited(spec)
     rng = Random(10011001)
     yield from _run_randomized_state_test_for_inactivity_updates(spec, state, rng=rng)
 
