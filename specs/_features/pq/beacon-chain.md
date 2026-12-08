@@ -168,23 +168,23 @@ the signatures a slot needs. It has `MAX_ACTIVE_VALIDATORS` seats. The state
 holds an attester record for each validator that holds a seat or is handing one
 over: the epoch at which it joins the attesting set and the epoch at which it
 leaves it. A validator attests while it is active and between those two epochs.
-Committees, the payload timeliness committee and every total of active stake
-count only the attesting set. An active validator outside it is in the reserve.
-At the upgrade, the registered validators with the largest effective balances
-form the attesting set, up to the cap. Every other validator that stays is in
-the reserve: a registered validator beyond the cap or not yet active, and a
-validator that did not register but was active and not exiting, with an
-execution withdrawal address. A validator in the reserve is otherwise active as
-before: a registered one proposes, any can be slashed, and each exits, withdraws
-and consolidates as an active validator does, through the same churn. Its
-effective balance does not rise. Each epoch the seats go to the registered
-validators with the largest effective balances, in the attesting set or in the
-reserve, at the pace of consolidation churn: a validator in the reserve takes a
-seat that an exit frees, or that of a smaller attesting validator, which joins
-the reserve. Other validators enter only by deposit, as described below. A
-validator in the reserve is paid the attestation reward of a validator that
-attested, less `1 / RESERVE_REWARD_QUOTIENT` of it, and base rewards follow the
-curve over all active stake.
+Everything that weighs votes, and every churn limit, counts only the attesting
+set; only the base reward counts all active stake (see
+`get_active_validator_indices`). An active validator outside the attesting set
+is in the reserve. At the upgrade, the registered validators with the largest
+effective balances form the attesting set, up to the cap. Every other validator
+that stays is in the reserve: a registered validator beyond the cap or not yet
+active, and a validator that did not register but was active and not exiting,
+with an execution withdrawal address. A validator in the reserve is otherwise
+active as before: a registered one proposes, any can be slashed, and each exits,
+withdraws and consolidates as an active validator does. Its effective balance
+does not rise. Each epoch the seats go to the registered validators with the
+largest effective balances, in the attesting set or in the reserve, at the pace
+of consolidation churn: a validator in the reserve takes a seat that an exit
+frees, or that of a smaller attesting validator, which joins the reserve. Other
+validators enter only by deposit, as described below. A validator in the reserve
+is paid the attestation reward of a validator that attested, less
+`1 / RESERVE_REWARD_QUOTIENT` of it.
 
 **Deposits.** Deposits continue, but a new validator enters only by winning a
 seat. As in EIP-8530, a deposit for a new validator names `XMSS_DEPOSIT_PREFIX`
@@ -1102,9 +1102,24 @@ def get_attester_record(state: BeaconState, index: ValidatorIndex) -> AttesterRe
 *[Modified in PQ]*
 
 *Note*: The active validators that committees and every total of active stake
-count are those of the attesting set, in the order of their indices.
-`is_active_validator` keeps its meaning, so a validator in the reserve is still
-active for proposals, slashings, exits, withdrawals and consolidations.
+count are those of the attesting set, in the order of their indices. One rule
+follows. Everything that weighs votes counts the attesting set: committees, the
+payload timeliness committee, justification, fork choice, builder payments,
+participation in attestation rewards, the inactivity leak and the denominator of
+the proportional slashing penalty. So does every churn limit, and with it the
+weak subjectivity period, since churn bounds how fast the attesting set changes.
+Only the base reward counts all active stake, so that issuance follows the curve
+over it. `is_active_validator` keeps its meaning, so a validator in the reserve
+is still active, as before, for proposals, slashings, ejection, exits,
+withdrawals and consolidations. Its exits, partial withdrawals and
+consolidations consume the same churn, although they do not change the attesting
+set, which is conservative for the weak subjectivity period, and keeps a
+validator of the reserve, which is paid for less work, no more liquid than an
+attesting one. This is accepted, although a large exit wave of the reserve then
+queues the exits of attesting validators behind it. A slashed validator of the
+reserve adds its effective balance to `state.slashings` as any other, so it
+raises the proportional penalty of every validator slashed in the same period,
+measured against the stake of the attesting set.
 
 ```python
 def get_active_validator_indices(state: BeaconState, epoch: Epoch) -> Sequence[ValidatorIndex]:
@@ -1267,8 +1282,11 @@ def get_seat_holders(state: BeaconState) -> Sequence[ValidatorIndex]:
 departure is already charged to exit churn at that epoch, so the candidates
 compete for the other seats. They rank by effective balance, largest first; on a
 tie a holder ranks before a newcomer, then the lowest index first. Effective
-balance hysteresis keeps seats from changing hands when a balance dips by an
-increment.
+balance hysteresis keeps seats from changing hands when a balance dips by less
+than an increment. The effective balance of a validator in the reserve does not
+fall with penalties, so a holder whose effective balance falls an increment, as
+after a few days offline, ranks below a candidate of the reserve that holds the
+balance it had.
 
 ```python
 def get_top_seat_candidates(state: BeaconState) -> Sequence[ValidatorIndex]:
@@ -1339,9 +1357,9 @@ def get_attestation_signature_count(body: BeaconBlockBody) -> Uint64:
 
 *[Modified in PQ]*
 
-*Note*: The base reward follows the curve over the stake of the attesting set
-and the reserve together, so moving a validator to the reserve changes no other
-validator's base reward.
+*Note*: This is the one total over all active stake (see
+`get_active_validator_indices`), so moving a validator to the reserve changes no
+other validator's base reward.
 
 ```python
 def get_base_reward_per_increment(state: BeaconState) -> Gwei:
@@ -1378,10 +1396,8 @@ def get_validator_preregistration(
 
 *Note*: The registration holds the validator's XMSS public key, which it signs
 with until it exits, and which slashing evidence against it is verified with. An
-exit no longer removes it. A validator in the reserve exits, and withdraws part
-of its balance, through exit churn as an attesting validator does, and
-consolidates through consolidation churn, although it casts no votes. This is
-conservative for the weak subjectivity period, and accepted for simplicity.
+exit no longer removes it. A validator in the reserve exits through exit churn
+too (see `get_active_validator_indices`).
 
 ```python
 def initiate_validator_exit(state: BeaconState, index: ValidatorIndex) -> None:
@@ -1756,7 +1772,12 @@ small for a single validator. The churn is the attesting stake divided by
 the attesting set averages at most
 `MIN_ACTIVATION_BALANCE * CONSOLIDATION_CHURN_LIMIT_QUOTIENT / MAX_ACTIVE_VALIDATORS`
 per seat, 128 ETH on mainnet. This is accepted: until the attesting stake grows,
-a seat that an exit frees stays empty and no holder is replaced.
+a seat that an exit frees stays empty and no holder is replaced. A newcomer is
+booked behind the consolidations already queued, so a seat that an exit frees
+also stays empty until the consolidation queue reaches it. Seat updates run
+during an inactivity leak too: a holder whose effective balance leaks below a
+candidate's is replaced, and leaks until its replacement joins, as an exit at
+consolidation churn.
 
 ```python
 def process_seat_updates(state: BeaconState) -> None:
