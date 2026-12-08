@@ -1774,7 +1774,12 @@ balance the validator has once it takes a seat, which
 `compute_weak_subjectivity_period` counts in full. Candidates rank by their
 stored effective balance, which hysteresis damps, and the booked amount is never
 smaller. No validator enters while consolidations stop, when the churn is too
-small for a single validator.
+small for a single validator. The churn is the attesting stake divided by
+`CONSOLIDATION_CHURN_LIMIT_QUOTIENT`, so seat updates and refills stop whenever
+the attesting set averages at most
+`MIN_ACTIVATION_BALANCE * CONSOLIDATION_CHURN_LIMIT_QUOTIENT / MAX_ACTIVE_VALIDATORS`
+per seat, 128 ETH on mainnet. This is accepted: until the attesting stake grows,
+a seat that an exit frees stays empty and no holder is replaced.
 
 ```python
 def process_seat_updates(state: BeaconState) -> None:
