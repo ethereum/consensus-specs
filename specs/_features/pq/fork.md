@@ -56,11 +56,12 @@ eligibility epoch.
 The attester records also hold for the epoch before the upgrade, so its votes
 are weighed, in justification and rewards, by the attesting set alone, against
 the attesting set's stake. Votes of that epoch from other validators, the
-reserve and the validators the upgrade exits, do not count, and blocks after the
-upgrade cannot include attestations from before it. So the records never hold
-more than the attesting set. A validator that the upgrade exits is active, and
-so in the reserve, in the epoch before the upgrade, and is paid for it as the
-reserve is.
+reserve and the validators the upgrade exits, do not count. Blocks after the
+upgrade cannot include BLS attestations from before it, but can include XMSS
+attestations of the attesting set for that epoch. So the records never hold more
+than the attesting set. A validator that the upgrade exits is active, and so in
+the reserve, in the epoch before the upgrade, and is paid for it as the reserve
+is.
 
 A builder that did not register has no key to bid with. It keeps its balance and
 leaves with a builder exit request, which names it by its BLS public key.

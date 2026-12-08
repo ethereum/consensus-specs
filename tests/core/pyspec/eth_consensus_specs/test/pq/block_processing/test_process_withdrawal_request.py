@@ -175,12 +175,17 @@ def test_reserve_unregistered_full_exit_without_churn(spec, state):
 def test_reserve_partial_withdrawal(spec, state):
     """
     A validator in the reserve is active, so its partial withdrawal is queued
-    as an active validator's is.
+    as an active validator's is, but without exit churn, even behind a long
+    exit queue.
     """
     age_past_shard_committee_period(spec, state)
     validator_index = 1
     move_to_reserve(spec, state, validator_index)
     state.balances[validator_index] += spec.EFFECTIVE_BALANCE_INCREMENT
+    current_epoch = spec.get_current_epoch(state)
+    state.earliest_exit_epoch = current_epoch + 100
+    state.exit_balance_to_consume = 0
+    pre_churn = (state.earliest_exit_epoch, state.exit_balance_to_consume)
     withdrawal_request = prepare_withdrawal_request(
         spec, state, validator_index, ADDRESS, spec.EFFECTIVE_BALANCE_INCREMENT
     )
@@ -189,6 +194,11 @@ def test_reserve_partial_withdrawal(spec, state):
 
     assert len(state.pending_partial_withdrawals) == 1
     assert state.pending_partial_withdrawals[0].validator_index == validator_index
+    assert state.pending_partial_withdrawals[0].withdrawable_epoch == (
+        spec.compute_activation_exit_epoch(current_epoch)
+        + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    )
+    assert (state.earliest_exit_epoch, state.exit_balance_to_consume) == pre_churn
 
 
 @with_phases([PQ])

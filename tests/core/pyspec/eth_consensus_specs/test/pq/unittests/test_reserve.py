@@ -563,6 +563,13 @@ def test_replaced_validator_competes_again_once_its_record_is_pruned(spec, state
     assert not spec.is_seat_candidate(state, 20)
     assert get_attester_activation_epoch(spec, state, 1) < spec.FAR_FUTURE_EPOCH
 
+    # In the epoch after the handover its record is still kept, for the
+    # committees of the epoch before the previous one
+    next_epoch(spec, state)
+    spec.process_registry_updates(state)
+    assert get_attester_exit_epoch(spec, state, 20) == current_epoch + 1
+    assert not spec.is_seat_candidate(state, 20)
+
     next_epoch(spec, state)
     free_places(spec, state, [12])
     spec.process_registry_updates(state)
@@ -648,3 +655,48 @@ def test_reserve_balance_above_effective_balance_swept(spec, state):
     assert [(int(w.validator_index), int(w.amount)) for w in withdrawals] == [
         (1, 3 * increment // 2)
     ]
+
+
+@with_phases([PQ])
+@spec_configured_state_test({"MAX_ACTIVE_VALIDATORS": 60, "PQ_FORK_EPOCH": 2})
+def test_seat_booked_for_balance_above_frozen_effective_balance(spec, state):
+    """
+    A validator of the reserve whose balance is far above its frozen effective
+    balance, as after a consolidation into it, is booked on consolidation churn
+    for the effective balance it has once it holds a seat, not the frozen one.
+    """
+    inactive = [1, 2, 3, 4]
+    after_fork_with_reserve(spec, state, inactive)
+    increment = spec.EFFECTIVE_BALANCE_INCREMENT
+    state.validators[1].effective_balance = 33 * increment
+    state.balances[1] = 2048 * increment
+    free_places(spec, state, [10])
+    epochs = expected_consolidation_epochs(spec, state, [2048 * increment])
+
+    spec.process_registry_updates(state)
+
+    assert get_attester_activation_epoch(spec, state, 1) == epochs[0]
+    assert state.earliest_consolidation_epoch == epochs[0]
+    yield "post", state
+
+
+@with_phases([PQ])
+@spec_configured_state_test({"MAX_ACTIVE_VALIDATORS": 60, "PQ_FORK_EPOCH": 2})
+def test_prune_keeps_committees_of_previous_epoch(spec, state):
+    """
+    Pruning keeps the records that attested at the previous epoch, so that a
+    state of the next epoch still computes the committees of the epoch before
+    its previous one, which fast confirmation reads.
+    """
+    after_fork_with_reserve(spec, state, [1, 2, 3, 4])
+    current_epoch = spec.get_current_epoch(state)
+    # 20 handed its seat over at the current epoch: it attested at the previous
+    set_attester_record(spec, state, 20, spec.GENESIS_EPOCH, current_epoch)
+    previous_epoch = spec.get_previous_epoch(state)
+    pre_indices = list(spec.get_active_validator_indices(state, previous_epoch))
+    assert 20 in pre_indices
+
+    spec.prune_attester_records(state)
+
+    assert list(spec.get_active_validator_indices(state, previous_epoch)) == pre_indices
+    yield "post", state
