@@ -554,9 +554,13 @@ after the upgrade is verified against, and the VRF roots of the validators.
 `attester_records` holds one record for each validator that holds a seat in the
 attesting set or is handing one over, and none for any other validator. Records
 that no longer attest at the current epoch are pruned at the start of
-`process_registry_updates`, before any seat is written, so there are at most
-`2 * MAX_ACTIVE_VALIDATORS`: at most `MAX_ACTIVE_VALIDATORS` that hold a seat,
-and one handing over for each validator scheduled to take its seat.
+`process_registry_updates`, before any seat is written. At most
+`MAX_ACTIVE_VALIDATORS` validators hold a seat, and at most
+`MAX_ACTIVE_VALIDATORS` attest at any epoch from the current one on: a validator
+takes a free seat at a consolidation epoch, which is no earlier than any epoch
+at which a validator hands its seat over, since those are earlier consolidation
+epochs. After pruning, a record either attests at the current epoch or begins
+later and holds a seat, so there are at most `2 * MAX_ACTIVE_VALIDATORS`.
 
 ```python
 class BeaconState(ProgressiveContainer):
