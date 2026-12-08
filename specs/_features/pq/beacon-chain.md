@@ -98,6 +98,7 @@
     - [New `prune_attester_records`](#new-prune_attester_records)
     - [New `process_seat_updates`](#new-process_seat_updates)
     - [New `exit_unseated_entrants`](#new-exit_unseated_entrants)
+    - [Modified `process_pending_deposits`](#modified-process_pending_deposits)
     - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
     - [Modified `process_pending_consolidations`](#modified-process_pending_consolidations)
     - [Modified `process_effective_balance_updates`](#modified-process_effective_balance_updates)
@@ -1862,6 +1863,101 @@ def exit_unseated_entrants(state: BeaconState) -> None:
             validator.withdrawable_epoch = epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
 ```
 
+#### Modified `process_pending_deposits`
+
+*[Modified in PQ]*
+
+*Note*: The deposits are applied as before. Then every new validator that did
+not register is exited, without consuming exit churn since it was never active,
+and becomes withdrawable after `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs, as
+after any exit, so the validator sweep refunds its deposits. A later deposit for
+it in the same epoch is a top-up. Then each refill candidate that received a
+top-up, in the order of its first top-up, replaces the smallest attesting
+validator when the effective balance its final balance gives is larger. Both
+steps come after the deposits, so their outcome does not depend on how the
+deposits of the epoch interleave.
+
+```python
+def process_pending_deposits(state: BeaconState) -> None:
+    next_epoch = get_current_epoch(state) + 1
+    available_for_processing = state.deposit_balance_to_consume + get_activation_churn_limit(state)
+    processed_amount = 0
+    next_deposit_index = 0
+    deposits_to_postpone = []
+    is_churn_limit_reached = False
+    finalized_slot = compute_start_slot_at_epoch(state.finalized_checkpoint.epoch)
+    # [New in PQ]
+    first_new_index = len(state.validators)
+    # [New in PQ]
+    topped_up_indices: list[ValidatorIndex] = []
+
+    for deposit in state.pending_deposits:
+        # Check if deposit has been finalized, otherwise, stop processing.
+        if deposit.slot > finalized_slot:
+            break
+
+        # Check if number of processed deposits has not reached the limit, otherwise, stop processing.
+        if next_deposit_index >= MAX_PENDING_DEPOSITS_PER_EPOCH:
+            break
+
+        # Read validator state
+        is_validator_exited = False
+        is_validator_withdrawn = False
+        validator_pubkeys = [validator.pubkey for validator in state.validators]
+        if deposit.pubkey in validator_pubkeys:
+            validator = state.validators[ValidatorIndex(validator_pubkeys.index(deposit.pubkey))]
+            is_validator_exited = validator.exit_epoch < FAR_FUTURE_EPOCH
+            is_validator_withdrawn = validator.withdrawable_epoch < next_epoch
+
+        if is_validator_withdrawn:
+            # Deposited balance will never become active. Increase balance but do not consume churn
+            apply_pending_deposit(state, deposit)
+        elif is_validator_exited:
+            # Validator is exiting, postpone the deposit until after withdrawable epoch
+            deposits_to_postpone.append(deposit)
+        else:
+            # Check if deposit fits in the churn, otherwise, do no more deposit processing in this epoch.
+            is_churn_limit_reached = processed_amount + deposit.amount > available_for_processing
+            if is_churn_limit_reached:
+                break
+
+            # Consume churn and apply deposit.
+            processed_amount += deposit.amount
+            apply_pending_deposit(state, deposit)
+            # [New in PQ]
+            if deposit.pubkey in validator_pubkeys:
+                index = ValidatorIndex(validator_pubkeys.index(deposit.pubkey))
+                if index < first_new_index and index not in topped_up_indices:
+                    topped_up_indices.append(index)
+
+        # Regardless of how the deposit was handled, we move on in the queue.
+        next_deposit_index += 1
+
+    state.pending_deposits = state.pending_deposits[next_deposit_index:] + deposits_to_postpone
+
+    # Accumulate churn only if the churn limit has been hit.
+    if is_churn_limit_reached:
+        state.deposit_balance_to_consume = available_for_processing - processed_amount
+    else:
+        state.deposit_balance_to_consume = Gwei(0)
+
+    # [New in PQ]
+    # Exit the new validators that did not register
+    current_epoch = get_current_epoch(state)
+    for index in range(first_new_index, len(state.validators)):
+        if not is_registered_validator(state, ValidatorIndex(index)):
+            validator = state.validators[index]
+            validator.exit_epoch = current_epoch
+            validator.withdrawable_epoch = current_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    # [New in PQ]
+    # Refill from the topped-up refill candidates, on their final balances
+    for index in topped_up_indices:
+        if is_refill_candidate(state, index):
+            replace_smallest_attesting_validator(
+                state, index, get_seat_effective_balance(state, index)
+            )
+```
+
 #### Modified `apply_pending_deposit`
 
 *[Modified in PQ]*
@@ -1871,12 +1967,8 @@ is not already registered and it holds at least `MIN_ACTIVATION_BALANCE`.
 `process_registry_updates` then gives it an eligibility epoch, as before the
 upgrade, and it competes for a seat once that epoch is finalized. A deposit
 carries no signature, so it is not verified; the VRF root is the first 32 bytes
-of its signature field. Every other new validator is exited at once, without
-consuming exit churn since it was never active, and becomes withdrawable after
-`MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs, as after any exit, so the
-validator sweep refunds its deposit. A top-up to a refill candidate makes it
-replace the smallest attesting validator when the effective balance its balance
-gives would be larger.
+of its signature field. Every other new validator is exited by
+`process_pending_deposits` once the deposits of the epoch are applied.
 
 ```python
 def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
@@ -1887,11 +1979,6 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     if deposit.pubkey in validator_pubkeys:
         validator_index = ValidatorIndex(validator_pubkeys.index(deposit.pubkey))
         increase_balance(state, validator_index, deposit.amount)
-        # [New in PQ]
-        if is_refill_candidate(state, validator_index):
-            replace_smallest_attesting_validator(
-                state, validator_index, get_seat_effective_balance(state, validator_index)
-            )
         return
 
     # Do not create validators with BLS withdrawal credentials
@@ -1909,7 +1996,6 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     index = get_index_for_new_validator(state)
     add_validator_to_registry(state, deposit.pubkey, deposit.withdrawal_credentials, deposit.amount)
     # [New in PQ]
-    validator = state.validators[index]
     if is_xmss_deposit:
         xmss_pubkey = XMSSPubkey(deposit.pubkey[16:])
         registered_pubkeys = [
@@ -1918,17 +2004,12 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
         ]
         if (
             xmss_pubkey not in registered_pubkeys
-            and validator.effective_balance >= MIN_ACTIVATION_BALANCE
+            and state.validators[index].effective_balance >= MIN_ACTIVATION_BALANCE
         ):
             pq_data = Bytes64(xmss_pubkey + deposit.signature[:32])
             state.validator_pq_registrations.append(
                 ValidatorPQRegistration(validator_index=index, pq_data=pq_data)
             )
-            return
-    # Every other new validator is exited at once
-    current_epoch = get_current_epoch(state)
-    validator.exit_epoch = current_epoch
-    validator.withdrawable_epoch = current_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
 ```
 
 #### Modified `process_pending_consolidations`

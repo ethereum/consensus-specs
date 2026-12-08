@@ -143,6 +143,29 @@ def test_top_up_withdrawable_validator_applied_without_churn(spec, state):
     assert state.deposit_balance_to_consume == 0
 
 
+@with_phases([PQ])
+@spec_state_test
+def test_repeat_deposit_to_new_exited_validator_is_top_up(spec, state):
+    """
+    A new validator that does not register is exited only once the deposits of
+    the epoch are applied, so a second deposit for it in the same epoch is a
+    top-up, charged to the deposit churn, and the sweep refunds both.
+    """
+    index = len(state.validators)
+    amount = spec.MIN_ACTIVATION_BALANCE
+    deposit = prepare_pending_deposit(spec, index, amount, signed=True)
+    state.pending_deposits.append(deposit)
+    state.pending_deposits.append(deposit)
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert len(state.validators) == index + 1
+    assert state.balances[index] == 2 * amount
+    current_epoch = spec.get_current_epoch(state)
+    assert state.validators[index].exit_epoch == current_epoch
+    assert len(state.pending_deposits) == 0
+
+
 # New validators named by an XMSS public key, and top-ups to the reserve
 
 CAP = 60
@@ -292,3 +315,28 @@ def test_top_up_to_refill_candidate_frozen_below_smallest(spec, state):
     withdrawals, _, _ = spec.get_validators_sweep_withdrawals(state, spec.WithdrawalIndex(0), [])
     assert withdrawals[0].validator_index == 1
     assert withdrawals[0].amount == state.balances[1] - pre_effective_balance
+
+
+@with_phases([PQ])
+@spec_configured_state_test(
+    {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
+)
+def test_split_top_ups_to_refill_candidate_book_final_balance(spec, state):
+    """
+    Two top-ups to one refill candidate, the first already enough to replace the
+    smallest attesting validator. The refill runs once, after the deposits, on
+    the final balance, so the churn booked is the same as for one top-up of
+    the sum.
+    """
+    setup_replacement(spec, state)
+    increment = spec.EFFECTIVE_BALANCE_INCREMENT
+    for _ in range(2):
+        state.pending_deposits.append(prepare_pending_deposit(spec, 1, 8 * increment))
+    expected = state.copy()
+    expected_epoch = spec.compute_consolidation_epoch_and_update_churn(expected, 40 * increment)
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert get_attester_activation_epoch(spec, state, 1) == expected_epoch
+    assert get_attester_exit_epoch(spec, state, 5) == expected_epoch
+    assert state.consolidation_balance_to_consume == expected.consolidation_balance_to_consume
