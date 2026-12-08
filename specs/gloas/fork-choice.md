@@ -338,7 +338,8 @@ def payload_timeliness(store: Store, root: Root, timely: bool) -> bool:
         return not timely
 
     votes = [bool(vote) for vote in store.payload_timeliness_vote[root] if vote is not None]
-    threshold = PTC_SIZE // PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR
+    ptc_size = len(store.payload_timeliness_vote[root])
+    threshold = ptc_size // PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR
     return sum(vote == timely for vote in votes) > threshold
 ```
 
@@ -360,7 +361,8 @@ def payload_data_availability(store: Store, root: Root, available: bool) -> bool
         return not available
 
     votes = [bool(vote) for vote in store.payload_data_availability_vote[root] if vote is not None]
-    threshold = PTC_SIZE // DATA_AVAILABILITY_THRESHOLD_DENOMINATOR
+    ptc_size = len(store.payload_data_availability_vote[root])
+    threshold = ptc_size // DATA_AVAILABILITY_THRESHOLD_DENOMINATOR
     return sum(vote == available for vote in votes) > threshold
 ```
 

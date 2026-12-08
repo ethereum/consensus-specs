@@ -11,8 +11,6 @@
   - [Modified `on_payload_attestation_message`](#modified-on_payload_attestation_message)
 - [Helpers](#helpers)
   - [Modified `get_forkchoice_store`](#modified-get_forkchoice_store)
-  - [Modified `payload_timeliness`](#modified-payload_timeliness)
-  - [Modified `payload_data_availability`](#modified-payload_data_availability)
   - [Modified `get_aggregate_due_ms`](#modified-get_aggregate_due_ms)
   - [New `get_aggregation_cutoff_ms`](#new-get_aggregation_cutoff_ms)
 
@@ -220,64 +218,6 @@ def get_forkchoice_store(anchor_state: BeaconState, anchor_block: BeaconBlock) -
         # [Modified in PQ:EIP8530]
         payload_data_availability_vote={anchor_root: [None] * PTC_SIZE_PQ},
     )
-```
-
-### Modified `payload_timeliness`
-
-*[Modified in PQ:EIP8530]*
-
-*Note*: The threshold is derived from the number of votes the block can receive,
-which is the size of its payload timeliness committee. A block from before the
-upgrade thus keeps the threshold of its larger committee.
-
-```python
-def payload_timeliness(store: Store, root: Root, timely: bool) -> bool:
-    """
-    Return whether the execution payload for the beacon block with root ``root``
-    is considered ``timely`` (or not, when ``timely`` is ``False``), taking into
-    consideration local availability and PTC votes.
-    """
-    # The beacon block root must be known
-    assert root in store.payload_timeliness_vote
-
-    # If the payload is not locally available, the payload
-    # is not considered available regardless of the PTC vote
-    if not is_payload_verified(store, root):
-        return not timely
-
-    votes = [bool(vote) for vote in store.payload_timeliness_vote[root] if vote is not None]
-    # [Modified in PQ:EIP8530]
-    threshold = len(store.payload_timeliness_vote[root]) // PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR
-    return sum(vote == timely for vote in votes) > threshold
-```
-
-### Modified `payload_data_availability`
-
-*[Modified in PQ:EIP8530]*
-
-*Note*: The threshold is derived as in `payload_timeliness`.
-
-```python
-def payload_data_availability(store: Store, root: Root, available: bool) -> bool:
-    """
-    Return whether the blob data for the beacon block with root ``root`` is
-    considered ``available`` (or not, when ``available`` is ``False``), taking into
-    consideration local availability and PTC votes.
-    """
-    # The beacon block root must be known
-    assert root in store.payload_data_availability_vote
-
-    # If the payload is not locally available, the blob data
-    # is not considered available regardless of the PTC vote
-    if not is_payload_verified(store, root):
-        return not available
-
-    votes = [bool(vote) for vote in store.payload_data_availability_vote[root] if vote is not None]
-    # [Modified in PQ:EIP8530]
-    threshold = (
-        len(store.payload_data_availability_vote[root]) // DATA_AVAILABILITY_THRESHOLD_DENOMINATOR
-    )
-    return sum(vote == available for vote in votes) > threshold
 ```
 
 ### Modified `get_aggregate_due_ms`
