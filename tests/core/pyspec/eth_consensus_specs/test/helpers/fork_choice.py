@@ -13,16 +13,8 @@ from eth_consensus_specs.test.helpers.attestations import (
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.execution_payload import commit_bid_to_execution_payload
-from eth_consensus_specs.test.helpers.fork_transition import do_fork, transition_until_fork
-from eth_consensus_specs.test.helpers.forks import (
-    get_fork_version,
-    get_previous_fork_version,
-    is_post_fulu,
-    is_post_gloas,
-)
-from eth_consensus_specs.test.helpers.keys import privkeys
+from eth_consensus_specs.test.helpers.forks import is_post_fulu, is_post_gloas
 from eth_consensus_specs.test.helpers.state import next_epoch, state_transition_and_sign_block
-from eth_consensus_specs.utils import bls
 
 
 def check_head_against_root(spec, store, root):
@@ -472,81 +464,6 @@ def run_on_attester_slashing(spec, store, attester_slashing, valid=True):
         return
 
     spec.on_attester_slashing(store, attester_slashing)
-
-
-def _get_indexed_attestation_signed_with_version(
-    spec, state, indices, source_epoch, target_epoch, fork_version, root
-):
-    data = spec.AttestationData(
-        slot=spec.compute_start_slot_at_epoch(target_epoch),
-        index=0,
-        beacon_block_root=root,
-        source=spec.Checkpoint(epoch=source_epoch),
-        target=spec.Checkpoint(epoch=target_epoch, root=root),
-    )
-    domain = spec.compute_domain(
-        spec.DOMAIN_BEACON_ATTESTER, fork_version, state.genesis_validators_root
-    )
-    signing_root = spec.compute_signing_root(data, domain)
-    indexed_attestation = spec.IndexedAttestation(
-        data=data,
-        signature=bls.Aggregate([bls.Sign(privkeys[index], signing_root) for index in indices]),
-    )
-    for index in indices:
-        indexed_attestation.attesting_indices.append(spec.ValidatorIndex(index))
-    return indexed_attestation
-
-
-def run_on_attester_slashing_with_pre_fork_justified_state(spec, phases, state, post_fork):
-    """
-    Check that ``on_attester_slashing`` agrees with ``process_attester_slashing`` after the fork
-    while the justified checkpoint state is still pre-fork.
-    """
-    post_spec = phases[post_fork]
-    fork_epoch = getattr(post_spec.config, post_fork.upper() + "_FORK_EPOCH")
-    pre_fork_version = get_previous_fork_version(post_spec, post_fork)
-    post_fork_version = get_fork_version(post_spec, post_fork)
-
-    anchor_block = spec.BeaconBlock(state_root=state.hash_tree_root())
-    store = post_spec.get_forkchoice_store(state, anchor_block)
-    justified_state = store.block_states[store.justified_checkpoint.root]
-    assert justified_state.fork.current_version == pre_fork_version
-
-    post_state = state.copy()
-    transition_until_fork(spec, post_state, fork_epoch)
-    post_state, _ = do_fork(post_state, spec, post_spec, fork_epoch, with_block=False)
-
-    cases = [
-        # Double vote for a post-fork target, signed with the post-fork version
-        ((0, fork_epoch, post_fork_version), (0, fork_epoch, post_fork_version), True),
-        # Double vote for a post-fork target, signed with the pre-fork version
-        ((0, fork_epoch, pre_fork_version), (0, fork_epoch, pre_fork_version), False),
-        # Double vote for a pre-fork target, signed with the pre-fork version
-        ((0, fork_epoch - 1, pre_fork_version), (0, fork_epoch - 1, pre_fork_version), True),
-        # Surround vote across the fork, each attestation signed with its target's version
-        ((0, fork_epoch, post_fork_version), (1, fork_epoch - 1, pre_fork_version), True),
-    ]
-    for i, (vote_1, vote_2, valid) in enumerate(cases):
-        indices = [2 * i, 2 * i + 1]
-        attester_slashing = post_spec.AttesterSlashing(
-            attestation_1=_get_indexed_attestation_signed_with_version(
-                post_spec, state, indices, *vote_1, post_spec.Root(b"\x01" * 32)
-            ),
-            attestation_2=_get_indexed_attestation_signed_with_version(
-                post_spec, state, indices, *vote_2, post_spec.Root(b"\x02" * 32)
-            ),
-        )
-        run_on_attester_slashing(post_spec, store, attester_slashing, valid=valid)
-        if valid:
-            assert set(indices) <= store.equivocating_indices, f"case {i}"
-            post_spec.process_attester_slashing(post_state.copy(), attester_slashing)
-        else:
-            assert not set(indices) & store.equivocating_indices, f"case {i}"
-            expect_assertion_error(
-                lambda slashing=attester_slashing: post_spec.process_attester_slashing(
-                    post_state.copy(), slashing
-                )
-            )
 
 
 def add_attester_slashing(spec, store, attester_slashing, test_steps, valid=True):

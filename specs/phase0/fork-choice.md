@@ -945,8 +945,8 @@ def update_proposer_boost_root(store: Store, head: Root, root: Root) -> None:
 ##### `is_valid_indexed_attestation_for_fork_choice`
 
 *Note*: This is `is_valid_indexed_attestation` with the domain computed from the
-fork version scheduled at the target epoch. The `fork` of the justified state is
-stale while the justified checkpoint root is a pre-fork block.
+target epoch, since the `fork` of the justified state is stale right after a
+fork.
 
 ```python
 def is_valid_indexed_attestation_for_fork_choice(
