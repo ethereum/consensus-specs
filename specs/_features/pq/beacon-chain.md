@@ -2732,8 +2732,8 @@ def process_validator_pq_registration_request(
     if is_registered_validator(state, validator_index):
         return
 
-    # Verify the validator has compounding withdrawal credentials
-    if not has_compounding_withdrawal_credential(validator):
+    # Verify the validator has execution withdrawal credentials
+    if not has_execution_withdrawal_credential(validator):
         return
 
     # Verify the request comes from the validator's withdrawal address

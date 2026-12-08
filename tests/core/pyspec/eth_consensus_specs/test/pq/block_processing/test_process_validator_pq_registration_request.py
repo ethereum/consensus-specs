@@ -120,3 +120,17 @@ def test_late_registration_exiting_validator(spec, state):
     yield from run_registration(
         spec, state, prepare_request(spec, state, INDEX, unused_pq_data(spec, state)), valid=False
     )
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_late_registration_eth1_credentials(spec, state):
+    move_to_reserve(spec, state, INDEX, registered=False)
+    state.validators[INDEX].withdrawal_credentials = (
+        spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
+    )
+    pq_data = unused_pq_data(spec, state)
+
+    yield from run_registration(spec, state, prepare_request(spec, state, INDEX, pq_data))
+
+    assert spec.get_validator_xmss_pubkey(state, INDEX) == pq_data[:32]
