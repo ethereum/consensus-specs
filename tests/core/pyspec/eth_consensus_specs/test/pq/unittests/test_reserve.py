@@ -623,3 +623,28 @@ def test_proposers_unchanged_by_seat_changes(spec, state):
     assert spec.is_reserve_validator(state, 10, epoch)
 
     assert spec.get_beacon_proposer_indices(state, epoch) == pre_proposers
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_reserve_balance_above_effective_balance_swept(spec, state):
+    """
+    The sweep withdraws the balance of a validator in the reserve above its
+    effective balance, which does not rise, but not that of an attesting
+    validator with compounding credentials below the maximum effective balance.
+    """
+    increment = spec.EFFECTIVE_BALANCE_INCREMENT
+    move_to_reserve(spec, state, 1)
+    state.validators[2].withdrawal_credentials = state.validators[1].withdrawal_credentials
+    for index in (1, 2):
+        state.balances[index] = state.validators[index].effective_balance + 3 * increment // 2
+    spec.process_effective_balance_updates(state)
+    assert state.validators[1].effective_balance == 32 * increment
+    assert state.validators[2].effective_balance == 33 * increment
+    state.next_withdrawal_validator_index = 1
+
+    withdrawals, _, _ = spec.get_validators_sweep_withdrawals(state, spec.WithdrawalIndex(0), [])
+
+    assert [(int(w.validator_index), int(w.amount)) for w in withdrawals] == [
+        (1, 3 * increment // 2)
+    ]

@@ -76,6 +76,7 @@
     - [New `get_seat_effective_balance`](#new-get_seat_effective_balance)
     - [New `get_seat_holders`](#new-get_seat_holders)
     - [New `get_top_seat_candidates`](#new-get_top_seat_candidates)
+    - [New `get_effective_balance_cap`](#new-get_effective_balance_cap)
     - [New `get_attestation_signature_count`](#new-get_attestation_signature_count)
     - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
     - [New `get_validator_preregistration`](#new-get_validator_preregistration)
@@ -102,6 +103,8 @@
   - [Block processing](#block-processing)
     - [Modified `process_block`](#modified-process_block)
     - [Modified `process_randao`](#modified-process_randao)
+    - [Withdrawals](#withdrawals)
+      - [Modified `get_validators_sweep_withdrawals`](#modified-get_validators_sweep_withdrawals)
     - [Parent execution payload](#parent-execution-payload)
       - [Modified `apply_parent_execution_payload`](#modified-apply_parent_execution_payload)
       - [Modified `process_parent_execution_payload`](#modified-process_parent_execution_payload)
@@ -194,8 +197,8 @@ the seats, and is activated as it joins the attesting set. Otherwise it is
 exited and refunded. A top-up is credited. A top-up to a registered validator of
 the reserve without a seat makes it enter at once, in place of the smallest
 attesting validator, when the effective balance its balance gives is larger;
-otherwise it stays in its balance, since the effective balance of an active
-validator without a seat does not rise. A deposit carries no signature, so
+otherwise the effective balance of an active validator without a seat does not
+rise, so the sweep withdraws the top-up. A deposit carries no signature, so
 anyone who sees a deposit for a new XMSS public key can get a deposit for the
 same key with its own withdrawal credentials applied first; the later deposit
 then tops up that validator. As in EIP-8530, only a preregistration, described
@@ -1283,6 +1286,27 @@ def get_top_seat_candidates(state: BeaconState) -> Sequence[ValidatorIndex]:
     return candidates[:seats]
 ```
 
+#### New `get_effective_balance_cap`
+
+*[New in PQ]*
+
+*Note*: The effective balance of an active validator without a seat, in the
+reserve or handing its seat over, can fall but not rise, and the sweep withdraws
+its balance above it, as above the maximum effective balance of any other
+validator. Capital added to the reserve earns nothing there and is withdrawn.
+
+```python
+def get_effective_balance_cap(state: BeaconState, index: ValidatorIndex) -> Gwei:
+    """
+    Return the largest effective balance that the validator at ``index`` can
+    have, above which the sweep withdraws its balance.
+    """
+    validator = state.validators[index]
+    if is_active_validator(validator, get_current_epoch(state)) and not has_seat(state, index):
+        return validator.effective_balance
+    return get_max_effective_balance(validator)
+```
+
 #### New `get_attestation_signature_count`
 
 *[New in PQ]*
@@ -1832,27 +1856,16 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 
 *[Modified in PQ]*
 
-*Note*: The effective balance of an active validator without a seat, in the
-reserve or handing its seat over, can fall but not rise, so what it receives
-stays in its balance until it takes a seat. Capital added to the reserve earns
-nothing there.
-
 ```python
 def process_effective_balance_updates(state: BeaconState) -> None:
-    # [New in PQ]
-    current_epoch = get_current_epoch(state)
-    # [New in PQ]
-    seat_holders = set(get_seat_holders(state))
     # Update effective balances with hysteresis
     for index, validator in enumerate(state.validators):
         balance = state.balances[index]
         HYSTERESIS_INCREMENT = Uint64(EFFECTIVE_BALANCE_INCREMENT // HYSTERESIS_QUOTIENT)
         DOWNWARD_THRESHOLD = HYSTERESIS_INCREMENT * HYSTERESIS_DOWNWARD_MULTIPLIER
         UPWARD_THRESHOLD = HYSTERESIS_INCREMENT * HYSTERESIS_UPWARD_MULTIPLIER
-        max_effective_balance = get_max_effective_balance(validator)
-        # [New in PQ]
-        if is_active_validator(validator, current_epoch) and index not in seat_holders:
-            max_effective_balance = min(max_effective_balance, validator.effective_balance)
+        # [Modified in PQ]
+        max_effective_balance = get_effective_balance_cap(state, ValidatorIndex(index))
 
         if (
             balance + DOWNWARD_THRESHOLD < validator.effective_balance
@@ -1933,6 +1946,73 @@ def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:
     # [Modified in PQ]
     mix = sha256(prev_randao + body.randao_reveal[0] + DOMAIN_RANDAO)
     state.randao_mixes[epoch % EPOCHS_PER_HISTORICAL_VECTOR] = mix
+```
+
+#### Withdrawals
+
+##### Modified `get_validators_sweep_withdrawals`
+
+*[Modified in PQ]*
+
+*Note*: The sweep withdraws a balance above the validator's effective balance
+cap, which is its maximum effective balance unless it is active without a seat.
+
+```python
+def get_validators_sweep_withdrawals(
+    state: BeaconState,
+    withdrawal_index: WithdrawalIndex,
+    prior_withdrawals: Sequence[Withdrawal],
+) -> tuple[Sequence[Withdrawal], WithdrawalIndex, Uint64]:
+    epoch = get_current_epoch(state)
+    validators_limit = min(len(state.validators), MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP)
+    withdrawals_limit = MAX_WITHDRAWALS_PER_PAYLOAD
+    # There must be at least one space reserved for validator sweep withdrawals
+    assert len(prior_withdrawals) < withdrawals_limit
+
+    processed_count = Uint64(0)
+    withdrawals: list[Withdrawal] = []
+    validator_index = state.next_withdrawal_validator_index
+    for _ in range(validators_limit):
+        all_withdrawals = list(prior_withdrawals) + withdrawals
+        has_reached_limit = len(all_withdrawals) >= withdrawals_limit
+        if has_reached_limit:
+            break
+
+        validator = state.validators[validator_index]
+        balance = get_balance_after_withdrawals(state, validator_index, all_withdrawals)
+        # [New in PQ]
+        effective_balance_cap = get_effective_balance_cap(state, validator_index)
+        if is_fully_withdrawable_validator(validator, balance, epoch):
+            withdrawals.append(
+                Withdrawal(
+                    index=withdrawal_index,
+                    validator_index=validator_index,
+                    address=ExecutionAddress(validator.withdrawal_credentials[12:]),
+                    amount=balance,
+                )
+            )
+            withdrawal_index += 1
+        # [Modified in PQ]
+        elif (
+            has_execution_withdrawal_credential(validator)
+            and validator.effective_balance == effective_balance_cap
+            and balance > effective_balance_cap
+        ):
+            withdrawals.append(
+                Withdrawal(
+                    index=withdrawal_index,
+                    validator_index=validator_index,
+                    address=ExecutionAddress(validator.withdrawal_credentials[12:]),
+                    # [Modified in PQ]
+                    amount=balance - effective_balance_cap,
+                )
+            )
+            withdrawal_index += 1
+
+        validator_index = (validator_index + 1) % len(state.validators)
+        processed_count += 1
+
+    return withdrawals, withdrawal_index, processed_count
 ```
 
 #### Parent execution payload

@@ -270,7 +270,7 @@ def test_top_up_to_refill_candidate_replaces_smallest(spec, state):
 def test_top_up_to_refill_candidate_frozen_below_smallest(spec, state):
     """
     A top-up that does not make a validator of the reserve enter is credited,
-    but its effective balance does not grow, so it stays in its balance.
+    but its effective balance does not grow, so the sweep withdraws it.
     """
     setup_replacement(spec, state, smallest=63, smallest_eth=32)
     # Its effective balance would be 32 ETH, not more than the smallest
@@ -287,5 +287,8 @@ def test_top_up_to_refill_candidate_frozen_below_smallest(spec, state):
     assert state.balances[1] >= pre_effective_balance + 8 * spec.EFFECTIVE_BALANCE_INCREMENT
     spec.process_effective_balance_updates(state)
     assert state.validators[1].effective_balance == pre_effective_balance
-    # It counts in full once it takes a seat
-    assert spec.get_seat_effective_balance(state, 1) == 32 * spec.EFFECTIVE_BALANCE_INCREMENT
+    # The sweep withdraws the balance above its effective balance
+    state.next_withdrawal_validator_index = 1
+    withdrawals, _, _ = spec.get_validators_sweep_withdrawals(state, spec.WithdrawalIndex(0), [])
+    assert withdrawals[0].validator_index == 1
+    assert withdrawals[0].amount == state.balances[1] - pre_effective_balance
