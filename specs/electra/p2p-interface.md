@@ -6,7 +6,7 @@
 - [Configs](#configs)
 - [Helpers](#helpers)
   - [Modified `Seen`](#modified-seen)
-  - [Modified `get_fork_schedule`](#modified-get_fork_schedule)
+  - [Modified `compute_fork_version`](#modified-compute_fork_version)
   - [Modified `compute_max_request_blob_sidecars`](#modified-compute_max_request_blob_sidecars)
 - [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
   - [Topics and messages](#topics-and-messages)
@@ -66,21 +66,24 @@ class Seen:
     blob_sidecar_tuples: set[tuple[Slot, ValidatorIndex, BlobIndex]]
 ```
 
-### Modified `get_fork_schedule`
+### Modified `compute_fork_version`
 
 ```python
-def get_fork_schedule() -> Sequence[tuple[Epoch, Version]]:
+def compute_fork_version(epoch: Epoch) -> Version:
     """
-    Return fork activation epochs and versions in protocol order.
+    Return the fork version at the given ``epoch``.
     """
-    return [
-        (GENESIS_EPOCH, GENESIS_FORK_VERSION),
-        (ALTAIR_FORK_EPOCH, ALTAIR_FORK_VERSION),
-        (BELLATRIX_FORK_EPOCH, BELLATRIX_FORK_VERSION),
-        (CAPELLA_FORK_EPOCH, CAPELLA_FORK_VERSION),
-        (DENEB_FORK_EPOCH, DENEB_FORK_VERSION),
-        (ELECTRA_FORK_EPOCH, ELECTRA_FORK_VERSION),
-    ]
+    if epoch >= ELECTRA_FORK_EPOCH:
+        return ELECTRA_FORK_VERSION
+    if epoch >= DENEB_FORK_EPOCH:
+        return DENEB_FORK_VERSION
+    if epoch >= CAPELLA_FORK_EPOCH:
+        return CAPELLA_FORK_VERSION
+    if epoch >= BELLATRIX_FORK_EPOCH:
+        return BELLATRIX_FORK_VERSION
+    if epoch >= ALTAIR_FORK_EPOCH:
+        return ALTAIR_FORK_VERSION
+    return GENESIS_FORK_VERSION
 ```
 
 ### Modified `compute_max_request_blob_sidecars`

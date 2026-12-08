@@ -5,7 +5,7 @@
 - [Introduction](#introduction)
 - [Helpers](#helpers)
   - [Modified `Seen`](#modified-seen)
-  - [Modified `get_fork_schedule`](#modified-get_fork_schedule)
+  - [Modified `compute_fork_version`](#modified-compute_fork_version)
 - [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
   - [Topics and messages](#topics-and-messages)
     - [Global topics](#global-topics)
@@ -48,19 +48,20 @@ class Seen:
     bls_to_execution_change_indices: set[ValidatorIndex]
 ```
 
-### Modified `get_fork_schedule`
+### Modified `compute_fork_version`
 
 ```python
-def get_fork_schedule() -> Sequence[tuple[Epoch, Version]]:
+def compute_fork_version(epoch: Epoch) -> Version:
     """
-    Return fork activation epochs and versions in protocol order.
+    Return the fork version at the given ``epoch``.
     """
-    return [
-        (GENESIS_EPOCH, GENESIS_FORK_VERSION),
-        (ALTAIR_FORK_EPOCH, ALTAIR_FORK_VERSION),
-        (BELLATRIX_FORK_EPOCH, BELLATRIX_FORK_VERSION),
-        (CAPELLA_FORK_EPOCH, CAPELLA_FORK_VERSION),
-    ]
+    if epoch >= CAPELLA_FORK_EPOCH:
+        return CAPELLA_FORK_VERSION
+    if epoch >= BELLATRIX_FORK_EPOCH:
+        return BELLATRIX_FORK_VERSION
+    if epoch >= ALTAIR_FORK_EPOCH:
+        return ALTAIR_FORK_VERSION
+    return GENESIS_FORK_VERSION
 ```
 
 ## The gossip domain: gossipsub

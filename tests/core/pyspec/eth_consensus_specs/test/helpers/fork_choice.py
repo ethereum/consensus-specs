@@ -398,9 +398,7 @@ def add_block(
 
     # An on_block step implies receiving block's attester slashings
     for attester_slashing in signed_block.message.body.attester_slashings:
-        run_on_attester_slashing(
-            spec, store, attester_slashing, valid=True, block_slot=signed_block.message.slot
-        )
+        run_on_attester_slashing(spec, store, attester_slashing, valid=True, is_from_block=True)
 
     if is_post_gloas(spec):
         # An on_block step implies receiving block's payload attestations (post GLOAS)
@@ -460,14 +458,14 @@ def add_execution_payload(spec, store, signed_envelope, test_steps, valid=True):
     output_store_checks(spec, store, test_steps)
 
 
-def run_on_attester_slashing(spec, store, attester_slashing, valid=True, block_slot=None):
+def run_on_attester_slashing(spec, store, attester_slashing, valid=True, is_from_block=False):
     if not valid:
         expect_assertion_error(
-            lambda: spec.on_attester_slashing(store, attester_slashing, block_slot=block_slot)
+            lambda: spec.on_attester_slashing(store, attester_slashing, is_from_block=is_from_block)
         )
         return
 
-    spec.on_attester_slashing(store, attester_slashing, block_slot=block_slot)
+    spec.on_attester_slashing(store, attester_slashing, is_from_block=is_from_block)
 
 
 def add_attester_slashing(spec, store, attester_slashing, test_steps, valid=True):

@@ -605,7 +605,7 @@ def _add_block(spec, store, signed_block, test_steps):
             # ignore possible faults, if the block is valid
             with contextlib.suppress(AssertionError):
                 run_on_attester_slashing(
-                    spec, store, attester_slashing, valid=True, block_slot=signed_block.message.slot
+                    spec, store, attester_slashing, valid=True, is_from_block=True
                 )
 
         if is_post_gloas(spec):

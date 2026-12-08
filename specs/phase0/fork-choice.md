@@ -93,8 +93,8 @@ update `store` by running:
   received
 - `on_attester_slashing(store, attester_slashing)` whenever an attester slashing
   `attester_slashing` is received directly on the wire, or
-  `on_attester_slashing(store, attester_slashing, block.slot)` for each slashing
-  contained in a validated block
+  `on_attester_slashing(store, attester_slashing, is_from_block=True)` for each
+  slashing in a block after successful `on_block` processing
 
 Any of the above handlers that trigger an unhandled exception (e.g. a failed
 assert or an out-of-range list access) are considered invalid. Invalid calls to
@@ -1040,29 +1040,21 @@ finalized checkpoint.
 
 ```python
 def on_attester_slashing(
-    store: Store, attester_slashing: AttesterSlashing, block_slot: Slot | None = None
+    store: Store, attester_slashing: AttesterSlashing, is_from_block: bool = False
 ) -> None:
     """
     Run ``on_attester_slashing`` immediately upon receiving a new attester slashing
-    from either within a block or directly on the wire. ``block_slot`` must be the
-    containing block slot for validated block input; wire input uses the store clock.
+    from either within a block or directly on the wire. ``is_from_block`` is true
+    only for the exact slashing from a containing block that has passed consensus
+    state-transition and signature validation. Direct inputs use the default.
     """
     attestation_1 = attester_slashing.attestation_1
     attestation_2 = attester_slashing.attestation_2
     assert is_slashable_attestation_data(attestation_1.data, attestation_2.data)
-    state = store.block_states[store.justified_checkpoint.root]
-    context_epoch = (
-        get_current_store_epoch(store) if block_slot is None else compute_epoch_at_slot(block_slot)
-    )
-    fork = compute_fork(context_epoch)
-    for attestation in (attestation_1, attestation_2):
-        fork_version = (
-            fork.previous_version
-            if attestation.data.target.epoch < fork.epoch
-            else fork.current_version
-        )
-        domain = compute_domain(DOMAIN_BEACON_ATTESTER, fork_version, state.genesis_validators_root)
-        assert is_valid_indexed_attestation(state, attestation, domain)
+    if not is_from_block:
+        state = store.block_states[get_head(store).root]
+        assert is_valid_indexed_attestation(state, attestation_1)
+        assert is_valid_indexed_attestation(state, attestation_2)
 
     indices = set(attestation_1.attesting_indices).intersection(attestation_2.attesting_indices)
     for index in indices:

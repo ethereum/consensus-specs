@@ -272,9 +272,7 @@ def _debug_run_sanity_checks(
             run_on_attestation(spec, store, attestation, is_from_block=True, valid=True)
 
         for attester_slashing in signed_block.message.body.attester_slashings:
-            run_on_attester_slashing(
-                spec, store, attester_slashing, valid=True, block_slot=signed_block.message.slot
-            )
+            run_on_attester_slashing(spec, store, attester_slashing, valid=True, is_from_block=True)
 
         if is_post_gloas(spec):
             state = store.block_states[signed_block.message.hash_tree_root()]

@@ -7,7 +7,7 @@
   - [New `Syncnets`](#new-syncnets)
 - [Helpers](#helpers)
   - [Modified `Seen`](#modified-seen)
-  - [Modified `get_fork_schedule`](#modified-get_fork_schedule)
+  - [Modified `compute_fork_version`](#modified-compute_fork_version)
   - [New `is_current_slot`](#new-is_current_slot)
   - [New `get_sync_subcommittee_pubkeys`](#new-get_sync_subcommittee_pubkeys)
 - [MetaData](#metadata)
@@ -80,17 +80,16 @@ class Seen:
     sync_message_validator_slots: set[tuple[Slot, ValidatorIndex, Uint64]]
 ```
 
-### Modified `get_fork_schedule`
+### Modified `compute_fork_version`
 
 ```python
-def get_fork_schedule() -> Sequence[tuple[Epoch, Version]]:
+def compute_fork_version(epoch: Epoch) -> Version:
     """
-    Return fork activation epochs and versions in protocol order.
+    Return the fork version at the given ``epoch``.
     """
-    return [
-        (GENESIS_EPOCH, GENESIS_FORK_VERSION),
-        (ALTAIR_FORK_EPOCH, ALTAIR_FORK_VERSION),
-    ]
+    if epoch >= ALTAIR_FORK_EPOCH:
+        return ALTAIR_FORK_VERSION
+    return GENESIS_FORK_VERSION
 ```
 
 ### New `is_current_slot`
