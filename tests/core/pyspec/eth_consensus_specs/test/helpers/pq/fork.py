@@ -270,7 +270,8 @@ def run_fork_test(post_spec, pre_state):
         others = {
             index
             for index in registered
-            if index not in signers and post_spec.is_attesting_candidate(post_state, index, epoch)
+            if index not in signers
+            and index in post_spec.get_attesting_candidates(post_state, epoch)
         }
         assert attesting_set.orbit_candidate_count == len(others)
         assert set(attesting_set.orbit) <= others
