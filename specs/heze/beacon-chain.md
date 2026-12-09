@@ -295,28 +295,33 @@ class ExecutionRequests(ProgressiveContainer):
 
 #### New `remove_validator_pq_registration`
 
+*Note*: The last registration moves into the slot of the removed one, so a
+removal changes at most two entries of the list instead of shifting every later
+entry.
+
 ```python
 def remove_validator_pq_registration(state: BeaconState, validator_index: ValidatorIndex) -> None:
-    state.validator_pq_registrations = ValidatorPQRegistrations(
-        data=[
-            registration
-            for registration in state.validator_pq_registrations
-            if registration.validator_index != validator_index
-        ]
-    )
+    registrations = state.validator_pq_registrations
+    for i, registration in enumerate(registrations):
+        if registration.validator_index == validator_index:
+            registrations[i] = registrations[len(registrations) - 1]
+            registrations.pop()
+            return
 ```
 
 #### New `remove_builder_pq_registration`
 
+*Note*: Like `remove_validator_pq_registration`, the last registration moves
+into the slot of the removed one.
+
 ```python
 def remove_builder_pq_registration(state: BeaconState, builder_pubkey: BLSPubkey) -> None:
-    state.builder_pq_registrations = BuilderPQRegistrations(
-        data=[
-            registration
-            for registration in state.builder_pq_registrations
-            if registration.builder_pubkey != builder_pubkey
-        ]
-    )
+    registrations = state.builder_pq_registrations
+    for i, registration in enumerate(registrations):
+        if registration.builder_pubkey == builder_pubkey:
+            registrations[i] = registrations[len(registrations) - 1]
+            registrations.pop()
+            return
 ```
 
 #### Modified `initiate_validator_exit`
