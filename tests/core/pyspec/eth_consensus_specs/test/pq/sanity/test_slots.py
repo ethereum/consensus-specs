@@ -184,3 +184,33 @@ def test_reward_crossing_increment_wins_seat(spec, state):
     assert state.balances[1] >= 33 * increment
     activation_epoch = get_attester_activation_epoch(spec, state, 1)
     assert spec.get_current_epoch(state) <= activation_epoch < spec.FAR_FUTURE_EPOCH
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_same_epoch_top_up_to_unregistered_new_validator(spec, state):
+    """
+    Deposits for a new validator named by a BLS public key, which does not
+    register: the second is a top-up, credited and charged to the deposit
+    churn like any top-up, a third that does not fit in the churn waits, and
+    the seat pass of the same epoch processing exits the validator.
+    """
+    eth = spec.EFFECTIVE_BALANCE_INCREMENT
+    index = len(state.validators)
+    state.deposit_balance_to_consume = 0
+    churn = spec.get_activation_churn_limit(state)
+    first = prepare_pending_deposit(spec, index, churn // 2, signed=True)
+    second = prepare_pending_deposit(spec, index, churn // 2, signed=True)
+    third = prepare_pending_deposit(spec, index, eth, signed=True)
+    for deposit in (first, second, third):
+        state.pending_deposits.append(deposit)
+    epoch_processed = spec.get_current_epoch(state)
+
+    yield from run_epoch_transition(spec, state)
+
+    assert len(state.validators) == index + 1
+    assert state.balances[index] == churn
+    assert list(state.pending_deposits) == [third]
+    validator = state.validators[index]
+    assert not spec.is_registered_validator(state, index)
+    assert validator.exit_epoch == epoch_processed

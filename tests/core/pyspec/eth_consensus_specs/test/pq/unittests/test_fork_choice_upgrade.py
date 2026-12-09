@@ -114,3 +114,91 @@ def test_target_checkpoint_states_across_the_upgrade(spec, phases, state):
             slot = post_spec.compute_start_slot_at_epoch(target_epoch)
             committee = post_spec.get_beacon_committee(target_state, slot, 0)
             assert set(committee) <= set(attesting)
+
+
+def upgrade_block_state(spec, post_spec, block_state):
+    """
+    A block state from before the upgrade, as fork choice reads it after the
+    upgrade: processed by Heze up to the upgrade epoch and upgraded there.
+    """
+    state = block_state.copy()
+    upgrade_slot = spec.compute_start_slot_at_epoch(post_spec.config.PQ_FORK_EPOCH)
+    if state.slot < upgrade_slot:
+        spec.process_slots(state, upgrade_slot)
+    return post_spec.upgrade_to_pq(state)
+
+
+def is_target_considered(post_spec, attestation_data):
+    """
+    Whether the PQ fork choice considers an attestation with this data at all.
+    """
+    return attestation_data.target.epoch >= post_spec.config.PQ_FORK_EPOCH
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@with_config_overrides({"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
+@with_state
+def test_pre_upgrade_target_ignored(spec, phases, state):
+    """
+    A checkpoint state of the epoch before the upgrade, upgraded in its own
+    epoch, seats the attesting set from that epoch, so its committees for that
+    epoch are neither Heze's nor the empty ones of the upgraded chain. So the
+    PQ fork choice ignores attestations whose target is before the upgrade,
+    and considers those from the upgrade epoch on.
+    """
+    post_spec = phases[PQ]
+    store, root = setup_heze_store(spec, state)
+    block_state = store.block_states[root]
+    target_epoch = FORK_EPOCH - 1
+    slot = spec.compute_start_slot_at_epoch(target_epoch)
+
+    heze_state = block_state.copy()
+    spec.process_slots(heze_state, slot)
+    heze_committee = list(spec.get_beacon_committee(heze_state, slot, 0))
+    target_state = compute_target_checkpoint_state(spec, post_spec, block_state, target_epoch)
+    upgraded_committee = list(post_spec.get_beacon_committee(target_state, slot, 0))
+    chain_state = upgrade_block_state(spec, post_spec, block_state)
+    chain_committee = list(post_spec.get_beacon_committee(chain_state, slot, 0))
+
+    assert len(chain_committee) == 0
+    assert len(upgraded_committee) > 0
+    assert upgraded_committee != heze_committee
+    for epoch in (target_epoch, FORK_EPOCH):
+        data = post_spec.AttestationData(
+            slot=post_spec.compute_start_slot_at_epoch(epoch),
+            target=post_spec.Checkpoint(epoch=epoch, root=root),
+        )
+        assert is_target_considered(post_spec, data) == (epoch >= FORK_EPOCH)
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@with_config_overrides({"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
+@with_state
+def test_head_block_state_read_through_the_upgrade(spec, phases, state):
+    """
+    At the first slot after the upgrade the head is still a Heze block, whose
+    state has no attesting set, so the PQ accessors that fast confirmation and
+    the weak-head check use cannot read it. Processed by Heze up to the
+    upgrade epoch and upgraded, it gives the committees of the upgrade epoch
+    from the attesting set.
+    """
+    post_spec = phases[PQ]
+    store, root = setup_heze_store(spec, state)
+    head_state = store.block_states[root]
+    slot = post_spec.compute_start_slot_at_epoch(FORK_EPOCH)
+    assert not hasattr(head_state, "attester_records")
+
+    upgraded = upgrade_block_state(spec, post_spec, head_state)
+
+    attesting = set(post_spec.get_active_validator_indices(upgraded, FORK_EPOCH))
+    assert len(attesting) == CAP
+    members = set()
+    for index in range(post_spec.get_committee_count_per_slot(upgraded, FORK_EPOCH)):
+        members |= set(post_spec.get_beacon_committee(upgraded, slot, index))
+    assert len(members) > 0
+    assert members <= attesting
+    assert post_spec.get_total_active_balance(upgraded) == sum(
+        upgraded.validators[index].effective_balance for index in attesting
+    )
