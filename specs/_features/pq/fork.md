@@ -88,6 +88,15 @@ only for its source to become withdrawable, not for the queue. Without the
 reset, later exits, partial withdrawals, consolidations and seat entries would
 wait behind exits that already happened.
 
+The registrations are taken from the state the upgrade starts from, including
+those processed in epochs that are not yet finalized, with no further finality
+check: the validators they name take seats and propose from the upgrade epoch
+on. Another branch can carry different registrations, or different keys for the
+same validator, so the two branches can disagree on the attesting set and the
+keys until one of them is finalized. This is accepted. Heze stores no epoch for
+a registration, so a check would need new state; an upgrade that activates only
+on a finalized epoch would cover it.
+
 The proposer lookahead is computed again from the upgraded state, as at the Fulu
 upgrade, with the same seeds. So every proposer of the upgrade epoch and the
 next is a registered validator, active or in the reserve, as in every later
