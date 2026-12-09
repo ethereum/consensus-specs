@@ -67,8 +67,8 @@ def test_fork_choice_across_upgrade(state, fork_epoch, spec, post_spec, pre_tag,
     """
     Heze blocks with full participation up to the last Heze slot, then PQ
     blocks for three epochs. At the first tick of the upgrade epoch the store's
-    states are upgraded; a late Heze attestation with a target before the
-    upgrade is then rejected; the first PQ block builds on the last Heze block
+    states are upgraded; a late attestation with a target before the upgrade
+    is then rejected; the first PQ block builds on the last Heze block
     and carries votes whose target checkpoint state crosses the upgrade; and
     justification and finality cross the upgrade.
     """
@@ -85,8 +85,8 @@ def test_fork_choice_across_upgrade(state, fork_epoch, spec, post_spec, pre_tag,
         )
         yield from tick_and_add_block(spec, store, pre_tag(signed), test_steps)
     last_heze_root = signed.message.hash_tree_root()
-    late_attestation = get_valid_attestation(spec, state, slot=state.slot, signed=True)
-    assert late_attestation.data.target.epoch == fork_epoch - 1
+    late_vote = get_valid_attestation(spec, state, slot=state.slot, signed=False)
+    assert late_vote.data.target.epoch == fork_epoch - 1
 
     # The first tick of the upgrade epoch upgrades the store's states
     tick_to_slot(post_spec, store, fork_slot, test_steps)
@@ -96,7 +96,20 @@ def test_fork_choice_across_upgrade(state, fork_epoch, spec, post_spec, pre_tag,
         assert block_state.fork.current_version == post_spec.config.PQ_FORK_VERSION
     check_head_against_root(post_spec, store, last_heze_root)
 
-    # A late Heze attestation with a target before the upgrade is not considered
+    # A late vote with a target before the upgrade is not considered, even a PQ
+    # attestation by the committee of the upgraded state of its target
+    committee = post_spec.get_beacon_committee(
+        store.checkpoint_states[late_vote.data.target], late_vote.data.slot, 0
+    )
+    assert len(committee) > 0
+    late_attestation = post_spec.Attestation(
+        aggregation_bits=[True] * len(committee),
+        data=late_vote.data,
+        committee_bits=late_vote.committee_bits,
+        signature=post_spec.XMSSSignatures(
+            data=b"\x00" * (len(committee) * post_spec.XMSS_SIGNATURE_SIZE)
+        ),
+    )
     yield from add_attestation(post_spec, store, late_attestation, test_steps, valid=False)
 
     # Slot F is empty; the first PQ block, at F + 1, carries the votes of
@@ -216,5 +229,84 @@ def test_fork_choice_late_pre_upgrade_blocks(state, fork_epoch, spec, post_spec,
     yield from tick_and_add_block(post_spec, store, post_tag(signed), test_steps)
     assert post_spec.is_parent_node_full(store, signed.message)
     check_head_against_root(post_spec, store, signed.message.hash_tree_root())
+
+    yield "steps", test_steps
+
+
+def get_store_view(spec, store):
+    return (
+        store.justified_checkpoint,
+        store.finalized_checkpoint,
+        store.unrealized_justified_checkpoint,
+        store.unrealized_finalized_checkpoint,
+        spec.get_head(store).root,
+    )
+
+
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=FORK_EPOCH)])
+@with_presets([MINIMAL], reason="too slow")
+@never_bls
+def test_fork_choice_last_pre_upgrade_epoch_after_upgrade_tick(
+    state, fork_epoch, spec, post_spec, pre_tag, post_tag
+):
+    """
+    The whole last Heze epoch arrives after the first tick of the upgrade
+    epoch, as when a node syncs or restarts across the upgrade. Its blocks
+    justify the epoch before the upgrade, whose checkpoint state is built from
+    the Heze states the store kept. The store agrees with one that received
+    the same blocks on time on the checkpoints and the head, at the upgrade,
+    after an empty upgrade epoch and after the first PQ block.
+    """
+    post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
+    on_time_store = post_spec.get_forkchoice_store(state, anchor_block)
+    yield "anchor_state", state
+    yield "anchor_block", anchor_block
+    test_steps = []
+    fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
+    last_epoch_slot = spec.compute_start_slot_at_epoch(fork_epoch - 1)
+
+    late_blocks = []
+    while state.slot < fork_slot - 1:
+        signed = pre_tag(
+            state_transition_with_full_block(spec, state, fill_cur_epoch=True, fill_prev_epoch=True)
+        )
+        for _ in tick_and_add_block(spec, on_time_store, signed, []):
+            pass
+        if signed.message.slot < last_epoch_slot:
+            yield from tick_and_add_block(spec, store, signed, test_steps)
+        else:
+            late_blocks.append(signed)
+    tick_to_slot(post_spec, on_time_store, fork_slot, [])
+
+    # The whole last Heze epoch arrives after the first tick of the upgrade epoch
+    tick_to_slot(post_spec, store, fork_slot, test_steps)
+    for signed in late_blocks:
+        yield get_block_file_name(signed), signed
+        post_spec.on_block(store, signed)
+        test_steps.append({"block": get_block_file_name(signed), "valid": True})
+    assert store.justified_checkpoint.epoch == fork_epoch - 1
+    assert store.justified_checkpoint in store.checkpoint_states
+    assert get_store_view(post_spec, store) == get_store_view(post_spec, on_time_store)
+    output_store_checks(post_spec, store, test_steps)
+
+    # The upgrade epoch is empty
+    next_epoch_slot = spec.compute_start_slot_at_epoch(fork_epoch + 1)
+    tick_to_slot(post_spec, on_time_store, next_epoch_slot, [])
+    tick_to_slot(post_spec, store, next_epoch_slot, test_steps)
+    assert get_store_view(post_spec, store) == get_store_view(post_spec, on_time_store)
+
+    # The first PQ block
+    state = upgrade_chain_state(spec, post_spec, state, fork_epoch)
+    block = build_empty_block(post_spec, state, slot=next_epoch_slot)
+    signed = post_tag(
+        state_transition_with_attestations(
+            post_spec, state, fill_cur_epoch=False, fill_prev_epoch=False, block=block
+        )
+    )
+    for _ in tick_and_add_block(post_spec, on_time_store, signed, []):
+        pass
+    yield from tick_and_add_block(post_spec, store, signed, test_steps)
+    check_head_against_root(post_spec, store, signed.message.hash_tree_root())
+    assert get_store_view(post_spec, store) == get_store_view(post_spec, on_time_store)
 
     yield "steps", test_steps
