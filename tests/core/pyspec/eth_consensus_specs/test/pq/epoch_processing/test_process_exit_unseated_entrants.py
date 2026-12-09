@@ -1,5 +1,5 @@
-from eth_consensus_specs.test.context import spec_configured_state_test, with_phases
-from eth_consensus_specs.test.helpers.constants import PQ
+from eth_consensus_specs.test.context import spec_configured_state_test, with_phases, with_presets
+from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
 from eth_consensus_specs.test.helpers.pq.reserve import (
     add_entrant,
@@ -22,6 +22,7 @@ def run_process_exit_unseated_entrants(spec, state):
 @spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
 def test_entrant_equal_to_smallest_exited(spec, state):
     """
     An entrant must hold strictly more than the validator it replaces, so that
@@ -57,6 +58,7 @@ def test_entrant_equal_to_smallest_exited(spec, state):
 @spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
 def test_entrant_exited_when_every_active_validator_exits(spec, state):
     """
     When every active validator is exiting, each keeps its seat until its
@@ -87,6 +89,7 @@ def test_entrant_exited_when_every_active_validator_exits(spec, state):
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2, "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 64},
     activate_at_genesis=True,
 )
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
 def test_entrant_exited_without_consolidation_churn(spec, state):
     """
     While consolidations stop, no validator wins a seat, but an entrant whose

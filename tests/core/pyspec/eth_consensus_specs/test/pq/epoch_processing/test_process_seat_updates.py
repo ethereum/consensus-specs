@@ -64,6 +64,7 @@ def replaced(spec, state):
 @spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
 def test_refill_largest_balance_first(spec, state):
     """
     The seats go to the top seat candidates. The active validators hold 48 ETH
@@ -95,6 +96,7 @@ def test_refill_largest_balance_first(spec, state):
 @spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
 def test_refill_waits_for_exit_epoch(spec, state):
     inactive = [1, 2, 3, 4]
     setup_full_active_set(spec, state, inactive)
@@ -111,6 +113,7 @@ def test_refill_waits_for_exit_epoch(spec, state):
 @spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
 def test_refill_skips_unregistered_and_exited(spec, state):
     inactive = [1, 2, 3, 4]
     setup_full_active_set(spec, state, inactive, unregistered=[1])
@@ -128,6 +131,7 @@ def test_refill_skips_unregistered_and_exited(spec, state):
 @spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
 def test_refill_waits_for_finalized_eligibility(spec, state):
     """
     A validator of the reserve whose eligibility epoch is not finalized takes
@@ -151,6 +155,7 @@ def test_refill_waits_for_finalized_eligibility(spec, state):
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2, "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 64},
     activate_at_genesis=True,
 )
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
 def test_refill_stops_without_consolidation_churn(spec, state):
     inactive = [1, 2, 3, 4]
     setup_full_active_set(spec, state, inactive)
@@ -166,6 +171,7 @@ def test_refill_stops_without_consolidation_churn(spec, state):
 @spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
 def test_refill_charges_consolidation_churn(spec, state):
     """
     Each entry is booked on consolidation churn for its whole effective
@@ -196,6 +202,7 @@ def test_refill_charges_consolidation_churn(spec, state):
 @spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
 def test_refill_counts_scheduled_validators(spec, state):
     inactive = [1, 2, 3, 4]
     setup_full_active_set(spec, state, inactive)
@@ -214,6 +221,7 @@ def test_refill_counts_scheduled_validators(spec, state):
 @spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
 def test_refill_skips_below_activation_balance(spec, state):
     inactive = [1, 2, 3, 4]
     setup_full_active_set(spec, state, inactive)
@@ -229,6 +237,7 @@ def test_refill_skips_below_activation_balance(spec, state):
 @spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
 def test_refill_returns_replaced_validator(spec, state):
     """
     A replaced validator whose record is pruned, after it hands its seat over,
@@ -259,6 +268,7 @@ def test_refill_returns_replaced_validator(spec, state):
 @spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
 def test_larger_reserve_validator_replaces_smallest(spec, state):
     """
     With no freed seat, a registered validator of the reserve that holds more
@@ -354,6 +364,7 @@ def test_seat_booked_for_balance_above_stored_effective_balance(spec, state):
 @spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
 def test_tie_keeps_holder(spec, state):
     """
     On a tie in effective balance, a validator that holds a seat ranks before
@@ -376,6 +387,7 @@ def test_tie_keeps_holder(spec, state):
 @spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
 def test_exiting_holder_keeps_seat(spec, state):
     """
     An exiting validator keeps its seat until its exit epoch, and the seat
@@ -413,6 +425,7 @@ def test_exiting_holder_keeps_seat(spec, state):
 @spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
 def test_entrant_replaces_smallest_active_validator(spec, state):
     """
     A validator that entered by deposit, once its entry is finalized, takes
@@ -457,6 +470,7 @@ def test_entrant_replaces_smallest_active_validator(spec, state):
 @spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
 def test_entrant_waits_for_finalized_entry(spec, state):
     """
     An entrant whose entry epoch is not finalized neither takes a seat nor is
