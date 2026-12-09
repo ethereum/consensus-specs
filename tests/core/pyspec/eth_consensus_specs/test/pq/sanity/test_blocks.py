@@ -20,8 +20,6 @@ from eth_consensus_specs.test.helpers.pq.attestations import (
 )
 from eth_consensus_specs.test.helpers.pq.reserve import (
     ADDRESS,
-    free_places,
-    get_attester_activation_epoch,
     move_to_reserve,
     prepare_xmss_deposit,
     set_fork_in_past,
@@ -29,57 +27,6 @@ from eth_consensus_specs.test.helpers.pq.reserve import (
 from eth_consensus_specs.test.helpers.state import next_slots, state_transition_and_sign_block
 
 CAP = 60
-
-
-@with_phases([PQ])
-@spec_configured_state_test(
-    {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
-)
-@never_bls
-def test_reserve_paid_and_refilled_over_epochs(spec, state):
-    """
-    Blocks with full attestations over several epochs after the fork: the
-    reserve is paid every epoch, two validators exit, and the two largest
-    registered validators in the reserve fill their seats.
-    """
-    set_fork_in_past(spec, state)
-    inactive = [1, 2, 3, 4]
-    for index in inactive:
-        move_to_reserve(spec, state, index, registered=index != 4)
-    state.validators[3].effective_balance = 40 * spec.EFFECTIVE_BALANCE_INCREMENT
-    state.balances[3] = 40 * spec.EFFECTIVE_BALANCE_INCREMENT
-    free_places(spec, state, [10, 11])
-    # Draw the proposer lookahead again, since 4 no longer has a key
-    epoch = spec.get_current_epoch(state)
-    state.proposer_lookahead = spec.ProposerLookahead(
-        data=[
-            proposer_index
-            for i in range(spec.MIN_SEED_LOOKAHEAD + 1)
-            for proposer_index in spec.get_beacon_proposer_indices(state, epoch + i)
-        ]
-    )
-    # Advance to the start of an epoch for the attestation helper
-    spec.process_slots(state, state.slot + spec.SLOTS_PER_EPOCH - state.slot % spec.SLOTS_PER_EPOCH)
-    pre_balances = [int(balance) for balance in state.balances]
-
-    yield "pre", state
-    blocks = []
-    for _ in range(4):
-        blocks += next_epoch_with_attestations(
-            spec, state, fill_cur_epoch=True, fill_prev_epoch=True
-        )
-    yield "blocks", blocks
-    yield "post", state
-
-    current_epoch = spec.get_current_epoch(state)
-    for index in inactive:
-        assert int(state.balances[index]) > pre_balances[index]
-    # 3 (40 ETH) and then 1 (lower index) fill the two seats; 4 never does
-    assert get_attester_activation_epoch(spec, state, 3) < spec.FAR_FUTURE_EPOCH
-    assert get_attester_activation_epoch(spec, state, 1) < spec.FAR_FUTURE_EPOCH
-    assert get_attester_activation_epoch(spec, state, 2) == spec.FAR_FUTURE_EPOCH
-    assert get_attester_activation_epoch(spec, state, 4) == spec.FAR_FUTURE_EPOCH
-    assert len(spec.get_active_validator_indices(state, current_epoch)) <= CAP
 
 
 @with_phases([PQ])

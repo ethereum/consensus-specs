@@ -17,6 +17,7 @@ from eth_consensus_specs.test.helpers.fork_transition import state_transition_ac
 from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.attestations import next_epoch_with_attestations
 from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys
+from eth_consensus_specs.test.helpers.pq.reserve import in_reserve
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
 ADDRESS = b"\x22" * 20
@@ -212,8 +213,8 @@ def test_transition_full_last_pre_fork_payload_with_voluntary_exit(
 def test_transition_with_reserve(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
     """
     Blocks across the fork when some validators with an execution withdrawal
-    address did not register: they join the reserve and are paid after the
-    fork, while the registered ones attest.
+    address did not register: they stay active, unpaid and with no duties
+    after the fork, while the registered ones attest.
     """
     post_spec, _ = spec_with_config_overrides(
         get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
@@ -235,7 +236,7 @@ def test_transition_with_reserve(state, fork_epoch, spec, post_spec, pre_tag, po
     spec.process_slots(state, fork_slot)
     state = post_spec.upgrade_to_pq(state)
     for index in unregistered:
-        assert post_spec.is_reserve_validator(state, index, fork_epoch)
+        assert in_reserve(post_spec, state, index, fork_epoch)
     pre_balances = [int(balance) for balance in state.balances]
 
     for fill_prev_epoch in (False, True):
@@ -246,8 +247,8 @@ def test_transition_with_reserve(state, fork_epoch, spec, post_spec, pre_tag, po
 
     current_epoch = post_spec.get_current_epoch(state)
     for index in unregistered:
-        assert post_spec.is_reserve_validator(state, index, current_epoch)
-        assert int(state.balances[index]) > pre_balances[index]
+        assert in_reserve(post_spec, state, index, current_epoch)
+        assert int(state.balances[index]) == pre_balances[index]
     yield "blocks", blocks
     yield "post", state
 
@@ -292,7 +293,7 @@ def test_transition_full_last_pre_fork_payload_with_late_registration(
         spec.ExecutionRequests(validator_pq_registrations=registrations),
     )
     # Not registered at the upgrade, so it is in the reserve
-    assert post_spec.is_reserve_validator(state, validator_index, fork_epoch)
+    assert in_reserve(post_spec, state, validator_index, fork_epoch)
     assert post_spec.get_validator_xmss_pubkey(state, validator_index) == post_spec.XMSSPubkey()
 
     block = _build_block_on_full_parent(

@@ -1,0 +1,44 @@
+# PQ -- Weak Subjectivity Guide
+
+*Note*: This document is a work-in-progress for researchers and implementers.
+
+<!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
+
+- [Weak Subjectivity Period](#weak-subjectivity-period)
+  - [Calculating the Weak Subjectivity Period](#calculating-the-weak-subjectivity-period)
+    - [Modified `compute_weak_subjectivity_period`](#modified-compute_weak_subjectivity_period)
+
+<!-- mdformat-toc end -->
+
+## Weak Subjectivity Period
+
+### Calculating the Weak Subjectivity Period
+
+#### Modified `compute_weak_subjectivity_period`
+
+*Note*: Entry into the core counts at weight 1, as consolidation churn does: an
+entrant joins the attesting set, and the validator it replaces leaves it while
+it stays slashable. The total is the stake of the attesting set, as every churn
+limit counts.
+
+```python
+def compute_weak_subjectivity_period(state: BeaconState) -> Epoch:
+    """
+    Returns the weak subjectivity period for the current ``state``.
+    This computation takes into account the effect of:
+        - exit churn (weighted 2/3)
+        - activation churn (weighted 1/3)
+        - consolidation churn (weighted 1)
+        - core entry churn (weighted 1)
+    """
+    t = get_total_active_balance(state)
+    delta = (
+        2 * get_exit_churn_limit(state) // 3
+        + get_activation_churn_limit(state) // 3
+        + get_consolidation_churn_limit(state)
+        # [New in PQ]
+        + get_core_entry_churn_limit(state)
+    )
+    epochs_for_validator_set_churn = Epoch(SAFETY_DECAY * t // (2 * delta * 100))
+    return MIN_VALIDATOR_WITHDRAWABILITY_DELAY + epochs_for_validator_set_churn
+```

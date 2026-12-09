@@ -13,22 +13,23 @@ PQ_FORK_TEST_META_TAGS = {
 def skip_waiting_validator_exited(spec):
     """
     Skip a test inherited from an earlier fork that makes a validator wait for
-    activation and expects it to stay idle. After the PQ fork only a validator
-    that entered by deposit waits for activation, and once its eligibility
-    epoch is finalized it takes a seat or is exited.
+    activation and expects it to stay idle. After the PQ fork a validator that
+    did not register is exited at the fork.
     """
     if is_post_pq(spec):
-        dump_skipping_message("pq: a waiting validator takes a seat or is exited")
+        dump_skipping_message("pq: a waiting validator that did not register is exited")
 
 
 def skip_no_activations(spec):
     """
     Skip a test inherited from an earlier fork that expects validators to be
-    activated after the PQ fork. Only seat candidates, registered validators
-    whose entry is finalized, win seats in the seat update.
+    in the active set as soon as they are activated. After the PQ fork the
+    active set is the attesting set, which a validator joins only once its
+    registration is finalized, by the entry budget into the core or in the
+    orbit.
     """
     if is_post_pq(spec):
-        dump_skipping_message("pq: only seat candidates win seats")
+        dump_skipping_message("pq: activated validators join the attesting set later")
 
 
 def skip_pq_registrations_ignored(spec):
@@ -154,10 +155,10 @@ def run_fork_test(post_spec, pre_state):
     # The preregistrations start empty
     assert len(post_state.validator_preregistrations) == 0
 
-    # Registered validators that are active stay active up to the cap, by
-    # effective balance, largest first, ties by lowest index. Every other
-    # validator that stays, registered or active and with an execution
-    # withdrawal address, joins the reserve
+    # Registered validators that are active form the core up to the cap, by
+    # effective balance, largest first, ties by lowest index, and the orbit is
+    # drawn from the others. Every other validator that stays, registered or
+    # active and with an execution withdrawal address, stays active outside
     registered = {
         int(registration.validator_index): registration.pq_data
         for registration in pre_state.validator_pq_registrations
@@ -168,8 +169,16 @@ def run_fork_test(post_spec, pre_state):
     def is_active(validator):
         return validator.activation_epoch <= fork_epoch < validator.exit_epoch
 
+    def is_candidate(index):
+        # Active after the fork, with a finalized registration
+        validator = post_state.validators[index]
+        return (
+            is_active(validator)
+            and validator.activation_eligibility_epoch <= post_state.finalized_checkpoint.epoch
+        )
+
     ranked = sorted(
-        (index for index in registered if is_active(pre_state.validators[index])),
+        (index for index in registered if is_candidate(index)),
         key=lambda index: (-int(pre_state.validators[index].effective_balance), index),
     )
     signers = set(ranked[: int(post_spec.config.MAX_ACTIVE_VALIDATORS)])
@@ -201,10 +210,11 @@ def run_fork_test(post_spec, pre_state):
             and ((index in registered and is_finalized) or is_active(pre_validator))
             and index not in signers
         )
-        assert post_spec.is_reserve_validator(post_state, index, fork_epoch) == is_reserve
-        # Only the signers have attester records, which start at the fork, so
-        # no validator attests in the epoch before it
-        assert (index in post_spec.get_attester_indices(post_state)) == (index in signers)
+        # Only the signers are in the core, from the fork, so no validator
+        # attests in the epoch before it
+        assert (index in post_spec.get_attesting_set(post_state, fork_epoch).core) == (
+            index in signers
+        )
         if fork_epoch > 0:
             assert not post_spec.is_attesting_validator(post_state, index, fork_epoch - 1)
         assert post_validator.activation_eligibility_epoch == (
@@ -238,12 +248,19 @@ def run_fork_test(post_spec, pre_state):
                     fork_epoch + post_spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY,
                 )
 
-    # The records are those of the signers, in index order, at most the cap
-    assert [int(record.validator_index) for record in post_state.attester_records] == sorted(
-        signers
-    )
-    # The signers are the whole attesting set after the fork
-    assert set(post_spec.get_active_validator_indices(post_state, fork_epoch)) == signers
+    # The cores of the fork epoch and the next are the signers, in index order,
+    # and their orbits are drawn from the other active registered validators
+    for epoch in (fork_epoch, fork_epoch + 1):
+        attesting_set = post_spec.get_attesting_set(post_state, epoch)
+        assert [int(index) for index in attesting_set.core] == sorted(signers)
+        others = {
+            index
+            for index in registered
+            if index not in signers and post_spec.is_attesting_candidate(post_state, index, epoch)
+        }
+        assert attesting_set.orbit_candidate_count == len(others)
+        assert set(attesting_set.orbit) <= others
+        assert len(attesting_set.orbit) == min(len(others), post_spec.config.ORBIT_SIZE)
 
     # Builders keep their keys and stay; their XMSS public keys are those they
     # registered, if they did

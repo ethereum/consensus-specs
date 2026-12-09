@@ -175,15 +175,14 @@ registered at its start, so a validator learns whether it proposes in that epoch
 only near the end of the epoch before, by processing its head state through the
 upgrade with `upgrade_to_pq`, and again if that head changes.
 
-A validator in the reserve does not attest. A registered one proposes in the
-slots that `state.proposer_lookahead` gives it, and can be slashed for what it
-signs, as an attesting validator can. It can also take a seat at any epoch, with
-no action of its own, when its effective balance ranks it among the seats, so
-its client should keep running, propose, and watch `state.attester_records` for
-a record that gives it an `attester_activation_epoch`.
-
-A replaced validator attests until the `attester_exit_epoch` of its record, and
-keeps proposing in the reserve after that.
+A validator attests in an epoch only if it is in that epoch's attesting set,
+`get_attesting_set(state, epoch)`, in its core or its orbit. The set of the next
+epoch is in the state from the start of the current one, so a validator finds
+its committee assignment an epoch ahead, as before. A registered validator
+outside the core is drawn into the orbit from time to time with no action of its
+own, so its client should keep running and propose in the slots that
+`state.proposer_lookahead` gives it. It can be slashed for what it signs, as an
+attesting validator can.
 
 ## Depositing after the upgrade
 
@@ -191,18 +190,15 @@ keeps proposing in the reserve after that.
 
 A new validator deposits to the deposit contract with `XMSS_DEPOSIT_PREFIX`
 followed by its XMSS public key as the public key, and its VRF root as the first
-32 bytes of the signature, the rest of which is ignored. It enters only if its
-key is not registered, its first deposit alone is at least
-`MIN_ACTIVATION_BALANCE`, and, once its eligibility epoch is finalized, its
-effective balance ranks it among the seats while consolidations are not stopped,
-and a seat is free or held by a smaller attesting validator that is not exiting;
-otherwise the validator sweep refunds it and the key cannot be used again. Its
-withdrawal credentials must have the `0x01` or `0x02` prefix, since a deposit
-with `0x00` credentials for a new validator is dropped. The deposit is not
-signed, so another deposit with the same public key that is applied first
-creates the validator with its own withdrawal credentials. A depositor should
-preregister its key, or otherwise send its deposit privately, so that it is not
-copied first.
+32 bytes of the signature, the rest of which is ignored. It is registered only
+if its key is not registered and its first deposit alone is at least
+`MIN_ACTIVATION_BALANCE`; it is then activated as before the upgrade and becomes
+a candidate of the attesting set. Its withdrawal credentials must have the
+`0x01` or `0x02` prefix, since a deposit with `0x00` credentials for a new
+validator is dropped. The deposit is not signed, so another deposit with the
+same public key that is applied first creates the validator with its own
+withdrawal credentials. A depositor should preregister its key, or otherwise
+send its deposit privately, so that it is not copied first.
 
 To protect its deposit, a new validator can first preregister, binding its XMSS
 public key to its withdrawal credentials and VRF root. It signs the binding at

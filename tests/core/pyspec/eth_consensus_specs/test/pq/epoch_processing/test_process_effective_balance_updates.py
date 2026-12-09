@@ -15,7 +15,7 @@ def test_stored_cap_below_effective_balance(spec, state):
     upward hysteresis threshold.
     """
     index = 0
-    assert spec.has_seat(state, index)
+    assert spec.is_attesting_validator(state, index, spec.get_current_epoch(state))
     validator = state.validators[index]
     validator.withdrawal_credentials = spec.Bytes32(
         spec.COMPOUNDING_WITHDRAWAL_PREFIX + (64).to_bytes(2, "little") + b"\x00" * 9 + ADDRESS

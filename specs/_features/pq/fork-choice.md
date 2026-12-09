@@ -22,6 +22,7 @@
   - [Modified `payload_data_availability`](#modified-payload_data_availability)
   - [New `has_payload_vote_margin`](#new-has_payload_vote_margin)
   - [Modified `should_extend_payload`](#modified-should_extend_payload)
+  - [Modified `get_slot_committee`](#modified-get_slot_committee)
   - [Modified `get_node_support_between_slots`](#modified-get_node_support_between_slots)
   - [Modified `compute_committee_weight_between_slots`](#modified-compute_committee_weight_between_slots)
   - [Modified `get_equivocation_score`](#modified-get_equivocation_score)
@@ -51,15 +52,16 @@ upgrade, so that a block from before the upgrade, or its payload envelope, that
 arrives later, such as when a node syncs across the upgrade, is still processed
 by Heze.
 
-An upgraded checkpoint state of an epoch before the upgrade seats the registered
-validators of that epoch. So until the justified checkpoint reaches the upgrade
-epoch, fork choice weighs the votes of the attesting set formed from the
-registrations up to the justified epoch, not from those up to the upgrade. The
-two sets differ by the validators that the registrations in between move into or
-out of the seats, and that can be all of them: seats are not limited by churn,
-and the registrations of one epoch, up to 1,024 a payload, can replace the whole
-attesting set. Votes of validators seated only at the upgrade then weigh
-nothing, and proposer boost alone can decide the head. An upgrade that activates
+An upgraded checkpoint state of an epoch before the upgrade forms its attesting
+sets from the registered validators of that epoch. So until the justified
+checkpoint reaches the upgrade epoch, fork choice weighs the votes of the
+attesting set formed from the registrations up to the justified epoch, not from
+those up to the upgrade. The two sets differ by the validators that the
+registrations in between move into or out of the core, and that can be all of
+them: the upgrade forms the core with no entry budget, and the registrations of
+one epoch, up to 1,024 a payload, can replace the whole attesting set. Votes of
+validators that join only at the upgrade then weigh nothing, and proposer boost
+alone can decide the head. An upgrade that activates
 only once an epoch shortly before it is finalized limits the difference to the
 registrations of those last epochs.
 
@@ -591,15 +593,47 @@ def should_extend_payload(store: Store, root: Root) -> bool:
     )
 ```
 
+### Modified `get_slot_committee`
+
+*[Modified in PQ]*
+
+*Note*: A state holds the attesting sets of the epochs from two before its own to
+the next, so no single state holds the committees of every slot fast
+confirmation reads, which can be several epochs old after empty slots. The
+committees of a slot are read from the state of its epoch on the head's chain:
+the state of the head's ancestor at the slot, processed to the start of the
+slot's epoch if it is from an earlier one. The attesting set of an epoch is the
+same in every state that holds it, so this gives the committees the head state
+would.
+
+```python
+def get_slot_committee(store: Store, slot: Slot) -> set[ValidatorIndex]:
+    """
+    Return participants of all committees in ``slot``.
+    """
+    # [Modified in PQ]
+    epoch = compute_epoch_at_slot(slot)
+    ancestor = get_ancestor(store, get_head(store), slot)
+    shuffling_source = store.block_states[ancestor.root]
+    if get_current_epoch(shuffling_source) < epoch:
+        shuffling_source = shuffling_source.copy()
+        process_slots(shuffling_source, compute_start_slot_at_epoch(epoch))
+    committees_count = get_committee_count_per_slot(shuffling_source, epoch)
+    participants: set[ValidatorIndex] = set()
+    for i in range(committees_count):
+        participants.update(get_beacon_committee(shuffling_source, slot, CommitteeIndex(i)))
+    return participants
+```
+
 ### Modified `get_node_support_between_slots`
 
 *[Modified in PQ]*
 
 *Note*: The committees of the slots are drawn from the attesting set, and a
-validator in the reserve is active, so a participant is kept only if it attests
-at the epoch of `balance_source`, as `get_total_active_balance` counts it. A
-validator that joins the attesting set from the reserve after that epoch is
-otherwise counted in the support but not in the total.
+validator outside it is active, so a participant is kept only if it attests at
+the epoch of `balance_source`, as `get_total_active_balance` counts it. A
+validator that joins the attesting set after that epoch is otherwise counted in
+the support but not in the total.
 
 ```python
 def get_node_support_between_slots(
