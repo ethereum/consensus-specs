@@ -1258,7 +1258,8 @@ attesting set and the validator it replaces leaves it.
 ```python
 def get_core_entry_churn_limit(state: BeaconState) -> Gwei:
     """
-    Return the effective balance that may enter the core per epoch.
+    Return the effective balance that may enter the core per epoch by
+    displacing its lowest-balance validators.
     """
     return get_consolidation_churn_limit(state) // 2
 ```
