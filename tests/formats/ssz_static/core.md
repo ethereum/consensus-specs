@@ -41,16 +41,18 @@ The same value as `serialized.ssz_snappy`, represented as YAML.
 
 ## Limit suite
 
-Since Gloas, list types with a declared `LIMIT` are handlers as well, named after
-the type (e.g. `Attestations`). These handlers, and every container handler with
-a field of such a type, have an `ssz_limit` suite whose cases carry a `meta.yaml`:
+Since Gloas, every `ProgressiveList` and `ProgressiveBitList` type declaring a
+`LIMIT` other than `None` is a handler as well, named after the type (e.g.
+`Attestations`). These handlers, and every container handler with a field of
+such a type, have an `ssz_limit` suite whose cases carry a `meta.yaml`:
 
 ```yaml
 valid: bool           -- whether a decoder must accept `serialized`
 ```
 
-- `at_limit`: the list filled to exactly `LIMIT` default elements, `valid: true`,
-  with the standard output parts. A limit set too low rejects this encoding.
+- `at_limit`: the list filled to exactly `LIMIT` default elements,
+  `valid: true`, with the standard output parts. A limit set too low rejects
+  this encoding.
 - `over_limit`: the list filled to `LIMIT + 1` default elements, `valid: false`,
   with `serialized.ssz_snappy` only. Deserialization MUST fail. A limit set too
   high accepts this encoding.

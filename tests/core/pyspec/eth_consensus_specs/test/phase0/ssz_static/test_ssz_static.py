@@ -2,9 +2,11 @@ import hashlib
 from inspect import getmembers, isclass
 from random import Random
 
+import pytest
 from ssz.bitfields import ProgressiveBitList
 from ssz.collections import ProgressiveList
 from ssz.container import Container, ProgressiveContainer
+from ssz.exceptions import SSZValueError
 
 from eth_consensus_specs.debug import encode, random_value
 from eth_consensus_specs.test.context import (
@@ -18,7 +20,7 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.constants import MAINNET, MINIMAL, TESTGEN_FORKS
 from eth_consensus_specs.test.utils.manifest import Manifest, manifest
 from eth_consensus_specs.test.utils.template_test import template_test
-from eth_consensus_specs.utils.ssz.ssz_impl import serialize
+from eth_consensus_specs.utils.ssz.ssz_impl import deserialize, serialize
 
 MAX_BYTES_LENGTH = 1000
 MAX_LIST_LENGTH = 10
@@ -168,8 +170,10 @@ def _template_ssz_limit_tests(
         if over_limit:
             # One element past the limit, encoded through the unbounded twin since the bounded
             # type refuses to hold it. Only the bytes are emitted, decoding them must fail.
-            value = _filled(ssz_type, field_name, limit + 1, bounded=False)
-            yield "serialized", "ssz", serialize(value)
+            serialized = serialize(_filled(ssz_type, field_name, limit + 1, bounded=False))
+            with pytest.raises(SSZValueError):
+                deserialize(ssz_type, serialized)
+            yield "serialized", "ssz", serialized
         else:
             value = _filled(ssz_type, field_name, limit, bounded=True)
             yield "value", "data", encode.encode(value)
