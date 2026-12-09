@@ -118,7 +118,7 @@ def test_fork_registered_outside_core_and_unregistered_exited(spec, phases, stat
         assert index not in inactive
         assert index not in active
     for index in inactive:
-        assert post_spec.is_registered_validator(post_state, index)
+        assert post_spec.get_validator_xmss_pubkey(post_state, index) != post_spec.XMSSPubkey()
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])

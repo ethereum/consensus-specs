@@ -190,7 +190,10 @@ def run_fork_test(post_spec, pre_state):
     for i, proposer_index in enumerate(post_state.proposer_lookahead):
         proposer_epoch = post_spec.Epoch(epoch + i // int(post_spec.SLOTS_PER_EPOCH))
         validator = post_state.validators[proposer_index]
-        assert post_spec.is_registered_validator(post_state, proposer_index)
+        assert (
+            post_spec.get_validator_xmss_pubkey(post_state, proposer_index)
+            != post_spec.XMSSPubkey()
+        )
         assert post_spec.is_active_validator(validator, proposer_epoch)
     assert not hasattr(post_state, "current_sync_committee")
     assert not hasattr(post_state, "next_sync_committee")

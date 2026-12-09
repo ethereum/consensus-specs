@@ -41,7 +41,6 @@ def test_new_validator_deposit_not_registered(spec, state):
     assert validator.activation_epoch == spec.FAR_FUTURE_EPOCH
     assert validator.exit_epoch == epoch
     assert validator.withdrawable_epoch == epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-    assert not spec.is_registered_validator(state, index)
     assert spec.get_validator_xmss_pubkey(state, index) == spec.XMSSPubkey()
     assert state.balances[index] == amount
     assert len(state.pending_deposits) == 0
@@ -232,7 +231,7 @@ def test_xmss_deposit_registered_key_not_registered_again(spec, state):
 
     assert len(state.validators) == index + 1
     assert list(state.validator_pq_registrations) == pre_registrations
-    assert not spec.is_registered_validator(state, index)
+    assert spec.get_validator_xmss_pubkey(state, index) == spec.XMSSPubkey()
     assert state.validators[index].exit_epoch == spec.get_current_epoch(state)
 
 
@@ -252,6 +251,6 @@ def test_xmss_deposit_below_activation_balance_registered(spec, state):
 
     assert len(state.validators) == index + 1
     assert len(state.validator_pq_registrations) == pre_registrations + 1
-    assert spec.is_registered_validator(state, index)
+    assert spec.get_validator_xmss_pubkey(state, index) != spec.XMSSPubkey()
     assert spec.get_validator_xmss_pubkey(state, index) == xmss_pubkeys[index]
     assert not spec.is_eligible_for_activation_queue(state.validators[index])

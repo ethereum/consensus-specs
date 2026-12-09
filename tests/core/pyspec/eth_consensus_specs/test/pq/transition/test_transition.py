@@ -303,7 +303,6 @@ def test_transition_full_last_pre_fork_payload_registration_ignored(
     blocks.append(post_tag(sign_block(post_spec, state, block)))
 
     assert post_spec.get_validator_xmss_pubkey(state, validator_index) == post_spec.XMSSPubkey()
-    assert not post_spec.is_registered_validator(state, validator_index)
 
     yield "blocks", blocks
     yield "post", state
