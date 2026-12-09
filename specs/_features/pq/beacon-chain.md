@@ -1447,14 +1447,16 @@ it frees, and an entrant larger than that waits for the excess. One that does
 not fit keeps the budget for the next epoch, so a validator of up to
 `MAX_EFFECTIVE_BALANCE_PQ` enters in time; once no entrant waits, nothing
 accumulates. So the effective balance entering the core over any epochs is at
-most the budget carried into them plus their churn plus what left the core. The
-carry is less than `MAX_EFFECTIVE_BALANCE_PQ` outside a leak, and after a leak
-it also holds what left the core during it.
+most the budget carried into them plus their churn plus what left the core, and
+the carry is at most `MAX_EFFECTIVE_BALANCE_PQ`.
 
 As an activation needs a finalized eligibility epoch, no validator enters the
-core during an inactivity leak, and the budget gains no churn; it keeps the
-effective balance of the core validators that leave, so their seats refill once
-the leak ends.
+core during an inactivity leak, and the budget gains no churn. It keeps the
+effective balance of the core validators that leave, up to
+`MAX_EFFECTIVE_BALANCE_PQ`, so their seats refill once the leak ends, at once up
+to that balance and then from later departures and churn. The cap keeps core
+entry after a leak stricter than the activations after a stall, where every
+validator whose eligibility epoch becomes finalized activates at once.
 
 ```python
 def update_core(
@@ -1471,7 +1473,9 @@ def update_core(
     departed = sum(state.validators[index].effective_balance for index in set(previous) - core)
     # No entrants while finality is stalled
     if is_in_inactivity_leak(state):
-        state.core_entry_balance += departed
+        state.core_entry_balance = min(
+            state.core_entry_balance + departed, MAX_EFFECTIVE_BALANCE_PQ
+        )
         return sorted(core)
     budget = state.core_entry_balance + get_core_entry_churn_limit(state) + departed
     for index in get_core_entrants(state, core, candidates):

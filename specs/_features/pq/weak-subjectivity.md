@@ -20,8 +20,10 @@
 entrant joins the attesting set, and the validator it replaces leaves it while
 it stays slashable. Exit churn counts at weight 1, not 2/3: an exit also frees a
 core seat, which a new validator fills, funded by the effective balance that
-left, as an activation that weighs 1/3. The total is the stake of the attesting
-set, as every churn limit counts.
+left, as an activation that weighs 1/3. After an inactivity leak, at most
+`MAX_EFFECTIVE_BALANCE_PQ` that left the core during it enters at once, see
+`update_core`. The total is the stake of the attesting set, as every churn limit
+counts.
 
 ```python
 def compute_weak_subjectivity_period(state: BeaconState) -> Epoch:
