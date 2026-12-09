@@ -1078,22 +1078,15 @@ def get_builder_xmss_pubkey(state: BeaconState, builder_index: BuilderIndex) -> 
 
 *[New in PQ]*
 
-*Note*: Before the upgrade no validator attests. The assertion catches a read
-outside the epochs the state holds, which would otherwise return the attesting
-set of an epoch three apart.
+*Note*: The assertion catches a read outside the epochs the state holds, which
+would otherwise return the attesting set of an epoch three apart. The upgrade
+writes an empty attesting set for the epoch before it.
 
 ```python
 def get_attesting_set(state: BeaconState, epoch: Epoch) -> AttestingSet:
     """
     Return the attesting set of ``epoch``.
     """
-    if epoch < state.fork.epoch:
-        return AttestingSet(
-            epoch=epoch,
-            core=AttestingSetIndices(),
-            orbit=AttestingSetIndices(),
-            orbit_candidate_count=Uint64(0),
-        )
     attesting_set = state.attesting_sets[epoch % ATTESTING_SET_EPOCHS]
     assert attesting_set.epoch == epoch
     return attesting_set
