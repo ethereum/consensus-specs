@@ -1275,7 +1275,7 @@ def get_core_entry_churn_limit(state: BeaconState) -> Gwei:
 
 ```python
 def get_core_entrants(
-    state: BeaconState, core: Set[ValidatorIndex], candidates: Sequence[ValidatorIndex]
+    state: BeaconState, core: set[ValidatorIndex], candidates: Sequence[ValidatorIndex]
 ) -> Sequence[ValidatorIndex]:
     """
     Return the candidates outside ``core`` that are not exiting, largest first,
@@ -1295,7 +1295,7 @@ def get_core_entrants(
 
 ```python
 def get_smallest_core_validator_index(
-    state: BeaconState, core: Set[ValidatorIndex]
+    state: BeaconState, core: set[ValidatorIndex]
 ) -> ValidatorIndex:
     """
     Return the core validator with the smallest effective balance, the highest
@@ -1309,7 +1309,7 @@ def get_smallest_core_validator_index(
 *[New in PQ]*
 
 ```python
-def can_enter_core(state: BeaconState, core: Set[ValidatorIndex], index: ValidatorIndex) -> bool:
+def can_enter_core(state: BeaconState, core: set[ValidatorIndex], index: ValidatorIndex) -> bool:
     """
     Check if the validator at ``index`` takes a free place in ``core``, or
     outranks its smallest validator. The core validator wins a tie.
@@ -1459,7 +1459,7 @@ def initiate_builder_exit(state: BeaconState, builder_index: BuilderIndex) -> No
 *[New in PQ]*
 
 ```python
-def enter_core(state: BeaconState, core: Set[ValidatorIndex], index: ValidatorIndex) -> None:
+def enter_core(state: BeaconState, core: set[ValidatorIndex], index: ValidatorIndex) -> None:
     """
     Add the validator at ``index`` to ``core``, in place of its smallest
     validator if it is full.
