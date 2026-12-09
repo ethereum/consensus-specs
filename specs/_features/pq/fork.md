@@ -351,6 +351,10 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         builder_pq_registrations=pre.builder_pq_registrations,
         # [New in PQ:EIP8205]
         validator_preregistrations=ValidatorPreregistrations(),
+        # [New in PQ]
+        attesting_sets=AttestingSets(),
+        # [New in PQ]
+        core_entry_balance=Gwei(0),
     )
 
     # [New in PQ]
