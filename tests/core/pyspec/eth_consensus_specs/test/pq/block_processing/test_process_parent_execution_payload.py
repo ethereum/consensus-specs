@@ -122,10 +122,10 @@ def test_parent_payload_registered_validator_keeps_key(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_parent_payload_late_registration(spec, state):
+def test_parent_payload_late_registration_ignored(spec, state):
     """
-    A registration request from a payload after the fork for an active
-    validator that did not register is processed as a late registration.
+    A registration request from a payload after the fork is ignored, even for a
+    validator that did not register: registration ends at the upgrade.
     """
     validator_index = 5
     move_to_reserve(spec, state, validator_index, registered=False)
@@ -143,13 +143,14 @@ def test_parent_payload_late_registration(spec, state):
         )
     )
 
+    pre_registrations = list(state.validator_pq_registrations)
+    pre_eligibility = state.validators[validator_index].activation_eligibility_epoch
+
     yield from run_parent_execution_payload_processing(spec, state, requests)
 
-    assert spec.get_validator_xmss_pubkey(state, validator_index) == xmss_pubkeys[key_index]
-    assert (
-        state.validators[validator_index].activation_eligibility_epoch
-        == spec.get_current_epoch(state) + 1
-    )
+    assert list(state.validator_pq_registrations) == pre_registrations
+    assert not spec.is_registered_validator(state, validator_index)
+    assert state.validators[validator_index].activation_eligibility_epoch == pre_eligibility
 
 
 @with_phases([PQ])

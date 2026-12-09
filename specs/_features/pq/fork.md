@@ -28,8 +28,8 @@ execution layer requests.
 
 A validator that did not register has no key to sign with. It is exited at the
 upgrade and becomes withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`
-epochs later, unless it was already due to become withdrawable sooner, or it
-stays active as described below. A slashed validator keeps its withdrawable
+epochs later, unless it was already due to become withdrawable sooner, as in
+EIP-8530. The exits consume no churn. A slashed validator keeps its withdrawable
 epoch, so `process_slashings` still applies its slashing penalty before the
 sweep. A validator with `0x00` withdrawal credentials has no withdrawal address,
 so its balance stays locked until a later upgrade adds a quantum-safe way to set
@@ -42,16 +42,14 @@ Every registration left then holds a key.
 
 The registered validators that are active at the upgrade are the candidates of
 the attesting sets of the upgrade epoch and the next: the core of each is the
-`CORE_SIZE` largest, ties broken by the lower index, with no entry
-budget, and its orbit is drawn from the others. No registered validator is
-exiting or slashed, since Heze removes the registration of a validator that
-initiates an exit or a consolidation, and slashing initiates an exit. Every
-other validator that stays is active outside the attesting set: a registered
-validator beyond the core, and a validator that did not register but was active
-and not exiting, with an execution withdrawal address. Its validator record does
-not change, except that a registered validator that was not yet active is
-activated at the upgrade if its eligibility epoch is finalized, as an activation
-before the upgrade needs. A registered validator whose eligibility epoch is not
+`CORE_SIZE` largest, ties broken by the lower index, with no entry budget, and
+its orbit is drawn from the others. No registered validator is exiting or
+slashed, since Heze removes the registration of a validator that initiates an
+exit or a consolidation, and slashing initiates an exit. Every other registered
+validator is active outside the attesting set. Its validator record does not
+change, except that a registered validator that was not yet active is activated
+at the upgrade if its eligibility epoch is finalized, as an activation before
+the upgrade needs. A registered validator whose eligibility epoch is not
 finalized keeps waiting, and is activated as a validator that entered by deposit
 after the upgrade is. So every validator that is active after the upgrade was
 activated with a finalized eligibility epoch.
@@ -63,14 +61,13 @@ the upgrade epoch can be included in a block after the upgrade. Its BLS votes
 count in justification only through the processing of that epoch, before the
 upgrade; if it is not justified then, it never is. At the end of the upgrade
 epoch no validator is rewarded for it, and only a slashed validator is
-penalized: its participation flags are not counted.
-The committees of the epoch before the upgrade, of the upgrade epoch and of the
-next change at the upgrade, after their seeds are fixed, so duties, committees
-and committee caches for them must be computed from the upgraded state. Fast
-confirmation reads the committees of up to two epochs before the current one
-from the head state, and those before the upgrade are empty, so it should not
-confirm a block across the upgrade until the justified checkpoint is at or after
-the upgrade epoch.
+penalized: its participation flags are not counted. The committees of the epoch
+before the upgrade, of the upgrade epoch and of the next change at the upgrade,
+after their seeds are fixed, so duties, committees and committee caches for them
+must be computed from the upgraded state. Fast confirmation reads the committees
+of up to two epochs before the current one from the head state, and those before
+the upgrade are empty, so it should not confirm a block across the upgrade until
+the justified checkpoint is at or after the upgrade epoch.
 
 A builder that did not register has no key to bid with. It keeps its balance and
 leaves with a builder exit request, which names it by its BLS public key.
@@ -92,11 +89,29 @@ exits that already happened.
 
 The registrations are taken from the state the upgrade starts from, including
 those processed in epochs that are not yet finalized, with no further finality
-check: the validators they name attest and propose from the upgrade epoch on. Another branch can carry different registrations, or different keys for the
-same validator, so the two branches can disagree on the attesting set and the
-keys until one of them is finalized. This is accepted. Heze stores no epoch for
-a registration, so a check would need new state; an upgrade that activates only
-on a finalized epoch would cover it.
+check: the validators they name attest and propose from the upgrade epoch on.
+Another branch can carry different registrations, or different keys for the same
+validator. A registration rewritten after the last finalized checkpoint before
+the upgrade can therefore name different keys on two branches, and since no
+validator registers after the upgrade, nothing ends the difference. A conflict
+whose last shared finalized checkpoint is before the upgrade does not hold the
+stake of those validators accountable; a conflict whose last shared finalized
+checkpoint is at or after the upgrade does. This is accepted. Heze stores no
+epoch for a registration, so a check would need new state; an upgrade that
+activates only on a finalized epoch closes it.
+
+Registration ends at the upgrade. A validator that did not register is exited,
+as in EIP-8530, and cannot register later: it is withdrawable
+`UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs after the upgrade. The
+branch `pq-fast/gloas-min-ring-late-registration` keeps instead every
+unregistered validator that is active, not exiting and has an execution
+withdrawal address, and lets it register after the upgrade. Restoring that takes
+three pieces: the upgrade keeps those validators active; a modified
+`process_validator_pq_registration_request` accepts a new key and sets the
+validator's eligibility epoch to the next epoch; and a finality gate,
+`has_finalized_registration`, admits a validator as a candidate of the attesting
+set, and as a proposer, only once that eligibility epoch is finalized, so that
+its key is the same on every branch before it signs.
 
 The proposer lookahead is computed again from the upgraded state, as at the Fulu
 upgrade, with the same seeds. So every proposer of the upgrade epoch and the
@@ -213,8 +228,8 @@ def merge_consolidation_registrations(pre: heze.BeaconState) -> None:
 ```python
 def compute_validators(pre: heze.BeaconState) -> Validators:
     """
-    Return the validators, with those that registered active, and the other
-    validators that did not register exited unless they stay active.
+    Return the validators, with those that registered active, and those that
+    did not register exited.
     """
     epoch = heze.get_current_epoch(pre)
     # A registered validator is not exiting or slashed and has execution
@@ -228,13 +243,6 @@ def compute_validators(pre: heze.BeaconState) -> Validators:
             # finalized; otherwise it waits for activation
             if validator.activation_eligibility_epoch <= pre.finalized_checkpoint.epoch:
                 validator.activation_epoch = min(validator.activation_epoch, epoch)
-        elif (
-            heze.is_active_validator(validator, epoch)
-            and validator.exit_epoch == FAR_FUTURE_EPOCH
-            and heze.has_execution_withdrawal_credential(validator)
-        ):
-            # Active, outside the attesting set
-            pass
         else:
             # Exited
             validator.exit_epoch = min(validator.exit_epoch, epoch)

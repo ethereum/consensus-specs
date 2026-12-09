@@ -17,7 +17,6 @@ from eth_consensus_specs.test.helpers.fork_transition import state_transition_ac
 from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.attestations import next_epoch_with_attestations
 from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys
-from eth_consensus_specs.test.helpers.pq.reserve import in_reserve
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
 ADDRESS = b"\x22" * 20
@@ -210,11 +209,11 @@ def test_transition_full_last_pre_fork_payload_with_voluntary_exit(
 
 @with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=2)])
 @never_bls
-def test_transition_with_reserve(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
+def test_transition_with_unregistered(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
     """
     Blocks across the fork when some validators with an execution withdrawal
-    address did not register: they stay active, unpaid and with no duties
-    after the fork, while the registered ones attest.
+    address did not register: the upgrade exits them, as in EIP-8530, while
+    the registered ones attest.
     """
     post_spec, _ = spec_with_config_overrides(
         get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
@@ -236,7 +235,7 @@ def test_transition_with_reserve(state, fork_epoch, spec, post_spec, pre_tag, po
     spec.process_slots(state, fork_slot)
     state = post_spec.upgrade_to_pq(state)
     for index in unregistered:
-        assert in_reserve(post_spec, state, index, fork_epoch)
+        assert state.validators[index].exit_epoch == fork_epoch
     pre_balances = [int(balance) for balance in state.balances]
 
     for fill_prev_epoch in (False, True):
@@ -247,20 +246,20 @@ def test_transition_with_reserve(state, fork_epoch, spec, post_spec, pre_tag, po
 
     current_epoch = post_spec.get_current_epoch(state)
     for index in unregistered:
-        assert in_reserve(post_spec, state, index, current_epoch)
+        assert not post_spec.is_active_validator(state.validators[index], current_epoch)
         assert int(state.balances[index]) == pre_balances[index]
     yield "blocks", blocks
     yield "post", state
 
 
 @with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=2)])
-def test_transition_full_last_pre_fork_payload_with_late_registration(
+def test_transition_full_last_pre_fork_payload_registration_ignored(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
 ):
     """
     Test that a PQ registration request in the full payload of the last Heze
-    block, for a validator that did not register, is processed by the first PQ
-    block as a late registration.
+    block, for a validator that did not register, is ignored by the first PQ
+    block: the upgrade exited the validator, and registration ends at it.
     """
     post_spec, _ = spec_with_config_overrides(
         get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
@@ -292,8 +291,8 @@ def test_transition_full_last_pre_fork_payload_with_late_registration(
         pre_tag,
         spec.ExecutionRequests(validator_pq_registrations=registrations),
     )
-    # Not registered at the upgrade, so it is in the reserve
-    assert in_reserve(post_spec, state, validator_index, fork_epoch)
+    # Not registered at the upgrade, so it is exited
+    assert state.validators[validator_index].exit_epoch == fork_epoch
     assert post_spec.get_validator_xmss_pubkey(state, validator_index) == post_spec.XMSSPubkey()
 
     block = _build_block_on_full_parent(
@@ -303,8 +302,8 @@ def test_transition_full_last_pre_fork_payload_with_late_registration(
     block.state_root = state.hash_tree_root()
     blocks.append(post_tag(sign_block(post_spec, state, block)))
 
-    assert post_spec.get_validator_xmss_pubkey(state, validator_index) == xmss_pubkeys[key_index]
-    assert state.validators[validator_index].activation_eligibility_epoch == fork_epoch + 1
+    assert post_spec.get_validator_xmss_pubkey(state, validator_index) == post_spec.XMSSPubkey()
+    assert not post_spec.is_registered_validator(state, validator_index)
 
     yield "blocks", blocks
     yield "post", state

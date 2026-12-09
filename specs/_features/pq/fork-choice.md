@@ -54,9 +54,9 @@ registrations in between move into or out of the core, and that can be all of
 them: the upgrade forms the core with no entry budget, and the registrations of
 one epoch, up to 1,024 a payload, can replace the whole attesting set. Votes of
 validators that join only at the upgrade then weigh nothing, and proposer boost
-alone can decide the head. An upgrade that activates
-only once an epoch shortly before it is finalized limits the difference to the
-registrations of those last epochs.
+alone can decide the head. An upgrade that activates only once an epoch shortly
+before it is finalized limits the difference to the registrations of those last
+epochs.
 
 ## Handlers
 
@@ -333,8 +333,8 @@ def should_extend_payload(store: Store, root: Root) -> bool:
 
 *[Modified in PQ]*
 
-*Note*: A state holds the attesting sets of the epochs from two before its own to
-the next, so no single state holds the committees of every slot fast
+*Note*: A state holds the attesting sets of the epochs from two before its own
+to the next, so no single state holds the committees of every slot fast
 confirmation reads, which can be several epochs old after empty slots. The
 committees of a slot are read from the state of its epoch on the head's chain:
 the state of the head's ancestor at the slot, processed to the start of the
