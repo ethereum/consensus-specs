@@ -204,7 +204,11 @@ def validate_beacon_block_gossip(
 
     # [REJECT] The block is proposed by the expected proposer for the slot
     parent_state = store.block_states[block.parent_root].copy()
-    process_slots(parent_state, block.slot)
+    # [Modified in PQ]
+    # The upgrade of a block state from before the upgrade is already at the
+    # first slot of the upgrade epoch
+    if parent_state.slot < block.slot:
+        process_slots(parent_state, block.slot)
     expected_proposer = get_beacon_proposer_index(parent_state)
     if block.proposer_index != expected_proposer:
         raise GossipReject("block proposer_index does not match expected proposer")

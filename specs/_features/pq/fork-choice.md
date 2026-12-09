@@ -145,7 +145,14 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
         state = store.block_states[block.parent_root].copy()
 
         # Check the block is valid and compute the post-state
-        state_transition(state, signed_block, validate_result=True)
+        # [Modified in PQ]
+        # The upgrade of a block state from before the upgrade is already at the
+        # first slot of the upgrade epoch, where a block can follow it
+        if state.slot < block.slot:
+            process_slots(state, block.slot)
+        assert verify_block_signature(state, signed_block)
+        process_block(state, block)
+        assert block.state_root == hash_tree_root(state)
 
     # Compute head before applying the block
     head = get_head(store)
