@@ -149,7 +149,7 @@ def test_parent_payload_late_registration_ignored(spec, state):
     yield from run_parent_execution_payload_processing(spec, state, requests)
 
     assert list(state.validator_pq_registrations) == pre_registrations
-    assert not spec.is_registered_validator(state, validator_index)
+    assert spec.get_validator_xmss_pubkey(state, validator_index) == spec.XMSSPubkey()
     assert state.validators[validator_index].activation_eligibility_epoch == pre_eligibility
 
 

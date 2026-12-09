@@ -61,7 +61,6 @@
     - [Modified `get_max_effective_balance`](#modified-get_max_effective_balance)
     - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
     - [Modified `is_valid_indexed_attestation`](#modified-is_valid_indexed_attestation)
-    - [New `is_registered_validator`](#new-is_registered_validator)
   - [Beacon state accessors](#beacon-state-accessors)
     - [New `get_validator_xmss_pubkey`](#new-get_validator_xmss_pubkey)
     - [New `get_validator_vrf_root`](#new-get_validator_vrf_root)
@@ -1021,20 +1020,6 @@ def is_valid_indexed_attestation(
     return True
 ```
 
-#### New `is_registered_validator`
-
-*[New in PQ]*
-
-```python
-def is_registered_validator(state: BeaconState, index: ValidatorIndex) -> bool:
-    """
-    Check if the validator at ``index`` has an XMSS key.
-    """
-    return index in [
-        registration.validator_index for registration in state.validator_pq_registrations
-    ]
-```
-
 ### Beacon state accessors
 
 #### New `get_validator_xmss_pubkey`
@@ -1789,20 +1774,17 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     # [New in PQ]
     index = get_index_for_new_validator(state)
     add_validator_to_registry(state, deposit.pubkey, deposit.withdrawal_credentials, deposit.amount)
-    # [New in PQ]
-    if is_xmss_deposit:
-        xmss_pubkey = XMSSPubkey(deposit.pubkey[16:])
-        registered_pubkeys = [
-            XMSSPubkey(registration.pq_data[:32])
-            for registration in state.validator_pq_registrations
-        ]
-        if xmss_pubkey not in registered_pubkeys:
-            pq_data = Bytes64(xmss_pubkey + deposit.signature[:32])
-            state.validator_pq_registrations.append(
-                ValidatorPQRegistration(validator_index=index, pq_data=pq_data)
-            )
     # [New in PQ:EIP8530]
-    if not is_registered_validator(state, index):
+    xmss_pubkey = XMSSPubkey(deposit.pubkey[16:])
+    registered_pubkeys = [
+        XMSSPubkey(registration.pq_data[:32]) for registration in state.validator_pq_registrations
+    ]
+    if is_xmss_deposit and xmss_pubkey not in registered_pubkeys:
+        pq_data = Bytes64(xmss_pubkey + deposit.signature[:32])
+        state.validator_pq_registrations.append(
+            ValidatorPQRegistration(validator_index=index, pq_data=pq_data)
+        )
+    else:
         epoch = get_current_epoch(state)
         validator = state.validators[index]
         validator.exit_epoch = epoch
