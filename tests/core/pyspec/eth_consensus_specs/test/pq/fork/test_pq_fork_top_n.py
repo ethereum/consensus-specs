@@ -91,14 +91,14 @@ def test_fork_proposers_are_registered(spec, phases, state):
 @_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
-def test_fork_reserve_registered_and_unregistered(spec, phases, state):
+def test_fork_registered_outside_core_and_unregistered_exited(spec, phases, state):
     # A fork after genesis
     next_epoch(spec, state)
     next_epoch(spec, state)
     count = len(state.validators)
     registered = list(range(40))
-    # Unregistered: 40-47 with an execution address join the reserve,
-    # 48-55 with BLS credentials and 56 exiting with an address are exited
+    # Unregistered: 40-47 with an execution address, 48-55 with BLS
+    # credentials and 56 exiting with an address are all exited, as in EIP-8530
     set_credentials(spec, state, range(48), spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX)
     set_credentials(spec, state, [56], spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX)
     spec.initiate_validator_exit(state, 56)
@@ -112,14 +112,13 @@ def test_fork_reserve_registered_and_unregistered(spec, phases, state):
     inactive = set(get_reserve(post_spec, post_state, epoch))
     # The lowest 32 of the equal-balance registered ones
     assert active == set(range(CAP))
-    assert inactive == set(range(CAP, 48))
-    for index in range(48, count):
+    assert inactive == set(range(CAP, 40))
+    for index in range(40, count):
         assert post_state.validators[index].exit_epoch == epoch
         assert index not in inactive
         assert index not in active
-    # Only registered ones can fill freed seats
     for index in inactive:
-        assert post_spec.is_registered_validator(post_state, index) == (index in registered)
+        assert post_spec.is_registered_validator(post_state, index)
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])

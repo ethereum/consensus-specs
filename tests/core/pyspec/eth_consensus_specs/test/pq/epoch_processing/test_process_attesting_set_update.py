@@ -115,32 +115,6 @@ def test_entry_budget_accumulates_while_entrant_waits(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
-def test_unfinalized_registration_is_no_candidate(spec, state):
-    """
-    A validator whose registration is not finalized is neither in the core nor
-    a candidate, however large; once it is finalized, it enters.
-    """
-    next_epoch(spec, state)
-    outside = list(range(CAP, len(state.validators)))
-    outside_core(spec, state, outside)
-    late = outside[0]
-    set_effective_balance(spec, state, late, 64)
-    # As a late registration in the current epoch sets it
-    state.validators[late].activation_eligibility_epoch = spec.get_current_epoch(state) + 1
-    epoch = target_epoch(spec, state)
-    assert not spec.has_finalized_registration(state, late)
-    assert late not in spec.get_attesting_candidates(state, epoch)
-
-    yield from run_attesting_set_update(spec, state)
-
-    assert late not in get_core(spec, state, epoch)
-    state.finalized_checkpoint.epoch = state.validators[late].activation_eligibility_epoch
-    assert spec.has_finalized_registration(state, late)
-    assert late in spec.get_attesting_candidates(state, epoch)
-
-
-@with_phases([PQ])
 @spec_configured_state_test({**CHURN, "CORE_SIZE": CAP, "ORBIT_SIZE": 4})
 def test_orbit_drawn_uniformly_from_candidates_outside_core(spec, state):
     """

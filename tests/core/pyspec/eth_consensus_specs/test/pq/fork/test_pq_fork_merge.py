@@ -203,11 +203,10 @@ def test_fork_invalid_consolidation_entries_dropped(spec, phases, state):
 
     epoch = post_state.fork.epoch
     for index in [11, 12, 13, 14]:
-        # Not consolidated: it keeps its balance, holds no key, and stays in
-        # the reserve
+        # Not consolidated: it keeps its balance, holds no key, and is exited
         assert post_state.balances[index] == state.balances[index]
         assert post_spec.get_validator_xmss_pubkey(post_state, index) == post_spec.XMSSPubkey()
-        assert in_reserve(post_spec, post_state, index, epoch)
+        assert post_state.validators[index].exit_epoch == epoch
     for index in [3, 4]:
         assert post_state.balances[index] == state.balances[index]
     # 15's own entry is valid, so only one hop is followed

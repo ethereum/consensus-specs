@@ -154,26 +154,6 @@ def test_reserve_full_exit_with_churn(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_reserve_unregistered_full_exit_with_churn(spec, state):
-    """
-    A validator in the reserve that did not register has a withdrawal
-    address, so its full exit works as for a registered one.
-    """
-    age_past_shard_committee_period(spec, state)
-    validator_index = 1
-    move_to_reserve(spec, state, validator_index, registered=False)
-    pre_state = state.copy()
-    withdrawal_request = prepare_withdrawal_request(
-        spec, state, validator_index, ADDRESS, spec.FULL_EXIT_REQUEST_AMOUNT
-    )
-
-    yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
-
-    assert_exit_with_churn(spec, pre_state, state, validator_index)
-
-
-@with_phases([PQ])
-@spec_state_test
 def test_reserve_partial_withdrawal(spec, state):
     """
     A validator in the reserve is active, so its partial withdrawal is queued

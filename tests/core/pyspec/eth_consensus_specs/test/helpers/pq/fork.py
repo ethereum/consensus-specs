@@ -157,25 +157,19 @@ def run_fork_test(post_spec, pre_state):
 
     # Registered validators that are active form the core up to the cap, by
     # effective balance, largest first, ties by lowest index, and the orbit is
-    # drawn from the others. Every other validator that stays, registered or
-    # active and with an execution withdrawal address, stays active outside
+    # drawn from the others. Every validator that did not register is exited.
     registered = {
         int(registration.validator_index): registration.pq_data
         for registration in pre_state.validator_pq_registrations
     }
     fork_epoch = post_state.fork.epoch
-    far = post_spec.FAR_FUTURE_EPOCH
 
     def is_active(validator):
         return validator.activation_epoch <= fork_epoch < validator.exit_epoch
 
     def is_candidate(index):
-        # Active after the fork, with a finalized registration
-        validator = post_state.validators[index]
-        return (
-            is_active(validator)
-            and validator.activation_eligibility_epoch <= post_state.finalized_checkpoint.epoch
-        )
+        # Active after the fork; no registered validator is slashed
+        return is_active(post_state.validators[index])
 
     ranked = sorted(
         (index for index in registered if is_candidate(index)),
@@ -203,13 +197,6 @@ def run_fork_test(post_spec, pre_state):
         is_finalized = (
             pre_validator.activation_eligibility_epoch <= pre_state.finalized_checkpoint.epoch
         )
-        is_reserve = (
-            pre_validator.exit_epoch == far
-            and pre_validator.withdrawal_credentials[:1]
-            in (post_spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX, post_spec.COMPOUNDING_WITHDRAWAL_PREFIX)
-            and ((index in registered and is_finalized) or is_active(pre_validator))
-            and index not in signers
-        )
         # Only the signers are in the core, from the fork, so no validator
         # attests in the epoch before it
         assert (index in post_spec.get_attesting_set(post_state, fork_epoch).core) == (
@@ -231,10 +218,6 @@ def run_fork_test(post_spec, pre_state):
                 assert post_validator.activation_epoch == pre_validator.activation_epoch
             assert post_validator.exit_epoch == pre_validator.exit_epoch
             assert post_validator.withdrawable_epoch == pre_validator.withdrawable_epoch
-        elif is_reserve:
-            assert post_validator.activation_epoch == pre_validator.activation_epoch
-            assert post_validator.exit_epoch == far
-            assert post_validator.withdrawable_epoch == far
         else:
             assert post_validator.activation_epoch == pre_validator.activation_epoch
             # Exited at the fork, and withdrawable after the delay unless due

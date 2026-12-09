@@ -23,9 +23,8 @@ def run_process_pending_deposits(spec, state):
 def test_new_validator_deposit_not_registered(spec, state):
     """
     A pending deposit that names a new validator by a BLS public key creates
-    it without registering it, so it has no XMSS key. Deposits are applied as
-    before the upgrade; `exit_unseated_entrants` exits it later in the epoch
-    processing.
+    it without registering it, so it has no XMSS key, and exits it at once,
+    as in EIP-8530.
     """
     index = len(state.validators)
     amount = spec.MIN_ACTIVATION_BALANCE
@@ -38,8 +37,10 @@ def test_new_validator_deposit_not_registered(spec, state):
     validator = state.validators[index]
     assert validator.pubkey == pubkeys[index]
     assert validator.withdrawal_credentials == deposit.withdrawal_credentials
+    epoch = spec.get_current_epoch(state)
     assert validator.activation_epoch == spec.FAR_FUTURE_EPOCH
-    assert validator.exit_epoch == spec.FAR_FUTURE_EPOCH
+    assert validator.exit_epoch == epoch
+    assert validator.withdrawable_epoch == epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
     assert not spec.is_registered_validator(state, index)
     assert spec.get_validator_xmss_pubkey(state, index) == spec.XMSSPubkey()
     assert state.balances[index] == amount
@@ -137,11 +138,11 @@ def test_top_up_withdrawable_validator_applied_without_churn(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_repeat_deposit_to_new_unregistered_validator_is_top_up(spec, state):
+def test_repeat_deposit_to_new_unregistered_validator_is_postponed(spec, state):
     """
-    A new validator that does not register is exited only at the next registry
-    update, so a second deposit for it in the same epoch is a top-up, charged
-    to the deposit churn, and the sweep refunds both once it is exited.
+    A new validator that does not register is exited at once, so a second
+    deposit for it in the same epoch is a top-up to an exited validator,
+    postponed until it is withdrawable.
     """
     index = len(state.validators)
     amount = spec.MIN_ACTIVATION_BALANCE
@@ -152,9 +153,9 @@ def test_repeat_deposit_to_new_unregistered_validator_is_top_up(spec, state):
     yield from run_process_pending_deposits(spec, state)
 
     assert len(state.validators) == index + 1
-    assert state.balances[index] == 2 * amount
-    assert state.validators[index].exit_epoch == spec.FAR_FUTURE_EPOCH
-    assert len(state.pending_deposits) == 0
+    assert state.balances[index] == amount
+    assert state.validators[index].exit_epoch == spec.get_current_epoch(state)
+    assert len(state.pending_deposits) == 1
 
 
 # New validators named by an XMSS public key, and top-ups to the reserve
@@ -232,7 +233,7 @@ def test_xmss_deposit_registered_key_not_registered_again(spec, state):
     assert len(state.validators) == index + 1
     assert list(state.validator_pq_registrations) == pre_registrations
     assert not spec.is_registered_validator(state, index)
-    assert state.validators[index].exit_epoch == spec.FAR_FUTURE_EPOCH
+    assert state.validators[index].exit_epoch == spec.get_current_epoch(state)
 
 
 @with_phases([PQ])
