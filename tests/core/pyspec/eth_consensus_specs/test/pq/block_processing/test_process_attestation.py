@@ -7,6 +7,7 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.attestations import (
     build_attestation_data,
     get_attestation_signature,
+    get_parent_slot,
     run_attestation_processing,
 )
 from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
@@ -220,3 +221,51 @@ def test_registrations_out_of_index_order(spec, state):
     attestation, _, _ = prepare_attestation_across_committees(spec, state)
 
     yield from run_attestation_processing(spec, state, attestation)
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_proposer_reward_scales_orbit_attester(spec, state):
+    """
+    The proposer's reward for an orbit attester is built from its base reward
+    multiplied by the orbit's candidates over its size, as its flag rewards
+    are; a core attester's is not multiplied.
+    """
+    next_slot(spec, state)
+    slot = state.slot
+    epoch = spec.get_current_epoch(state)
+    committee = spec.get_beacon_committee(state, slot, spec.CommitteeIndex(0))
+    core_attester, orbit_attester = committee[0], committee[1]
+    # The same validators attest, so the committees do not change
+    attesting_set = spec.get_attesting_set(state, epoch)
+    candidates = 7
+    state.attesting_sets[epoch % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
+        epoch=epoch,
+        core=spec.AttestingSetIndices(
+            data=[index for index in attesting_set.core if index != orbit_attester]
+        ),
+        orbit=spec.AttestingSetIndices(data=[orbit_attester]),
+        orbit_candidate_count=spec.Uint64(candidates),
+    )
+    assert spec.get_beacon_committee(state, slot, spec.CommitteeIndex(0)) == committee
+    attestation, _ = build_attestation(spec, state, slot, [core_attester, orbit_attester])
+    next_slots(spec, state, spec.MIN_ATTESTATION_INCLUSION_DELAY)
+    flags = spec.get_attestation_participation_flag_indices(
+        state, attestation.data, state.slot - slot, get_parent_slot(state)
+    )
+    weight = sum(int(spec.PARTICIPATION_FLAG_WEIGHTS[flag]) for flag in flags)
+    numerator = weight * (
+        int(spec.get_base_reward(state, core_attester))
+        + int(spec.get_base_reward(state, orbit_attester)) * candidates
+    )
+    denominator = (
+        (int(spec.WEIGHT_DENOMINATOR) - int(spec.PROPOSER_WEIGHT))
+        * int(spec.WEIGHT_DENOMINATOR)
+        // int(spec.PROPOSER_WEIGHT)
+    )
+    proposer = spec.get_beacon_proposer_index(state)
+    pre_balance = int(state.balances[proposer])
+
+    yield from run_attestation_processing(spec, state, attestation)
+
+    assert int(state.balances[proposer]) - pre_balance == numerator // denominator
