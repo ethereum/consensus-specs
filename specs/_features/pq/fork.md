@@ -105,16 +105,7 @@ activates only on a finalized epoch closes it.
 
 Registration ends at the upgrade. A validator that did not register is exited,
 as in EIP-8530, and cannot register later: it is withdrawable
-`UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs after the upgrade. The
-branch `pq-fast/gloas-min-ring-late-registration` keeps instead every
-unregistered validator that is active, not exiting and has an execution
-withdrawal address, and lets it register after the upgrade. Restoring that takes
-three pieces: the upgrade keeps those validators active; a modified
-`process_validator_pq_registration_request` accepts a new key and sets the
-validator's eligibility epoch to the next epoch; and a finality gate,
-`has_finalized_registration`, admits a validator as a candidate of the attesting
-set, and as a proposer, only once that eligibility epoch is finalized, so that
-its key is the same on every branch before it signs.
+`UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs after the upgrade.
 
 The proposer lookahead is computed again from the upgraded state, as at the Fulu
 upgrade, with the same seeds. So every proposer of the upgrade epoch and the
