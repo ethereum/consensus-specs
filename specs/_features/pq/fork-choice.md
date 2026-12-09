@@ -41,6 +41,11 @@ checkpoint state that `store_target_checkpoint_state` computes later from a
 block state from before the upgrade is processed by Heze up to the upgrade
 epoch, or to its target epoch if that is earlier, and upgraded there, as a node
 processes slots across the upgrade, then processed by PQ up to its target epoch.
+An upgraded checkpoint state of an epoch before the upgrade forms its attesting
+set from the registrations, balances and finalized checkpoint of that epoch, so
+until the justified checkpoint reaches the upgrade epoch a validator weighs in
+fork choice as that epoch's view seats it, not as the upgrade does, the same lag
+that activations have under justified balances.
 
 ## Handlers
 
