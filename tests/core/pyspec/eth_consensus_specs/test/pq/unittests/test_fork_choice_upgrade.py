@@ -52,7 +52,7 @@ def setup_heze_store(spec, state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@with_config_overrides({**NO_ORBIT, "MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
+@with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
 @with_state
 def test_fork_choice_weighs_upgraded_justified_state(spec, phases, state):
     """
@@ -93,7 +93,7 @@ def test_fork_choice_weighs_upgraded_justified_state(spec, phases, state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@with_config_overrides({**NO_ORBIT, "MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
+@with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
 @with_state
 def test_target_checkpoint_states_across_the_upgrade(spec, phases, state):
     """

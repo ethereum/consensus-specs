@@ -23,8 +23,8 @@ def skip_waiting_validator_exited(spec):
 def skip_no_activations(spec):
     """
     Skip a test inherited from an earlier fork that expects validators to be
-    in the active set as soon as they are activated. After the PQ fork the
-    active set is the attesting set, which a validator joins only once its
+    to attest as soon as they are activated. After the PQ fork only the
+    attesting set attests, which a validator joins only once its
     registration is finalized, by the entry budget into the core or in the
     orbit.
     """
@@ -181,7 +181,7 @@ def run_fork_test(post_spec, pre_state):
         (index for index in registered if is_candidate(index)),
         key=lambda index: (-int(pre_state.validators[index].effective_balance), index),
     )
-    signers = set(ranked[: int(post_spec.config.MAX_ACTIVE_VALIDATORS)])
+    signers = set(ranked[: int(post_spec.config.CORE_SIZE)])
     assert len(post_state.validators) == len(pre_state.validators)
     for index, (pre_validator, post_validator) in enumerate(
         zip(pre_state.validators, post_state.validators, strict=True)

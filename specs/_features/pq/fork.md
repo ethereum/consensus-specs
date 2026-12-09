@@ -42,7 +42,7 @@ Every registration left then holds a key.
 
 The registered validators that are active at the upgrade are the candidates of
 the attesting sets of the upgrade epoch and the next: the core of each is the
-`MAX_ACTIVE_VALIDATORS` largest, ties broken by the lower index, with no entry
+`CORE_SIZE` largest, ties broken by the lower index, with no entry
 budget, and its orbit is drawn from the others. No registered validator is
 exiting or slashed, since Heze removes the registration of a validator that
 initiates an exit or a consolidation, and slashing initiates an exit. Every
@@ -258,7 +258,7 @@ def compute_upgrade_attesting_set(post: BeaconState, epoch: Epoch) -> AttestingS
     as the core, with no entry budget, and an orbit drawn from the others.
     """
     candidates = get_attesting_candidates(post, epoch)
-    core = get_core_entrants(post, set(), candidates)[:MAX_ACTIVE_VALIDATORS]
+    core = get_core_entrants(post, set(), candidates)[:CORE_SIZE]
     return compute_attesting_set(post, epoch, sorted(core), candidates)
 ```
 
