@@ -208,6 +208,32 @@ def test_fork_slashed_validator_not_registered(spec, phases, state):
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_slashed_validator_not_registered_late_withdrawable(spec, phases, state):
+    """
+    A slashed validator that did not register keeps its withdrawable epoch even
+    when it is later than the withdrawability delay of the other validators that
+    did not register, as after a long exit queue.
+    """
+    post_spec = phases[PQ]
+    delay = post_spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
+    slashed_index = 0
+    state.earliest_exit_epoch = spec.get_current_epoch(state) + delay
+    spec.slash_validator(state, slashed_index)
+    register_xmss_pubkeys(spec, state, range(1, len(state.validators)))
+    pre_withdrawable_epoch = state.validators[slashed_index].withdrawable_epoch
+    assert pre_withdrawable_epoch > spec.get_current_epoch(state) + delay
+    post_state = yield from run_fork_test(post_spec, state)
+
+    validator = post_state.validators[slashed_index]
+    assert validator.slashed
+    assert validator.exit_epoch == post_state.fork.epoch
+    assert validator.withdrawable_epoch == pre_withdrawable_epoch
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_exiting_validator_not_registered(spec, phases, state):
     exiting_index = 0
     spec.initiate_validator_exit(state, exiting_index)

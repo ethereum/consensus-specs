@@ -282,6 +282,35 @@ def test_larger_reserve_validator_replaces_smallest(spec, state):
 @spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
+def test_tied_holders_displaced_highest_index_first(spec, state):
+    """
+    Two validators of the reserve that hold more than the active validators
+    replace two of them, in different epochs. The active validators all hold
+    32 ETH, so 62 and 63 leave the top set, and of those that tie, the highest
+    index is displaced first: 63 leaves when 1, which ranks first, joins, and
+    62 when 2 joins.
+    """
+    inactive = [1, 2, 3, 4]
+    setup_full_active_set(spec, state, inactive)
+    # More than one epoch of consolidation churn each
+    set_balance(spec, state, 1, 96)
+    set_balance(spec, state, 2, 96)
+
+    yield from run_process_seat_updates(spec, state)
+
+    assert promoted(spec, state, inactive) == [1, 2]
+    assert replaced(spec, state) == [62, 63]
+    first = get_attester_activation_epoch(spec, state, 1)
+    second = get_attester_activation_epoch(spec, state, 2)
+    assert first < second
+    assert get_attester_exit_epoch(spec, state, 63) == first
+    assert get_attester_exit_epoch(spec, state, 62) == second
+
+
+@with_phases([PQ])
+@spec_configured_state_test(
+    {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
+)
 def test_tie_keeps_holder(spec, state):
     """
     On a tie in effective balance, a validator that holds a seat ranks before

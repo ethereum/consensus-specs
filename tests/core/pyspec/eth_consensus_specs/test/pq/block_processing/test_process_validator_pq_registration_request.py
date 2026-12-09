@@ -114,6 +114,29 @@ def test_late_registration_key_held(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
+def test_late_registration_key_in_pending_deposit(spec, state):
+    """
+    A key that a pending deposit for a new validator names cannot be
+    registered, so the deposit's owner cannot be squatted on.
+    """
+    move_to_reserve(spec, state, INDEX, registered=False)
+    pq_data = unused_pq_data(spec, state)
+    state.pending_deposits.append(
+        spec.PendingDeposit(
+            pubkey=spec.XMSS_DEPOSIT_PREFIX + pq_data[:32],
+            withdrawal_credentials=spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x33" * 20,
+            amount=spec.MIN_ACTIVATION_BALANCE,
+            signature=pq_data[32:] + b"\x00" * 64,
+            slot=state.slot,
+        )
+    )
+    yield from run_registration(
+        spec, state, prepare_request(spec, state, INDEX, pq_data), valid=False
+    )
+
+
+@with_phases([PQ])
+@spec_state_test
 def test_late_registration_exiting_validator(spec, state):
     move_to_reserve(spec, state, INDEX, registered=False)
     state.validators[INDEX].exit_epoch = spec.get_current_epoch(state) + 1

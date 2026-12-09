@@ -225,6 +225,41 @@ def test_parent_payload_validator_preregistration_request(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
+def test_parent_payload_deposit_before_preregistration(spec, state):
+    """
+    A deposit and a preregistration for the same new key in one payload, with
+    different withdrawal credentials. Deposits are processed first, so the
+    deposit is queued and the preregistration, whose key it now names, is
+    ignored.
+    """
+    key_index = len(state.validators)
+    deposit = spec.DepositRequest(
+        pubkey=spec.XMSS_DEPOSIT_PREFIX + xmss_pubkeys[key_index],
+        withdrawal_credentials=spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x33" * 20,
+        amount=spec.MIN_ACTIVATION_BALANCE,
+        signature=get_vrf_root(key_index) + b"\x00" * 64,
+        index=0,
+    )
+    preregistration = spec.ValidatorPreregistrationRequest(
+        pubkey=xmss_pubkeys[key_index],
+        withdrawal_credentials=spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS,
+        vrf_root=get_vrf_root(key_index),
+    )
+    requests = spec.ExecutionRequests(
+        deposits=spec.DepositRequests(data=[deposit]),
+        validator_preregistrations=spec.ValidatorPreregistrationRequests(data=[preregistration]),
+    )
+
+    yield from run_parent_execution_payload_processing(spec, state, requests)
+
+    pending = state.pending_deposits[-1]
+    assert pending.pubkey == deposit.pubkey
+    assert pending.withdrawal_credentials == deposit.withdrawal_credentials
+    assert spec.get_validator_preregistration(state, preregistration.pubkey) is None
+
+
+@with_phases([PQ])
+@spec_state_test
 def test_invalid_post_fork_parent_committed_as_heze_type(spec, state):
     """
     The bid of a parent from after the fork commits to the PQ
