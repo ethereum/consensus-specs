@@ -9,6 +9,9 @@
 - [Helpers](#helpers)
   - [New `merge_consolidation_registrations`](#new-merge_consolidation_registrations)
   - [New `compute_validators`](#new-compute_validators)
+  - [New `compute_builders`](#new-compute_builders)
+  - [New `compute_builder_pending_withdrawals`](#new-compute_builder_pending_withdrawals)
+  - [New `compute_builder_pending_payments`](#new-compute_builder_pending_payments)
   - [New `compute_upgrade_attesting_set`](#new-compute_upgrade_attesting_set)
 - [Fork to PQ](#fork-to-pq)
   - [Fork trigger](#fork-trigger)
@@ -65,8 +68,11 @@ of up to two epochs before the current one from the head state, and those before
 the upgrade are empty, so it should not confirm a block across the upgrade until
 the justified checkpoint is at or after the upgrade epoch.
 
-A builder that did not register has no key to bid with. It keeps its balance and
-leaves with a builder exit request, which names it by its BLS public key.
+A builder that did not register has no key to bid with, so the upgrade exits it,
+as in EIP-8530: it becomes withdrawable at the upgrade epoch, and the builder
+sweep withdraws its balance. Its pending payments that reached the quorum are
+paid, as withdrawals, and its other pending payments are cleared, since it can
+no longer sign the envelope that would settle them.
 
 Pending deposits are kept. A top-up for a validator that did not register and is
 exited is postponed until the validator is withdrawable, as for any exiting
@@ -261,6 +267,86 @@ def compute_validators(pre: heze.BeaconState) -> Validators:
     return validators
 ```
 
+### New `compute_builders`
+
+*[New in PQ:EIP8530]*
+
+*Note*: As upstream's, without the key, which stays in the registrations.
+
+```python
+def compute_builders(pre: heze.BeaconState) -> Builders:
+    """
+    Return the builders. An unregistered builder is exited.
+    """
+    epoch = heze.get_current_epoch(pre)
+    registered = {registration.builder_pubkey for registration in pre.builder_pq_registrations}
+    builders = Builders()
+    for builder in pre.builders:
+        if builder.pubkey in registered:
+            withdrawable_epoch = builder.withdrawable_epoch
+        else:
+            withdrawable_epoch = min(builder.withdrawable_epoch, epoch)
+        builders.append(
+            Builder(
+                pubkey=builder.pubkey,
+                version=builder.version,
+                execution_address=builder.execution_address,
+                balance=builder.balance,
+                deposit_epoch=builder.deposit_epoch,
+                withdrawable_epoch=withdrawable_epoch,
+            )
+        )
+    return builders
+```
+
+### New `compute_builder_pending_withdrawals`
+
+*[New in PQ:EIP8530]*
+
+```python
+def compute_builder_pending_withdrawals(
+    pre: heze.BeaconState,
+) -> BuilderPendingWithdrawals:
+    """
+    Return the builder pending withdrawals, with the pending payments of
+    unregistered builders that reached the quorum appended.
+    """
+    builder_pubkeys = [registration.builder_pubkey for registration in pre.builder_pq_registrations]
+    quorum = heze.get_builder_payment_quorum_threshold(pre)
+    withdrawals = pre.builder_pending_withdrawals.copy()
+    for payment in pre.builder_pending_payments:
+        if payment.withdrawal.amount == 0:
+            continue
+        builder = pre.builders[payment.withdrawal.builder_index]
+        if builder.pubkey not in builder_pubkeys and payment.weight >= quorum:
+            withdrawals.append(payment.withdrawal)
+    return withdrawals
+```
+
+### New `compute_builder_pending_payments`
+
+*[New in PQ:EIP8530]*
+
+```python
+def compute_builder_pending_payments(pre: heze.BeaconState) -> BuilderPendingPayments:
+    """
+    Return the builder pending payments, with those of unregistered builders
+    cleared.
+    """
+    builder_pubkeys = [registration.builder_pubkey for registration in pre.builder_pq_registrations]
+    payments = []
+    for payment in pre.builder_pending_payments:
+        if payment.withdrawal.amount == 0:
+            payments.append(payment)
+            continue
+        builder = pre.builders[payment.withdrawal.builder_index]
+        if builder.pubkey not in builder_pubkeys:
+            payments.append(BuilderPendingPayment.empty())
+        else:
+            payments.append(payment)
+    return BuilderPendingPayments(data=payments)
+```
+
 ### New `compute_upgrade_attesting_set`
 
 *[New in PQ]*
@@ -342,11 +428,14 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         pending_consolidations=pre.pending_consolidations,
         # [Modified in PQ]
         proposer_lookahead=ProposerLookahead(),
-        builders=pre.builders,
+        # [Modified in PQ:EIP8530]
+        builders=compute_builders(pre),
         next_withdrawal_builder_index=pre.next_withdrawal_builder_index,
         execution_payload_availability=pre.execution_payload_availability,
-        builder_pending_payments=pre.builder_pending_payments,
-        builder_pending_withdrawals=pre.builder_pending_withdrawals,
+        # [Modified in PQ:EIP8530]
+        builder_pending_payments=compute_builder_pending_payments(pre),
+        # [Modified in PQ:EIP8530]
+        builder_pending_withdrawals=compute_builder_pending_withdrawals(pre),
         latest_execution_payload_bid=pre.latest_execution_payload_bid,
         payload_expected_withdrawals=pre.payload_expected_withdrawals,
         # [Modified in PQ]

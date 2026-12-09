@@ -50,17 +50,18 @@ def test_fork_all_registered(spec, phases, state):
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_builders_not_registered(spec, phases, state):
     """
-    A builder that did not register keeps its balance and stays, without a key
-    to bid with, until a builder exit request withdraws it.
+    A builder that did not register keeps its balance and is exited, as in
+    EIP-8530: it is withdrawable at the upgrade epoch.
     """
     register_xmss_pubkeys(spec, state)
     post_state = yield from run_fork_test(phases[PQ], state)
 
     post_spec = phases[PQ]
     assert len(post_state.builders) > 0
+    epoch = post_state.fork.epoch
     for index, builder in enumerate(post_state.builders):
-        assert builder == state.builders[index]
-        assert builder.withdrawable_epoch == post_spec.FAR_FUTURE_EPOCH
+        assert builder.balance == state.builders[index].balance
+        assert builder.withdrawable_epoch == epoch
         assert post_spec.get_builder_xmss_pubkey(post_state, index) == post_spec.XMSSPubkey()
 
 
@@ -68,10 +69,11 @@ def test_fork_builders_not_registered(spec, phases, state):
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
-def test_fork_unregistered_builder_keeps_payment(spec, phases, state):
+def test_fork_unregistered_builder_payment_paid(spec, phases, state):
     """
-    A settled payment of a builder that did not register is kept, and so are
-    its pending payments.
+    A settled payment of a builder that did not register is kept, and its
+    pending payment that reached the quorum is paid as a withdrawal and
+    cleared, as in EIP-8530; one below the quorum is only cleared.
     """
     register_xmss_pubkeys(spec, state)
     register_builder_xmss_pubkeys(spec, state, range(1, len(state.builders)))
@@ -85,12 +87,15 @@ def test_fork_unregistered_builder_keeps_payment(spec, phases, state):
         withdrawal=withdrawal,
     )
     state.builder_pending_withdrawals.append(withdrawal)
+    # Below the quorum: cleared, not paid
+    state.builder_pending_payments[1] = spec.BuilderPendingPayment(weight=0, withdrawal=withdrawal)
     post_state = yield from run_fork_test(phases[PQ], state)
 
     post_spec = phases[PQ]
-    assert post_state.builder_pending_payments[0].withdrawal == withdrawal
-    assert post_state.builder_pending_withdrawals[-1] == withdrawal
-    assert post_state.builders[0].withdrawable_epoch == post_spec.FAR_FUTURE_EPOCH
+    assert post_state.builder_pending_payments[0] == post_spec.BuilderPendingPayment()
+    assert post_state.builder_pending_payments[1] == post_spec.BuilderPendingPayment()
+    assert list(post_state.builder_pending_withdrawals[-2:]) == [withdrawal, withdrawal]
+    assert post_state.builders[0].withdrawable_epoch == post_state.fork.epoch
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
