@@ -128,24 +128,17 @@ def upgrade_block_state(spec, post_spec, block_state):
     return post_spec.upgrade_to_pq(state)
 
 
-def is_target_considered(post_spec, attestation_data):
-    """
-    Whether the PQ fork choice considers an attestation with this data at all.
-    """
-    return attestation_data.target.epoch >= post_spec.config.PQ_FORK_EPOCH
-
-
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_config_overrides({"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
 @with_state
-def test_pre_upgrade_target_ignored(spec, phases, state):
+def test_pre_upgrade_target_state_has_third_committees(spec, phases, state):
     """
     A checkpoint state of the epoch before the upgrade, upgraded in its own
     epoch, seats the attesting set from that epoch, so its committees for that
-    epoch are neither Heze's nor the empty ones of the upgraded chain. So the
-    PQ fork choice ignores attestations whose target is before the upgrade,
-    and considers those from the upgrade epoch on.
+    epoch are neither Heze's nor the empty ones of the upgraded chain. This is
+    why the PQ fork choice ignores attestations whose target is before the
+    upgrade; the ignore rule itself is stated in prose and not tested here.
     """
     post_spec = phases[PQ]
     store, root = setup_heze_store(spec, state)
@@ -164,12 +157,6 @@ def test_pre_upgrade_target_ignored(spec, phases, state):
     assert len(chain_committee) == 0
     assert len(upgraded_committee) > 0
     assert upgraded_committee != heze_committee
-    for epoch in (target_epoch, FORK_EPOCH):
-        data = post_spec.AttestationData(
-            slot=post_spec.compute_start_slot_at_epoch(epoch),
-            target=post_spec.Checkpoint(epoch=epoch, root=root),
-        )
-        assert is_target_considered(post_spec, data) == (epoch >= FORK_EPOCH)
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
@@ -182,7 +169,9 @@ def test_head_block_state_read_through_the_upgrade(spec, phases, state):
     state has no attesting set, so the PQ accessors that fast confirmation and
     the weak-head check use cannot read it. Processed by Heze up to the
     upgrade epoch and upgraded, it gives the committees of the upgrade epoch
-    from the attesting set.
+    from the attesting set, and empty committees for the last Heze slot. Read
+    the other way, upgraded at its own slot, it would seat the attesting set
+    before the upgrade and give that slot members.
     """
     post_spec = phases[PQ]
     store, root = setup_heze_store(spec, state)
@@ -202,3 +191,11 @@ def test_head_block_state_read_through_the_upgrade(spec, phases, state):
     assert post_spec.get_total_active_balance(upgraded) == sum(
         upgraded.validators[index].effective_balance for index in attesting
     )
+    last_heze_slot = slot - 1
+    heze_epoch = post_spec.compute_epoch_at_slot(last_heze_slot)
+    for index in range(post_spec.get_committee_count_per_slot(upgraded, heze_epoch)):
+        assert len(post_spec.get_beacon_committee(upgraded, last_heze_slot, index)) == 0
+    # The wrong reading, upgrading the head state at its own slot
+    misread = post_spec.upgrade_to_pq(head_state.copy())
+    post_spec.process_slots(misread, slot)
+    assert len(post_spec.get_beacon_committee(misread, last_heze_slot, 0)) > 0
