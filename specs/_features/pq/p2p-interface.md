@@ -101,6 +101,11 @@ The `beacon_aggregate_and_proof`, `sync_committee_contribution_and_proof`,
 light client topics are removed. The other topics follow the same specification
 as in prior upgrades, with the modified types and validations below.
 
+*Note*: Until the first tick of the upgrade epoch, see
+[fork choice](./fork-choice.md), the store holds Heze states, which PQ gossip
+validations cannot read. A node validates a message for a slot of the upgrade
+epoch only after that tick, and MAY queue it until then.
+
 #### Global topics
 
 ##### Modified `beacon_block`
