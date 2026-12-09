@@ -455,7 +455,10 @@ committees of a slot are read from the state of its epoch on the head's chain:
 the state of the head's ancestor at the slot, processed to the start of the
 slot's epoch if it is from an earlier one. The attesting set of an epoch is the
 same in every state that holds it, so this gives the committees the head state
-would.
+would. The committees of a slot before the upgrade are read from an upgraded
+state, in which they are empty, so fast confirmation should not confirm a block
+across the upgrade until the justified checkpoint is at or after the upgrade
+epoch, see [the upgrade](./fork.md).
 
 ```python
 def get_slot_committee(store: Store, slot: Slot) -> set[ValidatorIndex]:
