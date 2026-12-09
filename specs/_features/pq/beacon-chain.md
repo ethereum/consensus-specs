@@ -423,10 +423,10 @@ set, so no BLS public key starts with `XMSS_DEPOSIT_PREFIX`.
 
 *[New in PQ]*
 
-| Name                   | Value                  |
-| ---------------------- | ---------------------- |
-| `PTC_SIZE_PQ`          | `Uint64(2**7)` (= 128) |
-| `ATTESTING_SET_EPOCHS` | `Uint64(2**2)` (= 4)   |
+| Name                   | Value                      |
+| ---------------------- | -------------------------- |
+| `PTC_SIZE_PQ`          | `Uint64(2**7)` (= 128)     |
+| `ATTESTING_SET_EPOCHS` | `Uint64(2**2)` (= 4)       |
 | `ATTESTING_SET_LIMIT`  | `Uint64(2**14)` (= 16,384) |
 
 *Note*: `ATTESTING_SET_LIMIT` bounds the core and the orbit of an attesting set
@@ -495,10 +495,10 @@ room for several distinct votes per slot in such a block.
 
 *[New in PQ]*
 
-| Name                    | Value                     |
-| ----------------------- | ------------------------- |
-| `CORE_SIZE`             | `Uint64(6144)`            |
-| `ORBIT_SIZE`            | `Uint64(2**11)` (= 2,048) |
+| Name         | Value                     |
+| ------------ | ------------------------- |
+| `CORE_SIZE`  | `Uint64(6144)`            |
+| `ORBIT_SIZE` | `Uint64(2**11)` (= 2,048) |
 
 *Note*: `CORE_SIZE` is the size of the core and `ORBIT_SIZE` that of
 the orbit. A registered validator outside the core earns attestation rewards
