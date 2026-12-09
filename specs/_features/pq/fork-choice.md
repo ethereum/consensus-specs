@@ -15,6 +15,8 @@
   - [Modified `get_forkchoice_store`](#modified-get_forkchoice_store)
   - [New `upgrade_state_for_fork_choice`](#new-upgrade_state_for_fork_choice)
   - [New `upgrade_store_states`](#new-upgrade_store_states)
+  - [Modified `update_checkpoints`](#modified-update_checkpoints)
+  - [Modified `store_target_checkpoint_state`](#modified-store_target_checkpoint_state)
   - [Modified `validate_on_attestation`](#modified-validate_on_attestation)
   - [Modified `payload_timeliness`](#modified-payload_timeliness)
   - [Modified `payload_data_availability`](#modified-payload_data_availability)
@@ -80,15 +82,15 @@ def on_tick_per_slot(store: Store, time_ms: Uint64) -> None:
     if current_slot > previous_slot:
         store.proposer_boost_root = Root()
 
+    # [New in PQ]
+    if compute_epoch_at_slot(current_slot) >= PQ_FORK_EPOCH:
+        upgrade_store_states(store)
+
     # If a new epoch, pull-up justification and finalization from previous epoch
     if current_slot > previous_slot and compute_slots_since_epoch_start(current_slot) == 0:
         update_checkpoints(
             store, store.unrealized_justified_checkpoint, store.unrealized_finalized_checkpoint
         )
-
-    # [New in PQ]
-    if compute_epoch_at_slot(current_slot) >= PQ_FORK_EPOCH:
-        upgrade_store_states(store)
 ```
 
 ### Modified `on_block`
@@ -377,6 +379,50 @@ def upgrade_store_states(store: Store) -> None:
             pre = heze.BeaconState.decode_bytes(state.encode_bytes())
             store.pre_upgrade_block_states[root] = pre
             store.block_states[root] = upgrade_state_for_fork_choice(pre, PQ_FORK_EPOCH)
+```
+
+### Modified `update_checkpoints`
+
+*[Modified in PQ]*
+
+```python
+def update_checkpoints(
+    store: Store, justified_checkpoint: Checkpoint, finalized_checkpoint: Checkpoint
+) -> None:
+    """
+    Update checkpoints in store if necessary
+    """
+    # Update justified checkpoint
+    if justified_checkpoint.epoch > store.justified_checkpoint.epoch:
+        store.justified_checkpoint = justified_checkpoint
+        # [New in PQ]
+        # Attestations with a target before the upgrade are rejected, so they
+        # cannot store the state of a justified checkpoint before it
+        store_target_checkpoint_state(store, justified_checkpoint)
+
+    # Update finalized checkpoint
+    if finalized_checkpoint.epoch > store.finalized_checkpoint.epoch:
+        store.finalized_checkpoint = finalized_checkpoint
+```
+
+### Modified `store_target_checkpoint_state`
+
+*[Modified in PQ]*
+
+```python
+def store_target_checkpoint_state(store: Store, target: Checkpoint) -> None:
+    # Store target checkpoint state if not yet seen
+    if target not in store.checkpoint_states:
+        # [New in PQ]
+        if target.epoch < PQ_FORK_EPOCH and target.root in store.pre_upgrade_block_states:
+            store.checkpoint_states[target] = upgrade_state_for_fork_choice(
+                store.pre_upgrade_block_states[target.root], target.epoch
+            )
+            return
+        base_state = store.block_states[target.root].copy()
+        if base_state.slot < compute_start_slot_at_epoch(target.epoch):
+            process_slots(base_state, compute_start_slot_at_epoch(target.epoch))
+        store.checkpoint_states[target] = base_state
 ```
 
 ### Modified `validate_on_attestation`
