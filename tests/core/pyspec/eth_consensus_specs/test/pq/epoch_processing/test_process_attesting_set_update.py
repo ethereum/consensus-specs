@@ -353,3 +353,73 @@ def test_larger_entrant_waits_for_excess_over_freed_seat(spec, state):
     assert outside[1] not in core
     assert len(core) == CAP - 1
     assert state.core_entry_balance == 32 * ETH
+
+
+def set_max_balance(spec, state, index):
+    """
+    Give the validator at ``index`` compounding credentials that cap its
+    effective balance at ``MAX_EFFECTIVE_BALANCE_PQ``, and that balance.
+    """
+    max_eth = spec.MAX_EFFECTIVE_BALANCE_PQ // ETH
+    validator = state.validators[index]
+    validator.withdrawal_credentials = (
+        spec.COMPOUNDING_WITHDRAWAL_PREFIX
+        + int(max_eth).to_bytes(2, "little")
+        + b"\x00" * 9
+        + validator.withdrawal_credentials[12:]
+    )
+    set_effective_balance(spec, state, index, max_eth)
+
+
+@with_phases([PQ])
+@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
+def test_leak_banks_at_most_max_effective_balance(spec, state):
+    """
+    Two core validators of ``MAX_EFFECTIVE_BALANCE_PQ`` leave during a leak,
+    but the budget banks only one ``MAX_EFFECTIVE_BALANCE_PQ``. After the
+    leak, one freed seat refills at once; the other refills later, from a
+    departure.
+    """
+    first, second, later = 0, 1, 2
+    for index in (first, second, later):
+        set_max_balance(spec, state, index)
+    for _ in range(spec.MIN_EPOCHS_TO_INACTIVITY_PENALTY + 2):
+        next_epoch(spec, state)
+    assert spec.is_in_inactivity_leak(state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    for index in outside[:2]:
+        set_max_balance(spec, state, index)
+
+    # Both leave during the leak
+    for index in (first, second):
+        state.validators[index].exit_epoch = spec.get_current_epoch(state)
+    epoch = target_epoch(spec, state)
+    next_epoch(spec, state)
+    assert spec.is_in_inactivity_leak(state)
+    assert len(get_core(spec, state, epoch)) == CAP - 2
+    assert state.core_entry_balance == spec.MAX_EFFECTIVE_BALANCE_PQ
+
+    # Finality resumes: the banked balance refills one seat
+    state.finalized_checkpoint.epoch = spec.get_previous_epoch(state)
+    epoch = target_epoch(spec, state)
+    next_epoch(spec, state)
+    assert not spec.is_in_inactivity_leak(state)
+    core = get_core(spec, state, epoch)
+    assert outside[0] in core
+    assert outside[1] not in core
+    assert len(core) == CAP - 1
+    assert state.core_entry_balance == 0
+
+    # A later departure funds the other; the leak penalties are restored
+    for index in (later, outside[1]):
+        set_max_balance(spec, state, index)
+    state.finalized_checkpoint.epoch = spec.get_previous_epoch(state)
+    epoch = target_epoch(spec, state)
+    state.validators[later].exit_epoch = epoch
+    next_epoch(spec, state)
+    core = get_core(spec, state, epoch)
+    assert later not in core
+    assert outside[1] in core
+    assert len(core) == CAP - 1
+    yield "post", None
