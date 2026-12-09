@@ -19,6 +19,8 @@ ETH = 10**9
 CAP = 48
 # Enough churn that the core can take an entrant in one epoch
 CHURN = {"CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 16}
+# No churn: no entrant can displace a core validator
+NO_CHURN = {"CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 2**40}
 
 
 def run_attesting_set_update(spec, state):
@@ -242,7 +244,7 @@ def test_no_core_entry_during_inactivity_leak(spec, state):
     """
     During an inactivity leak no candidate enters the core, however large, and
     the entry budget does not accumulate; a core validator that exits still
-    leaves.
+    leaves, and its seat stays empty until finality resumes.
     """
     for _ in range(spec.MIN_EPOCHS_TO_INACTIVITY_PENALTY + 2):
         next_epoch(spec, state)
@@ -261,4 +263,41 @@ def test_no_core_entry_during_inactivity_leak(spec, state):
     assert outside[0] not in core
     assert leaver not in core
     assert len(core) == CAP - 1
+    assert state.core_entry_balance == 0
+
+    # Once finality resumes, the seat the leaver freed refills
+    state.finalized_checkpoint.epoch = spec.get_previous_epoch(state)
+    assert not spec.is_in_inactivity_leak(state)
+    spec.process_attesting_set_update(state)
+
+    core = get_core(spec, state, epoch)
+    assert outside[0] in core
+    assert len(core) == CAP
+
+
+@with_phases([PQ])
+@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
+def test_seat_freed_by_exit_refills_at_no_charge(spec, state):
+    """
+    A seat freed by an exit is filled in the next update by the largest
+    candidate outside the core, with no entry budget: displacement has none.
+    """
+    next_epoch(spec, state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    set_effective_balance(spec, state, outside[1], 64)
+    leaver = 0
+    epoch = target_epoch(spec, state)
+    state.validators[leaver].exit_epoch = epoch
+    assert spec.get_core_entry_churn_limit(state) == 0
+    assert state.core_entry_balance == 0
+
+    yield from run_attesting_set_update(spec, state)
+
+    core = get_core(spec, state, epoch)
+    assert leaver not in core
+    # The largest takes the seat; no other displaces a core validator
+    assert outside[1] in core
+    assert outside[0] not in core
+    assert len(core) == CAP
     assert state.core_entry_balance == 0
