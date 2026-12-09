@@ -1,0 +1,10 @@
+from eth_consensus_specs.test.context import single_phase, spec_test, with_phases
+from eth_consensus_specs.test.helpers.constants import PQ
+
+
+@with_phases([PQ])
+@spec_test
+@single_phase
+def test_attesting_set_fits_limit(spec):
+    assert spec.config.CORE_SIZE + spec.config.ORBIT_SIZE <= spec.ATTESTING_SET_LIMIT
+    assert spec.AttestingSetIndices.LIMIT == spec.ATTESTING_SET_LIMIT

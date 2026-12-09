@@ -31,7 +31,7 @@ def set_balance(spec, state, index, eth):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@_with_config_overrides_emit({"MAX_ACTIVE_VALIDATORS": CAP}, emitted_fork=PQ)
+@_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_rank_cut_with_ties(spec, phases, state):
@@ -58,7 +58,7 @@ def test_fork_rank_cut_with_ties(spec, phases, state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@_with_config_overrides_emit({"MAX_ACTIVE_VALIDATORS": CAP}, emitted_fork=PQ)
+@_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_proposers_are_registered(spec, phases, state):
@@ -88,7 +88,7 @@ def test_fork_proposers_are_registered(spec, phases, state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@_with_config_overrides_emit({"MAX_ACTIVE_VALIDATORS": CAP}, emitted_fork=PQ)
+@_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_reserve_registered_and_unregistered(spec, phases, state):
@@ -184,7 +184,7 @@ def test_fork_activates_waiting_registered_validator_only_if_finalized(spec, pha
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@_with_config_overrides_emit({"MAX_ACTIVE_VALIDATORS": CAP}, emitted_fork=PQ)
+@_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_epoch_before_not_rewarded_for_attesting(spec, phases, state):
@@ -223,7 +223,7 @@ def test_fork_epoch_before_not_rewarded_for_attesting(spec, phases, state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@_with_config_overrides_emit({"MAX_ACTIVE_VALIDATORS": CAP}, emitted_fork=PQ)
+@_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_restarts_exit_and_consolidation_queues(spec, phases, state):

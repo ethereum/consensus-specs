@@ -31,13 +31,13 @@ CAP = 60
 
 @with_phases([PQ])
 @spec_configured_state_test(
-    {"MAX_ACTIVE_VALIDATORS": 32, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
+    {"CORE_SIZE": 32, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
 @never_bls
 def test_reserve_proposes_blocks(spec, state):
     """
     Blocks with full attestations over epochs after the fork, with half the
-    stake in the reserve and the active set full: validators in the reserve
+    stake in the reserve and the core full: validators in the reserve
     are given slots and propose valid blocks, and stay in the reserve.
     """
     set_fork_in_past(spec, state)

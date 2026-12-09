@@ -6,6 +6,8 @@
 PTC_SIZE_PQ: 128
 # 2**2 (= 4) epochs
 ATTESTING_SET_EPOCHS: 4
+# 2**14 (= 16,384) validators
+ATTESTING_SET_LIMIT: 16384
 
 # Gwei values
 # ---------------------------------------------------------------

@@ -12,6 +12,7 @@
   - [New `VRFProof`](#new-vrfproof)
   - [New `ValidatorPreregistrationRequests`](#new-validatorpreregistrationrequests)
   - [New `ValidatorPreregistrations`](#new-validatorpreregistrations)
+  - [New `AttestingSetIndices`](#new-attestingsetindices)
   - [New `AttestingSets`](#new-attestingsets)
   - [New `VoluntaryExitRequests`](#new-voluntaryexitrequests)
   - [Modified `PayloadTimelinessCommittee`](#modified-payloadtimelinesscommittee)
@@ -28,7 +29,7 @@
   - [Execution](#execution)
 - [Configs](#configs)
   - [Time parameters](#time-parameters)
-  - [Active set](#active-set)
+  - [Attesting set](#attesting-set)
 - [Containers](#containers)
   - [Modified containers](#modified-containers)
     - [`Attestation`](#attestation)
@@ -176,7 +177,7 @@ the attesting set; only the base reward counts all active stake (see
 `get_active_validator_indices`). At the end of each epoch, the attesting set of
 the epoch after next is fixed, when its seed is. Its candidates are the
 registered validators that are active, not slashed and whose registration is
-finalized. The core is the `MAX_ACTIVE_VALIDATORS` candidates with the largest
+finalized. The core is the `CORE_SIZE` candidates with the largest
 effective balances: those of the previous core that are still candidates keep
 their place, and a candidate that outranks the smallest of them takes its place,
 as long as the effective balance entering the core stays within
@@ -304,6 +305,19 @@ class ValidatorPreregistrations(ProgressiveList[ValidatorPreregistration]):
     LIMIT = None
 ```
 
+### New `AttestingSetIndices`
+
+*[New in PQ]*
+
+```python
+class AttestingSetIndices(ProgressiveList[ValidatorIndex]):
+    """
+    The indices of the validators of the core or of the orbit of an attesting set.
+    """
+
+    LIMIT = ATTESTING_SET_LIMIT
+```
+
 ### New `AttestingSets`
 
 *[New in PQ]*
@@ -413,8 +427,12 @@ set, so no BLS public key starts with `XMSS_DEPOSIT_PREFIX`.
 | ---------------------- | ---------------------- |
 | `PTC_SIZE_PQ`          | `Uint64(2**7)` (= 128) |
 | `ATTESTING_SET_EPOCHS` | `Uint64(2**2)` (= 4)   |
+| `ATTESTING_SET_LIMIT`  | `Uint64(2**14)` (= 16,384) |
 
-*Note*: The state holds the attesting sets of the epochs from two before the
+*Note*: `ATTESTING_SET_LIMIT` bounds the core and the orbit of an attesting set
+in SSZ; `CORE_SIZE + ORBIT_SIZE` must not exceed it.
+
+The state holds the attesting sets of the epochs from two before the
 current one, whose committees fast confirmation reads, to the next one, whose
 duties validators look ahead to.
 
@@ -441,7 +459,7 @@ one keeps `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 | `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` | `Uint64(2**10)` (= 1,024) |
 
 *Note*: `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` is at least two slots of a full
-attesting set, `2 * (MAX_ACTIVE_VALIDATORS + ORBIT_SIZE) // SLOTS_PER_EPOCH` on
+attesting set, `2 * (CORE_SIZE + ORBIT_SIZE) // SLOTS_PER_EPOCH` on
 mainnet, so a block after a missed slot carries both slots' attestations. It bounds the attestation
 signatures of a block, those of attester slashings included, to about 2.35 MiB,
 however votes split across heads. `MAX_ATTESTATIONS_ELECTRA` attestations leave
@@ -473,16 +491,16 @@ room for several distinct votes per slot in such a block.
 | ---------------------------------------------- | ------------------------- |
 | `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` | `Epoch(2**14)` (= 16,384) |
 
-### Active set
+### Attesting set
 
 *[New in PQ]*
 
 | Name                    | Value                     |
 | ----------------------- | ------------------------- |
-| `MAX_ACTIVE_VALIDATORS` | `Uint64(6144)`            |
+| `CORE_SIZE`             | `Uint64(6144)`            |
 | `ORBIT_SIZE`            | `Uint64(2**11)` (= 2,048) |
 
-*Note*: `MAX_ACTIVE_VALIDATORS` is the size of the core and `ORBIT_SIZE` that of
+*Note*: `CORE_SIZE` is the size of the core and `ORBIT_SIZE` that of
 the orbit. A registered validator outside the core earns attestation rewards
 only in the epochs it is in the orbit, and one that did not register earns none.
 Proposer rewards and execution layer fees go to every registered validator
@@ -760,8 +778,8 @@ orbit was drawn from, which scales its rewards.
 ```python
 class AttestingSet(Container):
     epoch: Epoch
-    core: ProgressiveList[ValidatorIndex]
-    orbit: ProgressiveList[ValidatorIndex]
+    core: AttestingSetIndices
+    orbit: AttestingSetIndices
     orbit_candidate_count: Uint64
 ```
 
@@ -1152,8 +1170,9 @@ def get_attesting_set(state: BeaconState, epoch: Epoch) -> AttestingSet:
 
 *[Modified in PQ]*
 
-*Note*: The active validators that committees and every total of active stake
-count are those of the attesting set, in the order of their indices. One rule
+*Note*: Committees and every total of active stake count the attesting set,
+the core and the orbit, in the order of their indices. The function keeps its
+inherited name because the callers that count votes are upstream's. One rule
 follows. Everything that weighs votes counts the attesting set: committees, the
 payload timeliness committee, justification, fork choice, builder payments,
 participation in attestation rewards, the inactivity leak and the denominator of
@@ -1173,7 +1192,7 @@ attesting set.
 ```python
 def get_active_validator_indices(state: BeaconState, epoch: Epoch) -> Sequence[ValidatorIndex]:
     """
-    Return the sequence of attesting validator indices at ``epoch``.
+    Return the attesting set (core and orbit) of ``epoch``.
     """
     # [Modified in PQ]
     attesting_set = get_attesting_set(state, epoch)
@@ -1328,7 +1347,7 @@ def can_enter_core(state: BeaconState, core: Set[ValidatorIndex], index: Validat
     Check if the validator at ``index`` takes a free place in ``core``, or
     outranks its smallest validator. The core validator wins a tie.
     """
-    if len(core) < MAX_ACTIVE_VALIDATORS:
+    if len(core) < CORE_SIZE:
         return True
     smallest = get_smallest_core_validator_index(state, core)
     return state.validators[index].effective_balance > state.validators[smallest].effective_balance
@@ -1480,7 +1499,7 @@ def enter_core(state: BeaconState, core: Set[ValidatorIndex], index: ValidatorIn
     Add the validator at ``index`` to ``core``, in place of its smallest
     validator if it is full.
     """
-    if len(core) >= MAX_ACTIVE_VALIDATORS:
+    if len(core) >= CORE_SIZE:
         core.remove(get_smallest_core_validator_index(state, core))
     core.add(index)
 ```

@@ -43,7 +43,7 @@ def target_epoch(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **CHURN, "MAX_ACTIVE_VALIDATORS": CAP})
+@spec_configured_state_test({**NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
 def test_larger_candidate_replaces_smallest_core_validator(spec, state):
     """
     A candidate outside a full core that holds more than its smallest validator
@@ -69,7 +69,7 @@ def test_larger_candidate_replaces_smallest_core_validator(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **CHURN, "MAX_ACTIVE_VALIDATORS": CAP})
+@spec_configured_state_test({**NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
 def test_tie_keeps_core_validator(spec, state):
     """
     A candidate outside the core that holds as much as its smallest validator
@@ -87,7 +87,7 @@ def test_tie_keeps_core_validator(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, "MAX_ACTIVE_VALIDATORS": CAP})
+@spec_configured_state_test({**NO_ORBIT, "CORE_SIZE": CAP})
 def test_entry_budget_accumulates_while_entrant_waits(spec, state):
     """
     An entrant larger than one epoch's entry churn waits while the budget
@@ -115,7 +115,7 @@ def test_entry_budget_accumulates_while_entrant_waits(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **CHURN, "MAX_ACTIVE_VALIDATORS": CAP})
+@spec_configured_state_test({**NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
 def test_unfinalized_registration_is_no_candidate(spec, state):
     """
     A validator whose registration is not finalized is neither in the core nor
@@ -141,7 +141,7 @@ def test_unfinalized_registration_is_no_candidate(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**CHURN, "MAX_ACTIVE_VALIDATORS": CAP, "ORBIT_SIZE": 4})
+@spec_configured_state_test({**CHURN, "CORE_SIZE": CAP, "ORBIT_SIZE": 4})
 def test_orbit_drawn_uniformly_from_candidates_outside_core(spec, state):
     """
     The orbit is ``ORBIT_SIZE`` candidates outside the core, whatever their
@@ -166,7 +166,7 @@ def test_orbit_drawn_uniformly_from_candidates_outside_core(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**CHURN, "MAX_ACTIVE_VALIDATORS": CAP, "ORBIT_SIZE": 2})
+@spec_configured_state_test({**CHURN, "CORE_SIZE": CAP, "ORBIT_SIZE": 2})
 def test_orbit_draw_ignores_effective_balance(spec, state):
     """
     Over many seeds every candidate is drawn about equally often, whether it
@@ -196,7 +196,7 @@ def test_orbit_draw_ignores_effective_balance(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**CHURN, "MAX_ACTIVE_VALIDATORS": CAP, "ORBIT_SIZE": 4})
+@spec_configured_state_test({**CHURN, "CORE_SIZE": CAP, "ORBIT_SIZE": 4})
 def test_orbit_flag_deltas_scaled_inactivity_not(spec, state):
     """
     The flag rewards and penalties of an orbit validator are scaled by its
@@ -226,7 +226,8 @@ def test_orbit_flag_deltas_scaled_inactivity_not(spec, state):
     expected_hit = sum(rewards[hit] * scale[0] // scale[1] for rewards, _ in deltas)
     expected_miss = sum(penalties[miss] * scale[0] // scale[1] for _, penalties in deltas)
     expected_miss += inactivity[miss]
-    assert expected_hit > 0 and expected_miss > 0
+    assert expected_hit > 0
+    assert expected_miss > 0
     pre = [int(balance) for balance in state.balances]
 
     spec.process_rewards_and_penalties(state)
@@ -240,7 +241,7 @@ def test_orbit_flag_deltas_scaled_inactivity_not(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, "MAX_ACTIVE_VALIDATORS": CAP})
+@spec_configured_state_test({**NO_ORBIT, "CORE_SIZE": CAP})
 def test_read_outside_held_epochs_fails(spec, state):
     """
     A read of an epoch whose attesting set the state does not hold fails, rather
