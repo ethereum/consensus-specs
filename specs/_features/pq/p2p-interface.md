@@ -515,6 +515,8 @@ The epoch checks run before any committee is read, and committees are read from
 the head state processed to the target epoch. A state holds only the attesting
 sets of the previous, current and next epochs, so an older target, or a current
 one after empty epochs, would otherwise read a set the head state does not hold.
+A target two epochs before the head state's, which the clock disparity admits at
+the start of an epoch, is ignored.
 
 ```python
 def validate_beacon_attestation_gossip(
@@ -574,6 +576,10 @@ def validate_beacon_attestation_gossip(
     # [Modified in PQ]
     # The committees of the target epoch, from the head state processed to it
     state = store.block_states[get_head(store).root]
+    # [IGNORE] The head state holds the attesting set of the target epoch: the
+    # clock disparity admits a target two epochs before the head state's
+    if target_epoch + 1 < get_current_epoch(state):
+        raise GossipIgnore("attestation epoch is older than the head state's previous epoch")
     if get_current_epoch(state) < target_epoch:
         state = state.copy()
         process_slots(state, compute_start_slot_at_epoch(target_epoch))

@@ -88,3 +88,37 @@ def test_gossip_beacon_attestation__valid_two_epochs_after_head_state(spec, stat
 
     assert result == "valid", reason
     yield "post", None
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_gossip_beacon_attestation__ignore_two_epochs_back_within_clock_disparity(spec, state):
+    """
+    In the first ``MAXIMUM_GOSSIP_CLOCK_DISPARITY`` of epoch H the clock still
+    admits a target of H - 2 as previous, but the head state of epoch H no
+    longer holds that epoch's attesting set, so the attestation is ignored.
+    """
+    old_state = state.copy()
+    for _ in range(2):
+        next_epoch(spec, state)
+    attestation = to_single_attestation(
+        spec, old_state, get_valid_attestation(spec, old_state, signed=False)
+    )
+    store, _ = get_store_from_state(spec, state)
+    attestation.data.beacon_block_root = store.justified_checkpoint.root
+    assert attestation.data.target.epoch + 2 == spec.get_current_epoch(state)
+    start_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+
+    for offset in (0, spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY):
+        result, reason = run_validate_gossip(
+            spec,
+            seen=get_seen(spec),
+            store=store,
+            attestation=attestation,
+            current_time_ms=start_ms + offset,
+            subnet_id=spec.SubnetID(0),
+            block_payload_statuses={},
+        )
+        assert result == "ignore", (offset, result, reason)
+        assert reason == "attestation epoch is older than the head state's previous epoch"
+    yield "post", None
