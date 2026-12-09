@@ -21,27 +21,36 @@ def run_process_pending_deposits(spec, state):
     yield from run_epoch_processing_with(spec, state, "process_pending_deposits")
 
 
+def run_registry_updates_after_deposits(spec, state):
+    """
+    Apply the pending deposits, then run the next registry update, which
+    exits the new validators that did not register and runs the seat update.
+    """
+    spec.process_pending_deposits(state)
+    yield from run_epoch_processing_with(spec, state, "process_registry_updates")
+
+
 @with_phases([PQ])
 @spec_state_test
-def test_new_validator_deposit_exited_at_once(spec, state):
+def test_new_validator_deposit_exited_at_registry_update(spec, state):
     """
     A pending deposit that creates a validator after the fork creates one that
-    is exited at once, so the validator sweep refunds it. It has no XMSS key
-    and is not in the reserve.
+    does not register, so the next registry update exits it and the validator
+    sweep refunds it. It has no XMSS key and is never in the reserve.
     """
     index = len(state.validators)
     amount = spec.MIN_ACTIVATION_BALANCE
     deposit = prepare_pending_deposit(spec, index, amount, signed=True)
     state.pending_deposits.append(deposit)
 
-    yield from run_process_pending_deposits(spec, state)
+    yield from run_registry_updates_after_deposits(spec, state)
 
     assert len(state.validators) == index + 1
     validator = state.validators[index]
     assert validator.pubkey == pubkeys[index]
     assert validator.withdrawal_credentials == deposit.withdrawal_credentials
-    # No validator is activated after the fork, so it is exited at once and the
-    # validator sweep refunds it, and it consumes no exit churn
+    # It can never take a seat, so it is exited without exit churn and the
+    # validator sweep refunds it
     current_epoch = spec.get_current_epoch(state)
     assert validator.activation_epoch == spec.FAR_FUTURE_EPOCH
     assert validator.exit_epoch == current_epoch
@@ -146,11 +155,11 @@ def test_top_up_withdrawable_validator_applied_without_churn(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_repeat_deposit_to_new_exited_validator_is_top_up(spec, state):
+def test_repeat_deposit_to_new_unregistered_validator_is_top_up(spec, state):
     """
-    A new validator that does not register is exited only once the deposits of
-    the epoch are applied, so a second deposit for it in the same epoch is a
-    top-up, charged to the deposit churn, and the sweep refunds both.
+    A new validator that does not register is exited only at the next registry
+    update, so a second deposit for it in the same epoch is a top-up, charged
+    to the deposit churn, and the sweep refunds both once it is exited.
     """
     index = len(state.validators)
     amount = spec.MIN_ACTIVATION_BALANCE
@@ -162,8 +171,7 @@ def test_repeat_deposit_to_new_exited_validator_is_top_up(spec, state):
 
     assert len(state.validators) == index + 1
     assert state.balances[index] == 2 * amount
-    current_epoch = spec.get_current_epoch(state)
-    assert state.validators[index].exit_epoch == current_epoch
+    assert state.validators[index].exit_epoch == spec.FAR_FUTURE_EPOCH
     assert len(state.pending_deposits) == 0
 
 
@@ -243,7 +251,7 @@ def test_xmss_deposit_registers_entrant(spec, state):
 def test_xmss_deposit_registered_key_exited(spec, state):
     """
     A new validator named by an XMSS public key that is already registered is
-    exited at once, at its deposit, and is not registered again.
+    not registered again, so the next registry update exits it.
     """
     setup_replacement(spec, state)
     index = len(state.validators)
@@ -252,7 +260,7 @@ def test_xmss_deposit_registered_key_exited(spec, state):
     pre_registrations = len(state.validator_pq_registrations)
     pre_earliest = state.earliest_consolidation_epoch
 
-    yield from run_process_pending_deposits(spec, state)
+    yield from run_registry_updates_after_deposits(spec, state)
 
     current_epoch = spec.get_current_epoch(state)
     entrant = state.validators[index]
@@ -272,6 +280,11 @@ def test_xmss_deposit_registered_key_exited(spec, state):
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
 def test_top_up_to_refill_candidate_replaces_smallest(spec, state):
+    """
+    A top-up to a registered validator of the reserve does not raise its
+    effective balance, but the next seat update ranks it by the effective
+    balance its balance gives, so it replaces the smallest attesting validator.
+    """
     setup_replacement(spec, state)
     # 1 is a registered validator of the reserve, whose effective balance after
     # the top-up is larger than that of 5
@@ -280,7 +293,7 @@ def test_top_up_to_refill_candidate_replaces_smallest(spec, state):
         prepare_pending_deposit(spec, 1, 32 * spec.EFFECTIVE_BALANCE_INCREMENT)
     )
 
-    yield from run_process_pending_deposits(spec, state)
+    yield from run_registry_updates_after_deposits(spec, state)
 
     activation_epoch = get_attester_activation_epoch(spec, state, 1)
     assert spec.get_current_epoch(state) < activation_epoch < spec.FAR_FUTURE_EPOCH
@@ -326,9 +339,8 @@ def test_top_up_to_refill_candidate_frozen_below_smallest(spec, state):
 def test_split_top_ups_to_refill_candidate_book_final_balance(spec, state):
     """
     Two top-ups to one refill candidate, the first already enough to replace the
-    smallest attesting validator. The refill runs once, after the deposits, on
-    the final balance, so the churn booked is the same as for one top-up of
-    the sum.
+    smallest attesting validator. The seat update runs once, on the final
+    balance, so the churn booked is the same as for one top-up of the sum.
     """
     setup_replacement(spec, state)
     increment = spec.EFFECTIVE_BALANCE_INCREMENT
@@ -337,7 +349,7 @@ def test_split_top_ups_to_refill_candidate_book_final_balance(spec, state):
     expected = state.copy()
     expected_epoch = spec.compute_consolidation_epoch_and_update_churn(expected, 40 * increment)
 
-    yield from run_process_pending_deposits(spec, state)
+    yield from run_registry_updates_after_deposits(spec, state)
 
     assert get_attester_activation_epoch(spec, state, 1) == expected_epoch
     assert get_attester_exit_epoch(spec, state, 5) == expected_epoch

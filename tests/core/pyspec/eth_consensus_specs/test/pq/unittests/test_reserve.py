@@ -234,7 +234,7 @@ def test_validators_exited_without_being_active_not_in_reserve(spec, state):
     pending.withdrawable_epoch = (
         current_epoch + spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
     )
-    # Created by a deposit after the fork: exited once the deposits are applied
+    # Created by a deposit after the fork: exited at the next registry update
     index = len(state.validators)
     state.pending_deposits.append(
         prepare_pending_deposit(
@@ -246,6 +246,7 @@ def test_validators_exited_without_being_active_not_in_reserve(spec, state):
         )
     )
     spec.process_pending_deposits(state)
+    spec.process_registry_updates(state)
     for validator in (state.validators[1], state.validators[index]):
         assert validator.exit_epoch == current_epoch
     for i in (1, index):
