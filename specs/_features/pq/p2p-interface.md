@@ -511,6 +511,11 @@ There are no aggregators, so the proposer of the next slot needs the
 subscribes to all `ATTESTATION_SUBNET_COUNT` attestation subnets and sets every
 bit of `attnets`.
 
+The epoch checks run before any committee is read, and committees are read from
+the head state processed to the target epoch. A state holds only the attesting
+sets of the previous, current and next epochs, so an older target, or a current
+one after empty epochs, would otherwise read a set the head state does not hold.
+
 ```python
 def validate_beacon_attestation_gossip(
     seen: Seen,
@@ -550,20 +555,8 @@ def validate_beacon_attestation_gossip(
     if block_root not in store.block_states:
         raise GossipReject("block being voted for failed validation")
 
-    state = store.block_states[get_head(store).root]
-
-    # [REJECT] The committee index is within the expected range
-    committees_per_slot = get_committee_count_per_slot(state, target_epoch)
-    if committee_index >= committees_per_slot:
-        raise GossipReject("committee index out of range")
-
-    # [REJECT] The attestation is for the correct subnet
-    expected_subnet = compute_subnet_for_attestation(
-        committees_per_slot, data.slot, committee_index
-    )
-    if expected_subnet != subnet_id:
-        raise GossipReject("attestation is for wrong subnet")
-
+    # [Modified in PQ]
+    # The epoch checks come before any committee is read
     # [IGNORE] The attestation's slot is not from a future slot
     # (MAY be queued for processing at the appropriate slot)
     if is_future_slot(store, data.slot, current_time_ms):
@@ -577,6 +570,25 @@ def validate_beacon_attestation_gossip(
     # [REJECT] The attestation's epoch matches its target
     if target_epoch != compute_epoch_at_slot(data.slot):
         raise GossipReject("attestation epoch does not match target epoch")
+
+    # [Modified in PQ]
+    # The committees of the target epoch, from the head state processed to it
+    state = store.block_states[get_head(store).root]
+    if get_current_epoch(state) < target_epoch:
+        state = state.copy()
+        process_slots(state, compute_start_slot_at_epoch(target_epoch))
+
+    # [REJECT] The committee index is within the expected range
+    committees_per_slot = get_committee_count_per_slot(state, target_epoch)
+    if committee_index >= committees_per_slot:
+        raise GossipReject("committee index out of range")
+
+    # [REJECT] The attestation is for the correct subnet
+    expected_subnet = compute_subnet_for_attestation(
+        committees_per_slot, data.slot, committee_index
+    )
+    if expected_subnet != subnet_id:
+        raise GossipReject("attestation is for wrong subnet")
 
     # [REJECT] The attester is a member of the committee
     committee = get_beacon_committee(state, data.slot, committee_index)
