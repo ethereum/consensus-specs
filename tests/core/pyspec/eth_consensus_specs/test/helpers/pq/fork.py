@@ -192,11 +192,6 @@ def run_fork_test(post_spec, pre_state):
         else:
             assert post_spec.get_validator_xmss_pubkey(post_state, index) == post_spec.XMSSPubkey()
             assert post_spec.get_validator_vrf_root(post_state, index) == post_spec.Root()
-        # A registered validator that was waiting is activated only if its
-        # eligibility is finalized
-        is_finalized = (
-            pre_validator.activation_eligibility_epoch <= pre_state.finalized_checkpoint.epoch
-        )
         # Only the signers are in the core, from the fork, so no validator
         # attests in the epoch before it
         assert (index in post_spec.get_attesting_set(post_state, fork_epoch).core) == (
@@ -208,14 +203,8 @@ def run_fork_test(post_spec, pre_state):
             pre_validator.activation_eligibility_epoch
         )
         if index in registered:
-            # Active, from the fork if it was not yet and its eligibility is
-            # finalized; otherwise still waiting
-            if is_finalized:
-                assert post_validator.activation_epoch == min(
-                    pre_validator.activation_epoch, fork_epoch
-                )
-            else:
-                assert post_validator.activation_epoch == pre_validator.activation_epoch
+            # Unchanged: one that was waiting keeps waiting
+            assert post_validator.activation_epoch == pre_validator.activation_epoch
             assert post_validator.exit_epoch == pre_validator.exit_epoch
             assert post_validator.withdrawable_epoch == pre_validator.withdrawable_epoch
         else:

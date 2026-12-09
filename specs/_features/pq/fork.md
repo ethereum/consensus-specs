@@ -47,12 +47,8 @@ its orbit is drawn from the others. No registered validator is exiting or
 slashed, since Heze removes the registration of a validator that initiates an
 exit or a consolidation, and slashing initiates an exit. Every other registered
 validator is active outside the attesting set. Its validator record does not
-change, except that a registered validator that was not yet active is activated
-at the upgrade if its eligibility epoch is finalized, as an activation before
-the upgrade needs. A registered validator whose eligibility epoch is not
-finalized keeps waiting, and is activated as a validator that entered by deposit
-after the upgrade is. So every validator that is active after the upgrade was
-activated with a finalized eligibility epoch.
+change: a registered validator that was not yet active keeps waiting, and is
+activated as before the upgrade.
 
 The attesting set starts at the upgrade epoch, so the epoch before it is left to
 Heze: in the upgraded state no validator attests in it, so the committees a
@@ -223,35 +219,45 @@ def merge_consolidation_registrations(pre: heze.BeaconState) -> None:
 
 ### New `compute_validators`
 
-*[New in PQ]*
+*[New in PQ:EIP8530]*
+
+*Note*: As upstream's, without the keys, which stay in the registrations. A
+slashed validator without a PQ registration keeps its withdrawable epoch, so
+`process_slashings` still applies its penalty.
 
 ```python
 def compute_validators(pre: heze.BeaconState) -> Validators:
     """
-    Return the validators, with those that registered active, and those that
-    did not register exited.
+    Return the validators. An unregistered validator is exited.
     """
     epoch = heze.get_current_epoch(pre)
-    # A registered validator is not exiting or slashed and has execution
-    # withdrawal credentials, since Heze removes the registration on an exit
     registered = {registration.validator_index for registration in pre.validator_pq_registrations}
     validators = Validators()
     for index, validator in enumerate(pre.validators):
-        validator = validator.copy()
         if ValidatorIndex(index) in registered:
-            # Active, from the upgrade if it was not yet and its eligibility is
-            # finalized; otherwise it waits for activation
-            if validator.activation_eligibility_epoch <= pre.finalized_checkpoint.epoch:
-                validator.activation_epoch = min(validator.activation_epoch, epoch)
+            exit_epoch = validator.exit_epoch
+            withdrawable_epoch = validator.withdrawable_epoch
         else:
-            # Exited
-            validator.exit_epoch = min(validator.exit_epoch, epoch)
-            if not validator.slashed:
-                validator.withdrawable_epoch = min(
+            exit_epoch = min(validator.exit_epoch, epoch)
+            if validator.slashed:
+                withdrawable_epoch = validator.withdrawable_epoch
+            else:
+                withdrawable_epoch = min(
                     validator.withdrawable_epoch,
                     Epoch(epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY),
                 )
-        validators.append(validator)
+        validators.append(
+            Validator(
+                pubkey=validator.pubkey,
+                withdrawal_credentials=validator.withdrawal_credentials,
+                effective_balance=validator.effective_balance,
+                slashed=validator.slashed,
+                activation_eligibility_epoch=validator.activation_eligibility_epoch,
+                activation_epoch=validator.activation_epoch,
+                exit_epoch=exit_epoch,
+                withdrawable_epoch=withdrawable_epoch,
+            )
+        )
     return validators
 ```
 
