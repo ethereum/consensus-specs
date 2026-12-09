@@ -20,6 +20,15 @@ from eth_consensus_specs.test.helpers.state import next_epoch
 ADDRESS = b"\x22" * 20
 
 
+def run_seat_pass(spec, state):
+    """
+    The steps of the epoch processing that update the seats.
+    """
+    spec.prune_attester_records(state)
+    spec.process_seat_updates(state)
+    spec.exit_unseated_entrants(state)
+
+
 def set_previous_participation(spec, state, participants):
     all_flags = spec.ParticipationFlags(0)
     for flag_index in range(len(spec.PARTICIPATION_FLAG_WEIGHTS)):
@@ -246,7 +255,7 @@ def test_validators_exited_without_being_active_not_in_reserve(spec, state):
         )
     )
     spec.process_pending_deposits(state)
-    spec.process_registry_updates(state)
+    run_seat_pass(spec, state)
     for validator in (state.validators[1], state.validators[index]):
         assert validator.exit_epoch == current_epoch
     for i in (1, index):
@@ -421,7 +430,7 @@ def test_unregistered_inactive_validator_never_promoted(spec, state):
     move_to_reserve(spec, state, 1, registered=False)
     free_places(spec, state, [10])
 
-    spec.process_registry_updates(state)
+    run_seat_pass(spec, state)
 
     # The seat goes to the next registered validator
     assert get_attester_activation_epoch(spec, state, 1) == spec.FAR_FUTURE_EPOCH
@@ -448,7 +457,7 @@ def test_freed_places_go_to_largest_balance_first(spec, state):
     # 1 has the largest balance; 3 and 5 tie at 48 ETH and the lower index goes
     epochs = expected_consolidation_epochs(spec, state, [64 * increment, 48 * increment])
 
-    spec.process_registry_updates(state)
+    run_seat_pass(spec, state)
 
     assert get_attester_activation_epoch(spec, state, 1) == epochs[0]
     assert get_attester_activation_epoch(spec, state, 3) == epochs[1]
@@ -475,7 +484,7 @@ def test_freed_place_not_filled_below_activation_balance(spec, state):
     state.balances[1] = below
     free_places(spec, state, [10])
 
-    spec.process_registry_updates(state)
+    run_seat_pass(spec, state)
 
     assert get_attester_activation_epoch(spec, state, 1) == spec.FAR_FUTURE_EPOCH
     assert get_attester_activation_epoch(spec, state, 2) < spec.FAR_FUTURE_EPOCH
@@ -489,10 +498,10 @@ def test_scheduled_validator_takes_place(spec, state):
     after_fork_with_reserve(spec, state, inactive)
     free_places(spec, state, [10])
 
-    spec.process_registry_updates(state)
+    run_seat_pass(spec, state)
     assert get_attester_activation_epoch(spec, state, 1) < spec.FAR_FUTURE_EPOCH
     # Scheduled but not yet attesting, it already takes the freed seat
-    spec.process_registry_updates(state)
+    run_seat_pass(spec, state)
     for index in inactive[1:]:
         assert get_attester_activation_epoch(spec, state, index) == spec.FAR_FUTURE_EPOCH
     yield "post", state
@@ -504,7 +513,7 @@ def test_scheduled_validator_exit_consumes_churn(spec, state):
     inactive = [1, 2, 3, 4]
     after_fork_with_reserve(spec, state, inactive)
     free_places(spec, state, [10])
-    spec.process_registry_updates(state)
+    run_seat_pass(spec, state)
     assert spec.has_seat(state, 1)
     assert spec.is_reserve_validator(state, 1, spec.get_current_epoch(state))
     pre_exit_balance_to_consume = state.exit_balance_to_consume
@@ -531,12 +540,12 @@ def test_place_taken_until_exit_epoch(spec, state):
     state.validators[10].exit_epoch = current_epoch + 1
     state.validators[10].withdrawable_epoch = current_epoch + 2
 
-    spec.process_registry_updates(state)
+    run_seat_pass(spec, state)
     for index in inactive:
         assert get_attester_activation_epoch(spec, state, index) == spec.FAR_FUTURE_EPOCH
 
     next_epoch(spec, state)
-    spec.process_registry_updates(state)
+    run_seat_pass(spec, state)
     assert get_attester_activation_epoch(spec, state, 1) < spec.FAR_FUTURE_EPOCH
     for index in inactive[1:]:
         assert get_attester_activation_epoch(spec, state, index) == spec.FAR_FUTURE_EPOCH
@@ -558,7 +567,7 @@ def test_replaced_validator_competes_again_once_its_record_is_pruned(spec, state
     assert spec.is_attesting_validator(state, 20, current_epoch)
     free_places(spec, state, [10, 11])
 
-    spec.process_registry_updates(state)
+    run_seat_pass(spec, state)
 
     # Its record still attests, so it keeps it and is not a seat candidate
     assert get_attester_exit_epoch(spec, state, 20) == current_epoch + 1
@@ -568,13 +577,13 @@ def test_replaced_validator_competes_again_once_its_record_is_pruned(spec, state
     # In the epoch after the handover its record is still kept, for the
     # committees of the epoch before the previous one
     next_epoch(spec, state)
-    spec.process_registry_updates(state)
+    run_seat_pass(spec, state)
     assert get_attester_exit_epoch(spec, state, 20) == current_epoch + 1
     assert not spec.is_seat_candidate(state, 20)
 
     next_epoch(spec, state)
     free_places(spec, state, [12])
-    spec.process_registry_updates(state)
+    run_seat_pass(spec, state)
     # Its record was pruned, and it took a seat with a new one
     indices = spec.get_attester_indices(state)
     assert len(indices) == len(set(indices))
@@ -592,7 +601,7 @@ def test_freed_place_not_filled_without_consolidation_churn(spec, state):
     free_places(spec, state, [10])
     assert spec.get_consolidation_churn_limit(state) <= spec.MIN_ACTIVATION_BALANCE
 
-    spec.process_registry_updates(state)
+    run_seat_pass(spec, state)
 
     assert get_attester_activation_epoch(spec, state, 1) == spec.FAR_FUTURE_EPOCH
     yield "post", state
@@ -675,7 +684,7 @@ def test_seat_booked_for_balance_above_frozen_effective_balance(spec, state):
     free_places(spec, state, [10])
     epochs = expected_consolidation_epochs(spec, state, [2048 * increment])
 
-    spec.process_registry_updates(state)
+    run_seat_pass(spec, state)
 
     assert get_attester_activation_epoch(spec, state, 1) == epochs[0]
     assert state.earliest_consolidation_epoch == epochs[0]

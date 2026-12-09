@@ -19,6 +19,9 @@ def get_process_calls(spec):
         "process_eth1_data_reset",
         "process_pending_deposits",  # electra
         "process_pending_consolidations",  # electra
+        "prune_attester_records",  # pq
+        "process_seat_updates",  # pq
+        "exit_unseated_entrants",  # pq
         "process_builder_pending_payments",  # gloas
         "process_effective_balance_updates",
         "process_slashings_reset",
