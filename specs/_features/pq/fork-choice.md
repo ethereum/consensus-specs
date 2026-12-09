@@ -6,10 +6,14 @@
 
 - [Introduction](#introduction)
 - [Handlers](#handlers)
+  - [Modified `on_tick_per_slot`](#modified-on_tick_per_slot)
   - [Modified `on_block`](#modified-on_block)
   - [Modified `on_payload_attestation_message`](#modified-on_payload_attestation_message)
 - [Helpers](#helpers)
   - [Modified `get_forkchoice_store`](#modified-get_forkchoice_store)
+  - [New `upgrade_state_for_fork_choice`](#new-upgrade_state_for_fork_choice)
+  - [New `upgrade_store_states`](#new-upgrade_store_states)
+  - [Modified `validate_on_attestation`](#modified-validate_on_attestation)
   - [Modified `payload_timeliness`](#modified-payload_timeliness)
   - [Modified `payload_data_availability`](#modified-payload_data_availability)
   - [New `has_payload_vote_margin`](#new-has_payload_vote_margin)
@@ -34,15 +38,11 @@ only the attesting set, as every total of active stake does.
 Fork choice and fast confirmation read states of the store: checkpoint states to
 weigh votes, and block states for committees and to verify attester slashings.
 Around the upgrade some of them are Heze states, which have no attesting set. So
-every state from before the upgrade that fork choice or fast confirmation reads,
-whenever it reads it, is replaced by `upgrade_to_pq` of a copy of it. A
-checkpoint state of an epoch before the upgrade is upgraded in its own epoch.
-Every other state from before the upgrade, such as a block state read for
-committees or one that `store_target_checkpoint_state` processes to a target at
-or after the upgrade epoch, is first processed by Heze up to the upgrade epoch,
-as a node processes slots across the upgrade. An attestation whose target epoch
-is before `PQ_FORK_EPOCH` is ignored, since no block after the upgrade can
-include it.
+from the first slot of the upgrade epoch on, `on_tick_per_slot` replaces every
+state of the store from before the upgrade with its upgrade, see
+`upgrade_store_states`, and `validate_on_attestation` rejects an attestation
+whose target epoch is before `PQ_FORK_EPOCH`, since no block after the upgrade
+can include it.
 
 An upgraded checkpoint state of an epoch before the upgrade seats the registered
 validators of that epoch. So until the justified checkpoint reaches the upgrade
@@ -57,6 +57,34 @@ only once an epoch shortly before it is finalized limits the difference to the
 registrations of those last epochs.
 
 ## Handlers
+
+### Modified `on_tick_per_slot`
+
+*[Modified in PQ]*
+
+```python
+def on_tick_per_slot(store: Store, time_ms: Uint64) -> None:
+    previous_slot = get_current_slot(store)
+
+    # Update store time
+    store.time_ms = time_ms
+
+    current_slot = get_current_slot(store)
+
+    # If this is a new slot, reset store.proposer_boost_root
+    if current_slot > previous_slot:
+        store.proposer_boost_root = Root()
+
+    # If a new epoch, pull-up justification and finalization from previous epoch
+    if current_slot > previous_slot and compute_slots_since_epoch_start(current_slot) == 0:
+        update_checkpoints(
+            store, store.unrealized_justified_checkpoint, store.unrealized_finalized_checkpoint
+        )
+
+    # [New in PQ]
+    if compute_epoch_at_slot(current_slot) >= PQ_FORK_EPOCH:
+        upgrade_store_states(store)
+```
 
 ### Modified `on_block`
 
@@ -215,6 +243,100 @@ def get_forkchoice_store(anchor_state: BeaconState, anchor_block: BeaconBlock) -
         # [Modified in PQ]
         payload_data_availability_vote={anchor_root: [None] * PTC_SIZE_PQ},
     )
+```
+
+### New `upgrade_state_for_fork_choice`
+
+*[New in PQ]*
+
+*Note*: A state from before the upgrade is a Heze state, which the store holds
+as it is. It is decoded as one, processed by Heze up to the start of `epoch`, or
+of the upgrade epoch if that is earlier, as a node processes slots across the
+upgrade, and upgraded there.
+
+```python
+def upgrade_state_for_fork_choice(state: BeaconState, epoch: Epoch) -> BeaconState:
+    """
+    Return the upgrade of ``state``, from before the upgrade, in ``epoch``.
+    """
+    pre = heze.BeaconState.decode_bytes(state.encode_bytes())
+    slot = compute_start_slot_at_epoch(min(epoch, PQ_FORK_EPOCH))
+    if pre.slot < slot:
+        heze.process_slots(pre, slot)
+    return upgrade_to_pq(pre)
+```
+
+### New `upgrade_store_states`
+
+*[New in PQ]*
+
+*Note*: A checkpoint state of an epoch before the upgrade is upgraded in its own
+epoch. A block state from before the upgrade is upgraded in the upgrade epoch,
+so a block built on it, its committees and the attester slashings verified
+against it use the attesting set of the upgrade.
+
+```python
+def upgrade_store_states(store: Store) -> None:
+    """
+    Replace each state of ``store`` from before the upgrade with its upgrade.
+    """
+    for checkpoint, state in store.checkpoint_states.items():
+        if state.fork.current_version != PQ_FORK_VERSION:
+            store.checkpoint_states[checkpoint] = upgrade_state_for_fork_choice(
+                state, checkpoint.epoch
+            )
+    for root, state in store.block_states.items():
+        if state.fork.current_version != PQ_FORK_VERSION:
+            store.block_states[root] = upgrade_state_for_fork_choice(state, PQ_FORK_EPOCH)
+```
+
+### Modified `validate_on_attestation`
+
+*[Modified in PQ]*
+
+```python
+def validate_on_attestation(store: Store, attestation: Attestation, is_from_block: bool) -> None:
+    target = attestation.data.target
+
+    # [New in PQ]
+    # Attestations with a target before the upgrade are not considered
+    assert target.epoch >= PQ_FORK_EPOCH
+
+    # If the given attestation is not from a beacon block message,
+    # we have to check the target epoch scope.
+    if not is_from_block:
+        validate_target_epoch_against_current_time(store, attestation)
+
+    # Check that the epoch number and slot number are matching.
+    assert target.epoch == compute_epoch_at_slot(attestation.data.slot)
+
+    # Attestation target must be for a known block. If target block
+    # is unknown, delay consideration until block is found.
+    assert target.root in store.blocks
+
+    # Attestations must be for a known block. If block
+    # is unknown, delay consideration until the block is found.
+    assert attestation.data.beacon_block_root in store.blocks
+    # Attestations must not be for blocks in the future.
+    # If not, the attestation should not be considered.
+    block_slot = store.blocks[attestation.data.beacon_block_root].slot
+    assert block_slot <= attestation.data.slot
+
+    assert attestation.data.index in [0, 1]
+    if block_slot == attestation.data.slot:
+        assert attestation.data.index == 0
+    # If attesting for a full node, the payload must be known
+    if attestation.data.index == 1:
+        assert is_payload_verified(store, attestation.data.beacon_block_root)
+
+    # LMD vote must be consistent with FFG vote target
+    assert target.root == get_checkpoint_block(
+        store, attestation.data.beacon_block_root, target.epoch
+    )
+
+    # Attestations can only affect the fork-choice of subsequent slots.
+    # Delay consideration in the fork-choice until their slot is in the past.
+    assert get_current_slot(store) >= attestation.data.slot + 1
 ```
 
 ### Modified `payload_timeliness`
