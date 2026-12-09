@@ -2696,11 +2696,12 @@ def is_valid_switch_to_compounding_request(
 
 *Note*: An active validator that did not register and is not exiting can
 register, from its withdrawal address, as in Heze, until a later upgrade removes
-registrations. Its key must be held by no validator, preregistration or pending
-deposit, so no key is shared after the upgrade, and a registered validator
-cannot change its key or VRF root, which would let it grind RANDAO. Its
-activation eligibility epoch moves to the next epoch, which affects no active
-validator except through the finality checks of
+registrations. It cannot register a consolidation entry, which carries no proof
+of possession and is processed only at the upgrade. Its key must be held by no
+validator, preregistration or pending deposit, so no key is shared after the
+upgrade, and a registered validator cannot change its key or VRF root, which
+would let it grind RANDAO. Its activation eligibility epoch moves to the next
+epoch, which affects no active validator except through the finality checks of
 [`is_refill_candidate`](#new-is_refill_candidate) and
 [`get_beacon_proposer_indices`](#modified-get_beacon_proposer_indices): it can
 take a seat or propose only once the registration is finalized. Otherwise its
@@ -2738,6 +2739,12 @@ def process_validator_pq_registration_request(
 
     # Verify the request comes from the validator's withdrawal address
     if validator.withdrawal_credentials[12:] != request.source_address:
+        return
+
+    # [Modified in PQ]
+    # Consolidation entries are processed only at the upgrade, and carry no
+    # proof of possession
+    if request.pq_data[:16] == PQ_CONSOLIDATION_PREFIX:
         return
 
     # [Modified in PQ]

@@ -29,15 +29,14 @@ def set_balance(state, index, eth):
     state.balances[index] = eth * ETH
 
 
-def register_shared_key(spec, state, index, key_index):
+def register_consolidation(spec, state, source, target):
     """
-    Register for ``index`` the XMSS public key of ``key_index``, with its own
-    VRF root.
+    Register for ``source`` a consolidation entry that names ``target``.
     """
     state.validator_pq_registrations.append(
         spec.ValidatorPQRegistration(
-            validator_index=index,
-            pq_data=xmss_pubkeys[key_index] + get_vrf_root(index),
+            validator_index=source,
+            pq_data=spec.PQ_CONSOLIDATION_PREFIX + state.validators[target].pubkey,
         )
     )
 
@@ -69,8 +68,8 @@ def test_fork_merges_validators_sharing_a_key(spec, phases, state):
     register_xmss_pubkeys(
         spec, state, [i for i in range(len(state.validators)) if i not in (5, 9, 40)]
     )
-    register_shared_key(spec, state, 5, 3)
-    register_shared_key(spec, state, 9, 3)
+    register_consolidation(spec, state, 5, 3)
+    register_consolidation(spec, state, 9, 3)
     total_balance = sum(state.balances)
 
     post_spec = phases[PQ]
@@ -118,15 +117,13 @@ def test_fork_merge_above_cap(spec, phases, state):
     set_compounding_credentials(spec, state)
     set_balance(state, 0, 6000)
     set_balance(state, 1, 6000)
-    register_xmss_pubkeys(spec, state, range(2, len(state.validators)))
-    register_shared_key(spec, state, 1, 0)
-    register_shared_key(spec, state, 0, 0)
+    register_xmss_pubkeys(spec, state, [i for i in range(len(state.validators)) if i != 1])
+    register_consolidation(spec, state, 1, 0)
 
     post_spec = phases[PQ]
     post_state = yield from run_upgrade(post_spec, state)
 
-    # The lowest index is the target, whatever the order of the registrations,
-    # and the balance above the cap stays on it for the sweep
+    # The balance above the cap stays on the target for the sweep
     assert post_state.balances[0] == 12000 * ETH
     assert post_state.validators[0].effective_balance == 8192 * ETH
     assert post_state.balances[1] == 0
@@ -136,30 +133,85 @@ def test_fork_merge_above_cap(spec, phases, state):
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
-def test_fork_merge_target_is_active(spec, phases, state):
+def test_fork_merge_eth1_source(spec, phases, state):
     set_compounding_credentials(spec, state)
-    # 2 is waiting for activation, 7 is active
-    state.validators[2].activation_epoch = spec.FAR_FUTURE_EPOCH
+    # A `0x01` source with the target's address
+    state.validators[7].withdrawal_credentials = (
+        spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
+    )
     register_xmss_pubkeys(spec, state, [i for i in range(len(state.validators)) if i != 7])
-    register_shared_key(spec, state, 7, 2)
+    register_consolidation(spec, state, 7, 2)
 
     post_spec = phases[PQ]
     post_state = yield from run_upgrade(post_spec, state)
 
     epoch = post_state.fork.epoch
-    assert post_state.balances[7] == 64 * ETH
-    assert post_state.validators[7].effective_balance == 64 * ETH
-    # Not above the default cap, so its credentials are unchanged
+    assert post_state.balances[2] == 64 * ETH
+    assert post_state.validators[2].effective_balance == 64 * ETH
+    # Neither validator's credentials change
+    assert (
+        post_state.validators[2].withdrawal_credentials
+        == state.validators[2].withdrawal_credentials
+    )
     assert (
         post_state.validators[7].withdrawal_credentials
         == state.validators[7].withdrawal_credentials
     )
-    assert 7 in post_spec.get_attester_indices(post_state)
-    assert post_spec.get_validator_xmss_pubkey(post_state, 7) == xmss_pubkeys[2]
-    assert post_spec.get_validator_vrf_root(post_state, 7) == get_vrf_root(7)
-    assert post_state.balances[2] == 0
-    assert post_state.validators[2].exit_epoch == epoch
-    assert post_spec.get_validator_xmss_pubkey(post_state, 2) == post_spec.XMSSPubkey()
+    assert 2 in post_spec.get_attester_indices(post_state)
+    assert post_state.balances[7] == 0
+    assert post_state.validators[7].exit_epoch == epoch
+    assert post_spec.get_validator_xmss_pubkey(post_state, 7) == post_spec.XMSSPubkey()
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_invalid_consolidation_entries_dropped(spec, phases, state):
+    set_compounding_credentials(spec, state)
+    # 11 names a target at another address, 12 a target with `0x01`
+    # credentials, 13 a target that registered a consolidation entry itself,
+    # and 14 a public key that is not a validator's
+    state.validators[3].withdrawal_credentials = (
+        spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x44" * 20
+    )
+    state.validators[4].withdrawal_credentials = (
+        spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
+    )
+    sources = [11, 12, 13, 14, 15]
+    register_xmss_pubkeys(
+        spec, state, [i for i in range(len(state.validators)) if i not in sources]
+    )
+    register_consolidation(spec, state, 11, 3)
+    register_consolidation(spec, state, 12, 4)
+    register_consolidation(spec, state, 15, 5)
+    register_consolidation(spec, state, 13, 15)
+    state.validator_pq_registrations.append(
+        spec.ValidatorPQRegistration(
+            validator_index=14, pq_data=spec.PQ_CONSOLIDATION_PREFIX + b"\x99" * 48
+        )
+    )
+
+    post_spec = phases[PQ]
+    post_state = yield from run_upgrade(post_spec, state)
+
+    epoch = post_state.fork.epoch
+    for index in [11, 12, 13, 14]:
+        # Not consolidated: it keeps its balance, holds no key, and stays in
+        # the reserve
+        assert post_state.balances[index] == state.balances[index]
+        assert post_spec.get_validator_xmss_pubkey(post_state, index) == post_spec.XMSSPubkey()
+        assert post_spec.is_reserve_validator(post_state, index, epoch)
+    for index in [3, 4]:
+        assert post_state.balances[index] == state.balances[index]
+    # 15's own entry is valid, so only one hop is followed
+    assert post_state.balances[15] == 0
+    assert post_state.balances[5] == state.balances[5] + state.balances[15]
+    # No consolidation entry is left
+    assert all(
+        registration.pq_data[:16] != post_spec.PQ_CONSOLIDATION_PREFIX
+        for registration in post_state.validator_pq_registrations
+    )
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
@@ -170,9 +222,8 @@ def test_fork_merge_to_exactly_electra_cap(spec, phases, state):
     set_compounding_credentials(spec, state)
     set_balance(state, 0, 1024)
     set_balance(state, 1, 1024)
-    register_xmss_pubkeys(spec, state, range(2, len(state.validators)))
-    register_shared_key(spec, state, 0, 0)
-    register_shared_key(spec, state, 1, 0)
+    register_xmss_pubkeys(spec, state, [i for i in range(len(state.validators)) if i != 1])
+    register_consolidation(spec, state, 1, 0)
 
     post_spec = phases[PQ]
     post_state = yield from run_upgrade(post_spec, state)
@@ -191,7 +242,7 @@ def test_fork_merge_to_exactly_electra_cap(spec, phases, state):
 def test_fork_deposit_to_merged_validator(spec, phases, state):
     set_compounding_credentials(spec, state)
     register_xmss_pubkeys(spec, state, [i for i in range(len(state.validators)) if i != 5])
-    register_shared_key(spec, state, 5, 3)
+    register_consolidation(spec, state, 5, 3)
     amount = 10 * ETH
     state.pending_deposits.append(
         spec.PendingDeposit(

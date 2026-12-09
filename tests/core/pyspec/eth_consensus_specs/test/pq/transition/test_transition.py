@@ -315,8 +315,8 @@ def test_transition_merged_target_above_electra_cap_attests(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
 ):
     """
-    Blocks across the fork when three validators shared a key: the upgrade
-    merges them into a target above ``MAX_EFFECTIVE_BALANCE_ELECTRA``, which
+    Blocks across the fork when two validators registered consolidation entries
+    naming a third: the upgrade merges them into a target above ``MAX_EFFECTIVE_BALANCE_ELECTRA``, which
     attests and is paid from the first epoch after the fork.
     """
     post_spec, _ = spec_with_config_overrides(
@@ -334,7 +334,8 @@ def test_transition_merged_target_above_electra_cap_attests(
     for index in merged:
         state.validator_pq_registrations.append(
             spec.ValidatorPQRegistration(
-                validator_index=index, pq_data=xmss_pubkeys[target] + get_vrf_root(index)
+                validator_index=index,
+                pq_data=spec.PQ_CONSOLIDATION_PREFIX + state.validators[target].pubkey,
             )
         )
     yield "pre", state

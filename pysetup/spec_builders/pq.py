@@ -11,7 +11,6 @@ class PQSpecBuilder(BaseSpecBuilder):
         return f"""
 from eth_consensus_specs.heze import {preset_name} as heze
 from eth_consensus_specs.utils import xmss
-from eth_consensus_specs.utils.ssz.bytes import Bytes16
 """
 
     @classmethod

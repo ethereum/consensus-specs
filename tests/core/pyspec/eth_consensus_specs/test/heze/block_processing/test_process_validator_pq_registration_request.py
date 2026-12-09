@@ -319,7 +319,7 @@ def test_process_validator_pq_registration_request__consolidation_prefix(spec, s
     ]
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_validator_pq_registration_request__consolidation_prefix_shared_target(spec, state):
     register_pq_public_key(spec, state, 2)
@@ -340,7 +340,7 @@ def test_process_validator_pq_registration_request__consolidation_prefix_shared_
     ]
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_validator_pq_registration_request__consolidation_prefix_different_addresses(
     spec, state
@@ -364,7 +364,7 @@ def test_process_validator_pq_registration_request__consolidation_prefix_differe
     ]
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_validator_pq_registration_request__consolidation_prefix_unknown_target(
     spec, state
@@ -376,7 +376,7 @@ def test_process_validator_pq_registration_request__consolidation_prefix_unknown
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_validator_pq_registration_request__consolidation_prefix_unregistered_target(
     spec, state
@@ -389,7 +389,7 @@ def test_process_validator_pq_registration_request__consolidation_prefix_unregis
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_validator_pq_registration_request__consolidation_prefix_consolidating_target(
     spec, state
@@ -409,7 +409,7 @@ def test_process_validator_pq_registration_request__consolidation_prefix_consoli
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_validator_pq_registration_request__consolidation_prefix_exited_target(spec, state):
     register_pq_public_key(spec, state, 1)
@@ -421,7 +421,7 @@ def test_process_validator_pq_registration_request__consolidation_prefix_exited_
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_validator_pq_registration_request__consolidation_prefix_builder_target(
     spec, state
@@ -437,7 +437,7 @@ def test_process_validator_pq_registration_request__consolidation_prefix_builder
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_validator_pq_registration_request__overwrites_key_with_consolidation_prefix(
     spec, state
@@ -458,7 +458,7 @@ def test_process_validator_pq_registration_request__overwrites_key_with_consolid
     ][1] == (0, pq_data)
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_validator_pq_registration_request__overwrites_consolidation_prefix_with_key(
     spec, state
@@ -481,7 +481,7 @@ def test_process_validator_pq_registration_request__overwrites_consolidation_pre
     ][1] == (0, b"\x22" * 64)
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_validator_pq_registration_request__partial_consolidation_prefix(spec, state):
     # Only the first 15 bytes match the prefix, so the PQ data must be unique
@@ -496,7 +496,7 @@ def test_process_validator_pq_registration_request__partial_consolidation_prefix
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_validator_pq_registration_request__builder_pubkey(spec, state):
     builder = state.builders[0]

@@ -132,7 +132,7 @@ def run_parent_payload_pq_registrations(spec, state, registration_requests):
     yield "post", state
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_parent_payload_pq_registration_then_consolidation(spec, state):
     """
@@ -164,7 +164,7 @@ def test_parent_payload_pq_registration_then_consolidation(spec, state):
     ]
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_parent_payload_pq_consolidation_then_registration(spec, state):
     """
