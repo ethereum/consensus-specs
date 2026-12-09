@@ -8,9 +8,9 @@ from eth_consensus_specs.test.helpers.constants import HEZE, PQ
 from eth_consensus_specs.test.helpers.fork_choice import get_genesis_forkchoice_store_and_block
 from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys
 
-# Half of the validators register, and the cap leaves the attesting set smaller
-# than the Heze active set. It is at least the slots of an epoch on both
-# presets, so that every slot has a committee member to draw the PTC from.
+# Every validator registers, and the cap leaves the rest in the reserve. It is at
+# least the slots of an epoch on both presets, so that every slot has a committee
+# member to draw the PTC from.
 CAP = 32
 FORK_EPOCH = 2
 
@@ -44,7 +44,7 @@ def compute_target_checkpoint_state(spec, post_spec, block_state, target_epoch):
 
 
 def setup_heze_store(spec, state):
-    register_xmss_pubkeys(spec, state, range(0, len(state.validators), 2))
+    register_xmss_pubkeys(spec, state)
     store, genesis_block = get_genesis_forkchoice_store_and_block(spec, state)
     return store, spec.hash_tree_root(genesis_block)
 
@@ -79,7 +79,7 @@ def test_fork_choice_weighs_upgraded_justified_state(spec, phases, state):
     assert store.checkpoint_states[store.justified_checkpoint].hash_tree_root() == pre_root
 
     # One attesting validator and one of the reserve vote for the genesis block
-    reserve = next(index for index in range(len(state.validators)) if index % 2 == 1)
+    reserve = next(index for index in range(len(state.validators)) if index not in attesting)
     for index in (attesting[0], reserve):
         store.latest_messages[index] = post_spec.LatestMessage(
             slot=0, root=root, payload_present=False
@@ -96,10 +96,10 @@ def test_fork_choice_weighs_upgraded_justified_state(spec, phases, state):
 @with_state
 def test_target_checkpoint_states_across_the_upgrade(spec, phases, state):
     """
-    Target checkpoint states computed from a block state from before the
-    upgrade, for targets before, at and after the upgrade epoch, all have the
-    attesting set the upgrade forms in their epoch, and the PQ fork choice
-    computes committees for attestations to them.
+    Checkpoint states computed from a block state from before the upgrade, for
+    epochs before, at and after the upgrade epoch, all have the attesting set
+    the upgrade forms in their epoch. Attestations with a target before the
+    upgrade epoch are ignored, so only targets from it on need committees.
     """
     post_spec = phases[PQ]
     store, root = setup_heze_store(spec, state)
@@ -110,6 +110,7 @@ def test_target_checkpoint_states_across_the_upgrade(spec, phases, state):
         assert target_state.fork.current_version == post_spec.config.PQ_FORK_VERSION
         attesting = post_spec.get_active_validator_indices(target_state, target_epoch)
         assert len(attesting) == CAP
-        slot = post_spec.compute_start_slot_at_epoch(target_epoch)
-        committee = post_spec.get_beacon_committee(target_state, slot, 0)
-        assert set(committee) <= set(attesting)
+        if target_epoch >= FORK_EPOCH:
+            slot = post_spec.compute_start_slot_at_epoch(target_epoch)
+            committee = post_spec.get_beacon_committee(target_state, slot, 0)
+            assert set(committee) <= set(attesting)

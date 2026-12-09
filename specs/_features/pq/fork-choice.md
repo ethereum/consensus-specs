@@ -31,21 +31,30 @@ block can receive. A payload vote margin protects a proposer that builds on an
 empty payload from members that equivocate their votes. Fast confirmation weighs
 only the attesting set, as every total of active stake does.
 
-Fork choice and fast confirmation weigh votes with the checkpoint states of the
-store, and until the justified checkpoint reaches the upgrade epoch these are
-Heze states, which have no attesting set. So the store is upgraded with the
-state. When the store's current epoch reaches `PQ_FORK_EPOCH`, a node replaces
-every checkpoint state it holds from before the upgrade with `upgrade_to_pq` of
-it, so that it is weighed by the attesting set the upgrade forms in its epoch. A
-checkpoint state that `store_target_checkpoint_state` computes later from a
-block state from before the upgrade is processed by Heze up to the upgrade
-epoch, or to its target epoch if that is earlier, and upgraded there, as a node
-processes slots across the upgrade, then processed by PQ up to its target epoch.
-An upgraded checkpoint state of an epoch before the upgrade forms its attesting
-set from the registrations, balances and finalized checkpoint of that epoch, so
-until the justified checkpoint reaches the upgrade epoch a validator weighs in
-fork choice as that epoch's view seats it, not as the upgrade does, the same lag
-that activations have under justified balances.
+Fork choice and fast confirmation read states of the store: checkpoint states to
+weigh votes, and block states for committees and to verify attester slashings.
+Around the upgrade some of them are Heze states, which have no attesting set. So
+every state from before the upgrade that fork choice or fast confirmation reads,
+whenever it reads it, is replaced by `upgrade_to_pq` of a copy of it. A
+checkpoint state of an epoch before the upgrade is upgraded in its own epoch.
+Every other state from before the upgrade, such as a block state read for
+committees or one that `store_target_checkpoint_state` processes to a target at
+or after the upgrade epoch, is first processed by Heze up to the upgrade epoch,
+as a node processes slots across the upgrade. An attestation whose target epoch
+is before `PQ_FORK_EPOCH` is ignored, since no block after the upgrade can
+include it.
+
+An upgraded checkpoint state of an epoch before the upgrade seats the registered
+validators of that epoch. So until the justified checkpoint reaches the upgrade
+epoch, fork choice weighs the votes of the attesting set formed from the
+registrations up to the justified epoch, not from those up to the upgrade. The
+two sets differ by the validators that the registrations in between move into or
+out of the seats, and that can be all of them: seats are not limited by churn,
+and the registrations of one epoch, up to 1,024 a payload, can replace the whole
+attesting set. Votes of validators seated only at the upgrade then weigh
+nothing, and proposer boost alone can decide the head. An upgrade that activates
+only once an epoch shortly before it is finalized limits the difference to the
+registrations of those last epochs.
 
 ## Handlers
 
