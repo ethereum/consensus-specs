@@ -3,6 +3,7 @@ from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.keys import pubkeys, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
     ADDRESS,
+    advance_past_shard_committee_period,
     move_outside_attesting_set,
 )
 from eth_consensus_specs.test.helpers.withdrawals import (
@@ -35,7 +36,7 @@ def run_withdrawal_request_processing(spec, state, withdrawal_request):
 @with_phases([PQ])
 @spec_state_test
 def test_full_exit_request(spec, state):
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     validator_index = 0
     set_eth1_withdrawal_credential_with_balance(spec, state, validator_index, address=ADDRESS)
     withdrawal_request = prepare_withdrawal_request(
@@ -57,7 +58,7 @@ def test_full_exit_request_xmss_pubkey_ignored(spec, state):
     A request that names the validator's XMSS public key, after 16 zero bytes,
     names no validator: requests name validators by BLS public key.
     """
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     validator_index = 0
     set_eth1_withdrawal_credential_with_balance(spec, state, validator_index, address=ADDRESS)
     withdrawal_request = spec.WithdrawalRequest(
@@ -75,7 +76,7 @@ def test_full_exit_request_xmss_pubkey_ignored(spec, state):
 @with_phases([PQ])
 @spec_state_test
 def test_full_exit_request_unknown_pubkey(spec, state):
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     set_eth1_withdrawal_credential_with_balance(spec, state, 0, address=ADDRESS)
     withdrawal_request = spec.WithdrawalRequest(
         source_address=ADDRESS,
@@ -92,7 +93,7 @@ def test_full_exit_request_unknown_pubkey(spec, state):
 @with_phases([PQ])
 @spec_state_test
 def test_partial_withdrawal_request(spec, state):
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     validator_index = 0
     amount = spec.EFFECTIVE_BALANCE_INCREMENT
     set_compounding_withdrawal_credential_with_balance(
@@ -109,10 +110,6 @@ def test_partial_withdrawal_request(spec, state):
     assert len(state.pending_partial_withdrawals) == 1
     assert state.pending_partial_withdrawals[0].validator_index == validator_index
     assert state.pending_partial_withdrawals[0].amount == amount
-
-
-def age_past_shard_committee_period(spec, state):
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
 
 
 def assert_exit_with_churn(spec, pre_state, state, validator_index):
@@ -136,7 +133,7 @@ def assert_exit_with_churn(spec, pre_state, state, validator_index):
 @with_phases([PQ])
 @spec_state_test
 def test_outside_attesting_set_full_exit_with_churn(spec, state):
-    age_past_shard_committee_period(spec, state)
+    advance_past_shard_committee_period(spec, state)
     validator_index = 1
     move_outside_attesting_set(spec, state, validator_index)
     pre_state = state.copy()
@@ -157,7 +154,7 @@ def test_outside_attesting_set_partial_withdrawal(spec, state):
     withdrawal is queued as an attesting validator's is, behind the exit
     queue.
     """
-    age_past_shard_committee_period(spec, state)
+    advance_past_shard_committee_period(spec, state)
     validator_index = 1
     move_outside_attesting_set(spec, state, validator_index)
     state.balances[validator_index] += spec.EFFECTIVE_BALANCE_INCREMENT

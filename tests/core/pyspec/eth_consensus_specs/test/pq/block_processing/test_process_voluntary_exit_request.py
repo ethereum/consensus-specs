@@ -1,11 +1,10 @@
 from eth_consensus_specs.test.context import spec_state_test, with_phases
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.keys import xmss_pubkeys
-from eth_consensus_specs.test.helpers.pq.attesting_set import move_outside_attesting_set
-
-
-def advance_past_shard_committee_period(spec, state):
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+from eth_consensus_specs.test.helpers.pq.attesting_set import (
+    advance_past_shard_committee_period,
+    move_outside_attesting_set,
+)
 
 
 def prepare_voluntary_exit_request(spec, validator_index):

@@ -8,7 +8,10 @@ from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_sl
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
 from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
-from eth_consensus_specs.test.helpers.pq.attesting_set import move_outside_attesting_set
+from eth_consensus_specs.test.helpers.pq.attesting_set import (
+    advance_past_shard_committee_period,
+    move_outside_attesting_set,
+)
 from eth_consensus_specs.test.helpers.withdrawals import set_parent_block_full
 
 ADDRESS = b"\x22" * 20
@@ -181,7 +184,7 @@ def test_parent_payload_builder_pq_registration_ignored(spec, state):
 @with_phases([PQ])
 @spec_state_test
 def test_parent_payload_voluntary_exit_request(spec, state):
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     validator_index = 0
     requests = spec.ExecutionRequests(
         voluntary_exits=spec.VoluntaryExitRequests(
