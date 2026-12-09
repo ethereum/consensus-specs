@@ -1,8 +1,11 @@
+from unittest.mock import patch
+
 from eth_consensus_specs.test.context import (
     always_bls,
     expect_assertion_error,
     spec_state_test,
     spec_test,
+    with_all_phases,
     with_config_overrides,
     with_matching_spec_config,
     with_phases,
@@ -13,9 +16,17 @@ from eth_consensus_specs.test.helpers.attestations import sign_indexed_attestati
 from eth_consensus_specs.test.helpers.attester_slashings import get_valid_attester_slashing
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.constants import ELECTRA, FULU, GLOAS, MINIMAL
-from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
-from eth_consensus_specs.test.helpers.fork_choice import add_block, get_current_head_state
+from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
+from eth_consensus_specs.test.helpers.execution_payload import compute_el_block_hash_for_block
+from eth_consensus_specs.test.helpers.fork_choice import (
+    add_block,
+    apply_next_slots_with_attestations,
+    get_attester_slashing_state,
+    get_current_head_state,
+    tick_and_add_block,
+)
 from eth_consensus_specs.test.helpers.fork_transition import do_fork, transition_until_fork
+from eth_consensus_specs.test.helpers.forks import get_clock_fork
 from eth_consensus_specs.test.helpers.gossip import get_seen, run_validate_gossip
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
@@ -60,7 +71,7 @@ def test_wire_uses_post_fork_head_not_justified_state(spec, phases, state):
 @with_matching_spec_config()
 @with_presets([MINIMAL], reason="cross-fork BLS integration")
 @always_bls
-def test_wire_advances_pre_fork_head_through_missed_epochs(spec, phases, state):
+def test_wire_clock_fork_after_missed_epochs_without_advancement(spec, phases, state):
     anchor = spec.BeaconBlock(state_root=state.hash_tree_root())
     store = spec.get_forkchoice_store(state, anchor)
     head_state = state.copy()
@@ -71,14 +82,28 @@ def test_wire_advances_pre_fork_head_through_missed_epochs(spec, phases, state):
     _tick_after_empty_epochs(post_spec, store, current_state, 6)
     slashing = _signed_slashing(post_spec, current_state, target_epoch=6)
 
-    # Neither the raw head nor an omitted context may silently stand in for the clock state.
+    # An omitted local context is invalid, and the raw head has the wrong domain.
     _assert_wire_rejected(post_spec, store, slashing)
     _assert_wire_rejected(post_spec, store, slashing, head_state)
-    seen = get_seen(post_spec)
-    expect_assertion_error(
-        lambda: post_spec.validate_attester_slashing_gossip(seen, store, slashing, head_state)
-    )
-    assert not seen.attester_slashing_indices
+    _assert_gossip_rejected(post_spec, store, slashing, head_state)
+
+    # Known-key wire validation only needs clock Fork metadata, not epoch work.
+    with (
+        patch.object(post_spec, "process_slots", side_effect=AssertionError("unexpected slots")),
+        patch.object(
+            post_spec, "upgrade_to_gloas", side_effect=AssertionError("unexpected upgrade")
+        ),
+        patch(
+            "eth_consensus_specs.test.helpers.fork_choice.get_current_head_state",
+            side_effect=AssertionError("unexpected registry advancement"),
+        ),
+    ):
+        # The store still uses the pre-fork container; select its head with that spec.
+        view = store.block_states[spec.get_head(store).root].copy()
+        view.fork = get_clock_fork(post_spec, view, 6)
+        assert view.fork == current_state.fork
+        assert view.slot == head_state.slot < post_spec.get_current_slot(store)
+        post_spec.on_attester_slashing(store, slashing, view)
 
     # The same new target signed under the stale head's Fulu domain is invalid.
     stale_domain_slashing = slashing.copy()
@@ -227,8 +252,19 @@ def test_wire_current_context_after_many_same_fork_epochs(spec, state):
     for target_epoch in (0, 6):
         slashing = _signed_slashing(spec, current_state, target_epoch)
         _assert_wire_rejected(spec, store, slashing)
-        _assert_wire_rejected(spec, store, slashing, head_state)
-        _assert_current_context_accepts(spec, store, slashing, current_state)
+        # A same-fork raw state is already a valid wire verification view.
+        spec.on_attester_slashing(store, slashing, head_state)
+        view = get_attester_slashing_state(spec, store, slashing)
+        assert view.slot == head_state.slot
+        # All-known gossip still refreshes lifecycle records across an epoch gap.
+        with patch(
+            "eth_consensus_specs.test.helpers.fork_choice.get_current_head_state",
+            wraps=get_current_head_state,
+        ) as derive_registry:
+            gossip_view = get_attester_slashing_state(spec, store, slashing, gossip=True)
+            derive_registry.assert_called_once_with(spec, store)
+        assert gossip_view.validators == current_state.validators
+        _assert_current_context_accepts(spec, store, slashing, gossip_view)
         bad_signature = slashing.copy()
         bad_signature.attestation_2.signature = spec.BLSSignature()
         _assert_wire_rejected(spec, store, bad_signature, current_state)
@@ -256,6 +292,7 @@ def _check_multiple_empty_fork_upgrades(spec, phases, state, co_scheduled):
     assert current_state.fork.previous_version == post_spec.config.FULU_FORK_VERSION
     assert current_state.fork.current_version == post_spec.config.GLOAS_FORK_VERSION
     assert current_state.fork.epoch == fork_epoch
+    assert get_clock_fork(post_spec, head_state, 6) == current_state.fork
 
     # Even a target older than Fulu uses this context's immediate predecessor,
     # not an arbitrary historical fork-version lookup. Future targets use current.
@@ -277,6 +314,10 @@ def _check_multiple_empty_fork_upgrades(spec, phases, state, co_scheduled):
         _sign_slashing(spec, head_state, stale_domain_slashing)
         _assert_wire_rejected(post_spec, store, stale_domain_slashing, current_state)
         _assert_gossip_rejected(post_spec, store, stale_domain_slashing, current_state)
+        view = store.block_states[spec.get_head(store).root].copy()
+        view.fork = get_clock_fork(post_spec, view, 6)
+        assert view.slot == head_state.slot
+        post_spec.on_attester_slashing(store, slashing, view)
         _assert_current_context_accepts(post_spec, store, slashing, current_state)
     assert spec.get_head(store).root == anchor.hash_tree_root()
     assert store.block_states[anchor.hash_tree_root()] == head_state
@@ -310,29 +351,84 @@ def test_wire_current_context_after_co_scheduled_fork_upgrades(spec, phases, sta
 @always_bls
 def test_wire_current_registry_after_empty_epoch_pending_deposit(spec, state):
     new_index = len(state.validators)
-    state.pending_deposits.append(
-        prepare_pending_deposit(spec, new_index, spec.MIN_ACTIVATION_BALANCE, signed=True)
-    )
     anchor = spec.BeaconBlock(state_root=state.hash_tree_root())
     store = spec.get_forkchoice_store(state, anchor)
-    head_state = state.copy()
-    clock_slot = spec.compute_start_slot_at_epoch(spec.Epoch(6))
+    churn = spec.get_activation_exit_churn_limit(state)
+    request = prepare_deposit_request(
+        spec, new_index, 2 * churn, index=state.eth1_deposit_index, signed=True
+    )
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.execution_requests.deposits = spec.DepositRequests(data=[request])
+    block.body.execution_payload.block_hash = compute_el_block_hash_for_block(spec, block)
+    signed_block = state_transition_and_sign_block(spec, state, block)
+    list(tick_and_add_block(spec, store, signed_block, []))
+    assert state.pending_deposits[0].slot == 1
+    # Real attestations finalize the request; its amount exceeds one epoch's churn.
+    list(
+        apply_next_slots_with_attestations(
+            spec,
+            state,
+            store,
+            4 * spec.SLOTS_PER_EPOCH - state.slot,
+            fill_cur_epoch=True,
+            fill_prev_epoch=True,
+            test_steps=[],
+        )
+    )
+    head_root = spec.get_head(store).root
+    head_state = store.block_states[head_root].copy()
+    pending = head_state.pending_deposits[0]
+    assert head_state.slot > 0
+    assert (
+        0 < pending.slot <= spec.compute_start_slot_at_epoch(head_state.finalized_checkpoint.epoch)
+    )
+    assert pending.pubkey == request.pubkey
+    assert pending.amount == 2 * churn
+    assert head_state.deposit_balance_to_consume == churn
+    assert len(head_state.validators) == new_index
+
+    clock_epoch = spec.get_current_epoch(head_state) + 1
+    clock_slot = spec.compute_start_slot_at_epoch(clock_epoch)
     spec.on_tick(store, spec.compute_time_at_slot_ms(store.genesis_time_ms, clock_slot))
     current_state = get_current_head_state(spec, store)
+    assert current_state.finalized_checkpoint == head_state.finalized_checkpoint
     assert len(current_state.validators) == new_index + 1
     assert not current_state.pending_deposits
-    assert len(head_state.validators) == new_index
-    assert current_state.validators[new_index].pubkey == head_state.pending_deposits[0].pubkey
-    assert spec.is_slashable_validator(
-        current_state.validators[0], spec.get_current_epoch(current_state)
-    )
-    # The appended signer need not be active or in the intersection for the
-    # aggregate signature to require the clock-advanced validator registry.
-    slashing = _signed_slashing(spec, current_state, 6, [0, new_index], [0])
+    assert current_state.validators[new_index].pubkey == pending.pubkey
+    assert not spec.is_active_validator(current_state.validators[new_index], clock_epoch)
+    assert not spec.is_slashable_validator(current_state.validators[new_index], clock_epoch)
+    assert spec.is_slashable_validator(current_state.validators[0], clock_epoch)
+    # Every signer must authenticate, even an inactive signer outside the intersection.
+    slashing = _signed_slashing(spec, current_state, clock_epoch, [0, new_index], [0])
+    assert head_state.fork == current_state.fork  # Failure below is registry, not domain freshness.
     _assert_wire_rejected(spec, store, slashing, head_state)
-    _assert_current_context_accepts(spec, store, slashing, current_state)
+    wire_view = get_attester_slashing_state(spec, store, slashing)
+    assert wire_view.validators == current_state.validators
+    _assert_current_context_accepts(spec, store, slashing, wire_view)
+    result, reason = run_validate_gossip(
+        spec, seen=get_seen(spec), store=store, attester_slashing=slashing
+    )
+    assert result == "valid"
+    assert reason is None
+    # An A-only signature must not authenticate the complete [A, N] aggregate.
+    incomplete = slashing.copy()
+    incomplete.attestation_1.attesting_indices = spec.AttestingIndices(data=[0])
+    sign_indexed_attestation(spec, current_state, incomplete.attestation_1)
+    incomplete.attestation_1.attesting_indices = spec.AttestingIndices(data=[0, new_index])
+    _assert_wire_rejected(spec, store, incomplete, wire_view)
+    _assert_gossip_rejected(spec, store, incomplete, wire_view)
+    unknown = slashing.copy()
+    unknown.attestation_1.attesting_indices = spec.AttestingIndices(data=[0, new_index + 1])
+    _assert_wire_rejected(spec, store, unknown, wire_view)
+    _assert_gossip_rejected(spec, store, unknown, wire_view)
+    # The STF independently authenticates the same [A, N] versus [A] evidence.
+    post_state = current_state.copy()
+    spec.process_attester_slashing(post_state, slashing)
+    assert post_state.validators[0].slashed
+    assert not post_state.validators[new_index].slashed
     assert store.equivocating_indices == {0}
-    assert store.block_states[anchor.hash_tree_root()] == head_state
+    assert spec.get_head(store).root == head_root
+    assert store.block_states[head_root] == head_state
 
 
 @with_phases([FULU])
@@ -358,9 +454,7 @@ def test_gossip_slashability_uses_clock_epoch_after_empty_epochs(spec, state):
         current_state.validators[0], spec.get_current_epoch(current_state)
     )
     seen = get_seen(spec)
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, attester_slashing=slashing, state=current_state
-    )
+    result, reason = run_validate_gossip(spec, seen=seen, store=store, attester_slashing=slashing)
     assert result == "reject"
     assert reason == "no slashable validators in intersection"
     assert not seen.attester_slashing_indices
@@ -368,3 +462,29 @@ def test_gossip_slashability_uses_clock_epoch_after_empty_epochs(spec, state):
     spec.on_attester_slashing(store, slashing, current_state)
     assert store.equivocating_indices == {0}
     assert store.block_states[anchor.hash_tree_root()] == head_state
+
+
+@with_all_phases
+@spec_state_test
+@always_bls
+def test_wire_clock_fork_preserves_genesis_without_advancement(spec, state):
+    anchor = spec.BeaconBlock(state_root=state.hash_tree_root())
+    store = spec.get_forkchoice_store(state, anchor)
+    slashing = _signed_slashing(spec, state, 0)
+    with (
+        patch.object(spec, "process_slots", side_effect=AssertionError("unexpected slots")),
+        patch(
+            "eth_consensus_specs.test.helpers.fork_choice.get_current_head_state",
+            side_effect=AssertionError("unexpected registry advancement"),
+        ),
+    ):
+        view = get_attester_slashing_state(spec, store, slashing)
+        assert view.fork == state.fork
+        assert view.slot == state.slot
+        _assert_current_context_accepts(spec, store, slashing, view)
+        result, reason = run_validate_gossip(
+            spec, seen=get_seen(spec), store=store, attester_slashing=slashing
+        )
+        assert result == "valid"
+        assert reason is None
+    assert store.block_states[anchor.hash_tree_root()] == state

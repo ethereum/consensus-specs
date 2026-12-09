@@ -13,7 +13,7 @@ from eth_consensus_specs.test.helpers.attestations import (
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.execution_payload import commit_bid_to_execution_payload
-from eth_consensus_specs.test.helpers.forks import is_post_fulu, is_post_gloas
+from eth_consensus_specs.test.helpers.forks import get_clock_fork, is_post_fulu, is_post_gloas
 from eth_consensus_specs.test.helpers.state import next_epoch, state_transition_and_sign_block
 
 
@@ -467,8 +467,35 @@ def get_current_head_state(spec, store):
     return state
 
 
+def get_attester_slashing_state(spec, store, attester_slashing, gossip=False, seen=None):
+    """Build a local verification view; single-fork registry fallback only.
+
+    Cross-fork registry tests dispatch real upgrades explicitly before supplying
+    their view. Fork metadata never requires that expensive derivation.
+    """
+    head = store.block_states[spec.get_head(store).root]
+    clock_epoch = spec.compute_epoch_at_slot(spec.get_current_slot(store))
+    clock_fork = get_clock_fork(spec, head, clock_epoch)
+    attestations = (attester_slashing.attestation_1, attester_slashing.attestation_2)
+    unknown = any(
+        index >= len(head.validators) for a in attestations for index in a.attesting_indices
+    )
+    derive_registry = unknown or (gossip and spec.get_current_epoch(head) != clock_epoch)
+    if gossip and seen is not None:
+        intersection = set(attestations[0].attesting_indices).intersection(
+            attestations[1].attesting_indices
+        )
+        if not intersection.difference(
+            seen.attester_slashing_indices
+        ) or not spec.is_slashable_attestation_data(attestations[0].data, attestations[1].data):
+            derive_registry = False
+    state = get_current_head_state(spec, store) if derive_registry else head.copy()
+    state.fork = clock_fork
+    return state
+
+
 def run_on_attester_slashing(spec, store, attester_slashing, valid=True, is_from_block=False):
-    state = None if is_from_block else get_current_head_state(spec, store)
+    state = None if is_from_block else get_attester_slashing_state(spec, store, attester_slashing)
     if not valid:
         expect_assertion_error(
             lambda: spec.on_attester_slashing(

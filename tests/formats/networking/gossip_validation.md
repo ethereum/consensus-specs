@@ -85,10 +85,12 @@ An SSZ-snappy encoded `BeaconState`: the anchor state on which the blocks in
 - Validator public keys: Used for signature verification.
 
 For `attester_slashing`, derive the validation function's `state` input locally
-from a copy of the selected head post-state advanced to the current store slot,
-including all intervening epoch processing and scheduled fork upgrades. Follow
-the head-state contract in `on_attester_slashing`; do not mutate a stored block
-state. This derived state is not an additional serialized test input.
+as a verification view of the selected head post-state with clock-selected fork
+metadata. Follow the contracts in `on_attester_slashing` and
+`validate_attester_slashing_gossip`: derive current validator records through
+all intervening slots, epochs and scheduled fork upgrades if the head and clock
+epochs differ or a signer is unknown. Do not mutate stored block states. This
+view is not an additional serialized test input.
 
 ### Message files
 

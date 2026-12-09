@@ -1038,15 +1038,21 @@ def on_attestation(store: Store, attestation: Attestation, is_from_block: bool =
 maintain the equivocation set of `AttesterSlashing`s from at least the latest
 finalized checkpoint.
 
-For direct wire input, `state` MUST be locally derived from a copy of
-`store.block_states[get_head(store).root]`, advanced to
-`get_current_slot(store)` without processing a block. This advancement MUST
-process every intervening slot and epoch, applying all scheduled fork upgrades
-at their boundaries in protocol order, including co-scheduled upgrades, as
-specified in each `fork.md`. Stored block states MUST NOT be modified. The state
-MUST NOT be supplied by a peer or substituted with an unrelated state at the
-same slot. If the head or current slot changes before the handler runs, derive
-the state again. The slot assertion below checks freshness, not provenance.
+For direct wire input, `state` MUST be a trusted, locally derived verification
+view of `store.block_states[get_head(store).root]`, not a peer-supplied or
+unrelated state. Its `fork` MUST be the `Fork` installed by the configured fork
+schedule at the store's current epoch: start with the actual genesis `Fork` and
+apply scheduled upgrades in protocol order, including co-scheduled upgrades.
+Each upgrade records its immediate protocol predecessor as `previous_version`.
+This metadata can be derived without advancing the state; `get_domain` still
+selects its previous or current version using each attestation's target epoch.
+
+The head's validator registry may be used if every attesting index is known.
+Otherwise, derive the current registry from a copy of the head by processing all
+intervening slots, epochs and scheduled fork upgrades in protocol order, as
+specified in each `fork.md`. The view's `slot` need not equal the current slot.
+Stored block states MUST NOT be modified. Refresh the view if the head or store
+clock changes before validation.
 
 ```python
 def on_attester_slashing(
@@ -1066,7 +1072,6 @@ def on_attester_slashing(
     assert is_slashable_attestation_data(attestation_1.data, attestation_2.data)
     if not is_from_block:
         assert state is not None
-        assert state.slot == get_current_slot(store)
         assert is_valid_indexed_attestation(state, attestation_1)
         assert is_valid_indexed_attestation(state, attestation_2)
 

@@ -137,3 +137,31 @@ def get_next_fork_transition(spec, epoch, phases):
         assert fork_epoch > epoch  # Forks through given epoch already applied
         return phases[fork], fork_epoch
     return None, None  # Already at latest fork
+
+
+def get_clock_fork(spec, head_state, clock_epoch):
+    """Evaluate the configured schedule without processing slots or upgrading a state."""
+    forks = []
+    fork = spec.fork
+    while fork is not None:
+        forks.append(fork)
+        fork = PREVIOUS_FORK_OF[fork]
+
+    clock_fork = head_state.fork.copy()
+    found_head = False
+    for fork in reversed(forks):
+        if not has_explicit_fork_version(spec, fork):
+            continue
+        version = get_fork_version(spec, fork)
+        if not found_head:
+            found_head = version == head_state.fork.current_version
+            continue
+        epoch = get_fork_epoch(spec, fork)
+        if epoch <= clock_epoch:
+            clock_fork = spec.Fork(
+                previous_version=clock_fork.current_version,
+                current_version=version,
+                epoch=epoch,
+            )
+    assert found_head
+    return clock_fork

@@ -143,10 +143,12 @@ match.
 
 The parameter that is required for executing
 `on_attester_slashing(store, attester_slashing, state)`. This is standalone wire
-input with the default `is_from_block=False`. Derive `state` locally from a copy
-of the selected head post-state advanced to the current store slot, including
-every intervening epoch and scheduled fork upgrade as required by the handler.
-This state is not an additional serialized test input.
+input with the default `is_from_block=False`. Derive `state` locally as a
+verification view of the selected head post-state with clock-selected fork
+metadata, as required by the handler. Known head public keys may be reused;
+unknown signers require deriving the current registry through all intervening
+slots, epochs and scheduled fork upgrades. Do not mutate stored block states.
+This view is not an additional serialized test input.
 
 ```yaml
 {

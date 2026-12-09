@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from enum import Enum
 
-from eth_consensus_specs.test.helpers.fork_choice import get_current_head_state
+from eth_consensus_specs.test.helpers.fork_choice import get_attester_slashing_state
 
 from .helpers import payload_attestation_to_messages
 
@@ -137,7 +137,11 @@ class MessageScheduler:
 
     def process_slashing(self, slashing, is_from_block=False):
         try:
-            state = None if is_from_block else get_current_head_state(self.spec, self.store)
+            state = (
+                None
+                if is_from_block
+                else get_attester_slashing_state(self.spec, self.store, slashing)
+            )
             self.spec.on_attester_slashing(
                 self.store, slashing, state=state, is_from_block=is_from_block
             )

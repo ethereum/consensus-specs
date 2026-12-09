@@ -944,11 +944,14 @@ def validate_proposer_slashing_gossip(
 The `attester_slashing` topic is used solely for propagating attester slashings
 to proposers on the network. Attester slashings are sent in their entirety.
 
-The `state` input MUST satisfy the locally derived, current-slot head-state
-contract of [`on_attester_slashing`](./fork-choice.md#on_attester_slashing),
-including all intervening epoch processing and scheduled fork upgrades. It is
-not part of the gossip message. Derive it again if the head or current slot
-changes before validation.
+The `state` input MUST satisfy the trusted, locally derived verification-view
+contract of [`on_attester_slashing`](./fork-choice.md#on_attester_slashing). It
+is not part of the gossip message. In addition, its validator records MUST
+reflect all empty-slot, epoch and fork processing up to the store clock whenever
+the head and clock epochs differ or an attesting index is unknown to the head.
+Otherwise, the head's records may be used. This registry derivation can be
+deferred until after the cheap seen and slashable-data checks. Computing the
+clock's fork metadata alone does not require state advancement.
 
 ```python
 def validate_attester_slashing_gossip(
@@ -961,8 +964,6 @@ def validate_attester_slashing_gossip(
     Validate an AttesterSlashing for gossip propagation.
     Raises GossipIgnore or GossipReject on validation failure.
     """
-    assert state.slot == get_current_slot(store)
-
     attestation_1 = attester_slashing.attestation_1
     attestation_2 = attester_slashing.attestation_2
 
@@ -997,7 +998,7 @@ def validate_attester_slashing_gossip(
 
     # [REJECT] At least one validator in the intersection is slashable
     slashable_any = False
-    current_epoch = get_current_epoch(state)
+    current_epoch = compute_epoch_at_slot(get_current_slot(store))
     for index in slashable_indices:
         if is_slashable_validator(state.validators[index], current_epoch):
             slashable_any = True
