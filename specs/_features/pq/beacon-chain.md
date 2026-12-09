@@ -73,6 +73,7 @@
     - [Modified `get_eligible_validator_indices`](#modified-get_eligible_validator_indices)
     - [New `get_attesting_candidates`](#new-get_attesting_candidates)
     - [New `get_total_active_stake`](#new-get_total_active_stake)
+    - [New `get_total_core_balance`](#new-get_total_core_balance)
     - [Modified `get_beacon_proposer_indices`](#modified-get_beacon_proposer_indices)
     - [New `get_core_entry_churn_limit`](#new-get_core_entry_churn_limit)
     - [New `get_core_entrants`](#new-get_core_entrants)
@@ -96,6 +97,7 @@
   - [Modified `verify_block_signature`](#modified-verify_block_signature)
   - [Epoch processing](#epoch-processing)
     - [Modified `process_epoch`](#modified-process_epoch)
+    - [Modified `process_justification_and_finalization`](#modified-process_justification_and_finalization)
     - [Modified `process_rewards_and_penalties`](#modified-process_rewards_and_penalties)
     - [New `scale_orbit_deltas`](#new-scale_orbit_deltas)
     - [New `process_attesting_set_update`](#new-process_attesting_set_update)
@@ -166,7 +168,9 @@ attestations of its block from the single attestations it receives.
 **Attesting set.** Only the validators of the attesting set attest, which bounds
 the signatures a slot needs. The attesting set of an epoch is its core and its
 orbit, and the state holds those of the previous, current and next epochs.
-Everything that weighs votes, and every churn limit, counts only the attesting
+Justification and finalization count the target votes of the core only, so the
+orbit, which is drawn anew each epoch, never takes part in a supermajority link.
+Everything else that weighs votes, and every churn limit, counts the attesting
 set; only the base reward counts all active stake (see
 `get_active_validator_indices`). At the end of each epoch, the attesting set of
 the epoch after next is fixed, when its seed is. Its candidates are the active
@@ -1143,14 +1147,16 @@ def get_attesting_set(state: BeaconState, epoch: Epoch) -> AttestingSet:
 
 *Note*: The function keeps its inherited name, so that every inherited caller
 that weighs votes or totals active stake counts the attesting set: committees,
-the payload timeliness committee, justification, builder payments, attestation
-rewards, the inactivity leak, the proportional slashing penalty, and every churn
-limit, so the weak subjectivity period too. Only the base reward counts all
-active stake. `is_active_validator` keeps its meaning, so a validator outside
-the attesting set still proposes, can be slashed, and exits, withdraws and
-consolidates through the same churn. A slashed validator outside the attesting
-set adds its effective balance to `state.slashings` as any other, which raises
-the penalty measured against the stake of the attesting set.
+the payload timeliness committee, builder payments, attestation rewards, the
+inactivity leak, the proportional slashing penalty, and every churn limit.
+Justification counts the core only, see
+`process_justification_and_finalization`, and so does the weak subjectivity
+period. Only the base reward counts all active stake. `is_active_validator`
+keeps its meaning, so a validator outside the attesting set still proposes, can
+be slashed, and exits, withdraws and consolidates through the same churn. A
+slashed validator outside the attesting set adds its effective balance to
+`state.slashings` as any other, which raises the penalty measured against the
+stake of the attesting set.
 
 ```python
 def get_active_validator_indices(state: BeaconState, epoch: Epoch) -> Sequence[ValidatorIndex]:
@@ -1218,6 +1224,19 @@ def get_total_active_stake(state: BeaconState) -> Gwei:
             if is_active_validator(validator, epoch)
         },
     )
+```
+
+#### New `get_total_core_balance`
+
+*[New in PQ]*
+
+```python
+def get_total_core_balance(state: BeaconState) -> Gwei:
+    """
+    Return the combined effective balance of the core of the current epoch,
+    whose target votes justify.
+    """
+    return get_total_balance(state, set(get_attesting_set(state, get_current_epoch(state)).core))
 ```
 
 #### Modified `get_beacon_proposer_indices`
@@ -1670,6 +1689,43 @@ def process_epoch(state: BeaconState) -> None:
     process_preregistration_expiry(state)
 ```
 
+#### Modified `process_justification_and_finalization`
+
+*[Modified in PQ]*
+
+*Note*: Only the target votes of the core count, against the stake of the core
+of the current epoch. The core changes within the churn limits, as the active
+set does upstream, except that the seat of a slashed validator refills outside
+them, funded by its effective balance, see `update_core`; the validator that
+left is slashable already. So two conflicting finalized checkpoints make at
+least a third of the core's stake slashable, less what churned between them. The
+orbit is drawn anew each epoch, so counting its votes would subtract up to its
+weight from that bound. Its votes still count in fork choice, and are still
+paid.
+
+```python
+def process_justification_and_finalization(state: BeaconState) -> None:
+    # Initial FFG checkpoint values have a `0x00` stub for `root`.
+    # Skip FFG updates in the first two epochs to avoid corner cases that might result in modifying this stub.
+    if get_current_epoch(state) <= GENESIS_EPOCH + 1:
+        return
+    # [Modified in PQ]
+    previous_epoch = get_previous_epoch(state)
+    current_epoch = get_current_epoch(state)
+    previous_indices = get_unslashed_participating_indices(
+        state, TIMELY_TARGET_FLAG_INDEX, previous_epoch
+    ) & set(get_attesting_set(state, previous_epoch).core)
+    current_indices = get_unslashed_participating_indices(
+        state, TIMELY_TARGET_FLAG_INDEX, current_epoch
+    ) & set(get_attesting_set(state, current_epoch).core)
+    total_core_balance = get_total_core_balance(state)
+    previous_target_balance = get_total_balance(state, previous_indices)
+    current_target_balance = get_total_balance(state, current_indices)
+    weigh_justification_and_finalization(
+        state, total_core_balance, previous_target_balance, current_target_balance
+    )
+```
+
 #### Modified `process_rewards_and_penalties`
 
 *[Modified in PQ]*
@@ -1678,7 +1734,11 @@ def process_epoch(state: BeaconState) -> None:
 that could have been drawn, so its flag rewards and penalties are scaled by that
 count over the size of the orbit. In expectation a registered validator outside
 the core is then paid and penalized as an attester for the same record. Its
-inactivity penalty is not scaled, so a stall heals at the rate it always has.
+inactivity penalty is not scaled. The leak has to drain only the core, whose
+votes justify, and it does so as upstream. The inactivity score of a validator
+outside the core moves only in the epochs it is in the orbit, so over a leak it
+loses about the square of the orbit size over the candidate count of what a core
+validator loses.
 
 ```python
 def process_rewards_and_penalties(state: BeaconState) -> None:

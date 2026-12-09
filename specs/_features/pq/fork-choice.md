@@ -30,6 +30,10 @@
   - [Modified `get_node_support_between_slots`](#modified-get_node_support_between_slots)
   - [Modified `compute_committee_weight_between_slots`](#modified-compute_committee_weight_between_slots)
   - [Modified `get_equivocation_score`](#modified-get_equivocation_score)
+  - [Modified `get_current_target_score`](#modified-get_current_target_score)
+  - [Modified `compute_honest_ffg_support_for_current_target`](#modified-compute_honest_ffg_support_for_current_target)
+  - [Modified `will_no_conflicting_checkpoint_be_justified`](#modified-will_no_conflicting_checkpoint_be_justified)
+  - [Modified `will_current_target_be_justified`](#modified-will_current_target_be_justified)
 
 <!-- mdformat-toc end -->
 
@@ -42,7 +46,9 @@ timeliness committee reach fork choice only from the wire. The committee has
 `PTC_SIZE_PQ` members, and its thresholds are taken from the number of votes a
 block can receive. A payload vote margin protects a proposer that builds on an
 empty payload from members that equivocate their votes. Fast confirmation weighs
-only the attesting set, as every total of active stake does.
+only the attesting set, as every total of active stake does, and its estimate of
+whether the current target will be justified weighs only the core, as
+justification does.
 
 Fork choice and fast confirmation read states of the store: checkpoint states to
 weigh votes, and block states for committees and to verify attester slashings.
@@ -610,8 +616,8 @@ now is in neither set, since it is drawn anew each epoch, so fork choice counts
 only the core of the epoch of `state`. Fast confirmation's balance source of the
 previous epoch is then also counted by its core only, which is sound if at least
 half of the weight of the previous epoch's orbit is honest and voted.
-Committees, justification, rewards and the payload timeliness committee still
-count the whole attesting set.
+Committees, rewards and the payload timeliness committee still count the whole
+attesting set, and justification counts the core only.
 
 ```python
 def get_fork_choice_indices(store: Store, state: BeaconState) -> set[ValidatorIndex]:
@@ -863,4 +869,140 @@ def get_equivocation_score(
             for index in active_equivocating_indices
         )
     )
+```
+
+### Modified `get_current_target_score`
+
+*[Modified in PQ]*
+
+*Note*: Fast confirmation estimates whether the current target will be
+justified, and justification counts the target votes of the core only, so its
+FFG estimate counts the core only: here, in
+`compute_honest_ffg_support_for_current_target`, and in the stake that
+`will_no_conflicting_checkpoint_be_justified` and
+`will_current_target_be_justified` compare it with.
+
+```python
+def get_current_target_score(store: Store) -> Gwei:
+    """
+    Return the estimate of FFG support of the current epoch target by using LMD-GHOST votes.
+    """
+    target = get_current_target(store)
+    state = get_pulled_up_head_state(store)
+    unslashed_and_active_indices = [
+        index
+        # [Modified in PQ]
+        for index in get_attesting_set(state, get_current_epoch(state)).core
+        if not state.validators[index].slashed
+    ]
+    return Gwei(
+        sum(
+            state.validators[index].effective_balance
+            for index in unslashed_and_active_indices
+            if (
+                index in store.latest_messages
+                and index not in store.equivocating_indices
+                and target
+                == get_checkpoint_for_block(
+                    store,
+                    store.latest_messages[index].root,
+                    get_latest_message_epoch(store.latest_messages[index]),
+                )
+            )
+        )
+    )
+```
+
+### Modified `compute_honest_ffg_support_for_current_target`
+
+*[Modified in PQ]*
+
+*Note*: The weight of the committees so far, and the adversarial weight in them,
+count the core only, as the support and the total do.
+
+```python
+def compute_honest_ffg_support_for_current_target(store: Store) -> Gwei:
+    """
+    Compute honest FFG support of the current epoch target.
+    """
+    current_slot = get_current_slot(store)
+    current_epoch = compute_epoch_at_slot(current_slot)
+    balance_source = get_pulled_up_head_state(store)
+    # [Modified in PQ]
+    total_core_balance = get_total_core_balance(balance_source)
+
+    # Compute FFG support for the target
+    ffg_support_for_checkpoint = get_current_target_score(store)
+
+    # [Modified in PQ]
+    # The core validators of the committees up to, but excluding, the current slot
+    participants: set[ValidatorIndex] = set()
+    for slot in range(compute_start_slot_at_epoch(current_epoch), current_slot):
+        participants.update(get_slot_committee(store, Slot(slot)))
+    core_participants = participants & set(get_attesting_set(balance_source, current_epoch).core)
+
+    # Compute the total FFG weight up to, but excluding, the current slot
+    ffg_weight_till_now = Gwei(
+        sum(balance_source.validators[index].effective_balance for index in core_participants)
+    )
+
+    # Compute remaining honest FFG weight
+    remaining_ffg_weight = total_core_balance - ffg_weight_till_now
+    remaining_honest_ffg_weight = (
+        remaining_ffg_weight // 100 * (100 - CONFIRMATION_BYZANTINE_THRESHOLD)
+    )
+
+    # [Modified in PQ]
+    # Compute potential adversarial weight, discounting equivocating validators
+    equivocation_score = Gwei(
+        sum(
+            balance_source.validators[index].effective_balance
+            for index in core_participants & store.equivocating_indices
+        )
+    )
+    adversarial_weight = saturating_sub(
+        ffg_weight_till_now // 100 * CONFIRMATION_BYZANTINE_THRESHOLD, equivocation_score
+    )
+
+    # Compute min honest FFG support
+    min_honest_ffg_support = saturating_sub(ffg_support_for_checkpoint, adversarial_weight)
+
+    return min_honest_ffg_support + remaining_honest_ffg_weight
+```
+
+### Modified `will_no_conflicting_checkpoint_be_justified`
+
+*[Modified in PQ]*
+
+```python
+def will_no_conflicting_checkpoint_be_justified(store: Store) -> bool:
+    """
+    Return ``True`` if and only if no checkpoint conflicting with the current target can ever be justified.
+    """
+
+    # If the target is unrealized justified then no conflicting checkpoint can be justified
+    if get_current_target(store) == store.unrealized_justified_checkpoint:
+        return True
+
+    state = get_pulled_up_head_state(store)
+    # [Modified in PQ]
+    total_core_balance = get_total_core_balance(state)
+    honest_ffg_support = compute_honest_ffg_support_for_current_target(store)
+    return 3 * honest_ffg_support > 1 * total_core_balance
+```
+
+### Modified `will_current_target_be_justified`
+
+*[Modified in PQ]*
+
+```python
+def will_current_target_be_justified(store: Store) -> bool:
+    """
+    Return ``True`` if and only if the current target will eventually be justified.
+    """
+    state = get_pulled_up_head_state(store)
+    # [Modified in PQ]
+    total_core_balance = get_total_core_balance(state)
+    honest_ffg_support = compute_honest_ffg_support_for_current_target(store)
+    return 3 * honest_ffg_support >= 2 * total_core_balance
 ```
