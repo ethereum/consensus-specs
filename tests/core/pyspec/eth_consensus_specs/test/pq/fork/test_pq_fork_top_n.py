@@ -150,11 +150,10 @@ def test_fork_unregistered_scheduled_validator_has_no_seat(spec, phases, state):
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
-def test_fork_activates_waiting_registered_validator_only_if_finalized(spec, phases, state):
+def test_fork_waiting_registered_validator_keeps_waiting(spec, phases, state):
     """
-    A registered validator that was waiting for activation is activated by the
-    upgrade only if its eligibility epoch is finalized, as an activation before
-    the upgrade needs. Otherwise it keeps waiting, as an entrant does: it is not
+    A registered validator that was waiting for activation keeps waiting, as in
+    EIP-8530, whether or not its eligibility epoch is finalized: it is not
     active, not in the attesting set and draws no proposals.
     """
     next_epoch(spec, state)
@@ -171,14 +170,14 @@ def test_fork_activates_waiting_registered_validator_only_if_finalized(spec, pha
 
     post_spec = phases[PQ]
     epoch = post_state.fork.epoch
-    assert post_state.validators[0].activation_epoch == epoch
-    assert 0 in get_core(post_spec, post_state, epoch)
-    waiting = post_state.validators[1]
-    assert waiting.activation_epoch == post_spec.FAR_FUTURE_EPOCH
-    assert waiting.exit_epoch == post_spec.FAR_FUTURE_EPOCH
-    assert not post_spec.is_active_validator(waiting, epoch)
-    assert not in_reserve(post_spec, post_state, 1, epoch)
-    assert 1 not in post_state.proposer_lookahead
+    for index in (0, 1):
+        waiting = post_state.validators[index]
+        assert waiting.activation_epoch == post_spec.FAR_FUTURE_EPOCH
+        assert waiting.exit_epoch == post_spec.FAR_FUTURE_EPOCH
+        assert not post_spec.is_active_validator(waiting, epoch)
+        assert index not in get_core(post_spec, post_state, epoch)
+        assert not in_reserve(post_spec, post_state, index, epoch)
+        assert index not in post_state.proposer_lookahead
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])

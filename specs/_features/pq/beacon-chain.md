@@ -1787,7 +1787,7 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
             state.validator_pq_registrations.append(
                 ValidatorPQRegistration(validator_index=index, pq_data=pq_data)
             )
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     if not is_registered_validator(state, index):
         epoch = get_current_epoch(state)
         validator = state.validators[index]
@@ -1924,9 +1924,9 @@ def apply_parent_execution_payload(
     for_ops(requests.consolidations, process_consolidation_request)
     for_ops(requests.builder_deposits, process_builder_deposit_request)
     for_ops(requests.builder_exits, process_builder_exit_request)
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `process_validator_pq_registration_request`
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # Removed `process_builder_pq_registration_request`
     # [New in PQ:EIP8205]
     for_ops(requests.validator_preregistrations, process_validator_preregistration_request)
