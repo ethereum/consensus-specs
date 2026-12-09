@@ -23,6 +23,7 @@ from eth_consensus_specs.test.helpers.pq.reserve import (
     free_places,
     get_attester_activation_epoch,
     move_to_reserve,
+    prepare_xmss_deposit,
     set_fork_in_past,
 )
 from eth_consensus_specs.test.helpers.state import next_slots, state_transition_and_sign_block
@@ -272,3 +273,36 @@ def test_invalid_attestation_signatures_over_limit(spec, state):
     per_slot = [31, 31, 31, 31, 5]
     assert sum(per_slot) == spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK + 1
     yield from run_block_with_attestation_bits(spec, state, per_slot, valid=False)
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_xmss_named_deposit_then_blocks(spec, state):
+    """
+    A pending deposit names a new validator by ``XMSS_DEPOSIT_PREFIX`` and its
+    XMSS public key, which is not a BLS public key. The epoch transition in the
+    first block creates and registers the validator, and the next block is
+    processed with it in the state.
+    """
+    index = len(state.validators)
+    deposit = prepare_xmss_deposit(spec, index, 64)
+    state.pending_deposits.append(deposit)
+    # Move to the last slot of the epoch, so the next block crosses into the next
+    slot = state.slot + spec.SLOTS_PER_EPOCH - (state.slot % spec.SLOTS_PER_EPOCH) - 1
+    next_slots(spec, state, slot - state.slot)
+
+    yield "pre", state
+
+    blocks = []
+    for _ in range(2):
+        block = build_empty_block_for_next_slot(spec, state)
+        blocks.append(state_transition_and_sign_block(spec, state, block))
+
+    yield "blocks", blocks
+    yield "post", state
+
+    assert len(state.validators) == index + 1
+    assert state.validators[index].pubkey == deposit.pubkey
+    assert state.validators[index].exit_epoch == spec.FAR_FUTURE_EPOCH
+    assert spec.is_registered_validator(state, index)
+    assert state.balances[index] == deposit.amount

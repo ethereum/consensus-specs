@@ -163,10 +163,12 @@ sign data throughout the lifetime of the validator.
 The upgrade empties the attesting set of the epoch before it and changes that of
 the upgrade epoch and the next, after their seeds are fixed. A validator
 computes its attestation and proposer duties for the upgrade epoch and the next
-from the upgraded state, not from a Heze state, and a client does not reuse a
-shuffling or proposer lookahead it cached for any of these epochs before the
-upgrade. After the upgrade, no attestation whose target is before the upgrade
-epoch is included in a block. The PTC window is carried over.
+from the upgraded state, not from a Heze state. A client drops every shuffling,
+committee and proposer lookahead it computed for any of these epochs before the
+upgrade, whatever key it cached them under, such as the seed, the epoch and
+decision root, or a cache carried through the upgrade, and computes them again
+from the upgraded state. After the upgrade, no attestation whose target is
+before the upgrade epoch is included in a block. The PTC window is carried over.
 
 A validator in the reserve does not attest. A registered one proposes in the
 slots that `state.proposer_lookahead` gives it, and can be slashed for what it
