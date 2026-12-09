@@ -1132,7 +1132,12 @@ def get_attesting_set(state: BeaconState, epoch: Epoch) -> AttestingSet:
     Return the attesting set of ``epoch``.
     """
     if epoch < state.fork.epoch:
-        return AttestingSet(epoch=epoch)
+        return AttestingSet(
+            epoch=epoch,
+            core=AttestingSetIndices(),
+            orbit=AttestingSetIndices(),
+            orbit_candidate_count=Uint64(0),
+        )
     attesting_set = state.attesting_sets[epoch % ATTESTING_SET_EPOCHS]
     assert attesting_set.epoch == epoch
     return attesting_set
@@ -1546,9 +1551,9 @@ def compute_attesting_set(
     pool = [index for index in candidates if index not in set(core)]
     return AttestingSet(
         epoch=epoch,
-        core=core,
-        orbit=compute_orbit(state, epoch, pool),
-        orbit_candidate_count=len(pool),
+        core=AttestingSetIndices(data=core),
+        orbit=AttestingSetIndices(data=compute_orbit(state, epoch, pool)),
+        orbit_candidate_count=Uint64(len(pool)),
     )
 ```
 
