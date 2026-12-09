@@ -1249,9 +1249,11 @@ def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerInd
 
 *[New in PQ]*
 
-*Note*: The effective balance that may enter the core per epoch is half the
-consolidation churn. `compute_weak_subjectivity_period` counts it in full, since
-an entrant joins the attesting set and the validator it replaces leaves it.
+*Note*: The effective balance that may enter the core per epoch by displacing
+its lowest-balance validator is half the consolidation churn. It meters
+displacement only: a seat freed by an exit or a slashing fills at no charge.
+`compute_weak_subjectivity_period` counts it in full, since an entrant joins the
+attesting set and the validator it replaces leaves it.
 
 ```python
 def get_core_entry_churn_limit(state: BeaconState) -> Gwei:
@@ -1303,11 +1305,9 @@ def get_lowest_balance_core_validator(
 ```python
 def can_enter_core(state: BeaconState, core: set[ValidatorIndex], index: ValidatorIndex) -> bool:
     """
-    Check if the validator at ``index`` can enter ``core``: ``core`` has a free
-    place, or its lowest-balance validator has a lower effective balance.
+    Check if the validator at ``index`` can replace the lowest-balance
+    validator of the full ``core``, which has a lower effective balance.
     """
-    if len(core) < CORE_SIZE:
-        return True
     lowest = get_lowest_balance_core_validator(state, core)
     return state.validators[index].effective_balance > state.validators[lowest].effective_balance
 ```
@@ -1475,11 +1475,10 @@ def initiate_builder_exit(state: BeaconState, builder_index: BuilderIndex) -> No
 ```python
 def enter_core(state: BeaconState, core: set[ValidatorIndex], index: ValidatorIndex) -> None:
     """
-    Add the validator at ``index`` to ``core``, replacing its lowest-balance
-    validator if ``core`` is full.
+    Add the validator at ``index`` to the full ``core``, replacing its
+    lowest-balance validator.
     """
-    if len(core) >= CORE_SIZE:
-        core.remove(get_lowest_balance_core_validator(state, core))
+    core.remove(get_lowest_balance_core_validator(state, core))
     core.add(index)
 ```
 
@@ -1487,14 +1486,17 @@ def enter_core(state: BeaconState, core: set[ValidatorIndex], index: ValidatorIn
 
 *[New in PQ]*
 
-*Note*: Entrants enter largest first while the entry budget, what waiting
-entrants accumulated plus `get_core_entry_churn_limit`, covers their effective
-balance. One that does not fit keeps the budget for the next epoch, so a
-validator of up to `MAX_EFFECTIVE_BALANCE_PQ` enters in time; once no entrant
-waits, nothing accumulates. So less than `MAX_EFFECTIVE_BALANCE_PQ` plus the
-churn of the epochs enters over any epochs. A validator that leaves the
-attesting set by exiting or by being slashed does so with no entry budget, since
-its exit is charged to exit churn, and a slashed one is slashable already.
+*Note*: Entrants enter largest first. A seat that a validator freed by exiting
+or by being slashed fills at no charge, since the exit was charged to exit churn
+and a slashed validator stays slashable. Otherwise an entrant displaces the
+lowest-balance core validator while the entry budget, what waiting entrants
+accumulated plus `get_core_entry_churn_limit`, covers its effective balance. One
+that does not fit keeps the budget for the next epoch, so a validator of up to
+`MAX_EFFECTIVE_BALANCE_PQ` enters in time; once no entrant waits, nothing
+accumulates. So less than `MAX_EFFECTIVE_BALANCE_PQ` plus the churn of the
+epochs enters over any epochs. A validator that leaves the attesting set by
+exiting or by being slashed does so with no entry budget, since its exit is
+charged to exit churn, and a slashed one is slashable already.
 
 As an activation needs a finalized eligibility epoch, no validator enters the
 core during an inactivity leak, and the entry budget does not accumulate; core
@@ -1506,8 +1508,9 @@ def update_core(
 ) -> Sequence[ValidatorIndex]:
     """
     Return the core of ``epoch``: the previous core, less the validators that
-    are no longer candidates, with the entrants of higher effective balance than
-    the core validators they replace, within the entry budget.
+    are no longer candidates, with its free seats filled and the entrants of
+    higher effective balance than the core validators they replace, within the
+    entry budget.
     """
     previous = get_attesting_set(state, Epoch(epoch - 1)).core
     core = set(previous) & set(candidates)
@@ -1517,6 +1520,10 @@ def update_core(
         return sorted(core)
     budget = state.core_entry_balance + get_core_entry_churn_limit(state)
     for index in get_core_entrants(state, core, candidates):
+        # A seat left by an exit or a slashing fills at no charge
+        if len(core) < CORE_SIZE:
+            core.add(index)
+            continue
         if not can_enter_core(state, core, index):
             break
         balance = state.validators[index].effective_balance
