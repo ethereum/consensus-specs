@@ -118,10 +118,6 @@ def run_fork_test(post_spec, pre_state):
         "next_withdrawal_validator_index",
         "historical_summaries",
         "deposit_balance_to_consume",
-        "exit_balance_to_consume",
-        "earliest_exit_epoch",
-        "consolidation_balance_to_consume",
-        "earliest_consolidation_epoch",
         "pending_deposits",
         "pending_partial_withdrawals",
         "pending_consolidations",
@@ -137,6 +133,14 @@ def run_fork_test(post_spec, pre_state):
     ]
     for field in stable_fields:
         assert getattr(pre_state, field) == getattr(post_state, field), field
+    # The exit and consolidation queues start again
+    epoch = post_spec.get_current_epoch(post_state)
+    assert post_state.earliest_exit_epoch == post_spec.compute_activation_exit_epoch(epoch)
+    assert post_state.exit_balance_to_consume == post_spec.get_exit_churn_limit(post_state)
+    assert post_state.earliest_consolidation_epoch == post_spec.compute_activation_exit_epoch(epoch)
+    assert post_state.consolidation_balance_to_consume == (
+        post_spec.get_consolidation_churn_limit(post_state)
+    )
     # Every proposer of the upgrade epoch and the next is registered and active
     # then
     epoch = post_spec.get_current_epoch(post_state)

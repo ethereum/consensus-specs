@@ -223,3 +223,36 @@ def test_fork_epoch_before_not_rewarded_for_attesting(spec, phases, state):
     post_spec.process_reserve_rewards(state)
     for index in range(count):
         assert state.balances[index] >= pre_balances[index]
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@_with_config_overrides_emit({"MAX_ACTIVE_VALIDATORS": CAP}, emitted_fork=PQ)
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_restarts_exit_and_consolidation_queues(spec, phases, state):
+    """
+    Heze's exit and consolidation queues reach far into the future, but the
+    upgrade exits every validator that was exiting, so the queues start again:
+    an exit and a seat entry right after the upgrade are not held behind them.
+    """
+    count = len(state.validators)
+    set_credentials(spec, state, range(count), spec.COMPOUNDING_WITHDRAWAL_PREFIX)
+    register_xmss_pubkeys(spec, state)
+    far = spec.get_current_epoch(state) + 1000
+    state.earliest_exit_epoch = far
+    state.exit_balance_to_consume = 0
+    state.earliest_consolidation_epoch = far
+    state.consolidation_balance_to_consume = 0
+
+    post_state = yield from run_fork_test(phases[PQ], state)
+
+    post_spec = phases[PQ]
+    epoch = post_spec.get_current_epoch(post_state)
+    expected = post_spec.compute_activation_exit_epoch(epoch)
+    increment = post_spec.EFFECTIVE_BALANCE_INCREMENT
+    assert post_spec.compute_exit_epoch_and_update_churn(post_state.copy(), increment) == expected
+    assert (
+        post_spec.compute_consolidation_epoch_and_update_churn(post_state.copy(), increment)
+        == expected
+    )
