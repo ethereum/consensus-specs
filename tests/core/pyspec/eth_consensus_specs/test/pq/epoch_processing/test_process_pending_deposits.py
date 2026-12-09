@@ -211,7 +211,7 @@ def test_xmss_deposit_registers_entrant(spec, state):
     assert state.earliest_consolidation_epoch == pre_earliest
     for epoch in (current_epoch, current_epoch + 1):
         assert not spec.is_active_validator(entrant, epoch)
-        assert not spec.is_attesting_validator(state, index, epoch)
+        assert index not in spec.get_active_validator_indices(state, epoch)
         assert index not in spec.get_attesting_candidates(state, epoch)
 
 

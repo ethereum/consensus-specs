@@ -346,7 +346,7 @@ def test_transition_merged_target_above_electra_cap_attests(
     state = post_spec.upgrade_to_pq(state)
     effective_balance = state.validators[target].effective_balance
     assert effective_balance > post_spec.MAX_EFFECTIVE_BALANCE_ELECTRA
-    assert post_spec.is_attesting_validator(state, target, fork_epoch)
+    assert target in post_spec.get_active_validator_indices(state, fork_epoch)
     pre_balance = state.balances[target]
 
     for fill_prev_epoch in (False, True):
@@ -356,7 +356,7 @@ def test_transition_merged_target_above_electra_cap_attests(
         blocks += [post_tag(block) for block in new_blocks]
 
     current_epoch = post_spec.get_current_epoch(state)
-    assert post_spec.is_attesting_validator(state, target, current_epoch)
+    assert target in post_spec.get_active_validator_indices(state, current_epoch)
     assert state.validators[target].effective_balance == effective_balance
     assert state.balances[target] > pre_balance
     for index in merged:

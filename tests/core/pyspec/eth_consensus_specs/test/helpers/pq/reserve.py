@@ -61,7 +61,7 @@ def move_to_reserve(spec, state, index, registered=True):
         )
     epoch = spec.get_current_epoch(state)
     assert spec.is_active_validator(validator, epoch)
-    assert not spec.is_attesting_validator(state, index, epoch)
+    assert index not in spec.get_active_validator_indices(state, epoch)
 
 
 def set_fork_in_past(spec, state, epochs=3):

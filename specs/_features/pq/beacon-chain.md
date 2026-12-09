@@ -61,7 +61,6 @@
     - [Modified `get_max_effective_balance`](#modified-get_max_effective_balance)
     - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
     - [Modified `is_valid_indexed_attestation`](#modified-is_valid_indexed_attestation)
-    - [New `is_attesting_validator`](#new-is_attesting_validator)
     - [New `is_registered_validator`](#new-is_registered_validator)
   - [Beacon state accessors](#beacon-state-accessors)
     - [New `get_validator_xmss_pubkey`](#new-get_validator_xmss_pubkey)
@@ -1020,18 +1019,6 @@ def is_valid_indexed_attestation(
         if not xmss_verify(get_validator_xmss_pubkey(state, index), signing_root, signature):
             return False
     return True
-```
-
-#### New `is_attesting_validator`
-
-*[New in PQ]*
-
-```python
-def is_attesting_validator(state: BeaconState, index: ValidatorIndex, epoch: Epoch) -> bool:
-    """
-    Check if the validator at ``index`` is in the attesting set at ``epoch``.
-    """
-    return index in get_active_validator_indices(state, epoch)
 ```
 
 #### New `is_registered_validator`
