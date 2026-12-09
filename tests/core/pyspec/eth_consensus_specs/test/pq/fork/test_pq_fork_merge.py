@@ -160,3 +160,58 @@ def test_fork_merge_target_is_active(spec, phases, state):
     assert post_state.balances[2] == 0
     assert post_state.validators[2].exit_epoch == epoch
     assert post_spec.get_validator_xmss_pubkey(post_state, 2) == post_spec.XMSSPubkey()
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_merge_to_exactly_electra_cap(spec, phases, state):
+    set_compounding_credentials(spec, state)
+    set_balance(state, 0, 1024)
+    set_balance(state, 1, 1024)
+    register_xmss_pubkeys(spec, state, range(2, len(state.validators)))
+    register_shared_key(spec, state, 0, 0)
+    register_shared_key(spec, state, 1, 0)
+
+    post_spec = phases[PQ]
+    post_state = yield from run_upgrade(post_spec, state)
+
+    target = post_state.validators[0]
+    assert target.effective_balance == 2048 * ETH
+    # Not above the default cap, so the credentials are not rewritten
+    assert target.withdrawal_credentials == state.validators[0].withdrawal_credentials
+    assert post_spec.get_max_effective_balance(target) == 2048 * ETH
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_deposit_to_merged_validator(spec, phases, state):
+    set_compounding_credentials(spec, state)
+    register_xmss_pubkeys(spec, state, [i for i in range(len(state.validators)) if i != 5])
+    register_shared_key(spec, state, 5, 3)
+    amount = 10 * ETH
+    state.pending_deposits.append(
+        spec.PendingDeposit(
+            pubkey=state.validators[5].pubkey,
+            withdrawal_credentials=state.validators[5].withdrawal_credentials,
+            amount=amount,
+            slot=spec.GENESIS_SLOT,
+        )
+    )
+
+    post_spec = phases[PQ]
+    post_state = yield from run_upgrade(post_spec, state)
+
+    target_balance = post_state.balances[3]
+    post_spec.process_pending_deposits(post_state)
+
+    # The deposit tops up the merged validator, not the target, and the sweep
+    # can withdraw it at once
+    assert post_state.balances[5] == amount
+    assert post_state.balances[3] == target_balance
+    assert post_spec.is_fully_withdrawable_validator(
+        post_state.validators[5], post_state.balances[5], post_spec.get_current_epoch(post_state)
+    )

@@ -14,7 +14,7 @@ from eth_consensus_specs.test.helpers.block import (
 from eth_consensus_specs.test.helpers.constants import HEZE, PQ
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
 from eth_consensus_specs.test.helpers.fork_transition import state_transition_across_slots
-from eth_consensus_specs.test.helpers.keys import xmss_pubkeys
+from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.attestations import next_epoch_with_attestations
 from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
@@ -111,13 +111,14 @@ def test_transition_full_last_pre_fork_payload(
 
 
 @with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=2)])
-def test_transition_full_last_pre_fork_payload_with_pq_registration(
+def test_transition_full_last_pre_fork_payload_with_pq_key_change(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
 ):
     """
-    Test that the first PQ block ignores the PQ registration requests of the
-    full payload of the last Heze block, so the keys registered in the state
-    that the upgrade starts from are kept.
+    Test that the first PQ block processes the PQ registration requests of the
+    full payload of the last Heze block under PQ rules, so a request that would
+    change the key of a validator registered in the state that the upgrade
+    starts from is ignored.
     """
     post_spec, _ = spec_with_config_overrides(
         get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
@@ -247,5 +248,117 @@ def test_transition_with_reserve(state, fork_epoch, spec, post_spec, pre_tag, po
     for index in unregistered:
         assert post_spec.is_reserve_validator(state, index, current_epoch)
         assert int(state.balances[index]) > pre_balances[index]
+    yield "blocks", blocks
+    yield "post", state
+
+
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=2)])
+def test_transition_full_last_pre_fork_payload_with_late_registration(
+    state, fork_epoch, spec, post_spec, pre_tag, post_tag
+):
+    """
+    Test that a PQ registration request in the full payload of the last Heze
+    block, for a validator that did not register, is processed by the first PQ
+    block as a late registration.
+    """
+    post_spec, _ = spec_with_config_overrides(
+        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
+    )
+    validator_index = 0
+    for validator in state.validators:
+        validator.withdrawal_credentials = (
+            spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
+        )
+    register_xmss_pubkeys(spec, state, range(1, len(state.validators)))
+    yield "pre", state
+
+    key_index = len(state.validators)
+    pq_data = xmss_pubkeys[key_index] + get_vrf_root(key_index)
+    registrations = spec.ValidatorPQRegistrationRequests(
+        data=[
+            spec.ValidatorPQRegistrationRequest(
+                source_address=ADDRESS,
+                validator_pubkey=state.validators[validator_index].pubkey,
+                pq_data=pq_data,
+            )
+        ]
+    )
+    blocks, state = _transition_to_pq_after_full_payload(
+        spec,
+        post_spec,
+        state,
+        fork_epoch,
+        pre_tag,
+        spec.ExecutionRequests(validator_pq_registrations=registrations),
+    )
+    # Not registered at the upgrade, so it is in the reserve
+    assert post_spec.is_reserve_validator(state, validator_index, fork_epoch)
+    assert post_spec.get_validator_xmss_pubkey(state, validator_index) == post_spec.XMSSPubkey()
+
+    block = _build_block_on_full_parent(
+        post_spec, state, post_spec.ExecutionRequests(validator_pq_registrations=registrations)
+    )
+    post_spec.process_block(state, block)
+    block.state_root = state.hash_tree_root()
+    blocks.append(post_tag(sign_block(post_spec, state, block)))
+
+    assert post_spec.get_validator_xmss_pubkey(state, validator_index) == xmss_pubkeys[key_index]
+    assert state.validators[validator_index].activation_eligibility_epoch == fork_epoch + 1
+
+    yield "blocks", blocks
+    yield "post", state
+
+
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=2)])
+@never_bls
+def test_transition_merged_target_above_electra_cap_attests(
+    state, fork_epoch, spec, post_spec, pre_tag, post_tag
+):
+    """
+    Blocks across the fork when three validators shared a key: the upgrade
+    merges them into a target above ``MAX_EFFECTIVE_BALANCE_ELECTRA``, which
+    attests and is paid from the first epoch after the fork.
+    """
+    post_spec, _ = spec_with_config_overrides(
+        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
+    )
+    for validator in state.validators:
+        validator.withdrawal_credentials = (
+            spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
+        )
+    target, merged = 0, [1, 2]
+    for index in [target] + merged:
+        state.validators[index].effective_balance = 1000 * spec.EFFECTIVE_BALANCE_INCREMENT
+        state.balances[index] = 1000 * spec.EFFECTIVE_BALANCE_INCREMENT
+    register_xmss_pubkeys(spec, state, [i for i in range(len(state.validators)) if i not in merged])
+    for index in merged:
+        state.validator_pq_registrations.append(
+            spec.ValidatorPQRegistration(
+                validator_index=index, pq_data=xmss_pubkeys[target] + get_vrf_root(index)
+            )
+        )
+    yield "pre", state
+
+    fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
+    blocks = [pre_tag(block) for block in state_transition_across_slots(spec, state, fork_slot - 1)]
+    spec.process_slots(state, fork_slot)
+    state = post_spec.upgrade_to_pq(state)
+    effective_balance = state.validators[target].effective_balance
+    assert effective_balance > post_spec.MAX_EFFECTIVE_BALANCE_ELECTRA
+    assert post_spec.is_attesting_validator(state, target, fork_epoch)
+    pre_balance = state.balances[target]
+
+    for fill_prev_epoch in (False, True):
+        new_blocks = next_epoch_with_attestations(
+            post_spec, state, fill_cur_epoch=True, fill_prev_epoch=fill_prev_epoch
+        )
+        blocks += [post_tag(block) for block in new_blocks]
+
+    current_epoch = post_spec.get_current_epoch(state)
+    assert post_spec.is_attesting_validator(state, target, current_epoch)
+    assert state.validators[target].effective_balance == effective_balance
+    assert state.balances[target] > pre_balance
+    for index in merged:
+        assert state.balances[index] == 0
     yield "blocks", blocks
     yield "post", state
