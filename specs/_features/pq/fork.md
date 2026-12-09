@@ -63,7 +63,10 @@ epoch no validator is rewarded for it, and only a slashed validator is
 penalized: its participation flags are not counted. The committees of the epoch
 before the upgrade, of the upgrade epoch and of the next change at the upgrade,
 after their seeds are fixed, so duties, committees and committee caches for them
-must be computed from the upgraded state.
+must be computed from the upgraded state. Fast confirmation reads the committees
+of slots before the upgrade from upgraded states, in which they are empty, so it
+should not confirm a block across the upgrade until the justified checkpoint is
+at or after the upgrade epoch.
 
 A builder that did not register has no key to bid with, so the upgrade exits it,
 as in EIP-8530: it becomes withdrawable at the upgrade epoch, and the builder
