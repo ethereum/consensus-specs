@@ -6,10 +6,10 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.constants import HEZE, PQ
 from eth_consensus_specs.test.helpers.fork_choice import get_genesis_forkchoice_store_and_block
+from eth_consensus_specs.test.helpers.pq.attesting_set import NO_ORBIT
 from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys
-from eth_consensus_specs.test.helpers.pq.reserve import NO_ORBIT
 
-# Every validator registers, and the cap leaves the rest in the reserve. It is at
+# Every validator registers, and the cap leaves the rest outside the core. It is at
 # least the slots of an epoch on both presets, so that every slot has a committee
 # member to draw the PTC from.
 CAP = 32
@@ -79,9 +79,9 @@ def test_fork_choice_weighs_upgraded_justified_state(spec, phases, state):
     upgrade_checkpoint_states(post_spec, store)
     assert store.checkpoint_states[store.justified_checkpoint].hash_tree_root() == pre_root
 
-    # One attesting validator and one of the reserve vote for the genesis block
-    reserve = next(index for index in range(len(state.validators)) if index not in attesting)
-    for index in (attesting[0], reserve):
+    # One attesting validator and one outside the set vote for the genesis block
+    outside = next(index for index in range(len(state.validators)) if index not in attesting)
+    for index in (attesting[0], outside):
         store.latest_messages[index] = post_spec.LatestMessage(
             slot=0, root=root, payload_present=False
         )

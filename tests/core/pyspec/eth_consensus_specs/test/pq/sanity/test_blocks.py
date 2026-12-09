@@ -17,8 +17,8 @@ from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 from eth_consensus_specs.test.helpers.pq.attestations import (
     next_epoch_with_attestations,
 )
-from eth_consensus_specs.test.helpers.pq.reserve import (
-    move_to_reserve,
+from eth_consensus_specs.test.helpers.pq.attesting_set import (
+    move_outside_attesting_set,
     prepare_xmss_deposit,
     set_fork_in_past,
 )
@@ -41,7 +41,7 @@ def test_outside_attesting_set_proposes_blocks(spec, state):
     set_fork_in_past(spec, state)
     outside = list(range(1, len(state.validators), 2))
     for index in outside:
-        move_to_reserve(spec, state, index)
+        move_outside_attesting_set(spec, state, index)
     spec.process_slots(state, state.slot + spec.SLOTS_PER_EPOCH - state.slot % spec.SLOTS_PER_EPOCH)
     # Skip the epochs whose proposers were drawn before they left the set
     for _ in range(spec.MIN_SEED_LOOKAHEAD + 1):

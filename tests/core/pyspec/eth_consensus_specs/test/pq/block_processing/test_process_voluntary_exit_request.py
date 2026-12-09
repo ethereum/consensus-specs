@@ -1,7 +1,7 @@
 from eth_consensus_specs.test.context import spec_state_test, with_phases
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.keys import xmss_pubkeys
-from eth_consensus_specs.test.helpers.pq.reserve import move_to_reserve
+from eth_consensus_specs.test.helpers.pq.attesting_set import move_outside_attesting_set
 
 
 def advance_past_shard_committee_period(spec, state):
@@ -221,14 +221,14 @@ def test_voluntary_exit_request_pending_withdrawal(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_voluntary_exit_request_reserve_validator_with_churn(spec, state):
+def test_voluntary_exit_request_outside_attesting_set_with_churn(spec, state):
     """
-    A registered validator in the reserve exits through exit churn, as with a
+    A validator outside the attesting set exits through exit churn, as with a
     full exit request from its withdrawal address.
     """
     advance_past_shard_committee_period(spec, state)
     validator_index = 1
-    move_to_reserve(spec, state, validator_index)
+    move_outside_attesting_set(spec, state, validator_index)
     current_epoch = spec.get_current_epoch(state)
     pre_earliest_exit_epoch = state.earliest_exit_epoch
     pre_exit_balance_to_consume = state.exit_balance_to_consume

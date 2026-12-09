@@ -14,7 +14,7 @@ def get_core(spec, state, epoch):
     return list(spec.get_attesting_set(state, epoch).core)
 
 
-def in_reserve(spec, state, index, epoch):
+def is_outside_core(spec, state, index, epoch):
     """
     Whether the validator at ``index`` is active at ``epoch`` but not in its core.
     """
@@ -22,9 +22,11 @@ def in_reserve(spec, state, index, epoch):
     return spec.is_active_validator(validator, epoch) and index not in get_core(spec, state, epoch)
 
 
-def get_reserve(spec, state, epoch):
+def get_outside_core(spec, state, epoch):
     return [
-        index for index in range(len(state.validators)) if in_reserve(spec, state, index, epoch)
+        index
+        for index in range(len(state.validators))
+        if is_outside_core(spec, state, index, epoch)
     ]
 
 
@@ -41,7 +43,7 @@ def remove_from_attesting_sets(spec, state, index):
         )
 
 
-def move_to_reserve(spec, state, index, registered=True):
+def move_outside_attesting_set(spec, state, index, registered=True):
     """
     Leave the validator at ``index`` as the fork leaves one that stays outside
     the core: active, with an execution withdrawal address, and in no attesting

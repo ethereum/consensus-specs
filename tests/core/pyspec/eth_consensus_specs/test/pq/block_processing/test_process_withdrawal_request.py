@@ -1,9 +1,9 @@
 from eth_consensus_specs.test.context import spec_state_test, with_phases
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.keys import pubkeys, xmss_pubkeys
-from eth_consensus_specs.test.helpers.pq.reserve import (
+from eth_consensus_specs.test.helpers.pq.attesting_set import (
     ADDRESS,
-    move_to_reserve,
+    move_outside_attesting_set,
 )
 from eth_consensus_specs.test.helpers.withdrawals import (
     set_compounding_withdrawal_credential_with_balance,
@@ -135,10 +135,10 @@ def assert_exit_with_churn(spec, pre_state, state, validator_index):
 
 @with_phases([PQ])
 @spec_state_test
-def test_reserve_full_exit_with_churn(spec, state):
+def test_outside_attesting_set_full_exit_with_churn(spec, state):
     age_past_shard_committee_period(spec, state)
     validator_index = 1
-    move_to_reserve(spec, state, validator_index)
+    move_outside_attesting_set(spec, state, validator_index)
     pre_state = state.copy()
     withdrawal_request = prepare_withdrawal_request(
         spec, state, validator_index, ADDRESS, spec.FULL_EXIT_REQUEST_AMOUNT
@@ -151,14 +151,15 @@ def test_reserve_full_exit_with_churn(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_reserve_partial_withdrawal(spec, state):
+def test_outside_attesting_set_partial_withdrawal(spec, state):
     """
-    A validator in the reserve is active, so its partial withdrawal is queued
-    as an attesting validator's is, behind the exit queue.
+    A validator outside the attesting set is active, so its partial
+    withdrawal is queued as an attesting validator's is, behind the exit
+    queue.
     """
     age_past_shard_committee_period(spec, state)
     validator_index = 1
-    move_to_reserve(spec, state, validator_index)
+    move_outside_attesting_set(spec, state, validator_index)
     state.balances[validator_index] += spec.EFFECTIVE_BALANCE_INCREMENT
     current_epoch = spec.get_current_epoch(state)
     state.earliest_exit_epoch = current_epoch + 100
@@ -178,9 +179,9 @@ def test_reserve_partial_withdrawal(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_reserve_full_exit_from_other_address_ignored(spec, state):
+def test_outside_attesting_set_full_exit_from_other_address_ignored(spec, state):
     validator_index = 1
-    move_to_reserve(spec, state, validator_index)
+    move_outside_attesting_set(spec, state, validator_index)
     pre_validator = state.validators[validator_index].copy()
     withdrawal_request = prepare_withdrawal_request(
         spec, state, validator_index, b"\x33" * 20, spec.FULL_EXIT_REQUEST_AMOUNT

@@ -7,8 +7,8 @@ from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
 from eth_consensus_specs.test.helpers.keys import get_vrf_root, pubkeys, xmss_pubkeys
-from eth_consensus_specs.test.helpers.pq.reserve import (
-    move_to_reserve,
+from eth_consensus_specs.test.helpers.pq.attesting_set import (
+    move_outside_attesting_set,
     prepare_xmss_deposit,
     set_fork_in_past,
 )
@@ -157,7 +157,7 @@ def test_repeat_deposit_to_new_unregistered_validator_is_postponed(spec, state):
     assert len(state.pending_deposits) == 1
 
 
-# New validators named by an XMSS public key, and top-ups to the reserve
+# New validators named by an XMSS public key
 
 CAP = 60
 
@@ -170,7 +170,7 @@ def setup_replacement(spec, state, smallest=5, smallest_eth=31):
     """
     set_fork_in_past(spec, state)
     for index in (1, 2, 3, 4):
-        move_to_reserve(spec, state, index)
+        move_outside_attesting_set(spec, state, index)
         state.validators[index].effective_balance = 24 * spec.EFFECTIVE_BALANCE_INCREMENT
         state.balances[index] = 24 * spec.EFFECTIVE_BALANCE_INCREMENT
     state.validators[smallest].effective_balance = smallest_eth * spec.EFFECTIVE_BALANCE_INCREMENT
