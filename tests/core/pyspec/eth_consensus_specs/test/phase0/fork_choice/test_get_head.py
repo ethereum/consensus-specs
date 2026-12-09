@@ -509,6 +509,11 @@ def test_discard_equivocations_slashed_validator_censoring(spec, state):
         comm = spec.get_beacon_committee(state, eqv_slot, comm_index)
         slashed_validators += comm
     assert len(slashed_validators) > 0
+    # The proposer of the slot must be able to propose
+    proposer_state = state.copy()
+    spec.process_slots(proposer_state, eqv_slot)
+    proposer_index = spec.get_beacon_proposer_index(proposer_state)
+    slashed_validators = [index for index in slashed_validators if index != proposer_index]
 
     # Slash those validators in the state
     for val_index in slashed_validators:

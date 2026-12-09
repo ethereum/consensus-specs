@@ -7,7 +7,8 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
-from eth_consensus_specs.test.helpers.keys import xmss_pubkeys
+from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
+from eth_consensus_specs.test.helpers.pq.reserve import move_to_reserve
 from eth_consensus_specs.test.helpers.withdrawals import set_parent_block_full
 
 ADDRESS = b"\x22" * 20
@@ -100,10 +101,10 @@ def test_parent_payload_deposit_processed(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_parent_payload_validator_pq_registration_ignored(spec, state):
+def test_parent_payload_registered_validator_keeps_key(spec, state):
     """
-    A registration request from a payload after the fork is not processed: the
-    validator keeps the key it registered before the fork.
+    A registration request from a payload after the fork for a validator that
+    registered before it is ignored: the validator keeps its key.
     """
     validator_index = 0
     requests = spec.ExecutionRequests(
@@ -117,6 +118,38 @@ def test_parent_payload_validator_pq_registration_ignored(spec, state):
 
     assert list(state.validator_pq_registrations) == pre_registrations
     assert spec.get_validator_xmss_pubkey(state, validator_index) == xmss_pubkeys[validator_index]
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_parent_payload_late_registration(spec, state):
+    """
+    A registration request from a payload after the fork for an active
+    validator that did not register is processed as a late registration.
+    """
+    validator_index = 5
+    move_to_reserve(spec, state, validator_index, registered=False)
+    key_index = len(state.validators)
+    pq_data = xmss_pubkeys[key_index] + get_vrf_root(key_index)
+    requests = spec.ExecutionRequests(
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests(
+            data=[
+                spec.ValidatorPQRegistrationRequest(
+                    source_address=ADDRESS,
+                    validator_pubkey=state.validators[validator_index].pubkey,
+                    pq_data=pq_data,
+                )
+            ]
+        )
+    )
+
+    yield from run_parent_execution_payload_processing(spec, state, requests)
+
+    assert spec.get_validator_xmss_pubkey(state, validator_index) == xmss_pubkeys[key_index]
+    assert (
+        state.validators[validator_index].activation_eligibility_epoch
+        == spec.get_current_epoch(state) + 1
+    )
 
 
 @with_phases([PQ])

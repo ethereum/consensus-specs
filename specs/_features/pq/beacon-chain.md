@@ -22,6 +22,7 @@
   - [Execution-layer triggered requests](#execution-layer-triggered-requests)
 - [Presets](#presets)
   - [Misc](#misc)
+  - [Gwei values](#gwei-values)
   - [Max operations per block](#max-operations-per-block)
   - [Execution](#execution)
 - [Configs](#configs)
@@ -50,9 +51,12 @@
     - [New `xmss_sign`](#new-xmss_sign)
     - [New `xmss_verify`](#new-xmss_verify)
   - [Misc](#misc-1)
+    - [New `bytes_to_uint16`](#new-bytes_to_uint16)
+    - [Modified `compute_balance_weighted_selection`](#modified-compute_balance_weighted_selection)
     - [Modified `compute_ptc`](#modified-compute_ptc)
     - [New `compute_vrf_leaf`](#new-compute_vrf_leaf)
   - [Predicates](#predicates)
+    - [Modified `get_max_effective_balance`](#modified-get_max_effective_balance)
     - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
     - [Modified `is_valid_indexed_attestation`](#modified-is_valid_indexed_attestation)
     - [New `is_attesting_validator`](#new-is_attesting_validator)
@@ -85,6 +89,8 @@
     - [Modified `initiate_builder_exit`](#modified-initiate_builder_exit)
     - [New `move_to_attesting_set`](#new-move_to_attesting_set)
     - [New `replace_attesting_validator`](#new-replace_attesting_validator)
+    - [New `set_max_effective_balance`](#new-set_max_effective_balance)
+    - [Modified `switch_to_compounding_validator`](#modified-switch_to_compounding_validator)
     - [New `increase_frozen_effective_balance`](#new-increase_frozen_effective_balance)
     - [New `remove_validator_preregistration`](#new-remove_validator_preregistration)
 - [Beacon chain state transition function](#beacon-chain-state-transition-function)
@@ -119,6 +125,10 @@
       - [Modified `process_proposer_slashing`](#modified-process_proposer_slashing)
       - [Deposit requests](#deposit-requests)
         - [Modified `process_deposit_request`](#modified-process_deposit_request)
+      - [Consolidation requests](#consolidation-requests)
+        - [Modified `is_valid_switch_to_compounding_request`](#modified-is_valid_switch_to_compounding_request)
+      - [Validator PQ registration requests](#validator-pq-registration-requests)
+        - [Modified `process_validator_pq_registration_request`](#modified-process_validator_pq_registration_request)
       - [Validator preregistration requests](#validator-preregistration-requests)
         - [New `process_validator_preregistration_request`](#new-process_validator_preregistration_request)
       - [Voluntary exit requests](#voluntary-exit-requests)
@@ -139,7 +149,11 @@ From the upgrade on, every signature that a validator or builder makes is an
 XMSS signature, verified against its registered key. A validator or builder that
 did not register has no XMSS key, so it cannot sign. The BLS public key stays in
 the registry as the name of a validator or builder, so execution layer requests
-keep their formats. Registrations are no longer processed after the upgrade.
+keep their formats. An active validator that did not register can still register
+after the upgrade, with a key that no validator holds, until a later upgrade
+removes registrations; it can propose or take a seat once the epoch after its
+registration is finalized. Builders no longer register, and no validator changes
+its key.
 
 **RANDAO.** XMSS signatures are not unique, so a proposer could grind a
 signature-based RANDAO reveal. A validator's registration therefore also holds
@@ -404,6 +418,20 @@ set, so no BLS public key starts with `XMSS_DEPOSIT_PREFIX`.
 | Name          | Value                  |
 | ------------- | ---------------------- |
 | `PTC_SIZE_PQ` | `Uint64(2**7)` (= 128) |
+
+### Gwei values
+
+*[New in PQ]*
+
+| Name                       | Value                                       |
+| -------------------------- | ------------------------------------------- |
+| `MAX_EFFECTIVE_BALANCE_PQ` | `Gwei(2**13 * 10**9)` (= 8,192,000,000,000) |
+
+*Note*: A validator with compounding withdrawal credentials can choose a maximum
+effective balance up to `MAX_EFFECTIVE_BALANCE_PQ` in bytes 1 and 2 of its
+credentials, see
+[`get_max_effective_balance`](#modified-get_max_effective_balance). Every other
+one keeps `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
 ### Max operations per block
 
@@ -809,6 +837,62 @@ def xmss_verify(pubkey: XMSSPubkey, message: Bytes32, signature: XMSSSignature) 
 
 ### Misc
 
+#### New `bytes_to_uint16`
+
+*[New in PQ]*
+
+```python
+def bytes_to_uint16(data: bytes) -> Uint16:
+    """
+    Return the integer deserialization of ``data`` interpreted as ``ENDIANNESS``-endian.
+    """
+    return Uint16(int.from_bytes(data, ENDIANNESS))
+```
+
+#### Modified `compute_balance_weighted_selection`
+
+*[Modified in PQ]*
+
+*Note*: Proposers and the payload timeliness committee are drawn in proportion
+to effective balances up to `MAX_EFFECTIVE_BALANCE_PQ`.
+
+```python
+def compute_balance_weighted_selection(
+    state: BeaconState,
+    indices: Sequence[ValidatorIndex],
+    seed: Bytes32,
+    size: Uint64,
+    shuffle_indices: bool,
+) -> Sequence[ValidatorIndex]:
+    """
+    Return ``size`` indices sampled by effective balance, using ``indices``
+    as candidates. If ``shuffle_indices`` is ``True``, candidate indices
+    are themselves sampled from ``indices`` by shuffling it, otherwise
+    ``indices`` is traversed in order. The returned list can contain duplicates.
+    """
+    MAX_RANDOM_VALUE = 2**16 - 1
+    total = Uint64(len(indices))
+    assert total > 0
+    effective_balances = [state.validators[index].effective_balance for index in indices]
+    selected: list[ValidatorIndex] = []
+    i = Uint64(0)
+    while len(selected) < size:
+        offset = i % 16 * 2
+        if offset == 0:
+            random_bytes = sha256(seed + uint_to_bytes(i // 16))
+        next_index = i % total
+        if shuffle_indices:
+            next_index = compute_shuffled_index(next_index, total, seed)
+        weight = effective_balances[next_index] * MAX_RANDOM_VALUE
+        random_value = bytes_to_uint64(random_bytes[offset : offset + 2])
+        # [Modified in PQ]
+        threshold = MAX_EFFECTIVE_BALANCE_PQ * random_value
+        if weight >= threshold:
+            selected.append(indices[next_index])
+        i += 1
+    return selected
+```
+
 #### Modified `compute_ptc`
 
 *[Modified in PQ]*
@@ -855,6 +939,38 @@ def compute_vrf_leaf(secret: Bytes32, index: Uint64) -> Bytes32:
 ```
 
 ### Predicates
+
+#### Modified `get_max_effective_balance`
+
+*[Modified in PQ]*
+
+*Note*: Bytes 1 and 2 of compounding withdrawal credentials hold the maximum
+effective balance in ETH, little-endian, as in EIP-8148. Zero, which a switch to
+compounding credentials leaves, and any value outside
+`[MIN_ACTIVATION_BALANCE, MAX_EFFECTIVE_BALANCE_PQ]` mean
+`MAX_EFFECTIVE_BALANCE_ELECTRA`, so those validators keep their credentials and
+their sweep. A deposit can choose the value, including one made before the
+upgrade, which takes effect from it, an EIP-7251 switch request sets it to
+`MAX_EFFECTIVE_BALANCE_PQ`, and so does the upgrade for a validator it merges
+above `MAX_EFFECTIVE_BALANCE_ELECTRA`. Every reader of the maximum effective
+balance goes through this function, so the effective balance changes only in
+`process_effective_balance_updates`, as before.
+
+```python
+def get_max_effective_balance(validator: Validator) -> Gwei:
+    """
+    Get max effective balance for ``validator``.
+    """
+    if has_compounding_withdrawal_credential(validator):
+        # [New in PQ]
+        increments = bytes_to_uint16(validator.withdrawal_credentials[1:3])
+        max_effective_balance = Gwei(increments) * EFFECTIVE_BALANCE_INCREMENT
+        if MIN_ACTIVATION_BALANCE <= max_effective_balance <= MAX_EFFECTIVE_BALANCE_PQ:
+            return max_effective_balance
+        return MAX_EFFECTIVE_BALANCE_ELECTRA
+    else:
+        return MIN_ACTIVATION_BALANCE
+```
 
 #### New `is_valid_vrf_proof`
 
@@ -1232,6 +1348,9 @@ def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerInd
         if is_active_validator(validator, epoch)
         and ValidatorIndex(index) in registered
         and not validator.slashed
+        # [New in PQ]
+        # A late registration proposes once it is finalized
+        and validator.activation_eligibility_epoch <= state.finalized_checkpoint.epoch
     ]
     seed = get_seed(state, epoch, DOMAIN_BEACON_PROPOSER)
     return compute_proposer_indices(state, epoch, seed, indices)
@@ -1312,7 +1431,7 @@ def get_top_seat_candidates(state: BeaconState) -> Sequence[ValidatorIndex]:
     ]
     candidates.sort(
         key=lambda index: (
-            MAX_EFFECTIVE_BALANCE_ELECTRA - get_seat_effective_balance(state, index),
+            MAX_EFFECTIVE_BALANCE_PQ - get_seat_effective_balance(state, index),
             index not in holders,
             index,
         )
@@ -1530,6 +1649,44 @@ def replace_attesting_validator(
     replaced_record.attester_exit_epoch = entering_record.attester_activation_epoch
 ```
 
+#### New `set_max_effective_balance`
+
+*[New in PQ]*
+
+```python
+def set_max_effective_balance(validator: Validator, max_effective_balance: Gwei) -> None:
+    """
+    Store ``max_effective_balance`` in bytes 1 and 2 of the compounding
+    withdrawal credentials of ``validator``.
+    """
+    credentials = validator.withdrawal_credentials
+    increments = Uint16(max_effective_balance // EFFECTIVE_BALANCE_INCREMENT)
+    validator.withdrawal_credentials = Bytes32(
+        credentials[:1] + uint_to_bytes(increments) + credentials[3:]
+    )
+```
+
+#### Modified `switch_to_compounding_validator`
+
+*[Modified in PQ]*
+
+*Note*: A switch request from a compounding validator raises its maximum
+effective balance to `MAX_EFFECTIVE_BALANCE_PQ`. Its effective balance rises
+with its balance at the next effective balance update.
+
+```python
+def switch_to_compounding_validator(state: BeaconState, index: ValidatorIndex) -> None:
+    validator = state.validators[index]
+    # [New in PQ]
+    if has_compounding_withdrawal_credential(validator):
+        set_max_effective_balance(validator, MAX_EFFECTIVE_BALANCE_PQ)
+        return
+    validator.withdrawal_credentials = Bytes32(
+        COMPOUNDING_WITHDRAWAL_PREFIX + validator.withdrawal_credentials[1:]
+    )
+    queue_excess_active_balance(state, index)
+```
+
 #### New `increase_frozen_effective_balance`
 
 *[New in PQ]*
@@ -1646,6 +1803,14 @@ that attested in the previous epoch, on its own effective balance, less
 genesis epoch, and never penalized. A flag's participating balance is
 `get_total_balance`, which is at least `EFFECTIVE_BALANCE_INCREMENT` even when
 nobody attested.
+
+*Note*: A validator of the reserve that did not register is paid this share too,
+until a later upgrade ends it together with registrations. It is its only pay: a
+validator that did not register never proposes, see
+[`get_beacon_proposer_indices`](#modified-get_beacon_proposer_indices), so it
+earns no proposer reward for attestations or slashings, no execution layer fees
+and no builder payments, and the reserve earns no inclusion or sync committee
+reward.
 
 ```python
 def process_reserve_rewards(state: BeaconState) -> None:
@@ -1989,7 +2154,9 @@ def process_block(state: BeaconState, block: BeaconBlock) -> None:
 *Note*: The reveal is the proposer's VRF proof for the slot, and the secret it
 reveals is mixed in. The proposer committed to its secrets when it registered
 its VRF root, so it cannot grind the reveal and can only withhold its block, as
-with BLS.
+with BLS. Since Heze lets a validator update the VRF root of its registration
+without a new XMSS key (#5956), a validator can change its VRF root until the
+upgrade, but not after it.
 
 ```python
 def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:
@@ -2086,11 +2253,11 @@ execution requests, updates payload availability, and updates the latest block
 hash. It is called by `process_parent_execution_payload` during block processing
 and by the validator during block production before computing withdrawals.
 
-*Note*: PQ registration requests are no longer processed, even those of a full
-parent from before the upgrade, so the XMSS public keys of validators from
-before the upgrade are those registered in the state that the upgrade starts
-from. They are still part of the payload's execution requests, whose root the
-bid commits to.
+*Note*: Builder PQ registration requests are no longer processed, even those of
+a full parent from before the upgrade. They are still part of the payload's
+execution requests, whose root the bid commits to. Validator PQ registration
+requests are processed as late registrations, see
+[`process_validator_pq_registration_request`](#modified-process_validator_pq_registration_request).
 
 ```python
 def apply_parent_execution_payload(
@@ -2131,8 +2298,7 @@ def apply_parent_execution_payload(
     for_ops(requests.consolidations, process_consolidation_request)
     for_ops(requests.builder_deposits, process_builder_deposit_request)
     for_ops(requests.builder_exits, process_builder_exit_request)
-    # [Modified in PQ]
-    # Removed `process_validator_pq_registration_request`
+    for_ops(requests.validator_pq_registrations, process_validator_pq_registration_request)
     # [Modified in PQ]
     # Removed `process_builder_pq_registration_request`
     # [New in PQ:EIP8205]
@@ -2411,6 +2577,140 @@ def process_deposit_request(state: BeaconState, deposit_request: DepositRequest)
             slot=state.slot,
         )
     )
+```
+
+##### Consolidation requests
+
+###### Modified `is_valid_switch_to_compounding_request`
+
+*[Modified in PQ]*
+
+```python
+def is_valid_switch_to_compounding_request(
+    state: BeaconState, consolidation_request: ConsolidationRequest
+) -> bool:
+    # Switch to compounding requires source and target be equal
+    if consolidation_request.source_pubkey != consolidation_request.target_pubkey:
+        return False
+
+    # Verify pubkey exists
+    source_pubkey = consolidation_request.source_pubkey
+    validator_pubkeys = [validator.pubkey for validator in state.validators]
+    if source_pubkey not in validator_pubkeys:
+        return False
+
+    source_validator = state.validators[ValidatorIndex(validator_pubkeys.index(source_pubkey))]
+
+    # Verify request has been authorized
+    if source_validator.withdrawal_credentials[12:] != consolidation_request.source_address:
+        return False
+
+    # [Modified in PQ]
+    # Verify source withdrawal credentials: `0x01`, or compounding below the
+    # largest maximum effective balance
+    if not (
+        has_eth1_withdrawal_credential(source_validator)
+        or (
+            has_compounding_withdrawal_credential(source_validator)
+            and get_max_effective_balance(source_validator) < MAX_EFFECTIVE_BALANCE_PQ
+        )
+    ):
+        return False
+
+    # Verify the source is active
+    current_epoch = get_current_epoch(state)
+    if not is_active_validator(source_validator, current_epoch):
+        return False
+
+    # Verify exit for source has not been initiated
+    if source_validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return False
+
+    return True
+```
+
+##### Validator PQ registration requests
+
+###### Modified `process_validator_pq_registration_request`
+
+*[Modified in PQ]*
+
+*Note*: An active validator that did not register and is not exiting can
+register, from its withdrawal address, as in Heze, until a later upgrade removes
+registrations. It cannot register a consolidation entry, which carries no proof
+of possession and is processed only at the upgrade. Its key must be held by no
+validator, preregistration or pending deposit, so no key is shared after the
+upgrade, and a registered validator cannot change its key or VRF root, which
+would let it grind RANDAO. Its activation eligibility epoch moves to the next
+epoch, which affects no active validator except through the finality checks of
+[`is_refill_candidate`](#new-is_refill_candidate) and
+[`get_beacon_proposer_indices`](#modified-get_beacon_proposer_indices): it can
+take a seat or propose only once the registration is finalized. Otherwise its
+owner could register different keys on two branches and equivocate across them
+with neither key slashable on the other branch.
+
+*Note*: Registrations have no deadline, which is an accepted risk: whoever
+controls a withdrawal address, including someone who breaks its ECDSA key, can
+attach a key of their own to an unregistered validator and so gain attesting
+weight through refill, not only withdraw its balance.
+
+```python
+def process_validator_pq_registration_request(
+    state: BeaconState, request: ValidatorPQRegistrationRequest
+) -> None:
+    current_epoch = get_current_epoch(state)
+    validator_pubkeys = [validator.pubkey for validator in state.validators]
+    if request.validator_pubkey not in validator_pubkeys:
+        return
+    validator_index = ValidatorIndex(validator_pubkeys.index(request.validator_pubkey))
+    validator = state.validators[validator_index]
+
+    # [Modified in PQ]
+    # Verify the validator is active, not exiting and not registered
+    if not is_active_validator(validator, current_epoch):
+        return
+    if validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return
+    if is_registered_validator(state, validator_index):
+        return
+
+    # Verify the validator has execution withdrawal credentials
+    if not has_execution_withdrawal_credential(validator):
+        return
+
+    # Verify the request comes from the validator's withdrawal address
+    if validator.withdrawal_credentials[12:] != request.source_address:
+        return
+
+    # [Modified in PQ]
+    # Consolidation entries are processed only at the upgrade, and carry no
+    # proof of possession
+    if request.pq_data[:16] == PQ_CONSOLIDATION_PREFIX:
+        return
+
+    # [Modified in PQ]
+    # Verify no validator, preregistration or pending deposit holds the key
+    pubkey = XMSSPubkey(request.pq_data[:32])
+    for registration in state.validator_pq_registrations:
+        if registration.pq_data[:32] == pubkey:
+            return
+    if get_validator_preregistration(state, pubkey) is not None:
+        return
+    deposit_pubkey = BLSPubkey(XMSS_DEPOSIT_PREFIX + pubkey)
+    if deposit_pubkey in validator_pubkeys:
+        return
+    if deposit_pubkey in [deposit.pubkey for deposit in state.pending_deposits]:
+        return
+
+    state.validator_pq_registrations.append(
+        ValidatorPQRegistration(
+            validator_index=validator_index,
+            pq_data=request.pq_data,
+        )
+    )
+    # [New in PQ]
+    # It can take a seat or propose once the registration is finalized
+    validator.activation_eligibility_epoch = current_epoch + 1
 ```
 
 ##### Validator preregistration requests

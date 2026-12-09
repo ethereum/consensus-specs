@@ -15,6 +15,7 @@ from eth_consensus_specs.test.helpers.withdrawals import (
     set_parent_block_full,
 )
 from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_registration_request import (
+    consolidation_pq_data,
     prepare_validator_pq_registration_request,
 )
 
@@ -113,3 +114,81 @@ def test_bls_to_execution_change_and_parent_payload_pq_registration(spec, state)
     assert [registration.validator_index for registration in state.validator_pq_registrations] == [
         validator_index
     ]
+
+
+def run_parent_payload_pq_registrations(spec, state, registration_requests):
+    requests = spec.ExecutionRequests(
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests(data=registration_requests),
+    )
+    set_parent_block_full(spec, state)
+    state.latest_execution_payload_bid.execution_requests_root = spec.hash_tree_root(requests)
+
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.parent_execution_requests = requests
+
+    yield "pre", state
+    signed_block = state_transition_and_sign_block(spec, state, block)
+    yield "blocks", [signed_block]
+    yield "post", state
+
+
+@with_all_phases_from_except(HEZE, [PQ])
+@spec_state_test
+def test_parent_payload_pq_registration_then_consolidation(spec, state):
+    """
+    Test that a validator can consolidate into a validator whose PQ public key
+    is registered earlier in the same parent payload's requests.
+    """
+    source_index, target_index = 0, 1
+    set_compounding_withdrawal_credential(spec, state, source_index)
+    set_compounding_withdrawal_credential(spec, state, target_index)
+    consolidation_data = consolidation_pq_data(spec, state.validators[target_index].pubkey)
+
+    yield from run_parent_payload_pq_registrations(
+        spec,
+        state,
+        [
+            prepare_validator_pq_registration_request(spec, state, target_index, b"\x33" * 64),
+            prepare_validator_pq_registration_request(
+                spec, state, source_index, consolidation_data
+            ),
+        ],
+    )
+
+    assert [
+        (registration.validator_index, registration.pq_data)
+        for registration in state.validator_pq_registrations
+    ] == [
+        (target_index, b"\x33" * 64),
+        (source_index, consolidation_data),
+    ]
+
+
+@with_all_phases_from_except(HEZE, [PQ])
+@spec_state_test
+def test_parent_payload_pq_consolidation_then_registration(spec, state):
+    """
+    Test that a validator cannot consolidate into a validator whose PQ public
+    key is registered later in the same parent payload's requests, because the
+    requests are processed in order.
+    """
+    source_index, target_index = 0, 1
+    set_compounding_withdrawal_credential(spec, state, source_index)
+    set_compounding_withdrawal_credential(spec, state, target_index)
+    consolidation_data = consolidation_pq_data(spec, state.validators[target_index].pubkey)
+
+    yield from run_parent_payload_pq_registrations(
+        spec,
+        state,
+        [
+            prepare_validator_pq_registration_request(
+                spec, state, source_index, consolidation_data
+            ),
+            prepare_validator_pq_registration_request(spec, state, target_index, b"\x33" * 64),
+        ],
+    )
+
+    assert [
+        (registration.validator_index, registration.pq_data)
+        for registration in state.validator_pq_registrations
+    ] == [(target_index, b"\x33" * 64)]
