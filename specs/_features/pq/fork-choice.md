@@ -265,6 +265,10 @@ def on_payload_attestation_message(
 
 *[Modified in PQ]*
 
+*Note*: `pre_upgrade_block_states` is needed only while a block from before the
+upgrade can still be imported or built on. Once the block of the finalized
+checkpoint is from the upgrade epoch or later, a store can drop it.
+
 ```python
 @dataclass
 class Store:
