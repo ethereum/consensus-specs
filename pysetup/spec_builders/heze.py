@@ -10,7 +10,7 @@ class HezeSpecBuilder(BaseSpecBuilder):
     def imports(cls, preset_name: str):
         return f"""
 from eth_consensus_specs.gloas import {preset_name} as gloas
-from eth_consensus_specs.utils.ssz.bytes import Bytes64
+from eth_consensus_specs.utils.ssz.bytes import Bytes16, Bytes64
 """
 
     @classmethod
