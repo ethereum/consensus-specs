@@ -19,8 +19,7 @@ builder" to implement PQ.
 A builder signs its bids and envelopes with the XMSS key it registered in Heze,
 at a new leaf each time, see the
 [honest validator guide](./validator.md#protection-best-practices). A builder
-that did not register cannot bid. It leaves with a builder exit request, which
-names it by its BLS public key.
+that did not register is exited at the upgrade.
 
 ## Builder activities
 
