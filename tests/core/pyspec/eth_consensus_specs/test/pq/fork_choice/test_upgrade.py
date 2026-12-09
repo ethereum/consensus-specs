@@ -10,11 +10,20 @@ from eth_consensus_specs.test.helpers.attestations import (
     get_valid_attestation,
     state_transition_with_full_block,
 )
-from eth_consensus_specs.test.helpers.block import build_empty_block
+from eth_consensus_specs.test.helpers.block import (
+    build_empty_block,
+    build_empty_block_for_next_slot,
+)
 from eth_consensus_specs.test.helpers.constants import HEZE, MINIMAL, PQ
+from eth_consensus_specs.test.helpers.execution_payload import (
+    build_signed_execution_payload_envelope,
+    commit_bid_to_execution_payload,
+)
 from eth_consensus_specs.test.helpers.fork_choice import (
     add_attestation,
+    add_execution_payload,
     check_head_against_root,
+    get_block_file_name,
     get_genesis_forkchoice_store_and_block,
     on_tick_and_append_step,
     output_store_checks,
@@ -22,6 +31,7 @@ from eth_consensus_specs.test.helpers.fork_choice import (
 )
 from eth_consensus_specs.test.helpers.pq.attestations import state_transition_with_attestations
 from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys
+from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
 FORK_EPOCH = 3
 
@@ -31,7 +41,9 @@ def setup(spec, post_spec, state, fork_epoch):
         get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
     )
     register_xmss_pubkeys(spec, state)
-    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    _, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    # The store of a node that runs the upgrade
+    store = post_spec.get_forkchoice_store(state, anchor_block)
     return post_spec, store, anchor_block
 
 
@@ -145,6 +157,64 @@ def test_fork_choice_first_tick_after_upgrade(
         post_spec, state, fill_cur_epoch=True, fill_prev_epoch=False, block=block
     )
     yield from tick_and_add_block(post_spec, store, post_tag(signed), test_steps)
+    check_head_against_root(post_spec, store, signed.message.hash_tree_root())
+
+    yield "steps", test_steps
+
+
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=FORK_EPOCH)])
+@with_presets([MINIMAL], reason="too slow")
+@never_bls
+def test_fork_choice_late_pre_upgrade_blocks(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
+    """
+    The last two Heze blocks, and the payload envelope of the last, arrive
+    after the first tick of the upgrade epoch, as when a node syncs across the
+    upgrade. They are processed by Heze against the Heze states the store kept,
+    and the first PQ block, at the second slot of the upgrade epoch, builds on
+    the full payload of the last.
+    """
+    post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
+    yield "anchor_state", state
+    yield "anchor_block", anchor_block
+    test_steps = []
+    fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
+
+    while state.slot < fork_slot - 3:
+        signed = state_transition_with_full_block(
+            spec, state, fill_cur_epoch=True, fill_prev_epoch=True
+        )
+        yield from tick_and_add_block(spec, store, pre_tag(signed), test_steps)
+    late_blocks = [
+        pre_tag(
+            state_transition_with_full_block(spec, state, fill_cur_epoch=True, fill_prev_epoch=True)
+        )
+    ]
+    block = build_empty_block_for_next_slot(spec, state)
+    commit_bid_to_execution_payload(spec, state, block)
+    late_blocks.append(pre_tag(state_transition_and_sign_block(spec, state, block)))
+    last_root = late_blocks[-1].message.hash_tree_root()
+    envelope = build_signed_execution_payload_envelope(spec, state, last_root, late_blocks[-1])
+
+    tick_to_slot(post_spec, store, fork_slot, test_steps)
+    for signed in late_blocks:
+        yield get_block_file_name(signed), signed
+        post_spec.on_block(store, signed)
+        test_steps.append({"block": get_block_file_name(signed), "valid": True})
+        root = signed.message.hash_tree_root()
+        assert store.pre_upgrade_block_states[root].hash_tree_root() == signed.message.state_root
+        assert store.block_states[root].fork.current_version == post_spec.config.PQ_FORK_VERSION
+    yield from add_execution_payload(post_spec, store, envelope, test_steps)
+
+    state = upgrade_chain_state(spec, post_spec, state, fork_epoch)
+    block = build_empty_block(post_spec, state, slot=fork_slot + 1)
+    block.body.signed_execution_payload_bid.message.parent_block_hash = (
+        state.latest_execution_payload_bid.block_hash
+    )
+    signed = state_transition_with_attestations(
+        post_spec, state, fill_cur_epoch=False, fill_prev_epoch=False, block=block
+    )
+    yield from tick_and_add_block(post_spec, store, post_tag(signed), test_steps)
+    assert post_spec.is_parent_node_full(store, signed.message)
     check_head_against_root(post_spec, store, signed.message.hash_tree_root())
 
     yield "steps", test_steps
