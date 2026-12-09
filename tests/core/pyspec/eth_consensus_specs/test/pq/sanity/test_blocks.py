@@ -16,10 +16,8 @@ from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_sl
 from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 from eth_consensus_specs.test.helpers.pq.attestations import (
     next_epoch_with_attestations,
-    state_transition_with_attestations,
 )
 from eth_consensus_specs.test.helpers.pq.reserve import (
-    ADDRESS,
     move_to_reserve,
     prepare_xmss_deposit,
     set_fork_in_past,
@@ -30,20 +28,22 @@ CAP = 60
 
 
 @with_phases([PQ])
-@spec_configured_state_test({"CORE_SIZE": 32, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True)
+@spec_configured_state_test(
+    {"CORE_SIZE": 32, "ORBIT_SIZE": 0, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
+)
 @never_bls
-def test_reserve_proposes_blocks(spec, state):
+def test_outside_attesting_set_proposes_blocks(spec, state):
     """
     Blocks with full attestations over epochs after the fork, with half the
-    stake in the reserve and the core full: validators in the reserve
-    are given slots and propose valid blocks, and stay in the reserve.
+    stake outside a full core and no orbit: validators outside the attesting
+    set are given slots, propose valid blocks, and stay outside it.
     """
     set_fork_in_past(spec, state)
-    inactive = list(range(1, len(state.validators), 2))
-    for index in inactive:
+    outside = list(range(1, len(state.validators), 2))
+    for index in outside:
         move_to_reserve(spec, state, index)
     spec.process_slots(state, state.slot + spec.SLOTS_PER_EPOCH - state.slot % spec.SLOTS_PER_EPOCH)
-    # Skip the epochs whose proposers were drawn before the reserve was set up
+    # Skip the epochs whose proposers were drawn before they left the set
     for _ in range(spec.MIN_SEED_LOOKAHEAD + 1):
         next_epoch_with_attestations(spec, state, fill_cur_epoch=True, fill_prev_epoch=True)
 
@@ -56,78 +56,9 @@ def test_reserve_proposes_blocks(spec, state):
     yield "blocks", blocks
     yield "post", state
 
-    assert {block.message.proposer_index for block in blocks} & set(inactive)
-    current_epoch = spec.get_current_epoch(state)
-    for index in inactive:
-        assert spec.is_reserve_validator(state, index, current_epoch)
-
-
-@with_phases([PQ])
-@spec_state_test
-@never_bls
-def test_reserve_full_exit_then_attestations_same_epoch(spec, state):
-    """
-    A full exit from the reserve, then attestations in later blocks of the
-    same epoch: the reserve total, and so the base reward behind the
-    proposer reward, stays the same until the epoch ends.
-    """
-    inactive = [1, 2]
-    for index in inactive:
-        move_to_reserve(spec, state, index, registered=False)
-    # Old enough to exit
-    spec.process_slots(
-        state,
-        state.slot + (int(spec.config.SHARD_COMMITTEE_PERIOD) + 1) * int(spec.SLOTS_PER_EPOCH),
-    )
-    pre_total = spec.get_total_reserve_balance(state)
-    pre_per_increment = spec.get_base_reward_per_increment(state)
-    requests = spec.ExecutionRequests(
-        withdrawals=spec.WithdrawalRequests(
-            data=[
-                spec.WithdrawalRequest(
-                    source_address=ADDRESS,
-                    validator_pubkey=state.validators[1].pubkey,
-                    amount=spec.FULL_EXIT_REQUEST_AMOUNT,
-                )
-            ]
-        )
-    )
-
-    yield "pre", state
-    blocks = []
-    # The parent's payload carries the full exit request
-    block = build_empty_block_for_next_slot(spec, state)
-    bid = block.body.signed_execution_payload_bid.message
-    bid.execution_requests_root = spec.hash_tree_root(requests)
-    bid.block_hash = spec.Hash32(b"\x42" * 32)
-    blocks.append(
-        state_transition_with_attestations(
-            spec, state, fill_cur_epoch=True, fill_prev_epoch=False, block=block
-        )
-    )
-    # The next block processes it, with attestations
-    block = build_empty_block_for_next_slot(spec, state)
-    block.body.signed_execution_payload_bid.message.parent_block_hash = (
-        state.latest_execution_payload_bid.block_hash
-    )
-    block.body.parent_execution_requests = requests
-    blocks.append(
-        state_transition_with_attestations(
-            spec, state, fill_cur_epoch=True, fill_prev_epoch=False, block=block
-        )
-    )
-    current_epoch = spec.get_current_epoch(state)
-    assert state.validators[1].exit_epoch == spec.compute_activation_exit_epoch(current_epoch)
-    # A later block of the same epoch, with attestations
-    blocks.append(
-        state_transition_with_attestations(spec, state, fill_cur_epoch=True, fill_prev_epoch=False)
-    )
-    assert spec.get_current_epoch(state) == current_epoch
-    assert spec.is_reserve_validator(state, 1, current_epoch)
-    assert spec.get_total_reserve_balance(state) == pre_total
-    assert spec.get_base_reward_per_increment(state) == pre_per_increment
-    yield "blocks", blocks
-    yield "post", state
+    assert {block.message.proposer_index for block in blocks} & set(outside)
+    attesting = spec.get_active_validator_indices(state, spec.get_current_epoch(state))
+    assert not set(attesting) & set(outside)
 
 
 # Attestations with set aggregation bits across committees and slots

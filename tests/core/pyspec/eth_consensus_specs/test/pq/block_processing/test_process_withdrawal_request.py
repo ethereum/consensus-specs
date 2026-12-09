@@ -147,9 +147,6 @@ def test_reserve_full_exit_with_churn(spec, state):
     yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
 
     assert_exit_with_churn(spec, pre_state, state, validator_index)
-    exit_epoch = state.validators[validator_index].exit_epoch
-    assert spec.is_reserve_validator(state, validator_index, exit_epoch - 1)
-    assert not spec.is_reserve_validator(state, validator_index, exit_epoch)
 
 
 @with_phases([PQ])

@@ -35,8 +35,8 @@ def get_process_calls(spec):
             else ("process_participation_record_updates")
         ),
         "process_sync_committee_updates",  # altair
-        "process_proposer_lookahead",
-        "process_attesting_set_update",  # pq  # fulu
+        "process_proposer_lookahead",  # fulu
+        "process_attesting_set_update",  # pq
         "process_ptc_window",  # gloas
         "process_preregistration_expiry",  # eip8205
     ]
