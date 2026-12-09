@@ -29,6 +29,10 @@ from eth_consensus_specs.test.helpers.fork_choice import (
     output_store_checks,
     tick_and_add_block,
 )
+from eth_consensus_specs.test.helpers.fork_transition import (
+    _state_transition_and_sign_block_at_slot,
+)
+from eth_consensus_specs.test.helpers.gossip import get_seen, run_validate_gossip
 from eth_consensus_specs.test.helpers.pq.attestations import state_transition_with_attestations
 from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
@@ -308,5 +312,55 @@ def test_fork_choice_last_pre_upgrade_epoch_after_upgrade_tick(
     yield from tick_and_add_block(post_spec, store, signed, test_steps)
     check_head_against_root(post_spec, store, signed.message.hash_tree_root())
     assert get_store_view(post_spec, store) == get_store_view(post_spec, on_time_store)
+
+    yield "steps", test_steps
+
+
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=FORK_EPOCH)])
+@with_presets([MINIMAL], reason="too slow")
+@never_bls
+def test_fork_choice_block_at_upgrade_slot(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
+    """
+    The first PQ block is at the first slot of the upgrade epoch, on the last
+    Heze block, whose state the store has upgraded to that slot. The block
+    passes gossip validation and becomes the head, and the next block carries
+    the votes of its slot.
+    """
+    post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
+    yield "anchor_state", state
+    yield "anchor_block", anchor_block
+    test_steps = []
+    fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
+
+    while state.slot < fork_slot - 1:
+        signed = state_transition_with_full_block(
+            spec, state, fill_cur_epoch=True, fill_prev_epoch=True
+        )
+        yield from tick_and_add_block(spec, store, pre_tag(signed), test_steps)
+    tick_to_slot(post_spec, store, fork_slot, test_steps)
+
+    spec.process_slots(state, fork_slot)
+    state = post_spec.upgrade_to_pq(state)
+    signed = post_tag(_state_transition_and_sign_block_at_slot(post_spec, state))
+    assert signed.message.slot == fork_slot
+    result, reason = run_validate_gossip(
+        post_spec,
+        seen=get_seen(post_spec),
+        store=store,
+        signed_beacon_block=signed,
+        current_time_ms=store.time_ms,
+    )
+    assert result == "valid", reason
+    yield from tick_and_add_block(post_spec, store, signed, test_steps)
+    check_head_against_root(post_spec, store, signed.message.hash_tree_root())
+
+    signed = post_tag(
+        state_transition_with_attestations(
+            post_spec, state, fill_cur_epoch=True, fill_prev_epoch=False
+        )
+    )
+    assert len(signed.message.body.attestations) > 0
+    yield from tick_and_add_block(post_spec, store, signed, test_steps)
+    check_head_against_root(post_spec, store, signed.message.hash_tree_root())
 
     yield "steps", test_steps
