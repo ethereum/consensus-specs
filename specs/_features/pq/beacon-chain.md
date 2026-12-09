@@ -492,11 +492,6 @@ attestations leave room for several distinct votes per slot in such a block.
 | `CORE_SIZE`  | `Uint64(6144)`            |
 | `ORBIT_SIZE` | `Uint64(2**11)` (= 2,048) |
 
-*Note*: `CORE_SIZE` is the size of the core and `ORBIT_SIZE` that of the orbit.
-A validator outside the core earns attestation rewards only in the epochs it is
-in the orbit. Proposer rewards and execution layer fees go to every active
-validator alike.
-
 ## Containers
 
 ### Modified containers
@@ -1106,24 +1101,16 @@ def get_attesting_set(state: BeaconState, epoch: Epoch) -> AttestingSet:
 
 *[Modified in PQ]*
 
-*Note*: Committees and every total of active stake count the attesting set, the
-core and the orbit, in the order of their indices. The function keeps its
-inherited name because the callers that count votes are upstream's. One rule
-follows. Everything that weighs votes counts the attesting set: committees, the
-payload timeliness committee, justification, fork choice, builder payments,
-participation in attestation rewards, the inactivity leak and the denominator of
-the proportional slashing penalty. So does every churn limit, and with it the
-weak subjectivity period, since churn bounds how fast the attesting set changes.
-Only the base reward counts all active stake, so that issuance follows the curve
-over it. `is_active_validator` keeps its meaning, so a validator outside the
-attesting set is still active, as before, for proposals, slashings, ejection,
-exits, withdrawals and consolidations. Its exits, partial withdrawals and
-consolidations consume the same churn, although they need not change the
-attesting set, which is conservative for the weak subjectivity period. A slashed
-validator outside the attesting set adds its effective balance to
-`state.slashings` as any other, so it raises the proportional penalty of every
-validator slashed in the same period, measured against the stake of the
-attesting set.
+*Note*: The function keeps its inherited name, so that every inherited caller
+that weighs votes or totals active stake counts the attesting set: committees,
+the payload timeliness committee, justification, builder payments, attestation
+rewards, the inactivity leak, the proportional slashing penalty, and every churn
+limit, so the weak subjectivity period too. Only the base reward counts all
+active stake. `is_active_validator` keeps its meaning, so a validator outside
+the attesting set still proposes, can be slashed, and exits, withdraws and
+consolidates through the same churn. A slashed validator outside the attesting
+set adds its effective balance to `state.slashings` as any other, which raises
+the penalty measured against the stake of the attesting set.
 
 ```python
 def get_active_validator_indices(state: BeaconState, epoch: Epoch) -> Sequence[ValidatorIndex]:
@@ -1370,8 +1357,7 @@ def get_validator_preregistration(
 
 *Note*: The registration holds the validator's XMSS public key, which it signs
 with until it exits, and which slashing evidence against it is verified with. An
-exit no longer removes it. A validator outside the attesting set exits through
-exit churn too (see `get_active_validator_indices`).
+exit no longer removes it.
 
 ```python
 def initiate_validator_exit(state: BeaconState, index: ValidatorIndex) -> None:
