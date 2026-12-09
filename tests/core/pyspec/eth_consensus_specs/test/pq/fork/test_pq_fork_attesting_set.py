@@ -5,12 +5,16 @@ from eth_consensus_specs.test.context import (
     with_state,
 )
 from eth_consensus_specs.test.helpers.constants import HEZE, PQ
+from eth_consensus_specs.test.helpers.pq.attesting_set import (
+    get_core,
+    get_outside_core,
+    is_outside_core,
+)
 from eth_consensus_specs.test.helpers.pq.fork import (
     PQ_FORK_TEST_META_TAGS,
     register_xmss_pubkeys,
     run_fork_test,
 )
-from eth_consensus_specs.test.helpers.pq.reserve import get_core, get_reserve, in_reserve
 from eth_consensus_specs.test.helpers.state import next_epoch
 from eth_consensus_specs.test.utils import with_meta_tags
 
@@ -52,7 +56,7 @@ def test_fork_rank_cut_with_ties(spec, phases, state):
     assert len(active) == CAP
     # The 8 at 64 ETH, then the lowest 24 of the 28 tied at 48 ETH
     assert set(active) == set(range(count - 8, count)) | set(range(20, 44))
-    inactive = get_reserve(post_spec, post_state, epoch)
+    inactive = get_outside_core(post_spec, post_state, epoch)
     assert len(inactive) == count - CAP
 
 
@@ -64,12 +68,12 @@ def test_fork_rank_cut_with_ties(spec, phases, state):
 def test_fork_proposers_are_registered(spec, phases, state):
     """
     The upgrade draws the proposers of the upgrade epoch and the next from the
-    registered validators again, active or in the reserve, so no slot goes to a
+    registered validators again, in the attesting set or not, so no slot goes to a
     validator that did not register and is exited at the upgrade.
     """
     count = len(state.validators)
     set_credentials(spec, state, range(count), spec.COMPOUNDING_WITHDRAWAL_PREFIX)
-    # Three quarters register, so the cap leaves 16 of them in the reserve
+    # Three quarters register, so the cap leaves 16 of them outside the core
     registered = [index for index in range(count) if index % 4 != 0]
     register_xmss_pubkeys(spec, state, registered)
     epoch = spec.get_current_epoch(state)
@@ -109,7 +113,7 @@ def test_fork_registered_outside_core_and_unregistered_exited(spec, phases, stat
     post_spec = phases[PQ]
     epoch = post_state.fork.epoch
     active = set(get_core(post_spec, post_state, epoch))
-    inactive = set(get_reserve(post_spec, post_state, epoch))
+    inactive = set(get_outside_core(post_spec, post_state, epoch))
     # The lowest 32 of the equal-balance registered ones
     assert active == set(range(CAP))
     assert inactive == set(range(CAP, 40))
@@ -125,10 +129,10 @@ def test_fork_registered_outside_core_and_unregistered_exited(spec, phases, stat
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
-def test_fork_unregistered_scheduled_validator_has_no_seat(spec, phases, state):
+def test_fork_unregistered_scheduled_validator_not_in_core(spec, phases, state):
     """
     A validator that did not register and was scheduled to be activated is
-    exited by the upgrade but keeps its activation epoch; it holds no seat.
+    exited by the upgrade but keeps its activation epoch; it is not in the core.
     """
     register_xmss_pubkeys(spec, state, range(1, len(state.validators)))
     epoch = spec.get_current_epoch(state)
@@ -143,7 +147,7 @@ def test_fork_unregistered_scheduled_validator_has_no_seat(spec, phases, state):
     assert epoch < validator.activation_epoch == activation_epoch
     assert validator.exit_epoch == epoch
     assert 0 not in get_core(post_spec, post_state, post_state.fork.epoch)
-    assert not in_reserve(post_spec, post_state, 0, epoch)
+    assert not is_outside_core(post_spec, post_state, 0, epoch)
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
@@ -176,7 +180,7 @@ def test_fork_waiting_registered_validator_keeps_waiting(spec, phases, state):
         assert waiting.exit_epoch == post_spec.FAR_FUTURE_EPOCH
         assert not post_spec.is_active_validator(waiting, epoch)
         assert index not in get_core(post_spec, post_state, epoch)
-        assert not in_reserve(post_spec, post_state, index, epoch)
+        assert not is_outside_core(post_spec, post_state, index, epoch)
         assert index not in post_state.proposer_lookahead
 
 
@@ -228,7 +232,7 @@ def test_fork_restarts_exit_and_consolidation_queues(spec, phases, state):
     """
     Heze's exit and consolidation queues reach far into the future, but the
     upgrade exits every validator that was exiting, so the queues start again:
-    an exit and a seat entry right after the upgrade are not held behind them.
+    an exit right after the upgrade is not held behind them.
     """
     count = len(state.validators)
     set_credentials(spec, state, range(count), spec.COMPOUNDING_WITHDRAWAL_PREFIX)

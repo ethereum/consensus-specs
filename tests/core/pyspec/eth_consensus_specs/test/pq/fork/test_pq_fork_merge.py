@@ -6,11 +6,11 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.constants import HEZE, PQ
 from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
+from eth_consensus_specs.test.helpers.pq.attesting_set import get_core, is_outside_core
 from eth_consensus_specs.test.helpers.pq.fork import (
     PQ_FORK_TEST_META_TAGS,
     register_xmss_pubkeys,
 )
-from eth_consensus_specs.test.helpers.pq.reserve import get_core, in_reserve
 from eth_consensus_specs.test.utils import with_meta_tags
 
 CAP = 32
@@ -98,7 +98,7 @@ def test_fork_merges_validators_sharing_a_key(spec, phases, state):
         assert validator.exit_epoch == validator.withdrawable_epoch == epoch
         assert post_spec.get_validator_xmss_pubkey(post_state, index) == post_spec.XMSSPubkey()
         assert index not in get_core(post_spec, post_state, post_state.fork.epoch)
-        assert not in_reserve(post_spec, post_state, index, epoch)
+        assert not is_outside_core(post_spec, post_state, index, epoch)
         assert index not in post_state.proposer_lookahead
     pubkeys = [registration.pq_data[:32] for registration in post_state.validator_pq_registrations]
     assert pubkeys.count(xmss_pubkeys[3]) == 1

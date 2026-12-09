@@ -7,7 +7,7 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
-from eth_consensus_specs.test.helpers.pq.reserve import (
+from eth_consensus_specs.test.helpers.pq.attesting_set import (
     get_core,
     NO_ORBIT,
     remove_from_attesting_sets,

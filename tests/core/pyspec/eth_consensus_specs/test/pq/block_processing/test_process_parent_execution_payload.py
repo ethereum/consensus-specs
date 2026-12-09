@@ -8,7 +8,7 @@ from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_sl
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
 from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
-from eth_consensus_specs.test.helpers.pq.reserve import move_to_reserve
+from eth_consensus_specs.test.helpers.pq.attesting_set import move_outside_attesting_set
 from eth_consensus_specs.test.helpers.withdrawals import set_parent_block_full
 
 ADDRESS = b"\x22" * 20
@@ -128,7 +128,7 @@ def test_parent_payload_late_registration_ignored(spec, state):
     validator that did not register: registration ends at the upgrade.
     """
     validator_index = 5
-    move_to_reserve(spec, state, validator_index, registered=False)
+    move_outside_attesting_set(spec, state, validator_index, registered=False)
     key_index = len(state.validators)
     pq_data = xmss_pubkeys[key_index] + get_vrf_root(key_index)
     requests = spec.ExecutionRequests(
