@@ -14,6 +14,10 @@
   - [Modified `payload_data_availability`](#modified-payload_data_availability)
   - [New `has_payload_vote_margin`](#new-has_payload_vote_margin)
   - [Modified `should_extend_payload`](#modified-should_extend_payload)
+  - [New `get_fork_choice_indices`](#new-get_fork_choice_indices)
+  - [Modified `get_attestation_score`](#modified-get_attestation_score)
+  - [Modified `calculate_committee_fraction`](#modified-calculate_committee_fraction)
+  - [Modified `is_head_weak`](#modified-is_head_weak)
   - [Modified `get_slot_committee`](#modified-get_slot_committee)
   - [Modified `get_node_support_between_slots`](#modified-get_node_support_between_slots)
   - [Modified `compute_committee_weight_between_slots`](#modified-compute_committee_weight_between_slots)
@@ -329,6 +333,117 @@ def should_extend_payload(store: Store, root: Root) -> bool:
     )
 ```
 
+### New `get_fork_choice_indices`
+
+*[New in PQ]*
+
+*Note*: Fork choice counts the latest messages of the validators in the
+attesting set of the epoch of `state` or of the next, both of which `state`
+holds, when `state` is at most one epoch behind the store. A store anchored in
+the current epoch has `state` in it. When `state` is further behind, as the
+justified checkpoint state is when justification is delayed, the orbit attesting
+now is in neither set, since it is drawn anew each epoch, so fork choice counts
+only the core of the epoch of `state`. Fast confirmation's balance source of the
+previous epoch is then also counted by its core only, which is sound if at least
+half of the weight of the previous epoch's orbit is honest and voted.
+Committees, justification, rewards and the payload timeliness committee still
+count the whole attesting set.
+
+```python
+def get_fork_choice_indices(store: Store, state: BeaconState) -> set[ValidatorIndex]:
+    """
+    Return the validators whose latest messages fork choice counts, by the
+    attesting sets that ``state`` holds.
+    """
+    epoch = get_current_epoch(state)
+    if epoch + 1 < get_current_store_epoch(store):
+        return set(get_attesting_set(state, epoch).core)
+    next_epoch = Epoch(epoch + 1)
+    return set(get_active_validator_indices(state, epoch)) | set(
+        get_active_validator_indices(state, next_epoch)
+    )
+```
+
+### Modified `get_attestation_score`
+
+*[Modified in PQ]*
+
+```python
+def get_attestation_score(store: Store, node: ForkChoiceNode, state: BeaconState) -> Gwei:
+    unslashed_and_active_indices = [
+        index
+        # [Modified in PQ]
+        for index in get_fork_choice_indices(store, state)
+        if not state.validators[index].slashed
+    ]
+    return Gwei(
+        sum(
+            state.validators[index].effective_balance
+            for index in unslashed_and_active_indices
+            if (
+                index in store.latest_messages
+                and index not in store.equivocating_indices
+                and is_ancestor(
+                    store, get_supported_node(store, store.latest_messages[index]), node
+                )
+            )
+        )
+    )
+```
+
+### Modified `calculate_committee_fraction`
+
+*[Modified in PQ]*
+
+*Note*: The proposer boost and the reorg thresholds are fractions of the stake
+of the attesting set of the epoch after that of `state`. When `state` is the
+justified checkpoint state of the previous epoch, that is the attesting set of
+the current epoch, so a slot's committee is exactly its share.
+
+```python
+def calculate_committee_fraction(state: BeaconState, committee_percent: Uint64) -> Gwei:
+    unslashed_and_active_indices: set[ValidatorIndex] = set()
+    # [Modified in PQ]
+    for index in get_active_validator_indices(state, Epoch(get_current_epoch(state) + 1)):
+        if not state.validators[index].slashed:
+            unslashed_and_active_indices.add(index)
+    total_balance = get_total_balance(state, unslashed_and_active_indices)
+    committee_weight = total_balance // Uint64(SLOTS_PER_EPOCH)
+    return (committee_weight * committee_percent) // 100
+```
+
+### Modified `is_head_weak`
+
+*[Modified in PQ]*
+
+```python
+def is_head_weak(store: Store, head_root: Root) -> bool:
+    # Calculate weight threshold for weak head
+    justified_state = store.checkpoint_states[store.justified_checkpoint]
+    reorg_threshold = calculate_committee_fraction(justified_state, REORG_HEAD_WEIGHT_THRESHOLD)
+
+    # Compute head weight including equivocations
+    head_state = store.block_states[head_root]
+    head_block = store.blocks[head_root]
+    epoch = compute_epoch_at_slot(head_block.slot)
+    head_node = ForkChoiceNode(root=head_root, payload_status=PAYLOAD_STATUS_PENDING)
+    head_weight = get_attestation_score(store, head_node, justified_state)
+    # [New in PQ]
+    voters = get_fork_choice_indices(store, justified_state)
+    for index in range(get_committee_count_per_slot(head_state, epoch)):
+        committee = get_beacon_committee(head_state, head_block.slot, CommitteeIndex(index))
+        head_weight += Gwei(
+            sum(
+                justified_state.validators[index].effective_balance
+                for index in committee
+                # [Modified in PQ]
+                if index in store.equivocating_indices and index in voters
+            )
+        )
+
+    return head_weight < reorg_threshold
+```
+
 ### Modified `get_slot_committee`
 
 *[Modified in PQ]*
@@ -365,11 +480,9 @@ def get_slot_committee(store: Store, slot: Slot) -> set[ValidatorIndex]:
 
 *[Modified in PQ]*
 
-*Note*: The committees of the slots are drawn from the attesting set, and a
-validator outside it is active, so a participant is kept only if it attests at
-the epoch of `balance_source`, as `get_total_active_balance` counts it. A
-validator that joins the attesting set after that epoch is otherwise counted in
-the support but not in the total.
+*Note*: A participant is kept only if fork choice counts its vote, see
+`get_fork_choice_indices`, so that the support and the committee weight it is
+compared with count the same validators.
 
 ```python
 def get_node_support_between_slots(
@@ -388,15 +501,12 @@ def get_node_support_between_slots(
         participants.update(get_slot_committee(store, Slot(slot)))
 
     # [Modified in PQ]
-    # Keep validators that attested at the balance_source epoch to be consistent
-    # with get_total_active_balance() computation, also filter out slashed validators
+    # Keep validators whose votes fork choice counts, also filter out slashed validators
+    voters = get_fork_choice_indices(store, balance_source)
     unslashed_and_active_indices = [
         index
         for index in participants
-        if (
-            not balance_source.validators[index].slashed
-            and is_attesting_validator(balance_source, index, get_current_epoch(balance_source))
-        )
+        if not balance_source.validators[index].slashed and index in voters
     ]
 
     return Gwei(
@@ -418,6 +528,10 @@ def get_node_support_between_slots(
 
 *[Modified in PQ]*
 
+*Note*: The shortcut for a range that covers a whole epoch is removed: the total
+of an epoch's attesting set is not the weight of the validators whose votes fork
+choice counts, which can include the next epoch's orbit or exclude the orbit.
+
 ```python
 def compute_committee_weight_between_slots(
     store: Store, balance_source: BeaconState, start_slot: Slot, end_slot: Slot
@@ -431,22 +545,18 @@ def compute_committee_weight_between_slots(
     if start_slot > end_slot:
         return Gwei(0)
 
-    # If an entire epoch is covered by the range, return the total active balance
-    if is_full_validator_set_covered(start_slot, end_slot):
-        return get_total_active_balance(balance_source)
+    # [Modified in PQ]
+    # Removed the shortcut for a range that covers an entire epoch
 
     # Get indices of validators assigned to committees between the slots
     participants: set[ValidatorIndex] = set()
     for slot in range(start_slot, end_slot + 1):
         participants.update(get_slot_committee(store, Slot(slot)))
 
-    # Sort out validators not active in the view of a balance source
-    active_participants: set[ValidatorIndex] = set()
-    current_epoch = get_current_epoch(balance_source)
-    for index in participants:
-        # [Modified in PQ]
-        if is_attesting_validator(balance_source, index, current_epoch):
-            active_participants.add(index)
+    # [Modified in PQ]
+    # Keep the validators whose votes fork choice counts
+    voters = get_fork_choice_indices(store, balance_source)
+    active_participants = participants & voters
 
     # Return total balance of the participants
     return get_total_balance(balance_source, active_participants)
@@ -472,12 +582,12 @@ def get_equivocation_score(
         committee_indices.update(get_slot_committee(store, Slot(slot)))
 
     # [Modified in PQ]
-    # Keep equivocating validators that attested at the balance_source epoch to be consistent
-    # with get_total_active_balance() computation
+    # Keep equivocating validators whose votes fork choice counts
+    voters = get_fork_choice_indices(store, balance_source)
     active_equivocating_indices = [
         index
         for index in committee_indices.intersection(store.equivocating_indices)
-        if is_attesting_validator(balance_source, index, get_current_epoch(balance_source))
+        if index in voters
     ]
 
     return Gwei(
