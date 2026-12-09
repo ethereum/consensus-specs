@@ -252,7 +252,9 @@ def test_fork_restarts_exit_and_consolidation_queues(spec, phases, state):
     expected = post_spec.compute_activation_exit_epoch(epoch)
     increment = post_spec.EFFECTIVE_BALANCE_INCREMENT
     assert post_spec.compute_exit_epoch_and_update_churn(post_state.copy(), increment) == expected
-    assert (
-        post_spec.compute_consolidation_epoch_and_update_churn(post_state.copy(), increment)
-        == expected
+    # The consolidation churn can be zero on the mainnet preset with few
+    # validators, so the queue is checked directly
+    assert post_state.earliest_consolidation_epoch == expected
+    assert post_state.consolidation_balance_to_consume == (
+        post_spec.get_consolidation_churn_limit(post_state)
     )

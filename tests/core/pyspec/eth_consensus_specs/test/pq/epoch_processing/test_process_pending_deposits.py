@@ -2,8 +2,9 @@ from eth_consensus_specs.test.context import (
     spec_configured_state_test,
     spec_state_test,
     with_phases,
+    with_presets,
 )
-from eth_consensus_specs.test.helpers.constants import PQ
+from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
 from eth_consensus_specs.test.helpers.keys import get_vrf_root, pubkeys, xmss_pubkeys
@@ -318,6 +319,7 @@ def test_top_up_to_refill_candidate_frozen_below_smallest(spec, state):
 
 
 @with_phases([PQ])
+@with_presets([MINIMAL], reason="a refill needs consolidation churn above 32 ETH")
 @spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
