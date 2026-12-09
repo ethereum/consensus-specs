@@ -195,8 +195,8 @@ neither attest nor propose.
 **Deposits.** Deposits continue. As in EIP-8530, a deposit for a new validator
 names `XMSS_DEPOSIT_PREFIX` followed by its XMSS public key, and the first 32
 bytes of its signature field are its VRF root. When the deposit is applied, the
-new validator is registered if its key is not already registered and it holds at
-least `MIN_ACTIVATION_BALANCE`. It is then activated as before the upgrade, and
+new validator is registered if its key is not already registered, whatever its
+balance, as in EIP-8530. It is then activated as before the upgrade, and
 becomes a candidate of the attesting set. A new validator named by a BLS public
 key is activated too, but it has no key, so it is idle until it exits, or
 registers. A deposit carries no signature, so anyone who sees a deposit for a new
@@ -1774,7 +1774,7 @@ def process_attesting_set_update(state: BeaconState) -> None:
 *[Modified in PQ]*
 
 *Note*: A new validator named by `XMSS_DEPOSIT_PREFIX` is registered if its key
-is not already registered and it holds at least `MIN_ACTIVATION_BALANCE`. It is
+is not already registered, whatever its balance, as in EIP-8530. It is
 then activated as before the upgrade, and is a candidate of the attesting set
 once active. A deposit carries no signature, so it is not verified; the VRF root
 is the first 32 bytes of its signature field. Every other new validator is not
@@ -1812,10 +1812,7 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
             XMSSPubkey(registration.pq_data[:32])
             for registration in state.validator_pq_registrations
         ]
-        if (
-            xmss_pubkey not in registered_pubkeys
-            and state.validators[index].effective_balance >= MIN_ACTIVATION_BALANCE
-        ):
+        if xmss_pubkey not in registered_pubkeys:
             pq_data = Bytes64(xmss_pubkey + deposit.signature[:32])
             state.validator_pq_registrations.append(
                 ValidatorPQRegistration(validator_index=index, pq_data=pq_data)
