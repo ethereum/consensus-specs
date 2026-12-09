@@ -1,4 +1,5 @@
 from eth_consensus_specs.test.context import (
+    config_fork_epoch_overrides,
     ForkMeta,
     get_copy_of_spec,
     never_bls,
@@ -22,6 +23,7 @@ from eth_consensus_specs.test.helpers.execution_payload import (
 from eth_consensus_specs.test.helpers.fork_choice import (
     add_attestation,
     add_execution_payload,
+    add_payload_attestation_message,
     check_head_against_root,
     get_block_file_name,
     get_genesis_forkchoice_store_and_block,
@@ -361,6 +363,88 @@ def test_fork_choice_block_at_upgrade_slot(state, fork_epoch, spec, post_spec, p
     )
     assert len(signed.message.body.attestations) > 0
     yield from tick_and_add_block(post_spec, store, signed, test_steps)
+    check_head_against_root(post_spec, store, signed.message.hash_tree_root())
+
+    yield "steps", test_steps
+
+
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=FORK_EPOCH)])
+@with_presets([MINIMAL], reason="too slow")
+@never_bls
+def test_fork_choice_pre_upgrade_payload_vote_margin(
+    state, fork_epoch, spec, post_spec, pre_tag, post_tag
+):
+    """
+    The last Heze block's payload is revealed and a majority of its Heze
+    payload timeliness committee votes for it, by a margin above
+    ``PROPOSER_SCORE_BOOST`` percent of ``PTC_SIZE_PQ`` but not of its own
+    ``PTC_SIZE`` votes. The first PQ block, timely at the first slot of the
+    upgrade epoch, builds on the empty payload, and the margin is too small
+    to overrule it: the head is that block.
+    """
+    # The Heze payload timeliness committee needs the fork epochs of the state
+    spec, _ = spec_with_config_overrides(
+        get_copy_of_spec(spec), config_fork_epoch_overrides(spec, state)
+    )
+    post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
+    yield "anchor_state", state
+    yield "anchor_block", anchor_block
+    test_steps = []
+    fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
+
+    while state.slot < fork_slot - 2:
+        signed = state_transition_with_full_block(
+            spec, state, fill_cur_epoch=True, fill_prev_epoch=True
+        )
+        yield from tick_and_add_block(spec, store, pre_tag(signed), test_steps)
+    block = build_empty_block_for_next_slot(spec, state)
+    commit_bid_to_execution_payload(spec, state, block)
+    signed = pre_tag(state_transition_and_sign_block(spec, state, block))
+    root = signed.message.hash_tree_root()
+    yield from tick_and_add_block(spec, store, signed, test_steps)
+    envelope = build_signed_execution_payload_envelope(spec, state, root, signed)
+    yield from add_execution_payload(spec, store, envelope, test_steps)
+
+    # Votes in favor exceed those against by more than PROPOSER_SCORE_BOOST
+    # percent of PTC_SIZE_PQ, but not of PTC_SIZE
+    ptc = list(spec.get_ptc(state, state.slot))
+    assert len(ptc) == spec.PTC_SIZE
+    positions = {index: ptc.count(index) for index in ptc}
+    in_favor, against, votes_in_favor, votes_against = [], [], 0, 0
+    for index, count in positions.items():
+        if votes_in_favor <= spec.PTC_SIZE // 2:
+            in_favor.append(index)
+            votes_in_favor += count
+        elif (
+            votes_in_favor - votes_against > spec.PTC_SIZE * spec.config.PROPOSER_SCORE_BOOST // 100
+        ):
+            against.append(index)
+            votes_against += count
+    margin = votes_in_favor - votes_against
+    assert votes_in_favor > spec.PTC_SIZE // 2
+    assert margin > post_spec.PTC_SIZE_PQ * spec.config.PROPOSER_SCORE_BOOST // 100
+    assert margin <= spec.PTC_SIZE * spec.config.PROPOSER_SCORE_BOOST // 100
+    for indices, vote in ((in_favor, True), (against, False)):
+        for index in indices:
+            message = spec.PayloadAttestationMessage(
+                validator_index=index,
+                data=spec.PayloadAttestationData(
+                    beacon_block_root=root,
+                    slot=state.slot,
+                    payload_present=vote,
+                    blob_data_available=vote,
+                ),
+            )
+            yield from add_payload_attestation_message(spec, store, message, test_steps)
+
+    tick_to_slot(post_spec, store, fork_slot, test_steps)
+    spec.process_slots(state, fork_slot)
+    state = post_spec.upgrade_to_pq(state)
+    signed = post_tag(_state_transition_and_sign_block_at_slot(post_spec, state))
+    assert not post_spec.is_parent_node_full(store, signed.message)
+    yield from tick_and_add_block(post_spec, store, signed, test_steps)
+    assert store.proposer_boost_root == signed.message.hash_tree_root()
+    assert not post_spec.should_extend_payload(store, root)
     check_head_against_root(post_spec, store, signed.message.hash_tree_root())
 
     yield "steps", test_steps

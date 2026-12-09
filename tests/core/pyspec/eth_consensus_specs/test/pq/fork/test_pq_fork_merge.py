@@ -60,8 +60,13 @@ def test_fork_merges_validators_sharing_a_key(spec, phases, state):
     set_balance(state, 9, 700)
     # Not merged, at the old cap
     set_balance(state, 10, 2048)
-    # A consolidation into 5 and a partial withdrawal from 9 are queued
-    spec.initiate_validator_consolidation(state, 40, 5)
+    # A consolidation into 5 and a partial withdrawal from 9 are queued. The
+    # consolidation is queued as by an earlier request, since the mainnet
+    # genesis state has no consolidation churn to queue one now.
+    source = state.validators[40]
+    source.exit_epoch = spec.compute_activation_exit_epoch(spec.get_current_epoch(state))
+    source.withdrawable_epoch = source.exit_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    state.pending_consolidations.append(spec.PendingConsolidation(source_index=40, target_index=5))
     state.pending_partial_withdrawals.append(
         spec.PendingPartialWithdrawal(validator_index=9, amount=10 * ETH, withdrawable_epoch=7)
     )

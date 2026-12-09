@@ -42,8 +42,10 @@ fork_block: int        -- Optional. The index, in step order, of the last block 
 *Note*: A test with `post_fork` begins in the fork before it. The anchor state
 and block, the blocks up to `fork_block`, and the execution payload envelopes of
 those blocks are of the fork before the upgrade, even when they are delivered
-after it; `fork_block` covers blocks only. Every other object is of `post_fork`,
-including an attestation for a slot before the upgrade.
+after it; `fork_block` covers blocks only. Every other object is of the fork
+before the upgrade if its step comes before the first tick in `fork_epoch`, and
+of `post_fork` otherwise, including an attestation for a slot before the
+upgrade.
 
 ### `anchor_state.ssz_snappy`
 

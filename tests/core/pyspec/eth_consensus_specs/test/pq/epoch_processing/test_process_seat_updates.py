@@ -1,6 +1,13 @@
-from eth_consensus_specs.test.context import spec_configured_state_test, with_phases
-from eth_consensus_specs.test.helpers.constants import PQ
-from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
+from eth_consensus_specs.test.context import (
+    spec_configured_state_test,
+    with_phases,
+    with_presets,
+)
+from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
+from eth_consensus_specs.test.helpers.epoch_processing import (
+    run_epoch_processing_to,
+    run_epoch_processing_with,
+)
 from eth_consensus_specs.test.helpers.pq.reserve import (
     add_entrant,
     finalize_entry,
@@ -282,6 +289,7 @@ def test_larger_reserve_validator_replaces_smallest(spec, state):
 @spec_configured_state_test(
     {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
 )
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
 def test_tied_holders_displaced_highest_index_first(spec, state):
     """
     Two validators of the reserve that hold more than the active validators
@@ -305,6 +313,41 @@ def test_tied_holders_displaced_highest_index_first(spec, state):
     assert first < second
     assert get_attester_exit_epoch(spec, state, 63) == first
     assert get_attester_exit_epoch(spec, state, 62) == second
+
+
+@with_phases([PQ])
+@spec_configured_state_test(
+    {"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
+)
+@with_presets([MINIMAL], reason="the cap leaves a reserve only in the minimal genesis")
+def test_seat_booked_for_balance_above_stored_effective_balance(spec, state):
+    """
+    A validator of the reserve whose balance is far above its stored effective
+    balance, as after a consolidation into it, is booked on consolidation churn
+    for the effective balance it has once it holds a seat, not the stored one.
+    """
+    inactive = [1, 2, 3, 4]
+    setup_full_active_set(spec, state, inactive)
+    increment = spec.EFFECTIVE_BALANCE_INCREMENT
+    state.validators[1].effective_balance = 33 * increment
+    state.balances[1] = 2048 * increment
+    free_places(spec, state, [10])
+
+    run_epoch_processing_to(spec, state, "process_seat_updates")
+    assert state.validators[1].effective_balance == 33 * increment
+    assert state.balances[1] >= 2048 * increment
+    expected_epoch = spec.compute_consolidation_epoch_and_update_churn(
+        state.copy(), 2048 * increment
+    )
+    assert expected_epoch > spec.compute_consolidation_epoch_and_update_churn(
+        state.copy(), 33 * increment
+    )
+    yield "pre", state
+    spec.process_seat_updates(state)
+    yield "post", state
+
+    assert promoted(spec, state, inactive) == [1]
+    assert get_attester_activation_epoch(spec, state, 1) == expected_epoch
 
 
 @with_phases([PQ])
