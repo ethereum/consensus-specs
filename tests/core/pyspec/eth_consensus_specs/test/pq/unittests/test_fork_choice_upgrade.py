@@ -131,7 +131,7 @@ def upgrade_block_state(spec, post_spec, block_state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@with_config_overrides({"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
+@with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
 @with_state
 def test_pre_upgrade_target_state_has_third_committees(spec, phases, state):
     """
@@ -162,7 +162,7 @@ def test_pre_upgrade_target_state_has_third_committees(spec, phases, state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@with_config_overrides({"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
+@with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
 @with_state
 def test_head_block_state_read_through_the_upgrade(spec, phases, state):
     """
@@ -178,7 +178,7 @@ def test_head_block_state_read_through_the_upgrade(spec, phases, state):
     store, root = setup_heze_store(spec, state)
     head_state = store.block_states[root]
     slot = post_spec.compute_start_slot_at_epoch(FORK_EPOCH)
-    assert not hasattr(head_state, "attester_records")
+    assert not hasattr(head_state, "attesting_sets")
 
     upgraded = upgrade_block_state(spec, post_spec, head_state)
 

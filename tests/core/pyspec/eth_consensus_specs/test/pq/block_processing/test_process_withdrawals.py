@@ -28,8 +28,7 @@ def test_merged_target_swept_to_stored_cap(spec, state):
     state.balances[default] = 2100 * eth
     epoch = spec.get_current_epoch(state)
     for index in (merged, default):
-        assert spec.has_seat(state, index)
-        assert spec.is_attesting_validator(state, index, epoch)
+        assert index in spec.get_active_validator_indices(state, epoch)
     state.next_withdrawal_validator_index = merged
     set_parent_block_full(spec, state)
 
