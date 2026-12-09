@@ -148,13 +148,10 @@ def test_fork_no_registrations(spec, phases, state):
         if index == signer:
             continue
         assert index not in post_spec.get_active_validator_indices(post_state, epoch)
-        if post_spec.has_execution_withdrawal_credential(validator):
-            assert post_spec.is_reserve_validator(post_state, index, epoch)
-        else:
-            assert validator.exit_epoch == epoch
-            assert validator.withdrawable_epoch == (
-                epoch + post_spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
-            )
+        assert validator.exit_epoch == epoch
+        assert validator.withdrawable_epoch == (
+            epoch + post_spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
+        )
         assert post_spec.get_validator_xmss_pubkey(post_state, index) == post_spec.XMSSPubkey()
 
 

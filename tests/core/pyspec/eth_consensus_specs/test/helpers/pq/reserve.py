@@ -76,17 +76,6 @@ def set_fork_in_past(spec, state, epochs=3):
     state.finalized_checkpoint.epoch = state.fork.epoch
 
 
-def free_places(spec, state, indices):
-    """
-    Exit the validators at ``indices`` at the current epoch, so that their
-    places in the core are free.
-    """
-    current_epoch = spec.get_current_epoch(state)
-    for index in indices:
-        state.validators[index].exit_epoch = current_epoch
-        state.validators[index].withdrawable_epoch = current_epoch + 1
-
-
 def set_previous_participation(spec, state, participants):
     all_flags = spec.ParticipationFlags(0)
     for flag_index in range(len(spec.PARTICIPATION_FLAG_WEIGHTS)):
@@ -113,32 +102,3 @@ def prepare_xmss_deposit(spec, key_index, eth, compounding=True):
         signature=spec.BLSSignature(get_vrf_root(key_index) + b"\x00" * 64),
         slot=spec.GENESIS_SLOT,
     )
-
-
-def add_entrant(spec, state, eth, compounding=True):
-    """
-    Apply a deposit for a new validator named by an unregistered XMSS public
-    key, which registers it as an entrant, and return its index.
-    """
-    index = len(state.validators)
-    spec.apply_pending_deposit(state, prepare_xmss_deposit(spec, index, eth, compounding))
-    validator = state.validators[index]
-    assert validator.activation_eligibility_epoch == spec.FAR_FUTURE_EPOCH
-    # As `process_registry_updates` sets it at the end of this epoch
-    validator.activation_eligibility_epoch = spec.get_current_epoch(state) + 1
-    assert validator.activation_epoch == spec.FAR_FUTURE_EPOCH
-    assert validator.exit_epoch == spec.FAR_FUTURE_EPOCH
-    return index
-
-
-def finalize_entry(spec, state, index):
-    """
-    Advance to the epoch after the entry epoch of the entrant at ``index``,
-    and finalize its entry epoch, so that it is activated.
-    """
-    epoch = state.validators[index].activation_eligibility_epoch
-    spec.process_slots(state, spec.compute_start_slot_at_epoch(epoch + 1))
-    # Its entry was not finalized in the epochs it waited
-    assert state.validators[index].activation_epoch == spec.FAR_FUTURE_EPOCH
-    assert state.validators[index].exit_epoch == spec.FAR_FUTURE_EPOCH
-    state.finalized_checkpoint.epoch = epoch
