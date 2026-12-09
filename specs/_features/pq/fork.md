@@ -63,10 +63,7 @@ epoch no validator is rewarded for it, and only a slashed validator is
 penalized: its participation flags are not counted. The committees of the epoch
 before the upgrade, of the upgrade epoch and of the next change at the upgrade,
 after their seeds are fixed, so duties, committees and committee caches for them
-must be computed from the upgraded state. Fast confirmation reads the committees
-of up to two epochs before the current one from the head state, and those before
-the upgrade are empty, so it should not confirm a block across the upgrade until
-the justified checkpoint is at or after the upgrade epoch.
+must be computed from the upgraded state.
 
 A builder that did not register has no key to bid with, so the upgrade exits it,
 as in EIP-8530: it becomes withdrawable at the upgrade epoch, and the builder
@@ -456,8 +453,8 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
     )
 
     # [New in PQ]
-    # The attesting sets of the upgrade epoch and the next. Those of the two
-    # epochs before stay empty, so those epochs are left to Heze.
+    # The attesting sets of the upgrade epoch and the next. That of the epoch
+    # before stays empty, so that epoch is left to Heze.
     for next_epoch in (epoch, epoch + 1):
         attesting_set = compute_upgrade_attesting_set(post, Epoch(next_epoch))
         post.attesting_sets[next_epoch % ATTESTING_SET_EPOCHS] = attesting_set

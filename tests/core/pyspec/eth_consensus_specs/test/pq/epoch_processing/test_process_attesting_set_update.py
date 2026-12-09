@@ -103,10 +103,15 @@ def test_entry_budget_accumulates_while_entrant_waits(spec, state):
     set_effective_balance(spec, state, outside[0], 3 * churn // ETH)
     assert state.validators[outside[0]].effective_balance > 2 * churn
     epoch = target_epoch(spec, state)
+    # The update overwrites the previous epoch's set, which the epoch
+    # processing before the last update still reads
+    previous = spec.get_previous_epoch(state) % spec.ATTESTING_SET_EPOCHS
+    previous_set = state.attesting_sets[previous].copy()
     for epochs in (1, 2):
         spec.process_attesting_set_update(state)
         assert outside[0] not in get_core(spec, state, epoch)
         assert state.core_entry_balance == epochs * churn
+    state.attesting_sets[previous] = previous_set
 
     yield from run_attesting_set_update(spec, state)
 
@@ -219,13 +224,14 @@ def test_orbit_flag_deltas_scaled_inactivity_not(spec, state):
 def test_read_outside_held_epochs_fails(spec, state):
     """
     A read of an epoch whose attesting set the state does not hold fails, rather
-    than returning the set of an epoch four apart.
+    than returning the set of an epoch three apart.
     """
     next_epoch(spec, state)
     next_epoch(spec, state)
     current_epoch = spec.get_current_epoch(state)
-    for epoch in (current_epoch - 2, current_epoch - 1, current_epoch, current_epoch + 1):
+    for epoch in (current_epoch - 1, current_epoch, current_epoch + 1):
         spec.get_attesting_set(state, epoch)
+    expect_assertion_error(lambda: spec.get_attesting_set(state, current_epoch - 2))
     expect_assertion_error(lambda: spec.get_attesting_set(state, current_epoch + 2))
     yield "post", None
 

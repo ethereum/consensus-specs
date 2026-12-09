@@ -166,9 +166,9 @@ attestations of its block from the single attestations it receives.
 
 **Attesting set.** Only the validators of the attesting set attest, which bounds
 the signatures a slot needs. The attesting set of an epoch is its core and its
-orbit, and the state holds those of the epochs from two before the current one
-to the next. Everything that weighs votes, and every churn limit, counts only
-the attesting set; only the base reward counts all active stake (see
+orbit, and the state holds those of the previous, current and next epochs.
+Everything that weighs votes, and every churn limit, counts only the attesting
+set; only the base reward counts all active stake (see
 `get_active_validator_indices`). At the end of each epoch, the attesting set of
 the epoch after next is fixed, when its seed is. Its candidates are the
 registered validators that are active and not slashed. The core is the
@@ -318,8 +318,8 @@ class AttestingSetIndices(ProgressiveList[ValidatorIndex]):
 ```python
 class AttestingSets(Vector[AttestingSet]):
     """
-    The attesting sets of the epochs from two before the current one to the
-    next, indexed by epoch modulo ``ATTESTING_SET_EPOCHS``.
+    The attesting sets of the previous, current and next epochs, indexed by
+    epoch modulo ``ATTESTING_SET_EPOCHS``.
     """
 
     LENGTH = ATTESTING_SET_EPOCHS
@@ -419,15 +419,15 @@ set, so no BLS public key starts with `XMSS_DEPOSIT_PREFIX`.
 | Name                   | Value                      |
 | ---------------------- | -------------------------- |
 | `PTC_SIZE_PQ`          | `Uint64(2**7)` (= 128)     |
-| `ATTESTING_SET_EPOCHS` | `Uint64(2**2)` (= 4)       |
+| `ATTESTING_SET_EPOCHS` | `Uint64(3)`                |
 | `ATTESTING_SET_LIMIT`  | `Uint64(2**14)` (= 16,384) |
 
 *Note*: `ATTESTING_SET_LIMIT` bounds the core and the orbit of an attesting set
 in SSZ; `CORE_SIZE + ORBIT_SIZE` must not exceed it.
 
-The state holds the attesting sets of the epochs from two before the current
-one, whose committees fast confirmation reads, to the next one, whose duties
-validators look ahead to.
+The state holds the attesting sets of the previous epoch, whose attestations
+blocks still include and rewards count, of the current one, and of the next,
+whose duties validators look ahead to.
 
 ### Gwei values
 
@@ -607,11 +607,11 @@ class ExecutionRequests(ProgressiveContainer):
 XMSS public keys of the validators and builders that registered, and of the
 validators that entered by deposit after the upgrade, which every signature
 after the upgrade is verified against, and the VRF roots of the validators.
-`attesting_sets` holds the attesting set of each epoch from two before the
-current one to the next, at the position of the epoch modulo
-`ATTESTING_SET_EPOCHS`; `process_attesting_set_update` writes the epoch after
-next over the oldest. `core_entry_balance` is the effective balance that waiting
-core entrants have accumulated, see `update_core`.
+`attesting_sets` holds the attesting sets of the previous, current and next
+epochs, at the position of the epoch modulo `ATTESTING_SET_EPOCHS`;
+`process_attesting_set_update` writes the epoch after next over the oldest.
+`core_entry_balance` is the effective balance that waiting core entrants have
+accumulated, see `update_core`.
 
 ```python
 class BeaconState(ProgressiveContainer):
@@ -1124,7 +1124,7 @@ def get_builder_xmss_pubkey(state: BeaconState, builder_index: BuilderIndex) -> 
 
 *Note*: Before the upgrade no validator attests. The assertion catches a read
 outside the epochs the state holds, which would otherwise return the attesting
-set of an epoch four apart.
+set of an epoch three apart.
 
 ```python
 def get_attesting_set(state: BeaconState, epoch: Epoch) -> AttestingSet:
