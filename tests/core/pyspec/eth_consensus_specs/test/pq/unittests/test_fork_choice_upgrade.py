@@ -14,6 +14,34 @@ CAP = 16
 FORK_EPOCH = 2
 
 
+def upgrade_checkpoint_states(post_spec, store):
+    """
+    Replace each checkpoint state from before the upgrade with its upgrade, as
+    the PQ fork choice requires when the store reaches the upgrade epoch.
+    """
+    for checkpoint, checkpoint_state in store.checkpoint_states.items():
+        if checkpoint_state.fork.current_version != post_spec.config.PQ_FORK_VERSION:
+            store.checkpoint_states[checkpoint] = post_spec.upgrade_to_pq(checkpoint_state.copy())
+
+
+def compute_target_checkpoint_state(spec, post_spec, block_state, target_epoch):
+    """
+    A target checkpoint state from a block state from before the upgrade:
+    processed by Heze up to the upgrade or the target, upgraded there, then
+    processed by PQ up to the target.
+    """
+    state = block_state.copy()
+    upgrade_epoch = min(target_epoch, post_spec.config.PQ_FORK_EPOCH)
+    upgrade_slot = spec.compute_start_slot_at_epoch(upgrade_epoch)
+    if state.slot < upgrade_slot:
+        spec.process_slots(state, upgrade_slot)
+    state = post_spec.upgrade_to_pq(state)
+    target_slot = post_spec.compute_start_slot_at_epoch(target_epoch)
+    if state.slot < target_slot:
+        post_spec.process_slots(state, target_slot)
+    return state
+
+
 def setup_heze_store(spec, state):
     register_xmss_pubkeys(spec, state, range(0, len(state.validators), 2))
     store, genesis_block = get_genesis_forkchoice_store_and_block(spec, state)
@@ -35,7 +63,7 @@ def test_fork_choice_weighs_upgraded_justified_state(spec, phases, state):
     justified_state = store.checkpoint_states[store.justified_checkpoint]
     assert not hasattr(justified_state, "attester_records")
 
-    post_spec.upgrade_checkpoint_states(store)
+    upgrade_checkpoint_states(post_spec, store)
 
     justified_state = store.checkpoint_states[store.justified_checkpoint]
     epoch = post_spec.get_current_epoch(justified_state)
@@ -46,7 +74,7 @@ def test_fork_choice_weighs_upgraded_justified_state(spec, phases, state):
     )
     # Running it again changes nothing
     pre_root = justified_state.hash_tree_root()
-    post_spec.upgrade_checkpoint_states(store)
+    upgrade_checkpoint_states(post_spec, store)
     assert store.checkpoint_states[store.justified_checkpoint].hash_tree_root() == pre_root
 
     # One attesting validator and one of the reserve vote for the genesis block
@@ -65,28 +93,22 @@ def test_fork_choice_weighs_upgraded_justified_state(spec, phases, state):
 @spec_test
 @with_config_overrides({"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
 @with_state
-def test_store_target_checkpoint_state_upgrades_across_the_upgrade(spec, phases, state):
+def test_target_checkpoint_states_across_the_upgrade(spec, phases, state):
     """
-    A target checkpoint state computed from a block state from before the
-    upgrade is processed by Heze up to the upgrade or the target, whichever is
-    earlier, and upgraded there, and then processed by PQ up to the target.
+    Target checkpoint states computed from a block state from before the
+    upgrade, for targets before, at and after the upgrade epoch, all have the
+    attesting set the upgrade forms in their epoch, and the PQ fork choice
+    computes committees for attestations to them.
     """
     post_spec = phases[PQ]
     store, root = setup_heze_store(spec, state)
-    genesis_state = store.block_states[root]
+    block_state = store.block_states[root]
 
     for target_epoch in (1, FORK_EPOCH, FORK_EPOCH + 1):
-        target = post_spec.Checkpoint(epoch=target_epoch, root=root)
-        post_spec.store_target_checkpoint_state(store, target)
-        target_state = store.checkpoint_states[target]
+        target_state = compute_target_checkpoint_state(spec, post_spec, block_state, target_epoch)
         assert target_state.fork.current_version == post_spec.config.PQ_FORK_VERSION
-        assert target_state.slot == post_spec.compute_start_slot_at_epoch(target_epoch)
-
-        expected = genesis_state.copy()
-        upgrade_epoch = min(target_epoch, FORK_EPOCH)
-        spec.process_slots(expected, spec.compute_start_slot_at_epoch(upgrade_epoch))
-        expected = post_spec.upgrade_to_pq(expected)
-        if upgrade_epoch < target_epoch:
-            post_spec.process_slots(expected, post_spec.compute_start_slot_at_epoch(target_epoch))
-        assert target_state.hash_tree_root() == expected.hash_tree_root()
-        assert len(post_spec.get_active_validator_indices(target_state, target_epoch)) == CAP
+        attesting = post_spec.get_active_validator_indices(target_state, target_epoch)
+        assert len(attesting) == CAP
+        slot = post_spec.compute_start_slot_at_epoch(target_epoch)
+        committee = post_spec.get_beacon_committee(target_state, slot, 0)
+        assert set(committee) <= set(attesting)

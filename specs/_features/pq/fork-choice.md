@@ -10,8 +10,6 @@
   - [Modified `on_payload_attestation_message`](#modified-on_payload_attestation_message)
 - [Helpers](#helpers)
   - [Modified `get_forkchoice_store`](#modified-get_forkchoice_store)
-  - [New `upgrade_checkpoint_states`](#new-upgrade_checkpoint_states)
-  - [Modified `store_target_checkpoint_state`](#modified-store_target_checkpoint_state)
   - [Modified `payload_timeliness`](#modified-payload_timeliness)
   - [Modified `payload_data_availability`](#modified-payload_data_availability)
   - [New `has_payload_vote_margin`](#new-has_payload_vote_margin)
@@ -34,12 +32,15 @@ empty payload from members that equivocate their votes. Fast confirmation weighs
 only the attesting set, as every total of active stake does.
 
 Fork choice and fast confirmation weigh votes with the checkpoint states of the
-store, which have no attesting set before the upgrade. So every checkpoint state
-of an epoch before the upgrade is upgraded, and its attesting set is the one the
-upgrade would form in its epoch. When the store's current epoch reaches
-`PQ_FORK_EPOCH`, a node upgrades the checkpoint states it holds with
-`upgrade_checkpoint_states`, and `store_target_checkpoint_state` upgrades every
-later one.
+store, and until the justified checkpoint reaches the upgrade epoch these are
+Heze states, which have no attesting set. So the store is upgraded with the
+state. When the store's current epoch reaches `PQ_FORK_EPOCH`, a node replaces
+every checkpoint state it holds from before the upgrade with `upgrade_to_pq` of
+it, so that it is weighed by the attesting set the upgrade forms in its epoch. A
+checkpoint state that `store_target_checkpoint_state` computes later from a
+block state from before the upgrade is processed by Heze up to the upgrade
+epoch, or to its target epoch if that is earlier, and upgraded there, as a node
+processes slots across the upgrade, then processed by PQ up to its target epoch.
 
 ## Handlers
 
@@ -200,45 +201,6 @@ def get_forkchoice_store(anchor_state: BeaconState, anchor_block: BeaconBlock) -
         # [Modified in PQ]
         payload_data_availability_vote={anchor_root: [None] * PTC_SIZE_PQ},
     )
-```
-
-### New `upgrade_checkpoint_states`
-
-*[New in PQ]*
-
-```python
-def upgrade_checkpoint_states(store: Store) -> None:
-    """
-    Upgrade the checkpoint states from before the upgrade.
-    """
-    for checkpoint, state in store.checkpoint_states.items():
-        if state.fork.current_version != PQ_FORK_VERSION:
-            store.checkpoint_states[checkpoint] = upgrade_to_pq(state.copy())
-```
-
-### Modified `store_target_checkpoint_state`
-
-*[Modified in PQ]*
-
-*Note*: A block state from before the upgrade is processed with the state
-transition of Heze up to the upgrade, or to the target epoch if it is earlier,
-and upgraded there, as a node processes slots across the upgrade.
-
-```python
-def store_target_checkpoint_state(store: Store, target: Checkpoint) -> None:
-    # Store target checkpoint state if not yet seen
-    if target not in store.checkpoint_states:
-        base_state = store.block_states[target.root].copy()
-        target_slot = compute_start_slot_at_epoch(target.epoch)
-        # [New in PQ]
-        if base_state.fork.current_version != PQ_FORK_VERSION:
-            upgrade_slot = min(target_slot, compute_start_slot_at_epoch(PQ_FORK_EPOCH))
-            if base_state.slot < upgrade_slot:
-                heze.process_slots(base_state, upgrade_slot)
-            base_state = upgrade_to_pq(base_state)
-        if base_state.slot < target_slot:
-            process_slots(base_state, target_slot)
-        store.checkpoint_states[target] = base_state
 ```
 
 ### Modified `payload_timeliness`
