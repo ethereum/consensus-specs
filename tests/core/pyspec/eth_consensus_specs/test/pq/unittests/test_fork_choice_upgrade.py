@@ -8,9 +8,10 @@ from eth_consensus_specs.test.helpers.constants import HEZE, PQ
 from eth_consensus_specs.test.helpers.fork_choice import get_genesis_forkchoice_store_and_block
 from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys
 
-# Minimal genesis has 64 validators; half of them register and a cap of 16 cuts
-# the registered ones, so the attesting set differs from the Heze active set
-CAP = 16
+# Half of the validators register, and the cap leaves the attesting set smaller
+# than the Heze active set. It is at least the slots of an epoch on both
+# presets, so that every slot has a committee member to draw the PTC from.
+CAP = 32
 FORK_EPOCH = 2
 
 
