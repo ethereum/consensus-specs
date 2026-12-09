@@ -76,7 +76,7 @@
     - [Modified `get_beacon_proposer_indices`](#modified-get_beacon_proposer_indices)
     - [New `get_core_entry_churn_limit`](#new-get_core_entry_churn_limit)
     - [New `get_core_entrants`](#new-get_core_entrants)
-    - [New `get_smallest_core_validator_index`](#new-get_smallest_core_validator_index)
+    - [New `get_lowest_balance_core_validator`](#new-get_lowest_balance_core_validator)
     - [New `can_enter_core`](#new-can_enter_core)
     - [New `get_attestation_signature_count`](#new-get_attestation_signature_count)
     - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
@@ -173,17 +173,17 @@ the attesting set; only the base reward counts all active stake (see
 the epoch after next is fixed, when its seed is. Its candidates are the
 registered validators that are active and not slashed. The core is the
 `CORE_SIZE` candidates with the largest effective balances: those of the
-previous core that are still candidates keep their place, and a candidate that
-outranks the smallest of them takes its place, as long as the effective balance
-entering the core stays within `get_core_entry_churn_limit` per epoch. The orbit
-is `ORBIT_SIZE` of the other candidates, drawn uniformly whatever their
-effective balance, and its votes count at their own effective balance. A
-validator in the orbit is paid for the epoch it attests: its flag rewards and
-penalties are scaled by the number of candidates it was drawn from over the size
-of the orbit, so that in expectation a registered validator outside the core is
-paid as an attester. An active validator outside the attesting set is otherwise
-active as before: it proposes, can be slashed, and exits, withdraws and
-consolidates as an active validator does.
+previous core that are still candidates keep their place, and a candidate with a
+higher effective balance than the lowest of them takes its place, as long as the
+effective balance entering the core stays within `get_core_entry_churn_limit`
+per epoch. The orbit is `ORBIT_SIZE` of the other candidates, drawn uniformly
+whatever their effective balance, and its votes count at their own effective
+balance. A validator in the orbit is paid for the epoch it attests: its flag
+rewards and penalties are scaled by the number of candidates it was drawn from
+over the size of the orbit, so that in expectation a registered validator
+outside the core is paid as an attester. An active validator outside the
+attesting set is otherwise active as before: it proposes, can be slashed, and
+exits, withdraws and consolidates as an active validator does.
 
 **Deposits.** Deposits continue. As in EIP-8530, a deposit for a new validator
 names `XMSS_DEPOSIT_PREFIX` followed by its XMSS public key, and the first 32
@@ -305,7 +305,7 @@ class ValidatorPreregistrations(ProgressiveList[ValidatorPreregistration]):
 ```python
 class AttestingSetIndices(ProgressiveList[ValidatorIndex]):
     """
-    The indices of the validators of the core or of the orbit of an attesting set.
+    Validator indices of a core or an orbit.
     """
 
     LIMIT = ATTESTING_SET_LIMIT
@@ -1283,8 +1283,8 @@ def get_core_entrants(
     state: BeaconState, core: set[ValidatorIndex], candidates: Sequence[ValidatorIndex]
 ) -> Sequence[ValidatorIndex]:
     """
-    Return the candidates outside ``core`` that are not exiting, largest first,
-    the lowest index first on a tie.
+    Return the candidates outside ``core`` that are not exiting, highest
+    effective balance first, lowest index first on a tie.
     """
     entrants = [
         index
@@ -1294,17 +1294,17 @@ def get_core_entrants(
     return sorted(entrants, key=lambda index: (-state.validators[index].effective_balance, index))
 ```
 
-#### New `get_smallest_core_validator_index`
+#### New `get_lowest_balance_core_validator`
 
 *[New in PQ]*
 
 ```python
-def get_smallest_core_validator_index(
+def get_lowest_balance_core_validator(
     state: BeaconState, core: set[ValidatorIndex]
 ) -> ValidatorIndex:
     """
-    Return the core validator with the smallest effective balance, the highest
-    index first on a tie.
+    Return the core validator with the lowest effective balance, the highest
+    index on a tie.
     """
     return min(core, key=lambda index: (state.validators[index].effective_balance, -index))
 ```
@@ -1316,13 +1316,13 @@ def get_smallest_core_validator_index(
 ```python
 def can_enter_core(state: BeaconState, core: set[ValidatorIndex], index: ValidatorIndex) -> bool:
     """
-    Check if the validator at ``index`` takes a free place in ``core``, or
-    outranks its smallest validator. The core validator wins a tie.
+    Check if the validator at ``index`` can enter ``core``: ``core`` has a free
+    place, or its lowest-balance validator has a lower effective balance.
     """
     if len(core) < CORE_SIZE:
         return True
-    smallest = get_smallest_core_validator_index(state, core)
-    return state.validators[index].effective_balance > state.validators[smallest].effective_balance
+    lowest = get_lowest_balance_core_validator(state, core)
+    return state.validators[index].effective_balance > state.validators[lowest].effective_balance
 ```
 
 #### New `get_attestation_signature_count`
@@ -1466,11 +1466,11 @@ def initiate_builder_exit(state: BeaconState, builder_index: BuilderIndex) -> No
 ```python
 def enter_core(state: BeaconState, core: set[ValidatorIndex], index: ValidatorIndex) -> None:
     """
-    Add the validator at ``index`` to ``core``, in place of its smallest
-    validator if it is full.
+    Add the validator at ``index`` to ``core``, replacing its lowest-balance
+    validator if ``core`` is full.
     """
     if len(core) >= CORE_SIZE:
-        core.remove(get_smallest_core_validator_index(state, core))
+        core.remove(get_lowest_balance_core_validator(state, core))
     core.add(index)
 ```
 
@@ -1493,9 +1493,9 @@ def update_core(
     state: BeaconState, epoch: Epoch, candidates: Sequence[ValidatorIndex]
 ) -> Sequence[ValidatorIndex]:
     """
-    Return the core of ``epoch``: the core of the epoch before, less those that
-    are no longer candidates, with the entrants that outrank its smallest
-    validators, as the entry budget allows.
+    Return the core of ``epoch``: the previous core, less the validators that
+    are no longer candidates, with the entrants of higher effective balance than
+    the core validators they replace, within the entry budget.
     """
     previous = get_attesting_set(state, Epoch(epoch - 1)).core
     core = set(previous) & set(candidates)
@@ -1545,8 +1545,8 @@ def compute_attesting_set(
     candidates: Sequence[ValidatorIndex],
 ) -> AttestingSet:
     """
-    Return the attesting set of ``epoch`` with ``core``, and an orbit drawn from
-    the other candidates.
+    Return the attesting set of ``epoch``: ``core``, and an orbit drawn from the
+    other candidates.
     """
     pool = [index for index in candidates if index not in set(core)]
     return AttestingSet(
@@ -1704,8 +1704,8 @@ def scale_orbit_deltas(
     state: BeaconState, deltas: tuple[Sequence[Gwei], Sequence[Gwei]]
 ) -> tuple[Sequence[Gwei], Sequence[Gwei]]:
     """
-    Return ``deltas`` with those of the previous epoch's orbit scaled by its
-    candidates over its size.
+    Return ``deltas`` with those of the previous epoch's orbit multiplied by its
+    number of candidates over its size.
     """
     rewards, penalties = list(deltas[0]), list(deltas[1])
     attesting_set = get_attesting_set(state, get_previous_epoch(state))
@@ -1748,7 +1748,10 @@ is not already registered, whatever its balance, as in EIP-8530. It is then
 activated as before the upgrade, and is a candidate of the attesting set once
 active. A deposit carries no signature, so it is not verified; the VRF root is
 the first 32 bytes of its signature field. Every other new validator has no key,
-so it is exited at once, as in EIP-8530.
+so it is exited at once, as in EIP-8530. That includes one whose XMSS key
+another validator already registered: EIP-8530 tops up the holder of the key,
+but here validators are named by their BLS public keys, so the deposit cannot
+name the holder.
 
 ```python
 def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
