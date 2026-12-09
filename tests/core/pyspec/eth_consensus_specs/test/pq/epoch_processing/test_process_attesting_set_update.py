@@ -228,3 +228,31 @@ def test_read_outside_held_epochs_fails(spec, state):
         spec.get_attesting_set(state, epoch)
     expect_assertion_error(lambda: spec.get_attesting_set(state, current_epoch + 2))
     yield "post", None
+
+
+@with_phases([PQ])
+@spec_configured_state_test({**NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
+def test_no_core_entry_during_inactivity_leak(spec, state):
+    """
+    During an inactivity leak no candidate enters the core, however large, and
+    the entry budget does not accumulate; a core validator that exits still
+    leaves.
+    """
+    for _ in range(spec.MIN_EPOCHS_TO_INACTIVITY_PENALTY + 2):
+        next_epoch(spec, state)
+    assert spec.is_in_inactivity_leak(state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    set_effective_balance(spec, state, outside[0], 64)
+    state.core_entry_balance = spec.Gwei(ETH)
+    leaver = 0
+    state.validators[leaver].exit_epoch = spec.get_current_epoch(state)
+    epoch = target_epoch(spec, state)
+
+    yield from run_attesting_set_update(spec, state)
+
+    core = get_core(spec, state, epoch)
+    assert outside[0] not in core
+    assert leaver not in core
+    assert len(core) == CAP - 1
+    assert state.core_entry_balance == 0

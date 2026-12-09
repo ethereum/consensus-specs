@@ -1484,9 +1484,12 @@ balance. One that does not fit keeps the budget for the next epoch, so a
 validator of up to `MAX_EFFECTIVE_BALANCE_PQ` enters in time; once no entrant
 waits, nothing accumulates. So less than `MAX_EFFECTIVE_BALANCE_PQ` plus the
 churn of the epochs enters over any epochs. A validator that leaves the
-attesting set by exiting, by being slashed or by losing its registration's
-finality does so with no entry budget, since its exit is charged to exit churn,
-and a slashed one is slashable already.
+attesting set by exiting or by being slashed does so with no entry budget, since
+its exit is charged to exit churn, and a slashed one is slashable already.
+
+As an activation needs a finalized eligibility epoch, no validator enters the
+core during an inactivity leak, and the entry budget does not accumulate; core
+validators still leave on exit and slashing.
 
 ```python
 def update_core(
@@ -1499,6 +1502,10 @@ def update_core(
     """
     previous = get_attesting_set(state, Epoch(epoch - 1)).core
     core = set(previous) & set(candidates)
+    # No entrants while finality is stalled
+    if is_in_inactivity_leak(state):
+        state.core_entry_balance = Gwei(0)
+        return sorted(core)
     budget = state.core_entry_balance + get_core_entry_churn_limit(state)
     for index in get_core_entrants(state, core, candidates):
         if not can_enter_core(state, core, index):
