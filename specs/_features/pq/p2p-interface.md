@@ -107,6 +107,12 @@ as in prior upgrades, with the modified types and validations below.
 
 *[Modified in PQ]*
 
+*Note*: The cap of `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures spans the
+attestations and the attester slashings of a block, so no SSZ type bounds them:
+each attestation and each indexed attestation can carry as many signatures as it
+has participants, and a block decodes up to `MAX_PAYLOAD_SIZE` before the count
+is checked. The same holds for the `attester_slashing` topic.
+
 ```python
 def validate_beacon_block_gossip(
     seen: Seen,
@@ -227,7 +233,8 @@ attestation signatures, counting both indexed attestations of its attester
 slashing, so the topic rejects an attester slashing that carries more, which no
 block could include. Each attesting index has a signature of its own, so a
 larger slashing can be trimmed and split, see
-[Attester slashings](./validator.md#attester-slashings).
+[Attester slashings](./validator.md#attester-slashings). No SSZ type bounds an
+attester slashing by this count, so it is checked after decoding.
 
 ```python
 def validate_attester_slashing_gossip(
