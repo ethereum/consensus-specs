@@ -190,10 +190,10 @@ attesting validator can.
 
 A new validator deposits to the deposit contract with `XMSS_DEPOSIT_PREFIX`
 followed by its XMSS public key as the public key, and its VRF root as the first
-32 bytes of the signature, the rest of which is ignored. It is registered only
-if its key is not registered and its first deposit alone is at least
-`MIN_ACTIVATION_BALANCE`; it is then activated as before the upgrade and becomes
-a candidate of the attesting set. Its withdrawal credentials must have the
+32 bytes of the signature, the rest of which is ignored. It is registered if
+its key is not registered, whatever the amount; it is then activated as before
+the upgrade, once it holds `MIN_ACTIVATION_BALANCE`, and becomes a candidate of
+the attesting set. Its withdrawal credentials must have the
 `0x01` or `0x02` prefix, since a deposit with `0x00` credentials for a new
 validator is dropped. The deposit is not signed, so another deposit with the
 same public key that is applied first creates the validator with its own
@@ -359,11 +359,11 @@ proposer orders the single attestations by the reward they bring:
 1. Those of attesters that the chain does not yet credit for the data's target
    epoch with the flags the attestation would earn come first. Others earn
    nothing, and the proposer leaves them out.
-2. Among those, the previous slot's come first, since only they earn the head
+1. Among those, the previous slot's come first, since only they earn the head
    flag, then those still timely for the source flag, then the rest, those with
    a target in the previous epoch first, since they all leave the includable
    range at the next epoch boundary.
-3. Within a slot, data with more attesters comes first, so the attestation limit
+1. Within a slot, data with more attesters comes first, so the attestation limit
    leaves out the fewest signatures.
 
 ##### Attester slashings

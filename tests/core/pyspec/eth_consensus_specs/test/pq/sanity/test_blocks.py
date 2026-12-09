@@ -30,9 +30,7 @@ CAP = 60
 
 
 @with_phases([PQ])
-@spec_configured_state_test(
-    {"CORE_SIZE": 32, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
-)
+@spec_configured_state_test({"CORE_SIZE": 32, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True)
 @never_bls
 def test_reserve_proposes_blocks(spec, state):
     """

@@ -179,9 +179,7 @@ def setup_replacement(spec, state, smallest=5, smallest_eth=31):
 
 
 @with_phases([PQ])
-@spec_configured_state_test(
-    {"CORE_SIZE": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
-)
+@spec_configured_state_test({"CORE_SIZE": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True)
 def test_xmss_deposit_registers_entrant(spec, state):
     """
     A new validator named by an unregistered XMSS public key, with at least
@@ -217,9 +215,7 @@ def test_xmss_deposit_registers_entrant(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test(
-    {"CORE_SIZE": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
-)
+@spec_configured_state_test({"CORE_SIZE": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True)
 def test_xmss_deposit_registered_key_not_registered_again(spec, state):
     """
     A new validator named by an XMSS public key that is already registered is
@@ -241,39 +237,20 @@ def test_xmss_deposit_registered_key_not_registered_again(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_xmss_deposit_below_activation_balance_not_registered(spec, state):
+def test_xmss_deposit_below_activation_balance_registered(spec, state):
     """
     A new validator named by an unregistered XMSS public key whose deposit is
-    below `MIN_ACTIVATION_BALANCE` is created, but not registered.
+    below `MIN_ACTIVATION_BALANCE` is registered, as in EIP-8530. It is not
+    activated until a top-up takes it to the activation balance.
     """
     index = len(state.validators)
     state.pending_deposits.append(prepare_xmss_deposit(spec, index, 31))
-    pre_registrations = list(state.validator_pq_registrations)
+    pre_registrations = len(state.validator_pq_registrations)
 
     yield from run_process_pending_deposits(spec, state)
 
     assert len(state.validators) == index + 1
-    assert list(state.validator_pq_registrations) == pre_registrations
-    assert not spec.is_registered_validator(state, index)
-
-
-@with_phases([PQ])
-@spec_state_test
-def test_xmss_deposit_below_activation_balance_topped_up_not_registered(spec, state):
-    """
-    A second deposit in the same epoch that takes the new validator to
-    `MIN_ACTIVATION_BALANCE` is a top-up: registration is decided by the first
-    deposit alone, so the validator stays unregistered.
-    """
-    index = len(state.validators)
-    deposit = prepare_xmss_deposit(spec, index, 16)
-    state.pending_deposits.append(deposit)
-    state.pending_deposits.append(deposit)
-    pre_registrations = list(state.validator_pq_registrations)
-
-    yield from run_process_pending_deposits(spec, state)
-
-    assert len(state.validators) == index + 1
-    assert state.balances[index] == 32 * spec.EFFECTIVE_BALANCE_INCREMENT
-    assert list(state.validator_pq_registrations) == pre_registrations
-    assert not spec.is_registered_validator(state, index)
+    assert len(state.validator_pq_registrations) == pre_registrations + 1
+    assert spec.is_registered_validator(state, index)
+    assert spec.get_validator_xmss_pubkey(state, index) == xmss_pubkeys[index]
+    assert not spec.is_eligible_for_activation_queue(state.validators[index])
