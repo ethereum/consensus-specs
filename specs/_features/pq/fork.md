@@ -87,7 +87,8 @@ or a consolidation, so the upgrade exits it at the upgrade epoch. The queues
 therefore hold no exit that is still to come, and a pending consolidation waits
 only for its source to become withdrawable, not for the queue. Without the
 reset, later exits, partial withdrawals and consolidations would wait behind
-exits that already happened.
+exits that already happened. EIP-8530 keeps the queues across the upgrade, which
+leaves the same wait.
 
 The registrations are taken from the state the upgrade starts from, including
 those processed in epochs that are not yet finalized, with no further finality
@@ -227,8 +228,9 @@ def merge_consolidation_registrations(pre: heze.BeaconState) -> None:
 
 *[New in PQ:EIP8530]*
 
-*Note*: As upstream's, without the keys, which stay in the registrations. A
-slashed validator without a PQ registration keeps its withdrawable epoch, so
+*Note*: As upstream's, without the keys, which stay in the registrations, so
+that the BLS public key keeps naming the validator in execution layer requests.
+A slashed validator without a PQ registration keeps its withdrawable epoch, so
 `process_slashings` still applies its penalty.
 
 ```python
@@ -271,7 +273,8 @@ def compute_validators(pre: heze.BeaconState) -> Validators:
 
 *[New in PQ:EIP8530]*
 
-*Note*: As upstream's, without the key, which stays in the registrations.
+*Note*: As upstream's, without the key, which stays in the registrations, so
+that the BLS public key keeps naming the builder in execution layer requests.
 
 ```python
 def compute_builders(pre: heze.BeaconState) -> Builders:
