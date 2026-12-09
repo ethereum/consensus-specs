@@ -1446,8 +1446,10 @@ that left by exiting or by being slashed: what leaves the core funds the seats
 it frees, and an entrant larger than that waits for the excess. One that does
 not fit keeps the budget for the next epoch, so a validator of up to
 `MAX_EFFECTIVE_BALANCE_PQ` enters in time; once no entrant waits, nothing
-accumulates. So the effective balance entering the core over any epochs is less
-than `MAX_EFFECTIVE_BALANCE_PQ` plus their churn plus what left the core.
+accumulates. So the effective balance entering the core over any epochs is at
+most the budget carried into them plus their churn plus what left the core. The
+carry is less than `MAX_EFFECTIVE_BALANCE_PQ` outside a leak, and after a leak
+it also holds what left the core during it.
 
 As an activation needs a finalized eligibility epoch, no validator enters the
 core during an inactivity leak, and the budget gains no churn; it keeps the
