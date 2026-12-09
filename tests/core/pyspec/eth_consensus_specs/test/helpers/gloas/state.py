@@ -8,15 +8,11 @@ def get_ptc_size(spec):
 
 
 def get_payload_timely_threshold(spec):
-    if is_post_pq(spec):
-        return get_ptc_size(spec) // 2
-    return spec.PAYLOAD_TIMELY_THRESHOLD
+    return get_ptc_size(spec) // spec.PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR
 
 
 def get_data_availability_timely_threshold(spec):
-    if is_post_pq(spec):
-        return get_ptc_size(spec) // 2
-    return spec.DATA_AVAILABILITY_TIMELY_THRESHOLD
+    return get_ptc_size(spec) // spec.DATA_AVAILABILITY_THRESHOLD_DENOMINATOR
 
 
 def initialize_ptc_window(spec, state):

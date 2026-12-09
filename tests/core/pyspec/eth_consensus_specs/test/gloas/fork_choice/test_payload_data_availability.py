@@ -27,7 +27,7 @@ from eth_consensus_specs.test.helpers.payload_attestation import (
 @with_matching_spec_config()
 def test_payload_data_availability_at_threshold_returns_false(spec, state):
     """
-    Test that DATA_AVAILABILITY_TIMELY_THRESHOLD available votes return False.
+    Test that available votes equal to the threshold return False.
     """
     store, block_root, block_state, test_steps = yield from setup_verified_parent_with_distinct_ptc(
         spec, state
@@ -55,7 +55,7 @@ def test_payload_data_availability_at_threshold_returns_false(spec, state):
 @with_matching_spec_config()
 def test_payload_data_availability_above_threshold_returns_true(spec, state):
     """
-    Test that DATA_AVAILABILITY_TIMELY_THRESHOLD + 1 available votes return True.
+    Test that available votes exceeding the threshold return True.
     """
     store, block_root, block_state, test_steps = yield from setup_verified_parent_with_distinct_ptc(
         spec, state

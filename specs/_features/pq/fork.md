@@ -129,7 +129,7 @@ def compute_validators(pre: heze.BeaconState) -> Validators:
     validators that did not register exited unless they stay in the reserve.
     """
     epoch = heze.get_current_epoch(pre)
-    # A registered validator is not exiting or slashed and has compounding
+    # A registered validator is not exiting or slashed and has execution
     # withdrawal credentials, since Heze removes the registration on an exit
     registered = {registration.validator_index for registration in pre.validator_pq_registrations}
     validators = Validators()
