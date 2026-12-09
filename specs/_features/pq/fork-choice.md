@@ -712,8 +712,8 @@ def is_head_weak(store: Store, head_root: Root) -> bool:
 
 *[Modified in PQ]*
 
-*Note*: A state holds the attesting sets of the epochs from two before its own
-to the next, so no single state holds the committees of every slot fast
+*Note*: A state holds the attesting sets of the previous, current and next
+epochs only, so no single state holds the committees of every slot fast
 confirmation reads, which can be several epochs old after empty slots. The
 committees of a slot are read from the state of its epoch on the head's chain:
 the state of the head's ancestor at the slot, processed to the start of the
