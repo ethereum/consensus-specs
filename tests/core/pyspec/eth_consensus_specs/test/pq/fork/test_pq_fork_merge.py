@@ -10,6 +10,7 @@ from eth_consensus_specs.test.helpers.pq.fork import (
     PQ_FORK_TEST_META_TAGS,
     register_xmss_pubkeys,
 )
+from eth_consensus_specs.test.helpers.pq.reserve import get_core, in_reserve
 from eth_consensus_specs.test.utils import with_meta_tags
 
 CAP = 32
@@ -85,8 +86,8 @@ def test_fork_merges_validators_sharing_a_key(spec, phases, state):
     credentials = post_state.validators[3].withdrawal_credentials
     assert credentials[1:3] == (8192).to_bytes(2, "little")
     assert credentials[12:] == ADDRESS
-    assert 3 in post_spec.get_attester_indices(post_state)
-    assert post_spec.get_effective_balance_cap(post_state, 3) == 8192 * ETH
+    assert 3 in get_core(post_spec, post_state, post_state.fork.epoch)
+    assert post_spec.get_max_effective_balance(post_state.validators[3]) == 8192 * ETH
     assert post_spec.get_validator_xmss_pubkey(post_state, 3) == xmss_pubkeys[3]
     assert post_spec.get_validator_vrf_root(post_state, 3) == get_vrf_root(3)
     # 5 and 9 are exited with nothing, hold no key, and never propose
@@ -96,8 +97,8 @@ def test_fork_merges_validators_sharing_a_key(spec, phases, state):
         assert validator.effective_balance == 0
         assert validator.exit_epoch == validator.withdrawable_epoch == epoch
         assert post_spec.get_validator_xmss_pubkey(post_state, index) == post_spec.XMSSPubkey()
-        assert index not in post_spec.get_attester_indices(post_state)
-        assert not post_spec.is_reserve_validator(post_state, index, epoch)
+        assert index not in get_core(post_spec, post_state, post_state.fork.epoch)
+        assert not in_reserve(post_spec, post_state, index, epoch)
         assert index not in post_state.proposer_lookahead
     pubkeys = [registration.pq_data[:32] for registration in post_state.validator_pq_registrations]
     assert pubkeys.count(xmss_pubkeys[3]) == 1
@@ -157,7 +158,7 @@ def test_fork_merge_eth1_source(spec, phases, state):
         post_state.validators[7].withdrawal_credentials
         == state.validators[7].withdrawal_credentials
     )
-    assert 2 in post_spec.get_attester_indices(post_state)
+    assert 2 in get_core(post_spec, post_state, post_state.fork.epoch)
     assert post_state.balances[7] == 0
     assert post_state.validators[7].exit_epoch == epoch
     assert post_spec.get_validator_xmss_pubkey(post_state, 7) == post_spec.XMSSPubkey()
@@ -201,7 +202,7 @@ def test_fork_invalid_consolidation_entries_dropped(spec, phases, state):
         # the reserve
         assert post_state.balances[index] == state.balances[index]
         assert post_spec.get_validator_xmss_pubkey(post_state, index) == post_spec.XMSSPubkey()
-        assert post_spec.is_reserve_validator(post_state, index, epoch)
+        assert in_reserve(post_spec, post_state, index, epoch)
     for index in [3, 4]:
         assert post_state.balances[index] == state.balances[index]
     # 15's own entry is valid, so only one hop is followed

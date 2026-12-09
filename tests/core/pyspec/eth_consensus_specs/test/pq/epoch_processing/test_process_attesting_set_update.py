@@ -1,0 +1,255 @@
+import hashlib
+
+from eth_consensus_specs.test.context import (
+    expect_assertion_error,
+    spec_configured_state_test,
+    with_phases,
+)
+from eth_consensus_specs.test.helpers.constants import PQ
+from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
+from eth_consensus_specs.test.helpers.pq.reserve import (
+    get_core,
+    NO_ORBIT,
+    remove_from_attesting_sets,
+    set_previous_participation,
+)
+from eth_consensus_specs.test.helpers.state import next_epoch
+
+ETH = 10**9
+CAP = 48
+# Enough churn that the core can take an entrant in one epoch
+CHURN = {"CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 16}
+
+
+def run_attesting_set_update(spec, state):
+    yield from run_epoch_processing_with(spec, state, "process_attesting_set_update")
+
+
+def set_effective_balance(spec, state, index, eth):
+    state.validators[index].effective_balance = eth * ETH
+    state.balances[index] = eth * ETH
+
+
+def outside_core(spec, state, indices):
+    """
+    Leave the validators at ``indices`` out of every attesting set held.
+    """
+    for index in indices:
+        remove_from_attesting_sets(spec, state, index)
+
+
+def target_epoch(spec, state):
+    return spec.get_current_epoch(state) + spec.MIN_SEED_LOOKAHEAD + 1
+
+
+@with_phases([PQ])
+@spec_configured_state_test({**NO_ORBIT, **CHURN, "MAX_ACTIVE_VALIDATORS": CAP})
+def test_larger_candidate_replaces_smallest_core_validator(spec, state):
+    """
+    A candidate outside a full core that holds more than its smallest validator
+    takes its place in the epoch after next; the smallest, at the highest index
+    on a tie, leaves.
+    """
+    next_epoch(spec, state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    set_effective_balance(spec, state, outside[0], 40)
+    epoch = target_epoch(spec, state)
+    previous = get_core(spec, state, epoch - 1)
+    assert len(previous) == CAP
+    smallest = max(previous)
+
+    yield from run_attesting_set_update(spec, state)
+
+    core = get_core(spec, state, epoch)
+    assert outside[0] in core
+    assert smallest not in core
+    assert len(core) == CAP
+    assert state.core_entry_balance == 0
+
+
+@with_phases([PQ])
+@spec_configured_state_test({**NO_ORBIT, **CHURN, "MAX_ACTIVE_VALIDATORS": CAP})
+def test_tie_keeps_core_validator(spec, state):
+    """
+    A candidate outside the core that holds as much as its smallest validator
+    does not enter.
+    """
+    next_epoch(spec, state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    epoch = target_epoch(spec, state)
+    previous = get_core(spec, state, epoch - 1)
+
+    yield from run_attesting_set_update(spec, state)
+
+    assert get_core(spec, state, epoch) == previous
+
+
+@with_phases([PQ])
+@spec_configured_state_test({**NO_ORBIT, "MAX_ACTIVE_VALIDATORS": CAP})
+def test_entry_budget_accumulates_while_entrant_waits(spec, state):
+    """
+    An entrant larger than one epoch's entry churn waits while the budget
+    grows by the churn at each update, enters once it is covered, and the
+    budget then resets.
+    """
+    next_epoch(spec, state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    churn = int(spec.get_core_entry_churn_limit(state))
+    assert churn > 0
+    # Covered by three epochs of churn, not by two
+    set_effective_balance(spec, state, outside[0], 3 * churn // ETH)
+    assert state.validators[outside[0]].effective_balance > 2 * churn
+    epoch = target_epoch(spec, state)
+    for epochs in (1, 2):
+        spec.process_attesting_set_update(state)
+        assert outside[0] not in get_core(spec, state, epoch)
+        assert state.core_entry_balance == epochs * churn
+
+    yield from run_attesting_set_update(spec, state)
+
+    assert outside[0] in get_core(spec, state, epoch)
+    assert state.core_entry_balance == 0
+
+
+@with_phases([PQ])
+@spec_configured_state_test({**NO_ORBIT, **CHURN, "MAX_ACTIVE_VALIDATORS": CAP})
+def test_unfinalized_registration_is_no_candidate(spec, state):
+    """
+    A validator whose registration is not finalized is neither in the core nor
+    a candidate, however large; once it is finalized, it enters.
+    """
+    next_epoch(spec, state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    late = outside[0]
+    set_effective_balance(spec, state, late, 64)
+    # As a late registration in the current epoch sets it
+    state.validators[late].activation_eligibility_epoch = spec.get_current_epoch(state) + 1
+    epoch = target_epoch(spec, state)
+    assert not spec.has_finalized_registration(state, late)
+    assert late not in spec.get_attesting_candidates(state, epoch)
+
+    yield from run_attesting_set_update(spec, state)
+
+    assert late not in get_core(spec, state, epoch)
+    state.finalized_checkpoint.epoch = state.validators[late].activation_eligibility_epoch
+    assert spec.has_finalized_registration(state, late)
+    assert late in spec.get_attesting_candidates(state, epoch)
+
+
+@with_phases([PQ])
+@spec_configured_state_test({**CHURN, "MAX_ACTIVE_VALIDATORS": CAP, "ORBIT_SIZE": 4})
+def test_orbit_drawn_uniformly_from_candidates_outside_core(spec, state):
+    """
+    The orbit is ``ORBIT_SIZE`` candidates outside the core, whatever their
+    effective balance, and its candidate count is the number outside the core.
+    """
+    next_epoch(spec, state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    epoch = target_epoch(spec, state)
+
+    yield from run_attesting_set_update(spec, state)
+
+    attesting_set = spec.get_attesting_set(state, epoch)
+    assert attesting_set.epoch == epoch
+    assert attesting_set.orbit_candidate_count == len(outside)
+    assert len(attesting_set.orbit) == 4
+    assert list(attesting_set.orbit) == sorted(set(attesting_set.orbit))
+    assert set(attesting_set.orbit) <= set(outside)
+    assert list(spec.get_active_validator_indices(state, epoch)) == sorted(
+        list(attesting_set.core) + list(attesting_set.orbit)
+    )
+
+
+@with_phases([PQ])
+@spec_configured_state_test({**CHURN, "MAX_ACTIVE_VALIDATORS": CAP, "ORBIT_SIZE": 2})
+def test_orbit_draw_ignores_effective_balance(spec, state):
+    """
+    Over many seeds every candidate is drawn about equally often, whether it
+    holds 32 ETH or 64 times that.
+    """
+    next_epoch(spec, state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    large = outside[: len(outside) // 2]
+    for index in large:
+        state.validators[index].effective_balance = 2048 * ETH
+    epoch = target_epoch(spec, state)
+    draws = 300
+    counts = dict.fromkeys(outside, 0)
+    for seed in range(draws):
+        mix = hashlib.sha256(seed.to_bytes(8, "little")).digest()
+        mix_index = (epoch - spec.MIN_SEED_LOOKAHEAD - 1) % spec.EPOCHS_PER_HISTORICAL_VECTOR
+        state.randao_mixes[mix_index] = mix
+        pool = list(outside)
+        for index in spec.compute_orbit(state, epoch, pool):
+            counts[index] += 1
+    expected = draws * 2 / len(outside)
+    for index in outside:
+        assert 0.5 * expected < counts[index] < 1.5 * expected
+    large_share = sum(counts[index] for index in large) / sum(counts.values())
+    assert 0.35 < large_share < 0.65
+
+
+@with_phases([PQ])
+@spec_configured_state_test({**CHURN, "MAX_ACTIVE_VALIDATORS": CAP, "ORBIT_SIZE": 4})
+def test_orbit_flag_deltas_scaled_inactivity_not(spec, state):
+    """
+    The flag rewards and penalties of an orbit validator are scaled by its
+    candidate count over the orbit size; its inactivity penalty is not.
+    """
+    next_epoch(spec, state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    # Fill the attesting sets of the previous and current epochs with an orbit
+    for epoch in (spec.get_previous_epoch(state), spec.get_current_epoch(state)):
+        core = get_core(spec, state, epoch)
+        state.attesting_sets[epoch % spec.ATTESTING_SET_EPOCHS] = spec.compute_attesting_set(
+            state, epoch, core, spec.get_attesting_candidates(state, epoch)
+        )
+    previous_epoch = spec.get_previous_epoch(state)
+    attesting_set = spec.get_attesting_set(state, previous_epoch)
+    hit, miss = attesting_set.orbit[0], attesting_set.orbit[1]
+    core = attesting_set.core[0]
+    participants = set(spec.get_active_validator_indices(state, previous_epoch)) - {miss}
+    set_previous_participation(spec, state, participants)
+    scale = (int(attesting_set.orbit_candidate_count), len(attesting_set.orbit))
+    deltas = [
+        spec.get_flag_index_deltas(state, flag)
+        for flag in range(len(spec.PARTICIPATION_FLAG_WEIGHTS))
+    ]
+    _, inactivity = spec.get_inactivity_penalty_deltas(state)
+    expected_hit = sum(rewards[hit] * scale[0] // scale[1] for rewards, _ in deltas)
+    expected_miss = sum(penalties[miss] * scale[0] // scale[1] for _, penalties in deltas)
+    expected_miss += inactivity[miss]
+    assert expected_hit > 0 and expected_miss > 0
+    pre = [int(balance) for balance in state.balances]
+
+    spec.process_rewards_and_penalties(state)
+
+    assert int(state.balances[hit]) - pre[hit] == expected_hit - inactivity[hit]
+    assert pre[miss] - int(state.balances[miss]) == expected_miss
+    assert int(state.balances[core]) - pre[core] == sum(rewards[core] for rewards, _ in deltas)
+    # A candidate outside the orbit earns nothing
+    idle = next(index for index in outside if index not in attesting_set.orbit)
+    assert int(state.balances[idle]) == pre[idle]
+
+
+@with_phases([PQ])
+@spec_configured_state_test({**NO_ORBIT, "MAX_ACTIVE_VALIDATORS": CAP})
+def test_read_outside_held_epochs_fails(spec, state):
+    """
+    A read of an epoch whose attesting set the state does not hold fails, rather
+    than returning the set of an epoch four apart.
+    """
+    next_epoch(spec, state)
+    next_epoch(spec, state)
+    current_epoch = spec.get_current_epoch(state)
+    for epoch in (current_epoch - 2, current_epoch - 1, current_epoch, current_epoch + 1):
+        spec.get_attesting_set(state, epoch)
+    expect_assertion_error(lambda: spec.get_attesting_set(state, current_epoch + 2))
+    yield "post", None

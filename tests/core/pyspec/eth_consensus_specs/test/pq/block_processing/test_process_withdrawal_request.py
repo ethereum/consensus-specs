@@ -4,7 +4,6 @@ from eth_consensus_specs.test.helpers.keys import pubkeys, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.reserve import (
     ADDRESS,
     move_to_reserve,
-    set_attester_record,
 )
 from eth_consensus_specs.test.helpers.withdrawals import (
     set_compounding_withdrawal_credential_with_balance,
@@ -213,55 +212,3 @@ def test_reserve_full_exit_from_other_address_ignored(spec, state):
     yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
 
     assert state.validators[validator_index] == pre_validator
-
-
-@with_phases([PQ])
-@spec_state_test
-def test_reserve_scheduled_full_exit_with_churn(spec, state):
-    """
-    A validator of the reserve scheduled to fill a seat can attest before it
-    exits, so it exits through the exit queue.
-    """
-    age_past_shard_committee_period(spec, state)
-    validator_index = 1
-    move_to_reserve(spec, state, validator_index)
-    current_epoch = spec.get_current_epoch(state)
-    set_attester_record(spec, state, validator_index, current_epoch + 1)
-    assert spec.has_seat(state, validator_index)
-    pre_churn = (state.earliest_exit_epoch, state.exit_balance_to_consume)
-    withdrawal_request = prepare_withdrawal_request(
-        spec, state, validator_index, ADDRESS, spec.FULL_EXIT_REQUEST_AMOUNT
-    )
-
-    yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
-
-    assert state.validators[validator_index].exit_epoch < spec.FAR_FUTURE_EPOCH
-    assert (state.earliest_exit_epoch, state.exit_balance_to_consume) != pre_churn
-
-
-@with_phases([PQ])
-@spec_state_test
-def test_replaced_validator_full_exit_with_churn_until_it_leaves(spec, state):
-    """
-    A replaced validator attests until it leaves the attesting set, so until
-    then it exits through the exit queue; after it, as the rest of the reserve.
-    """
-    age_past_shard_committee_period(spec, state)
-    validator_index = 1
-    set_compounding_withdrawal_credential_with_balance(
-        spec, state, validator_index, effective_balance=spec.MIN_ACTIVATION_BALANCE, address=ADDRESS
-    )
-    current_epoch = spec.get_current_epoch(state)
-    # Replaced, and leaving the attesting set at the next epoch
-    set_attester_record(spec, state, validator_index, spec.GENESIS_EPOCH, current_epoch + 1)
-    assert spec.is_attesting_validator(state, validator_index, current_epoch)
-    assert not spec.has_seat(state, validator_index)
-    pre_churn = (state.earliest_exit_epoch, state.exit_balance_to_consume)
-    withdrawal_request = prepare_withdrawal_request(
-        spec, state, validator_index, ADDRESS, spec.FULL_EXIT_REQUEST_AMOUNT
-    )
-
-    yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
-
-    assert state.validators[validator_index].exit_epoch < spec.FAR_FUTURE_EPOCH
-    assert (state.earliest_exit_epoch, state.exit_balance_to_consume) != pre_churn

@@ -13,15 +13,11 @@ def get_process_calls(spec):
         "process_justification_and_finalization",
         "process_inactivity_updates",  # altair
         "process_rewards_and_penalties",
-        "process_reserve_rewards",  # pq
         "process_registry_updates",
         "process_slashings",
         "process_eth1_data_reset",
         "process_pending_deposits",  # electra
         "process_pending_consolidations",  # electra
-        "prune_attester_records",  # pq
-        "process_seat_updates",  # pq
-        "exit_unseated_entrants",  # pq
         "process_builder_pending_payments",  # gloas
         "process_effective_balance_updates",
         "process_slashings_reset",
@@ -39,7 +35,8 @@ def get_process_calls(spec):
             else ("process_participation_record_updates")
         ),
         "process_sync_committee_updates",  # altair
-        "process_proposer_lookahead",  # fulu
+        "process_proposer_lookahead",
+        "process_attesting_set_update",  # pq  # fulu
         "process_ptc_window",  # gloas
         "process_preregistration_expiry",  # eip8205
     ]

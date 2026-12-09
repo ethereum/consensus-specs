@@ -19,13 +19,14 @@ from eth_consensus_specs.utils import xmss
 def _registry_key(state):
     return (
         state.validators.hash_tree_root(),
-        state.attester_records.hash_tree_root(),
+        state.attesting_sets.hash_tree_root(),
+        state.fork.epoch,
     )
 
-_get_total_reserve_balance = get_total_reserve_balance
-get_total_reserve_balance = cache_this(
+_get_total_active_stake = get_total_active_stake
+get_total_active_stake = cache_this(
     lambda state: (_registry_key(state), compute_epoch_at_slot(state.slot)),
-    _get_total_reserve_balance, lru_size=10)
+    _get_total_active_stake, lru_size=10)
 
 get_total_active_balance = cache_this(
     lambda state: (_registry_key(state), compute_epoch_at_slot(state.slot)),

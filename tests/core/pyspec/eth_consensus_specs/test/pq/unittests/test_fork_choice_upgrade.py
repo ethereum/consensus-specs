@@ -7,6 +7,7 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.constants import HEZE, PQ
 from eth_consensus_specs.test.helpers.fork_choice import get_genesis_forkchoice_store_and_block
 from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys
+from eth_consensus_specs.test.helpers.pq.reserve import NO_ORBIT
 
 # Every validator registers, and the cap leaves the rest in the reserve. It is at
 # least the slots of an epoch on both presets, so that every slot has a committee
@@ -51,18 +52,18 @@ def setup_heze_store(spec, state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@with_config_overrides({"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
+@with_config_overrides({**NO_ORBIT, "MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
 @with_state
 def test_fork_choice_weighs_upgraded_justified_state(spec, phases, state):
     """
     The justified checkpoint state of a store that ran the Heze fork choice has
     no attesting set. Once upgraded, the PQ fork choice weighs the votes of the
-    attesting set the upgrade forms, and not those of the reserve.
+    attesting set the upgrade forms, and not those outside it.
     """
     post_spec = phases[PQ]
     store, root = setup_heze_store(spec, state)
     justified_state = store.checkpoint_states[store.justified_checkpoint]
-    assert not hasattr(justified_state, "attester_records")
+    assert not hasattr(justified_state, "attesting_sets")
 
     upgrade_checkpoint_states(post_spec, store)
 
@@ -92,7 +93,7 @@ def test_fork_choice_weighs_upgraded_justified_state(spec, phases, state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@with_config_overrides({"MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
+@with_config_overrides({**NO_ORBIT, "MAX_ACTIVE_VALIDATORS": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
 @with_state
 def test_target_checkpoint_states_across_the_upgrade(spec, phases, state):
     """

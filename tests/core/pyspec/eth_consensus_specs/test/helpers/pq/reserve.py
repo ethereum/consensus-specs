@@ -3,57 +3,54 @@ from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
 ADDRESS = b"\x22" * 20
 
 
-def get_attester_activation_epoch(spec, state, index):
-    """
-    The attester activation epoch of the validator at ``index``, or
-    ``FAR_FUTURE_EPOCH`` if it has no attester record.
-    """
-    if index not in spec.get_attester_indices(state):
-        return spec.FAR_FUTURE_EPOCH
-    return spec.get_attester_record(state, index).attester_activation_epoch
+# Tests of the core that assume no registered validator outside it attests
+NO_ORBIT = {"ORBIT_SIZE": 0}
 
 
-def get_attester_exit_epoch(spec, state, index):
+def get_core(spec, state, epoch):
     """
-    The attester exit epoch of the validator at ``index``, or
-    ``FAR_FUTURE_EPOCH`` if it has no attester record.
+    The core of the attesting set of ``epoch``.
     """
-    if index not in spec.get_attester_indices(state):
-        return spec.FAR_FUTURE_EPOCH
-    return spec.get_attester_record(state, index).attester_exit_epoch
+    return list(spec.get_attesting_set(state, epoch).core)
 
 
-def remove_attester_record(spec, state, index):
-    state.attester_records = spec.AttesterRecords(
-        data=[record for record in state.attester_records if record.validator_index != index]
-    )
+def in_reserve(spec, state, index, epoch):
+    """
+    Whether the validator at ``index`` is active at ``epoch`` but not in its core.
+    """
+    validator = state.validators[index]
+    return spec.is_active_validator(validator, epoch) and index not in get_core(spec, state, epoch)
 
 
-def set_attester_record(spec, state, index, activation_epoch, exit_epoch=None):
+def get_reserve(spec, state, epoch):
+    return [
+        index for index in range(len(state.validators)) if in_reserve(spec, state, index, epoch)
+    ]
+
+
+def remove_from_attesting_sets(spec, state, index):
     """
-    Give the validator at ``index`` an attester record with these epochs, in
-    place of any it has.
+    Take the validator at ``index`` out of every attesting set the state holds.
     """
-    remove_attester_record(spec, state, index)
-    state.attester_records.append(
-        spec.AttesterRecord(
-            validator_index=index,
-            attester_activation_epoch=activation_epoch,
-            attester_exit_epoch=spec.FAR_FUTURE_EPOCH if exit_epoch is None else exit_epoch,
+    for i, attesting_set in enumerate(state.attesting_sets):
+        state.attesting_sets[i] = spec.AttestingSet(
+            epoch=attesting_set.epoch,
+            core=[member for member in attesting_set.core if member != index],
+            orbit=[member for member in attesting_set.orbit if member != index],
+            orbit_candidate_count=attesting_set.orbit_candidate_count,
         )
-    )
 
 
 def move_to_reserve(spec, state, index, registered=True):
     """
-    Leave the validator at ``index`` as the fork leaves one that stays but does
-    not sign: active, with an execution withdrawal address, and without an
-    attester record. One that did not register has no registration, so it never
-    takes a seat.
+    Leave the validator at ``index`` as the fork leaves one that stays outside
+    the core: active, with an execution withdrawal address, and in no attesting
+    set the state holds. One that did not register has no registration, so it
+    never attests.
     """
     validator = state.validators[index]
     validator.withdrawal_credentials = spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
-    remove_attester_record(spec, state, index)
+    remove_from_attesting_sets(spec, state, index)
     if not registered:
         state.validator_pq_registrations = spec.ValidatorPQRegistrations(
             data=[
@@ -62,7 +59,9 @@ def move_to_reserve(spec, state, index, registered=True):
                 if registration.validator_index != index
             ]
         )
-    assert spec.is_reserve_validator(state, index, spec.get_current_epoch(state))
+    epoch = spec.get_current_epoch(state)
+    assert spec.is_active_validator(validator, epoch)
+    assert not spec.is_attesting_validator(state, index, epoch)
 
 
 def set_fork_in_past(spec, state, epochs=3):
@@ -80,7 +79,7 @@ def set_fork_in_past(spec, state, epochs=3):
 def free_places(spec, state, indices):
     """
     Exit the validators at ``indices`` at the current epoch, so that their
-    seats in the attesting set are free.
+    places in the core are free.
     """
     current_epoch = spec.get_current_epoch(state)
     for index in indices:
@@ -135,7 +134,7 @@ def add_entrant(spec, state, eth, compounding=True):
 def finalize_entry(spec, state, index):
     """
     Advance to the epoch after the entry epoch of the entrant at ``index``,
-    and finalize its entry epoch, so that it is a seat candidate.
+    and finalize its entry epoch, so that it is activated.
     """
     epoch = state.validators[index].activation_eligibility_epoch
     spec.process_slots(state, spec.compute_start_slot_at_epoch(epoch + 1))

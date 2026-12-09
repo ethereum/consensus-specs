@@ -5,7 +5,7 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
-from eth_consensus_specs.test.helpers.pq.reserve import ADDRESS, move_to_reserve
+from eth_consensus_specs.test.helpers.pq.reserve import ADDRESS, in_reserve, move_to_reserve
 
 # The validator that did not register, in the reserve
 INDEX = 5
@@ -56,21 +56,18 @@ def test_late_registration(spec, state):
     assert spec.get_validator_xmss_pubkey(state, INDEX) == pq_data[:32]
     assert spec.get_validator_vrf_root(state, INDEX) == pq_data[32:]
     assert validator.activation_eligibility_epoch == epoch + 1
-    # Still in the reserve, and neither a seat nor a proposal until finalized
-    assert spec.is_reserve_validator(state, INDEX, epoch)
+    # Still outside the attesting set, and no candidate until finalized
+    assert in_reserve(spec, state, INDEX, epoch)
     assert state.finalized_checkpoint.epoch < validator.activation_eligibility_epoch
-    assert not spec.is_refill_candidate(state, INDEX)
-    assert not spec.is_seat_candidate(state, INDEX)
+    assert not spec.has_finalized_registration(state, INDEX)
+    assert not spec.is_attesting_candidate(state, INDEX, epoch + 2)
     # The shifted eligibility epoch does not make an active validator eligible
     # for activation, finalized or not
     assert not spec.is_eligible_for_activation(state, validator)
     state.finalized_checkpoint.epoch = validator.activation_eligibility_epoch
     assert not spec.is_eligible_for_activation(state, validator)
-    assert spec.is_refill_candidate(state, INDEX)
-    assert spec.is_seat_candidate(state, INDEX)
-    # It is not exited as an entrant that won no seat
-    spec.exit_unseated_entrants(state)
-    assert validator.exit_epoch == spec.FAR_FUTURE_EPOCH
+    assert spec.has_finalized_registration(state, INDEX)
+    assert spec.is_attesting_candidate(state, INDEX, epoch + 2)
 
 
 @with_phases([PQ])
