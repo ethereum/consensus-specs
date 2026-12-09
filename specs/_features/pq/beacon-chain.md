@@ -1184,22 +1184,16 @@ def get_total_active_stake(state: BeaconState) -> Gwei:
 
 *[Modified in PQ]*
 
-*Note*: Proposers are drawn by effective balance from the active validators that
-are not slashed, in the attesting set or not. Every active validator holds a
-key, since the upgrade and `apply_pending_deposit` exit every validator that did
-not register.
+*Note*: Proposers are drawn from the attesting candidates, in the attesting set
+or not.
 
 ```python
 def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerIndices:
     """
     Return the proposer indices for the given ``epoch``.
     """
-    indices = [
-        ValidatorIndex(index)
-        for index, validator in enumerate(state.validators)
-        # [Modified in PQ]
-        if is_active_validator(validator, epoch) and not validator.slashed
-    ]
+    # [Modified in PQ]
+    indices = get_attesting_candidates(state, epoch)
     seed = get_seed(state, epoch, DOMAIN_BEACON_PROPOSER)
     return compute_proposer_indices(state, epoch, seed, indices)
 ```
