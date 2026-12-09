@@ -326,9 +326,12 @@ def test_fork_choice_block_at_upgrade_slot(state, fork_epoch, spec, post_spec, p
     The first PQ block is at the first slot of the upgrade epoch, on the last
     Heze block, whose state the store has upgraded to that slot. The block
     passes gossip validation and becomes the head, and the next block carries
-    the votes of its slot.
+    the votes of its slot. Proposer preferences for the upgrade epoch are
+    ignored, and those for the next epoch accepted.
     """
     post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
+    # Gossip validation reads the fork epochs before the upgrade
+    post_spec, _ = spec_with_config_overrides(post_spec, config_fork_epoch_overrides(spec, state))
     yield "anchor_state", state
     yield "anchor_block", anchor_block
     test_steps = []
@@ -340,9 +343,34 @@ def test_fork_choice_block_at_upgrade_slot(state, fork_epoch, spec, post_spec, p
         )
         yield from tick_and_add_block(spec, store, pre_tag(signed), test_steps)
     tick_to_slot(post_spec, store, fork_slot, test_steps)
+    parent_root = signed.message.hash_tree_root()
 
     spec.process_slots(state, fork_slot)
     state = post_spec.upgrade_to_pq(state)
+
+    # Proposer preferences are ignored for the upgrade epoch, whose proposers
+    # the upgrade draws again, and accepted for the next epoch
+    for proposal_slot, expected in (
+        (fork_slot + 1, "ignore"),
+        (fork_slot + spec.SLOTS_PER_EPOCH, "valid"),
+    ):
+        epoch = post_spec.compute_epoch_at_slot(proposal_slot)
+        preferences = post_spec.ProposerPreferences(
+            dependent_root=post_spec.get_shuffling_dependent_root(store, parent_root, epoch),
+            proposal_slot=proposal_slot,
+            validator_index=state.proposer_lookahead[proposal_slot - fork_slot],
+            fee_recipient=post_spec.ExecutionAddress(b"\x11" * 20),
+            target_gas_limit=post_spec.Uint64(30_000_000),
+        )
+        result, reason = run_validate_gossip(
+            post_spec,
+            seen=get_seen(post_spec),
+            store=store,
+            signed_proposer_preferences=post_spec.SignedProposerPreferences(message=preferences),
+            current_time_ms=store.time_ms,
+        )
+        assert result == expected, reason
+
     signed = post_tag(_state_transition_and_sign_block_at_slot(post_spec, state))
     assert signed.message.slot == fork_slot
     result, reason = run_validate_gossip(

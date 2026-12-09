@@ -170,6 +170,11 @@ decision root, or a cache carried through the upgrade, and computes them again
 from the upgraded state. After the upgrade, no attestation whose target is
 before the upgrade epoch is included in a block. The PTC window is carried over.
 
+The upgrade draws the proposers of the upgrade epoch again, from the validators
+registered at its start, so a validator learns whether it proposes in that epoch
+only near the end of the epoch before, by processing its head state through the
+upgrade with `upgrade_to_pq`, and again if that head changes.
+
 A validator in the reserve does not attest. A registered one proposes in the
 slots that `state.proposer_lookahead` gives it, and can be slashed for what it
 signs, as an attesting validator can. It can also take a seat at any epoch, with
@@ -220,6 +225,10 @@ All validator responsibilities remain unchanged other than those noted below.
 #### Broadcasting `SignedProposerPreferences`
 
 *[Modified in PQ]*
+
+*Note*: No proposer preferences are broadcast for the upgrade epoch, whose
+proposers are known only at its start. Its proposers build their own payloads or
+take bids sent to them directly.
 
 ```python
 def get_signed_proposer_preferences(
