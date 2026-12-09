@@ -2215,7 +2215,9 @@ def process_block(state: BeaconState, block: BeaconBlock) -> None:
 *Note*: The reveal is the proposer's VRF proof for the slot, and the secret it
 reveals is mixed in. The proposer committed to its secrets when it registered
 its VRF root, so it cannot grind the reveal and can only withhold its block, as
-with BLS.
+with BLS. Since Heze lets a validator update the VRF root of its registration
+without a new XMSS key (#5956), a validator can change its VRF root until the
+upgrade, but not after it.
 
 ```python
 def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:

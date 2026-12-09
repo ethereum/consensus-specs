@@ -117,7 +117,9 @@ drawn by the consolidated stake. The sweep withdraws any balance above its
 effective balance. The source is exited at the upgrade with no balance and no
 churn. Consolidations into a source and partial withdrawals from it move to the
 target, and a deposit for a source is applied to it and returned by the sweep.
-Every entry is then removed, so each registration left holds a key.
+Every entry is then removed, so each registration left holds a key. A
+consolidation entry holds no VRF root, so the target keeps the VRF root of its
+own registration.
 
 ```python
 def merge_consolidation_registrations(pre: heze.BeaconState) -> None:
