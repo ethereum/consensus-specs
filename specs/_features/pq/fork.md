@@ -456,8 +456,16 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
     )
 
     # [New in PQ]
-    # The attesting sets of the upgrade epoch and the next. That of the epoch
-    # before stays empty, so that epoch is left to Heze.
+    # The epoch before the upgrade is left to Heze: no validator attests in it
+    if epoch > GENESIS_EPOCH:
+        previous_epoch = Epoch(epoch - 1)
+        post.attesting_sets[previous_epoch % ATTESTING_SET_EPOCHS] = AttestingSet(
+            epoch=previous_epoch,
+            core=AttestingSetIndices(),
+            orbit=AttestingSetIndices(),
+            orbit_candidate_count=Uint64(0),
+        )
+    # The attesting sets of the upgrade epoch and the next
     for next_epoch in (epoch, epoch + 1):
         attesting_set = compute_upgrade_attesting_set(post, Epoch(next_epoch))
         post.attesting_sets[next_epoch % ATTESTING_SET_EPOCHS] = attesting_set

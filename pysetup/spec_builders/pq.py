@@ -20,7 +20,6 @@ def _registry_key(state):
     return (
         state.validators.hash_tree_root(),
         state.attesting_sets.hash_tree_root(),
-        state.fork.epoch,
     )
 
 _get_total_active_stake = get_total_active_stake
