@@ -19,8 +19,9 @@
 *Note*: Entry into the core counts at weight 1, as consolidation churn does: an
 entrant joins the attesting set, and the validator it replaces leaves it while
 it stays slashable. Exit churn counts at weight 1, not 2/3: an exit also frees a
-core seat, which a new validator fills at once, as an activation that weighs
-1/3. The total is the stake of the attesting set, as every churn limit counts.
+core seat, which a new validator fills, funded by the effective balance that
+left, as an activation that weighs 1/3. The total is the stake of the attesting
+set, as every churn limit counts.
 
 ```python
 def compute_weak_subjectivity_period(state: BeaconState) -> Epoch:
@@ -35,7 +36,7 @@ def compute_weak_subjectivity_period(state: BeaconState) -> Epoch:
     t = get_total_active_balance(state)
     delta = (
         # [Modified in PQ]
-        # An exit also frees a core seat, which refills at once
+        # An exit also frees a core seat, which its effective balance refills
         get_exit_churn_limit(state)
         + get_activation_churn_limit(state) // 3
         + get_consolidation_churn_limit(state)

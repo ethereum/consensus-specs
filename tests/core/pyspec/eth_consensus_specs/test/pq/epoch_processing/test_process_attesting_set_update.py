@@ -243,8 +243,8 @@ def test_read_outside_held_epochs_fails(spec, state):
 def test_no_core_entry_during_inactivity_leak(spec, state):
     """
     During an inactivity leak no candidate enters the core, however large, and
-    the entry budget does not accumulate; a core validator that exits still
-    leaves, and its seat stays empty until finality resumes.
+    the budget gains no churn; a core validator that exits still leaves, and
+    the budget keeps its effective balance.
     """
     for _ in range(spec.MIN_EPOCHS_TO_INACTIVITY_PENALTY + 2):
         next_epoch(spec, state)
@@ -263,41 +263,93 @@ def test_no_core_entry_during_inactivity_leak(spec, state):
     assert outside[0] not in core
     assert leaver not in core
     assert len(core) == CAP - 1
-    assert state.core_entry_balance == 0
-
-    # Once finality resumes, the seat the leaver freed refills
-    state.finalized_checkpoint.epoch = spec.get_previous_epoch(state)
-    assert not spec.is_in_inactivity_leak(state)
-    spec.process_attesting_set_update(state)
-
-    core = get_core(spec, state, epoch)
-    assert outside[0] in core
-    assert len(core) == CAP
+    assert state.core_entry_balance == ETH + state.validators[leaver].effective_balance
 
 
 @with_phases([PQ])
 @spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
-def test_seat_freed_by_exit_refills_at_no_charge(spec, state):
+def test_seat_freed_during_leak_refills_after_it(spec, state):
     """
-    A seat freed by an exit is filled in the next update by the largest
-    candidate outside the core, with no entry budget: displacement has none.
+    A seat freed during an inactivity leak stays empty while it lasts, and
+    once finality resumes the effective balance that left refills it, with no
+    churn.
+    """
+    for _ in range(spec.MIN_EPOCHS_TO_INACTIVITY_PENALTY + 2):
+        next_epoch(spec, state)
+    assert spec.is_in_inactivity_leak(state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    leaver = 0
+    state.validators[leaver].exit_epoch = spec.get_current_epoch(state)
+    epoch = target_epoch(spec, state)
+    next_epoch(spec, state)
+    assert spec.is_in_inactivity_leak(state)
+    assert len(get_core(spec, state, epoch)) == CAP - 1
+    assert state.core_entry_balance == state.validators[leaver].effective_balance
+
+    # Finality resumes before the next epoch's update
+    state.finalized_checkpoint.epoch = spec.get_previous_epoch(state)
+    next_epoch(spec, state)
+    assert not spec.is_in_inactivity_leak(state)
+
+    core = get_core(spec, state, epoch + 1)
+    assert outside[0] in core
+    assert len(core) == CAP
+    assert state.core_entry_balance == 0
+    yield "post", None
+
+
+@with_phases([PQ])
+@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
+def test_seat_freed_by_exit_refills_with_equal_balance(spec, state):
+    """
+    With no churn, a seat freed by an exit is filled in the next update by a
+    candidate of the leaver's effective balance, funded by what left.
     """
     next_epoch(spec, state)
     outside = list(range(CAP, len(state.validators)))
     outside_core(spec, state, outside)
-    set_effective_balance(spec, state, outside[1], 64)
     leaver = 0
     epoch = target_epoch(spec, state)
     state.validators[leaver].exit_epoch = epoch
     assert spec.get_core_entry_churn_limit(state) == 0
     assert state.core_entry_balance == 0
+    assert state.validators[outside[0]].effective_balance == (
+        state.validators[leaver].effective_balance
+    )
 
     yield from run_attesting_set_update(spec, state)
 
     core = get_core(spec, state, epoch)
     assert leaver not in core
-    # The largest takes the seat; no other displaces a core validator
-    assert outside[1] in core
-    assert outside[0] not in core
+    assert outside[0] in core
+    assert outside[1] not in core
     assert len(core) == CAP
     assert state.core_entry_balance == 0
+
+
+@with_phases([PQ])
+@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
+def test_larger_entrant_waits_for_excess_over_freed_seat(spec, state):
+    """
+    When a 32 ETH core validator exits and the largest waiting candidate holds
+    ``MAX_EFFECTIVE_BALANCE_PQ``, the freed balance does not cover it: it waits
+    for the excess, the seat stays empty, and the budget keeps what left.
+    """
+    next_epoch(spec, state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    big = outside[0]
+    set_effective_balance(spec, state, big, spec.MAX_EFFECTIVE_BALANCE_PQ // ETH)
+    leaver = 0
+    assert state.validators[leaver].effective_balance == 32 * ETH
+    epoch = target_epoch(spec, state)
+    state.validators[leaver].exit_epoch = epoch
+
+    yield from run_attesting_set_update(spec, state)
+
+    core = get_core(spec, state, epoch)
+    assert big not in core
+    assert outside[1] not in core
+    assert len(core) == CAP - 1
+    assert state.core_entry_balance == 32 * ETH
