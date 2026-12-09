@@ -605,10 +605,8 @@ The leaves below `XMSS_RESERVED_LEAVES` are reserved for the messages that
 system contracts verify, each at a fixed leaf, so that a signer does not need to
 track them:
 
-- Leaf 0: the proof of possession of every EIP-8483 registration of the key.
-  These proofs sign different messages when the key is registered for several
-  validators, which lets anyone forge signatures at leaf 0, so leaf 0 is never
-  used for anything else.
+- Leaf 0: the proof of possession of the key's EIP-8483 registration, which is
+  public, so leaf 0 is never used for anything else.
 - Leaf 1: the voluntary exit. After the upgrade a key belongs to one validator,
   which exits once.
 - Leaf 2: the preregistration, which binds a key that has no registration.
@@ -617,9 +615,3 @@ A signed exit or preregistration that is submitted again MUST be the same bytes,
 since a new signature of the same message can differ. Every message that the
 beacon chain verifies MUST use a leaf at or above `XMSS_RESERVED_LEAVES`, since
 no signature at a reserved leaf is accepted there.
-
-A key shared by several validators SHOULD be registered for one of them first,
-and for the others only once that registration is in the beacon state. Until
-then, anyone who sees two of its proofs of possession can forge a third for a
-validator of their own and register the key first, which makes the owner's
-registrations fail.
