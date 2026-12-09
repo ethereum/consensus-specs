@@ -62,7 +62,6 @@
     - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
     - [Modified `is_valid_indexed_attestation`](#modified-is_valid_indexed_attestation)
     - [New `is_attesting_validator`](#new-is_attesting_validator)
-    - [New `is_attesting_candidate`](#new-is_attesting_candidate)
     - [New `is_registered_validator`](#new-is_registered_validator)
   - [Beacon state accessors](#beacon-state-accessors)
     - [New `get_validator_xmss_pubkey`](#new-get_validator_xmss_pubkey)
@@ -170,8 +169,8 @@ orbit, and the state holds those of the previous, current and next epochs.
 Everything that weighs votes, and every churn limit, counts only the attesting
 set; only the base reward counts all active stake (see
 `get_active_validator_indices`). At the end of each epoch, the attesting set of
-the epoch after next is fixed, when its seed is. Its candidates are the
-registered validators that are active and not slashed. The core is the
+the epoch after next is fixed, when its seed is. Its candidates are the active
+validators that are not slashed, all of which are registered. The core is the
 `CORE_SIZE` candidates with the largest effective balances: those of the
 previous core that are still candidates keep their place, and a candidate with a
 higher effective balance than the lowest of them takes its place, as long as the
@@ -1033,20 +1032,6 @@ def is_attesting_validator(state: BeaconState, index: ValidatorIndex, epoch: Epo
     return index in get_active_validator_indices(state, epoch)
 ```
 
-#### New `is_attesting_candidate`
-
-*[New in PQ]*
-
-```python
-def is_attesting_candidate(state: BeaconState, index: ValidatorIndex, epoch: Epoch) -> bool:
-    """
-    Check if the registered validator at ``index`` can be in the attesting set
-    at ``epoch``.
-    """
-    validator = state.validators[index]
-    return is_active_validator(validator, epoch) and not validator.slashed
-```
-
 #### New `is_registered_validator`
 
 *[New in PQ]*
@@ -1198,18 +1183,18 @@ def get_eligible_validator_indices(state: BeaconState) -> Sequence[ValidatorInde
 
 *[New in PQ]*
 
-*Note*: Candidates are taken in the order of the registrations, which every node
-agrees on.
+*Note*: Every active validator is registered: the upgrade exits the validators
+that did not register, and a deposit that registers no key exits its validator.
 
 ```python
 def get_attesting_candidates(state: BeaconState, epoch: Epoch) -> Sequence[ValidatorIndex]:
     """
-    Return the registered validators that can be in the attesting set at ``epoch``.
+    Return the validators that can be in the attesting set at ``epoch``.
     """
     return [
-        registration.validator_index
-        for registration in state.validator_pq_registrations
-        if is_attesting_candidate(state, registration.validator_index, epoch)
+        ValidatorIndex(index)
+        for index, validator in enumerate(state.validators)
+        if is_active_validator(validator, epoch) and not validator.slashed
     ]
 ```
 

@@ -43,15 +43,15 @@ their targets, with no churn, see
 [`merge_consolidation_registrations`](#new-merge_consolidation_registrations).
 Every registration left then holds a key.
 
-The registered validators that are active at the upgrade are the candidates of
-the attesting sets of the upgrade epoch and the next: the core of each is the
-`CORE_SIZE` largest, ties broken by the lower index, with no entry budget, and
-its orbit is drawn from the others. No registered validator is exiting or
-slashed, since Heze removes the registration of a validator that initiates an
-exit or a consolidation, and slashing initiates an exit. Every other registered
-validator is active outside the attesting set. Its validator record does not
-change: a registered validator that was not yet active keeps waiting, and is
-activated as before the upgrade.
+The validators that are active at the upgrade, all registered, are the
+candidates of the attesting sets of the upgrade epoch and the next: the core of
+each is the `CORE_SIZE` largest, ties broken by the lower index, with no entry
+budget, and its orbit is drawn from the others. No registered validator is
+exiting or slashed, since Heze removes the registration of a validator that
+initiates an exit or a consolidation, and slashing initiates an exit. Every
+other registered validator is active outside the attesting set. Its validator
+record does not change: a registered validator that was not yet active keeps
+waiting, and is activated as before the upgrade.
 
 The attesting set starts at the upgrade epoch, so the epoch before it is left to
 Heze: in the upgraded state no validator attests in it, so the committees a
