@@ -240,7 +240,7 @@ def run_fork_test(post_spec, pre_state):
             index in signers
         )
         if fork_epoch > 0:
-            assert not post_spec.is_attesting_validator(post_state, index, fork_epoch - 1)
+            assert index not in post_spec.get_active_validator_indices(post_state, fork_epoch - 1)
         assert post_validator.activation_eligibility_epoch == (
             pre_validator.activation_eligibility_epoch
         )
