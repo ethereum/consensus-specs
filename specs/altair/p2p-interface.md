@@ -282,6 +282,13 @@ def validate_sync_committee_contribution_and_proof_gossip(
 
     state = store.block_states[get_head(store).root]
 
+    next_period = compute_sync_committee_period(
+        compute_epoch_at_slot(contribution.slot + 1)
+    )
+    current_period = compute_sync_committee_period(get_current_epoch(state))
+    if next_period > current_period + 1:
+        raise GossipIgnore("sync committee period is too far ahead of the head state")
+
     # [REJECT] The aggregator index is valid
     if contribution_and_proof.aggregator_index >= len(state.validators):
         raise GossipReject("aggregator index out of range")
@@ -372,6 +379,13 @@ def validate_sync_committee_message_gossip(
         raise GossipIgnore("message is not for the current slot")
 
     state = store.block_states[get_head(store).root]
+
+    next_period = compute_sync_committee_period(
+        compute_epoch_at_slot(sync_committee_message.slot + 1)
+    )
+    current_period = compute_sync_committee_period(get_current_epoch(state))
+    if next_period > current_period + 1:
+        raise GossipIgnore("sync committee period is too far ahead of the head state")
 
     # [REJECT] The validator index is valid
     if sync_committee_message.validator_index >= len(state.validators):
