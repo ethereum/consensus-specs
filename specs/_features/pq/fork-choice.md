@@ -45,10 +45,9 @@ Blocks no longer carry payload attestations, so the votes of the payload
 timeliness committee reach fork choice only from the wire. The committee has
 `PTC_SIZE_PQ` members, and its thresholds are taken from the number of votes a
 block can receive. A payload vote margin protects a proposer that builds on an
-empty payload from members that equivocate their votes. Fast confirmation weighs
-only the attesting set, as every total of active stake does, and its estimate of
-whether the current target will be justified weighs only the core, as
-justification does.
+empty payload from members that equivocate their votes. Fork choice and fast
+confirmation weigh the votes of the core only, as justification does: the orbit
+attests and is paid, but its votes carry no weight in fork choice.
 
 Fork choice and fast confirmation read states of the store: checkpoint states to
 weigh votes, and block states for committees and to verify attester slashings.
@@ -72,12 +71,10 @@ epoch, not from those up to the upgrade. The two sets differ by the validators
 that the registrations in between move into or out of the core, and that can be
 all of them: the upgrade forms the core with no entry budget, and the
 registrations of one epoch, up to 1,024 a payload, can replace the whole
-attesting set. Votes of validators that join only at the upgrade then weigh
-nothing, nor do most of those of the chain's orbits, which the justified state
-draws from its own pool and seeds, so fork choice counts only the core, see
-`get_fork_choice_indices`, and proposer boost alone can decide the head. An
-upgrade that activates only once an epoch shortly before it is finalized limits
-the difference to the registrations of those last epochs.
+attesting set. Votes of validators that join the core only at the upgrade then
+weigh nothing, and proposer boost alone can decide the head. An upgrade that
+activates only once an epoch shortly before it is finalized limits the
+difference to the registrations of those last epochs.
 
 ## Handlers
 
@@ -611,44 +608,19 @@ def should_extend_payload(store: Store, root: Root) -> bool:
 
 *[New in PQ]*
 
-*Note*: Fork choice counts the latest messages of the validators in the
-attesting set of the epoch of `state` or of the next, both of which `state`
-holds, when `state` is at most one epoch behind the store. A store anchored in
-the current epoch has `state` in it. When `state` is further behind, as the
-justified checkpoint state is when justification is delayed, the orbit attesting
-now is in neither set, since it is drawn anew each epoch, so fork choice counts
-only the core of the epoch of `state`. Fast confirmation's balance source of the
-previous epoch is then also counted by its core only, which is sound if at least
-half of the weight of the previous epoch's orbit is honest and voted. Until the
-justified checkpoint reaches the upgrade epoch, fork choice counts only the
-core. The justified checkpoint state is then a state from before the upgrade,
-upgraded in its own epoch. Its core is the registered validators with the
-largest effective balances in the justified block's state, as the chain's core
-at the upgrade is, up to what the blocks after the justified block change at the
-core boundary. Its orbits are drawn from its own pool and seeds: when the
-justified checkpoint is the epoch before the upgrade, the orbit it holds for the
-upgrade epoch is the chain's, up to those changes, and further back it holds
-none for the upgrade epoch. Counting the core alone is one rule that is safe for
-every justified epoch before the upgrade. Committees, rewards and the payload
-timeliness committee still count the whole attesting set, and justification
-counts the core only.
+*Note*: Fork choice counts the latest messages of the core of the epoch of
+`state` only. The orbit attests and is paid, but it is drawn anew each epoch, so
+its votes carry no weight in fork choice, as they carry none in justification.
+Committees, rewards and the payload timeliness committee still count the whole
+attesting set.
 
 ```python
-def get_fork_choice_indices(store: Store, state: BeaconState) -> set[ValidatorIndex]:
+def get_fork_choice_indices(state: BeaconState) -> set[ValidatorIndex]:
     """
-    Return the validators whose latest messages fork choice counts, by the
-    attesting sets that ``state`` holds.
+    Return the validators whose latest messages fork choice counts: the core of
+    the epoch of ``state``.
     """
-    epoch = get_current_epoch(state)
-    # Before justification reaches the upgrade, only the core is counted
-    if store.justified_checkpoint.epoch < PQ_FORK_EPOCH:
-        return set(get_attesting_set(state, epoch).core)
-    if epoch + 1 < get_current_store_epoch(store):
-        return set(get_attesting_set(state, epoch).core)
-    next_epoch = Epoch(epoch + 1)
-    return set(get_active_validator_indices(state, epoch)) | set(
-        get_active_validator_indices(state, next_epoch)
-    )
+    return set(get_attesting_set(state, get_current_epoch(state)).core)
 ```
 
 ### Modified `get_attestation_score`
@@ -660,7 +632,7 @@ def get_attestation_score(store: Store, node: ForkChoiceNode, state: BeaconState
     unslashed_and_active_indices = [
         index
         # [Modified in PQ]
-        for index in get_fork_choice_indices(store, state)
+        for index in get_fork_choice_indices(state)
         if not state.validators[index].slashed
     ]
     return Gwei(
@@ -683,15 +655,14 @@ def get_attestation_score(store: Store, node: ForkChoiceNode, state: BeaconState
 *[Modified in PQ]*
 
 *Note*: The proposer boost and the reorg thresholds are fractions of the stake
-of the attesting set of the epoch after that of `state`. When `state` is the
-justified checkpoint state of the previous epoch, that is the attesting set of
-the current epoch, so a slot's committee is exactly its share.
+of the core of the epoch of `state`, whose votes fork choice counts, so a slot's
+committee weight is its share of the core.
 
 ```python
 def calculate_committee_fraction(state: BeaconState, committee_percent: Uint64) -> Gwei:
     unslashed_and_active_indices: set[ValidatorIndex] = set()
     # [Modified in PQ]
-    for index in get_active_validator_indices(state, Epoch(get_current_epoch(state) + 1)):
+    for index in get_fork_choice_indices(state):
         if not state.validators[index].slashed:
             unslashed_and_active_indices.add(index)
     total_balance = get_total_balance(state, unslashed_and_active_indices)
@@ -716,7 +687,7 @@ def is_head_weak(store: Store, head_root: Root) -> bool:
     head_node = ForkChoiceNode(root=head_root, payload_status=PAYLOAD_STATUS_PENDING)
     head_weight = get_attestation_score(store, head_node, justified_state)
     # [New in PQ]
-    voters = get_fork_choice_indices(store, justified_state)
+    voters = get_fork_choice_indices(justified_state)
     for index in range(get_committee_count_per_slot(head_state, epoch)):
         committee = get_beacon_committee(head_state, head_block.slot, CommitteeIndex(index))
         head_weight += Gwei(
@@ -792,7 +763,7 @@ def get_node_support_between_slots(
 
     # [Modified in PQ]
     # Keep validators whose votes fork choice counts, also filter out slashed validators
-    voters = get_fork_choice_indices(store, balance_source)
+    voters = get_fork_choice_indices(balance_source)
     unslashed_and_active_indices = [
         index
         for index in participants
@@ -819,8 +790,8 @@ def get_node_support_between_slots(
 *[Modified in PQ]*
 
 *Note*: The shortcut for a range that covers a whole epoch is removed: the total
-of an epoch's attesting set is not the weight of the validators whose votes fork
-choice counts, which can include the next epoch's orbit or exclude the orbit.
+of an epoch's attesting set includes the orbit, whose votes fork choice does not
+count.
 
 ```python
 def compute_committee_weight_between_slots(
@@ -845,7 +816,7 @@ def compute_committee_weight_between_slots(
 
     # [Modified in PQ]
     # Keep the validators whose votes fork choice counts
-    voters = get_fork_choice_indices(store, balance_source)
+    voters = get_fork_choice_indices(balance_source)
     active_participants = participants & voters
 
     # Return total balance of the participants
@@ -873,7 +844,7 @@ def get_equivocation_score(
 
     # [Modified in PQ]
     # Keep equivocating validators whose votes fork choice counts
-    voters = get_fork_choice_indices(store, balance_source)
+    voters = get_fork_choice_indices(balance_source)
     active_equivocating_indices = [
         index
         for index in committee_indices.intersection(store.equivocating_indices)

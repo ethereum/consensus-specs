@@ -1762,8 +1762,8 @@ them, funded by its effective balance, see `update_core`; the validator that
 left is slashable already. So two conflicting finalized checkpoints make at
 least a third of the core's stake slashable, less what churned between them. The
 orbit is drawn anew each epoch, so counting its votes would subtract up to its
-weight from that bound. Its votes still count in fork choice, and are still
-paid.
+weight from that bound. Its votes are still paid, and count neither here nor in
+fork choice.
 
 ```python
 def process_justification_and_finalization(state: BeaconState) -> None:
