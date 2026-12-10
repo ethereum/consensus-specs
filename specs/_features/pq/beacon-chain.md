@@ -1520,7 +1520,10 @@ effective balance of the core validators that leave, up to
 `MAX_EFFECTIVE_BALANCE_PQ`, so their seats refill once the leak ends, at once up
 to that balance and then from later departures and churn. The cap keeps core
 entry after a leak stricter than the activations after a stall, where every
-validator whose eligibility epoch becomes finalized activates at once.
+validator whose eligibility epoch becomes finalized activates at once. A core
+that the leak has emptied takes entrants within the budget, since justification
+counts only the core: an empty core would justify with no votes, as its total is
+floored at `EFFECTIVE_BALANCE_INCREMENT`.
 
 ```python
 def update_core(
@@ -1535,8 +1538,8 @@ def update_core(
     core = set(previous) & set(candidates)
     # The effective balance of the core validators that left funds their seats
     departed = sum(state.validators[index].effective_balance for index in set(previous) - core)
-    # No entrants while finality is stalled
-    if is_in_inactivity_leak(state):
+    # No entrants while finality is stalled, unless the core is empty
+    if is_in_inactivity_leak(state) and len(core) > 0:
         state.core_entry_balance = min(
             state.core_entry_balance + departed, MAX_EFFECTIVE_BALANCE_PQ
         )

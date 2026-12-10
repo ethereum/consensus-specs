@@ -267,6 +267,37 @@ def test_no_core_entry_during_inactivity_leak(spec, state):
 
 
 @with_phases([PQ])
+@spec_configured_state_test({**NO_CHURN, "CORE_SIZE": CAP})
+def test_leak_refills_emptied_core(spec, state):
+    """
+    A core that its last validator leaves during an inactivity leak takes
+    entrants, funded by the effective balance that left, so that the orbit
+    alone never justifies against an empty core.
+    """
+    for _ in range(spec.MIN_EPOCHS_TO_INACTIVITY_PENALTY + 2):
+        next_epoch(spec, state)
+    assert spec.is_in_inactivity_leak(state)
+    epoch = target_epoch(spec, state)
+    leaver = 0
+    previous = spec.get_attesting_set(state, epoch - 1)
+    state.attesting_sets[(epoch - 1) % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
+        epoch=previous.epoch,
+        core=spec.AttestingSetIndices(data=[leaver]),
+        orbit=previous.orbit,
+        orbit_candidate_count=previous.orbit_candidate_count,
+    )
+    state.validators[leaver].exit_epoch = spec.get_current_epoch(state)
+
+    yield from run_attesting_set_update(spec, state)
+
+    attesting_set = spec.get_attesting_set(state, epoch)
+    assert leaver not in attesting_set.core
+    assert len(attesting_set.core) == 1
+    assert len(attesting_set.orbit) > 0
+    assert state.core_entry_balance == 0
+
+
+@with_phases([PQ])
 @spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
 def test_seat_freed_during_leak_refills_after_it(spec, state):
     """
