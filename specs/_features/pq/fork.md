@@ -117,7 +117,7 @@ the upgrade. The upgrade needs at least one registered validator, as every later
 epoch does. The PTC window is kept, so the votes it assigns to validators that
 did not register are missed. Each committee in it keeps only its first
 `PTC_SIZE_PQ` members, which are the members that `compute_ptc` selects for the
-smaller committee.
+smaller committee. This assumes `PTC_SIZE_PQ <= PTC_SIZE`.
 
 ## Configs
 
