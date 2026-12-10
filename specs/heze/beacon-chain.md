@@ -136,15 +136,15 @@ class BuilderPQRegistrations(ProgressiveList[BuilderPQRegistration]):
 #### `ValidatorPQRegistrationRequest`
 
 *Note*: The SSZ serialization of `ValidatorPQRegistrationRequest` is the
-136-byte record returned by the validator predeploy contract. A validator
-registers 68 bytes of post-quantum (PQ) material, enough for a new public key
+140-byte record returned by the validator predeploy contract. A validator
+registers 72 bytes of post-quantum (PQ) material, enough for a new public key
 and a RANDAO commitment.
 
 ```python
 class ValidatorPQRegistrationRequest(Container):
     source_address: ExecutionAddress
     validator_pubkey: BLSPubkey
-    pq_data: Bytes68
+    pq_data: Bytes72
 ```
 
 #### `ValidatorPQRegistration`
@@ -152,7 +152,7 @@ class ValidatorPQRegistrationRequest(Container):
 ```python
 class ValidatorPQRegistration(Container):
     validator_index: ValidatorIndex
-    pq_data: Bytes68
+    pq_data: Bytes72
 ```
 
 #### `BuilderPQRegistrationRequest`

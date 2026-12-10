@@ -64,8 +64,8 @@ class Bytes48(BytesN):
     LENGTH = 48
 
 
-class Bytes68(BytesN):
-    LENGTH = 68
+class Bytes72(BytesN):
+    LENGTH = 72
 
 
 class Bytes96(BytesN):

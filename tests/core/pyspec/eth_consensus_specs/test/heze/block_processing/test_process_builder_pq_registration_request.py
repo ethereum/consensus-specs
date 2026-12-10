@@ -117,7 +117,7 @@ def test_process_builder_pq_registration_request__pq_data_already_registered(spe
 @spec_state_test
 def test_process_builder_pq_registration_request__pq_data_registered_by_validator(spec, state):
     state.validator_pq_registrations.append(
-        spec.ValidatorPQRegistration(validator_index=0, pq_data=b"\x22" * 36 + b"\x33" * 32)
+        spec.ValidatorPQRegistration(validator_index=0, pq_data=b"\x22" * 36 + b"\x33" * 36)
     )
     request = prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 36)
 
@@ -131,7 +131,7 @@ def test_process_builder_pq_registration_request__pq_data_registered_by_validato
 def test_process_builder_pq_registration_request__builder_shares_validator_pubkey(spec, state):
     state.builders[0].pubkey = state.validators[0].pubkey
     state.validator_pq_registrations.append(
-        spec.ValidatorPQRegistration(validator_index=0, pq_data=b"\x22" * 68)
+        spec.ValidatorPQRegistration(validator_index=0, pq_data=b"\x22" * 72)
     )
     request = prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 36)
 
