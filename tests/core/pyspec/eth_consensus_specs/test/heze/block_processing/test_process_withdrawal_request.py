@@ -44,13 +44,13 @@ def test_process_withdrawal_request__full_exit_swaps_last_pq_registration(spec, 
     for validator_index in (0, 1, 2):
         set_compounding_withdrawal_credential(spec, state, validator_index, address=address)
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 64)
+        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 72)
     )
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x44" * 64)
+        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x44" * 72)
     )
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 2, b"\x55" * 64)
+        state, prepare_validator_pq_registration_request(spec, state, 2, b"\x55" * 72)
     )
     withdrawal_request = spec.WithdrawalRequest(
         source_address=address,
@@ -75,13 +75,13 @@ def test_process_withdrawal_request__full_exit_removes_last_pq_registration(spec
     for validator_index in (0, 1, 2):
         set_compounding_withdrawal_credential(spec, state, validator_index, address=address)
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 64)
+        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 72)
     )
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x44" * 64)
+        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x44" * 72)
     )
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 2, b"\x55" * 64)
+        state, prepare_validator_pq_registration_request(spec, state, 2, b"\x55" * 72)
     )
     withdrawal_request = spec.WithdrawalRequest(
         source_address=address,

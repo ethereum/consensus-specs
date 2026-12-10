@@ -131,7 +131,7 @@ def test_proposer_slashing_and_voluntary_exits_remove_pq_registrations(spec, sta
         spec.process_validator_pq_registration_request(
             state,
             prepare_validator_pq_registration_request(
-                spec, state, validator_index, bytes([i + 1]) * 64
+                spec, state, validator_index, bytes([i + 1]) * 72
             ),
         )
 

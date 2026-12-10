@@ -247,7 +247,7 @@ def test_process_parent_execution_payload__full_exits_remove_pq_registrations(sp
         spec.process_validator_pq_registration_request(
             state,
             prepare_validator_pq_registration_request(
-                spec, state, validator_index, bytes([validator_index + 1]) * 64
+                spec, state, validator_index, bytes([validator_index + 1]) * 72
             ),
         )
     requests = spec.ExecutionRequests(
@@ -258,7 +258,7 @@ def test_process_parent_execution_payload__full_exits_remove_pq_registrations(sp
             prepare_withdrawal_request(spec, state, 2),
         ),
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, 6, b"\x33" * 64)
+            prepare_validator_pq_registration_request(spec, state, 6, b"\x33" * 72)
         ),
     )
 
@@ -299,7 +299,7 @@ def test_process_parent_execution_payload__exit_and_consolidation_remove_pq_regi
         spec.process_validator_pq_registration_request(
             state,
             prepare_validator_pq_registration_request(
-                spec, state, validator_index, bytes([i + 1]) * 64
+                spec, state, validator_index, bytes([i + 1]) * 72
             ),
         )
     source_index = indices[3]
@@ -339,7 +339,7 @@ def test_process_parent_execution_payload__builder_exits_remove_pq_registrations
         spec.process_builder_pq_registration_request(
             state,
             prepare_builder_pq_registration_request(
-                spec, state, builder_index, bytes([builder_index + 1]) * 32
+                spec, state, builder_index, bytes([builder_index + 1]) * 36
             ),
         )
     requests = spec.ExecutionRequests(

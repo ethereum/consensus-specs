@@ -32,13 +32,13 @@ def test_process_builder_exit_request__removes_pq_registration(spec, state):
 def test_process_builder_exit_request__swaps_last_pq_registration(spec, state):
     advance_past_finalization(spec, state)
     spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 32)
+        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 36)
     )
     spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 1, b"\x33" * 32)
+        state, prepare_builder_pq_registration_request(spec, state, 1, b"\x33" * 36)
     )
     spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 2, b"\x44" * 32)
+        state, prepare_builder_pq_registration_request(spec, state, 2, b"\x44" * 36)
     )
     request = prepare_builder_exit_request(spec, state, 0)
 
