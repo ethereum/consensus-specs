@@ -405,3 +405,38 @@ def test_pending_burned_validator_deposit_cannot_defeat_builder_binding(spec, st
     validator_count = len(state.validators)
     spec.apply_pending_deposit(state, deposit)
     assert len(state.validators) == validator_count
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_returning_builder_preregisters_against_front_run(spec, state):
+    """
+    A builder whose index was reused after it exited can preregister its key
+    again, so a deposit under its name from anyone else is discarded, and its
+    own deposit gets the key and its address.
+    """
+    key = fresh_key(state)
+    other = fresh_key(state, 1)
+    request = prepare_xmss_builder_deposit_request(spec, key)
+    spec.process_builder_deposit_request(state, request)
+    first = builder_index_of(state, request)
+    # The builder exits and is swept, and its index goes to another builder
+    spec.initiate_builder_exit(state, first)
+    state.builders[first].balance = 0
+    state.builders[first].withdrawable_epoch = spec.get_current_epoch(state)
+    spec.process_builder_deposit_request(state, prepare_xmss_builder_deposit_request(spec, other))
+    assert request.pubkey not in [builder.pubkey for builder in state.builders]
+
+    preregister_builder(spec, state, key)
+    assert spec.get_builder_preregistration(state, key) is not None
+    # Someone else deposits under the name first
+    front_run = prepare_xmss_builder_deposit_request(spec, key, OTHER_ADDRESS)
+    spec.process_builder_deposit_request(state, front_run)
+    assert request.pubkey not in [builder.pubkey for builder in state.builders]
+
+    yield from run_builder_deposit_request(spec, state, request)
+
+    again = builder_index_of(state, request)
+    assert spec.get_builder_xmss_pubkey(state, again) == key
+    assert state.builders[again].execution_address == ADDRESS
+    assert state.builders[again].withdrawable_epoch == spec.FAR_FUTURE_EPOCH

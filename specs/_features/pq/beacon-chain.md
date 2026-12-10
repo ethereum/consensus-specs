@@ -91,6 +91,7 @@
     - [New `get_validator_preregistration`](#new-get_validator_preregistration)
     - [New `get_builder_preregistration`](#new-get_builder_preregistration)
     - [New `is_registered_xmss_pubkey`](#new-is_registered_xmss_pubkey)
+    - [New `is_held_xmss_pubkey`](#new-is_held_xmss_pubkey)
   - [Beacon state mutators](#beacon-state-mutators)
     - [Modified `initiate_validator_exit`](#modified-initiate_validator_exit)
     - [Modified `initiate_validator_consolidation`](#modified-initiate_validator_consolidation)
@@ -1588,6 +1589,28 @@ def is_registered_xmss_pubkey(state: BeaconState, pubkey: XMSSPubkey) -> bool:
     ) or any(registration.pq_data == pubkey for registration in state.builder_pq_registrations)
 ```
 
+#### New `is_held_xmss_pubkey`
+
+*[New in PQ]*
+
+*Note*: Exits remove no registration, so a builder's registration outlives it
+once its index is reused. Such a registration no longer holds the key against a
+returning builder, which can then preregister and deposit, as in EIP-8530.
+
+```python
+def is_held_xmss_pubkey(state: BeaconState, pubkey: XMSSPubkey) -> bool:
+    """
+    Check if a validator, or a builder still in the registry, registered ``pubkey``.
+    """
+    builder_pubkeys = [builder.pubkey for builder in state.builders]
+    return any(
+        registration.pq_data[:36] == pubkey for registration in state.validator_pq_registrations
+    ) or any(
+        registration.pq_data == pubkey and registration.builder_pubkey in builder_pubkeys
+        for registration in state.builder_pq_registrations
+    )
+```
+
 ### Beacon state mutators
 
 #### Modified `initiate_validator_exit`
@@ -2644,10 +2667,11 @@ validator preregistration names it, or, unless the deposit matched a builder
 preregistration, a pending validator deposit names it, since a validator
 deposit's key is checked only when the deposit is applied. A pending validator
 deposit for a key that a builder then registers is exited without the key when
-it is applied, so it cannot defeat the builder's binding. A builder that
-returns under the same name after its index was reused keeps its registration,
-as a returning builder does in EIP-8530. A new builder named by a BLS public key
-has no XMSS key, so it initiates its exit at once.
+it is applied, so it cannot defeat the builder's binding. A builder that returns
+under the same name after its index was reused keeps its registration, as a
+returning builder does in EIP-8530; it can preregister first, so that no one
+else's deposit under its name is accepted. A new builder named by a BLS public
+key has no XMSS key, so it initiates its exit at once.
 
 ```python
 def process_builder_deposit_request(state: BeaconState, request: BuilderDepositRequest) -> None:
@@ -2685,7 +2709,7 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
             return
         if (
             is_xmss_deposit
-            and not is_registered_xmss_pubkey(state, xmss_pubkey)
+            and not is_held_xmss_pubkey(state, xmss_pubkey)
             and get_validator_preregistration(state, xmss_pubkey) is None
             # A pending validator deposit cannot defeat the key's builder binding
             and (is_bound or request.pubkey not in [d.pubkey for d in state.pending_deposits])
@@ -2760,8 +2784,8 @@ def process_builder_preregistration_request(
     """
     Preregister ``request.pubkey`` with its withdrawal credentials, unless the
     preregistrations are full or the key is already preregistered for a
-    validator or a builder, registered for a validator or a builder, or the name
-    of a builder.
+    validator or a builder, registered for a validator or for a builder still in
+    the registry, or the name of a builder.
     """
     if len(state.builder_preregistrations) >= PREREGISTRATIONS_LIMIT:
         return
@@ -2769,7 +2793,7 @@ def process_builder_preregistration_request(
         return
     if get_validator_preregistration(state, request.pubkey) is not None:
         return
-    if is_registered_xmss_pubkey(state, request.pubkey):
+    if is_held_xmss_pubkey(state, request.pubkey):
         return
     if BLSPubkey(XMSS_DEPOSIT_PREFIX + request.pubkey) in [
         builder.pubkey for builder in state.builders
