@@ -14,10 +14,10 @@ from eth_consensus_specs.test.heze.block_processing.test_process_builder_pq_regi
 def test_process_builder_exit_request__removes_pq_registration(spec, state):
     advance_past_finalization(spec, state)
     spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 32)
+        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 36)
     )
     spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 1, b"\x33" * 32)
+        state, prepare_builder_pq_registration_request(spec, state, 1, b"\x33" * 36)
     )
     request = prepare_builder_exit_request(spec, state, 0)
 
@@ -32,7 +32,7 @@ def test_process_builder_exit_request__removes_pq_registration(spec, state):
 def test_process_builder_exit_request__no_pq_registration(spec, state):
     advance_past_finalization(spec, state)
     spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 1, b"\x33" * 32)
+        state, prepare_builder_pq_registration_request(spec, state, 1, b"\x33" * 36)
     )
     request = prepare_builder_exit_request(spec, state, 0)
 
