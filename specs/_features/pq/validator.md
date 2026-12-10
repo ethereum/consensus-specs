@@ -35,6 +35,8 @@
   - [Attesting](#attesting)
     - [Construct attestation](#construct-attestation)
       - [Signature](#signature-1)
+    - [Attestation subnet](#attestation-subnet)
+      - [Modified `compute_subnet_for_attestation`](#modified-compute_subnet_for_attestation)
   - [Attestation aggregation](#attestation-aggregation)
   - [Sync committees](#sync-committees)
   - [Payload timeliness attestation](#payload-timeliness-attestation)
@@ -564,6 +566,30 @@ def get_attestation_signature(
     signing_root = compute_signing_root(attestation_data, domain)
     # [Modified in PQ]
     return xmss_sign(privkey, leaf_index, signing_root)
+```
+
+#### Attestation subnet
+
+##### Modified `compute_subnet_for_attestation`
+
+*[Modified in PQ]*
+
+*Note*: With one subnet, every attestation goes to subnet 0.
+
+```python
+def compute_subnet_for_attestation(
+    committees_per_slot: Uint64,
+    slot: Slot,
+    committee_index: CommitteeIndex,
+) -> SubnetID:
+    """
+    Compute the correct subnet for an attestation.
+    """
+    slots_since_epoch_start = Uint64(slot % SLOTS_PER_EPOCH)
+    committees_since_epoch_start = committees_per_slot * slots_since_epoch_start
+
+    # [Modified in PQ]
+    return SubnetID((committees_since_epoch_start + committee_index) % ATTESTATION_SUBNET_COUNT_PQ)
 ```
 
 ### Attestation aggregation

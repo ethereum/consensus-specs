@@ -19,6 +19,12 @@ from eth_consensus_specs.test.helpers.state import (
 from eth_consensus_specs.utils import bls
 
 
+def get_attestation_subnet_count(spec):
+    if is_post_pq(spec):
+        return spec.config.ATTESTATION_SUBNET_COUNT_PQ
+    return spec.config.ATTESTATION_SUBNET_COUNT
+
+
 def get_parent_slot(state):
     return state.latest_block_header.slot
 

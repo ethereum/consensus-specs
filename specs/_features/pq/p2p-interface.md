@@ -5,10 +5,13 @@
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
 
 - [Introduction](#introduction)
+- [Configs](#configs)
 - [Containers](#containers)
   - [Modified `SignedProposerPreferences`](#modified-signedproposerpreferences)
 - [Helpers](#helpers)
   - [Modified `compute_fork_version`](#modified-compute_fork_version)
+  - [Modified `compute_attestation_subnet_prefix_bits`](#modified-compute_attestation_subnet_prefix_bits)
+  - [Modified `compute_subscribed_subnet`](#modified-compute_subscribed_subnet)
 - [MetaData](#metadata)
 - [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
   - [Topics and messages](#topics-and-messages)
@@ -35,9 +38,20 @@ Every topic whose message carries a validator or builder signature carries an
 XMSS signature, verified against the signer's registered XMSS public key.
 Aggregation is removed: the `beacon_aggregate_and_proof` topic is no longer
 used, and a proposer builds the attestations of its block from the
-`SingleAttestation` messages of the attestation subnets. Sync committees are
+`SingleAttestation` messages of the one attestation subnet. Sync committees are
 removed, and with them the sync committee topics and the light client protocol.
 The `bls_to_execution_change` and `voluntary_exit` topics are no longer used.
+
+## Configs
+
+*[New in PQ]*
+
+| Name                          | Value       |
+| ----------------------------- | ----------- |
+| `ATTESTATION_SUBNET_COUNT_PQ` | `Uint64(1)` |
+
+*Note*: There is one attestation subnet, `beacon_attestation_0`, which every
+node subscribes to (see [attestation subnets](#attestation-subnets)).
 
 ## Containers
 
@@ -85,10 +99,47 @@ def compute_fork_version(epoch: Epoch) -> Version:
     return GENESIS_FORK_VERSION
 ```
 
+### Modified `compute_attestation_subnet_prefix_bits`
+
+*[Modified in PQ]*
+
+```python
+def compute_attestation_subnet_prefix_bits() -> Uint64:
+    """
+    Return the number of NodeId bits to use when mapping to a subscribed subnet.
+    """
+    # [Modified in PQ]
+    return ceillog2(ATTESTATION_SUBNET_COUNT_PQ) + ATTESTATION_SUBNET_EXTRA_BITS
+```
+
+### Modified `compute_subscribed_subnet`
+
+*[Modified in PQ]*
+
+```python
+def compute_subscribed_subnet(node_id: NodeID, epoch: Epoch, index: int) -> SubnetID:
+    prefix_bits = int(compute_attestation_subnet_prefix_bits())
+    node_id_prefix = node_id >> int(NODE_ID_BITS - prefix_bits)
+    node_offset = Uint64(node_id % Uint256(EPOCHS_PER_SUBNET_SUBSCRIPTION))
+    permutation_seed = sha256(
+        uint_to_bytes(Uint64((epoch + node_offset) // EPOCHS_PER_SUBNET_SUBSCRIPTION))
+    )
+    permutated_prefix = compute_shuffled_index(
+        Uint64(node_id_prefix),
+        Uint64(1 << prefix_bits),
+        permutation_seed,
+    )
+    # [Modified in PQ]
+    return SubnetID((permutated_prefix + index) % ATTESTATION_SUBNET_COUNT_PQ)
+```
+
 ## MetaData
 
 Sync committees are removed, so a node sets no bit of `syncnets` in its
-`MetaData` and ENR after `PQ_FORK_EPOCH`.
+`MetaData` and ENR after `PQ_FORK_EPOCH`. `Attnets` keeps its length of
+`ATTESTATION_SUBNET_COUNT` bits, so `MetaData` and the `attnets` ENR entry are
+unchanged; only the bits of the `ATTESTATION_SUBNET_COUNT_PQ` subnets may be
+set, so a node sets bit 0 only.
 
 ## The gossip domain: gossipsub
 
@@ -529,9 +580,12 @@ def validate_proposer_preferences_gossip(
 *[Modified in PQ]*
 
 There are no aggregators, so the proposer of the next slot needs the
-`SingleAttestation` of every attester. Every node with attached validators
-subscribes to all `ATTESTATION_SUBNET_COUNT` attestation subnets and sets every
-bit of `attnets`.
+`SingleAttestation` of every attester, and fork choice counts only the votes a
+node receives. There are `ATTESTATION_SUBNET_COUNT_PQ` attestation subnets, one,
+and `compute_subscribed_subnets` puts every node on it, so every node receives
+every `SingleAttestation`. The topic carries the attestations of one slot's
+committees each slot, `(CORE_SIZE + ORBIT_SIZE) // SLOTS_PER_EPOCH` on mainnet,
+whatever the committee count per slot.
 
 The epoch checks run before any committee is read, and committees are read from
 the head state processed to the target epoch. A state holds only the attesting
