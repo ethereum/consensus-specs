@@ -43,18 +43,20 @@ their targets, with no churn, see
 [`merge_consolidation_registrations`](#new-merge_consolidation_registrations).
 Every registration left then holds a key.
 
-The validators that are active at the upgrade, all registered, are the
-candidates of the attesting sets of the upgrade epoch and the next. The core of
-the upgrade epoch is the `CORE_SIZE` largest, ties broken by the upgrade epoch's
-seed, see `get_core_rank`, with no entry budget. The next epoch keeps that core,
-less any validator that is no longer a candidate then, so a validator activated
-at the next epoch enters the core only through `update_core`, within the entry
-budget. Each orbit is drawn from the other candidates of its epoch. No
-registered validator is exiting or slashed, since Heze removes the registration
-of a validator that initiates an exit or a consolidation, and slashing initiates
-an exit. Every other registered validator is active outside the attesting set.
-Its validator record does not change: a registered validator that was not yet
-active keeps waiting, and is activated as before the upgrade.
+The registered validators that are active in an epoch are the candidates of its
+attesting set: those active at the upgrade for the upgrade epoch, and also those
+activated at the next epoch for the next. The core of the upgrade epoch is the
+`CORE_SIZE` largest, ties broken by the upgrade epoch's seed, see
+`get_core_rank`, with no entry budget. The next epoch keeps that core, less any
+validator that is no longer a candidate then, so a validator activated at the
+next epoch can be drawn into its orbit but enters the core only through
+`update_core`, within the entry budget. Each orbit is drawn from the other
+candidates of its epoch. No registered validator is exiting or slashed, since
+Heze removes the registration of a validator that initiates an exit or a
+consolidation, and slashing initiates an exit. Every other registered validator
+is active outside the attesting set. Its validator record does not change: a
+registered validator that was not yet active keeps waiting, and is activated as
+before the upgrade.
 
 The attesting set starts at the upgrade epoch, so the epoch before it is left to
 Heze: in the upgraded state no validator attests in it, so the committees a
