@@ -13,6 +13,7 @@ EIP7805 = "eip7805"
 EIP8025 = "eip8025"
 EIP8148 = "eip8148"
 EIP8198 = "eip8198"
+EIP8288 = "eip8288"
 EIP8205 = "eip8205"
 
 
