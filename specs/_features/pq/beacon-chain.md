@@ -1591,7 +1591,7 @@ def update_core(
     """
     Return the core of ``epoch``: the previous core, less the validators that
     are no longer candidates, with the entrants that fill its free seats or
-    outrank its lowest-balance validators, within the entry budget.
+    outrank its last-ranked validators, within the entry budget.
     """
     previous = get_attesting_set(state, Epoch(epoch - 1)).core
     core = set(previous) & set(candidates)

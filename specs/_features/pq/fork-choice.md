@@ -68,9 +68,11 @@ registered validators of that epoch, and holds a non-empty attesting set for it.
 So until the justified checkpoint reaches the upgrade epoch, fork choice weighs
 the votes of the attesting set formed from the registrations up to the justified
 epoch, not from those up to the upgrade. The two sets differ by the validators
-that the registrations in between move into or out of the core, and that can be
-all of them: the upgrade forms the core with no entry budget, and the
-registrations of one epoch, up to 1,024 a payload, can replace the whole
+that the registrations in between move into or out of the core, and by the
+validators tied at the core boundary, whose ties the justified state breaks with
+the seed of its own epoch instead of the upgrade epoch's, see `get_core_rank`.
+That can be all of them: the upgrade forms the core with no entry budget, and
+the registrations of one epoch, up to 1,024 a payload, can replace the whole
 attesting set. Votes of validators that join the core only at the upgrade then
 weigh nothing, and proposer boost alone can decide the head. An upgrade that
 activates only once an epoch shortly before it is finalized limits the

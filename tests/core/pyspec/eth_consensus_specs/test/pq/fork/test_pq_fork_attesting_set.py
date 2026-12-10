@@ -315,3 +315,33 @@ def test_fork_post_upgrade_consolidation_not_swept_while_queued(spec, phases, st
         next_epoch(post_spec, state)
     # The target gained the source's balance, less the epochs' penalties
     assert int(state.balances[target]) - pre_target > 9 * source_balance // 10
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_next_epoch_keeps_core_against_tied_activation(spec, phases, state):
+    """
+    RC130: every validator ties, and the one that ranks first under the
+    upgrade epoch's seed activates only at the next epoch. The next epoch keeps
+    the upgrade epoch's core, so it does not take a seat there without the
+    entry budget.
+    """
+    next_epoch(spec, state)
+    next_epoch(spec, state)
+    epoch = spec.get_current_epoch(state)
+    post_spec = phases[PQ]
+    late = min(
+        range(len(state.validators)), key=lambda i: core_tie_rank(post_spec, state, epoch, i)
+    )
+    state.validators[late].activation_epoch = epoch + 1
+    register_xmss_pubkeys(spec, state)
+
+    post_state = yield from run_fork_test(post_spec, state)
+
+    core = get_core(post_spec, post_state, epoch)
+    assert late not in core
+    assert get_core(post_spec, post_state, epoch + 1) == core
+    assert late in post_spec.get_attesting_candidates(post_state, epoch + 1)

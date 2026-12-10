@@ -44,14 +44,17 @@ their targets, with no churn, see
 Every registration left then holds a key.
 
 The validators that are active at the upgrade, all registered, are the
-candidates of the attesting sets of the upgrade epoch and the next: the core of
-each is the `CORE_SIZE` largest, ties broken by the lower index, with no entry
-budget, and its orbit is drawn from the others. No registered validator is
-exiting or slashed, since Heze removes the registration of a validator that
-initiates an exit or a consolidation, and slashing initiates an exit. Every
-other registered validator is active outside the attesting set. Its validator
-record does not change: a registered validator that was not yet active keeps
-waiting, and is activated as before the upgrade.
+candidates of the attesting sets of the upgrade epoch and the next. The core of
+the upgrade epoch is the `CORE_SIZE` largest, ties broken by the upgrade epoch's
+seed, see `get_core_rank`, with no entry budget. The next epoch keeps that core,
+less any validator that is no longer a candidate then, so a validator activated
+at the next epoch enters the core only through `update_core`, within the entry
+budget. Each orbit is drawn from the other candidates of its epoch. No
+registered validator is exiting or slashed, since Heze removes the registration
+of a validator that initiates an exit or a consolidation, and slashing initiates
+an exit. Every other registered validator is active outside the attesting set.
+Its validator record does not change: a registered validator that was not yet
+active keeps waiting, and is activated as before the upgrade.
 
 The attesting set starts at the upgrade epoch, so the epoch before it is left to
 Heze: in the upgraded state no validator attests in it, so the committees a
@@ -347,19 +350,25 @@ def compute_builder_pending_payments(pre: heze.BeaconState) -> BuilderPendingPay
 
 *[New in PQ]*
 
-*Note*: The cores of the upgrade epoch and the next both rank ties by the
-upgrade epoch's seed, so they are the same validators: with no entry budget at
-the upgrade, ranking the next epoch by its own seed would swap tied validators
-across the cut between the two epochs.
+*Note*: The next epoch keeps the core of the upgrade epoch, ranked with the
+upgrade epoch's seed, less any validator that is no longer a candidate then.
+With no entry budget at the upgrade, ranking the next epoch's core anew would
+let a validator activated at the next epoch, or one tied at the cut under
+another seed, take a seat without the budget.
 
 ```python
 def compute_upgrade_attesting_set(post: BeaconState, epoch: Epoch) -> AttestingSet:
     """
     Return the attesting set of ``epoch`` at the upgrade: the largest candidates
-    as the core, with no entry budget, and an orbit drawn from the others.
+    of the upgrade epoch as the core, with no entry budget, and an orbit drawn
+    from the other candidates of ``epoch``.
     """
+    upgrade_epoch = get_current_epoch(post)
+    upgrade_candidates = get_attesting_candidates(post, upgrade_epoch)
+    upgrade_core = get_core_entrants(post, upgrade_epoch, set(), upgrade_candidates)[:CORE_SIZE]
+    # The next epoch keeps the upgrade epoch's core
     candidates = get_attesting_candidates(post, epoch)
-    core = get_core_entrants(post, get_current_epoch(post), set(), candidates)[:CORE_SIZE]
+    core = [index for index in upgrade_core if index in candidates]
     return compute_attesting_set(post, epoch, sorted(core), candidates)
 ```
 

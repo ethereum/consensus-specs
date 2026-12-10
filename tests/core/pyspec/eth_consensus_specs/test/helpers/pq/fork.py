@@ -275,12 +275,12 @@ def run_fork_test(post_spec, pre_state):
                     fork_epoch + post_spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY,
                 )
 
-    # The cores of the fork epoch and the next are the signers, in index order
-    # (both rank ties by the fork epoch's seed), and their orbits are drawn from
-    # the other active registered validators
+    # The cores of the fork epoch and the next are the signers still candidates
+    # then, in index order (the next epoch keeps the fork epoch's core), and
+    # their orbits are drawn from the other active registered validators
     for epoch in (fork_epoch, fork_epoch + 1):
         attesting_set = post_spec.get_attesting_set(post_state, epoch)
-        epoch_signers = signers
+        epoch_signers = signers & set(post_spec.get_attesting_candidates(post_state, epoch))
         assert [int(index) for index in attesting_set.core] == sorted(epoch_signers)
         others = {
             index
