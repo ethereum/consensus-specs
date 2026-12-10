@@ -2429,7 +2429,7 @@ def process_deposit_request(state: BeaconState, deposit_request: DepositRequest)
 
 ###### Modified `process_builder_deposit_request`
 
-*[Modified in PQ]*
+*[Modified in PQ:EIP8530]*
 
 *Note*: As in EIP-8530, a builder deposit for a new builder is not verified, and
 the builder it creates, which has no XMSS key, initiates its exit at once.
