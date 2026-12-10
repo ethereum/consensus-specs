@@ -120,6 +120,6 @@ def prepare_xmss_deposit(spec, key_index, eth, compounding=True):
         pubkey=spec.BLSPubkey(spec.XMSS_DEPOSIT_PREFIX + xmss_pubkeys[key_index]),
         withdrawal_credentials=prefix + b"\x00" * 11 + ADDRESS,
         amount=eth * spec.EFFECTIVE_BALANCE_INCREMENT,
-        signature=spec.BLSSignature(get_vrf_root(key_index) + b"\x00" * 64),
+        signature=spec.BLSSignature(get_vrf_root(key_index) + b"\x00" * 60),
         slot=spec.GENESIS_SLOT,
     )

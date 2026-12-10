@@ -36,7 +36,7 @@ def test_voluntary_exit_after_parent_payload_pq_registration(spec, state):
     set_compounding_withdrawal_credential(spec, state, validator_index)
     requests = spec.ExecutionRequests(
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, validator_index, b"\x33" * 64)
+            prepare_validator_pq_registration_request(spec, state, validator_index, b"\x33" * 72)
         ),
     )
     set_parent_block_full(spec, state)
@@ -77,7 +77,7 @@ def test_bls_to_execution_change_and_parent_payload_pq_registration(spec, state)
             spec.ValidatorPQRegistrationRequest(
                 source_address=address,
                 validator_pubkey=validator.pubkey,
-                pq_data=b"\x33" * 64,
+                pq_data=b"\x33" * 72,
             )
         ),
     )
@@ -148,7 +148,7 @@ def test_parent_payload_pq_registration_then_consolidation(spec, state):
         spec,
         state,
         [
-            prepare_validator_pq_registration_request(spec, state, target_index, b"\x33" * 64),
+            prepare_validator_pq_registration_request(spec, state, target_index, b"\x33" * 72),
             prepare_validator_pq_registration_request(
                 spec, state, source_index, consolidation_data
             ),
@@ -159,7 +159,7 @@ def test_parent_payload_pq_registration_then_consolidation(spec, state):
         (registration.validator_index, registration.pq_data)
         for registration in state.validator_pq_registrations
     ] == [
-        (target_index, b"\x33" * 64),
+        (target_index, b"\x33" * 72),
         (source_index, consolidation_data),
     ]
 
@@ -184,11 +184,11 @@ def test_parent_payload_pq_consolidation_then_registration(spec, state):
             prepare_validator_pq_registration_request(
                 spec, state, source_index, consolidation_data
             ),
-            prepare_validator_pq_registration_request(spec, state, target_index, b"\x33" * 64),
+            prepare_validator_pq_registration_request(spec, state, target_index, b"\x33" * 72),
         ],
     )
 
     assert [
         (registration.validator_index, registration.pq_data)
         for registration in state.validator_pq_registrations
-    ] == [(target_index, b"\x33" * 64)]
+    ] == [(target_index, b"\x33" * 72)]

@@ -137,7 +137,7 @@ def test_transition_full_last_pre_fork_payload_with_pq_key_change(
             spec.ValidatorPQRegistrationRequest(
                 source_address=ADDRESS,
                 validator_pubkey=state.validators[validator_index].pubkey,
-                pq_data=new_pubkey + b"\x33" * 32,
+                pq_data=new_pubkey + b"\x33" * 36,
             )
         ]
     )
@@ -168,7 +168,7 @@ def test_transition_full_last_pre_fork_payload_with_pq_key_change(
         post_spec.get_validator_xmss_pubkey(state, validator_index)
         == (xmss_pubkeys[validator_index])
     )
-    assert post_spec.get_validator_vrf_root(state, validator_index) != b"\x33" * 32
+    assert post_spec.get_validator_vrf_root(state, validator_index) != b"\x33" * 36
 
     yield "blocks", blocks
     yield "post", state

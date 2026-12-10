@@ -26,7 +26,7 @@ def test_verify():
 
 
 def test_verify_wrong_message():
-    assert not xmss.Verify(PUBKEY, b"\x00" * 32, SIGNATURE)
+    assert not xmss.Verify(PUBKEY, b"\x00" * 36, SIGNATURE)
 
 
 def test_verify_wrong_pubkey():

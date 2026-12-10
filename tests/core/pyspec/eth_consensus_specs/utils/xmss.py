@@ -3,7 +3,7 @@ XMSS utilities backed by py-lean-pq's leanXMSS.
 """
 
 from functools import lru_cache
-from hashlib import sha256
+from hashlib import shake_256
 
 import py_lean_pq as leanpq
 
@@ -11,11 +11,18 @@ import py_lean_pq as leanpq
 # Constants
 ################################################################################
 
-PUBKEY_SIZE = 32
-SIGNATURE_SIZE = 2404
+PUBKEY_SIZE = 36
+SIGNATURE_SIZE = 1894
 SEED_SIZE = 32
 
 STUB_SIGNATURE = b"\x11" * SIGNATURE_SIZE
+
+# A full key hashes all 2**32 one-time keys, which takes hours, so test keys are
+# pruned to the TEST_KEY_LEAVES leaves from TEST_KEY_FIRST_LEAF on, which hold
+# the last reserved leaves and the first ones above them. Their public keys are
+# not those of the full keys of the same seeds
+TEST_KEY_FIRST_LEAF = 2**15 - 2**9
+TEST_KEY_LEAVES = 2**10
 
 ################################################################################
 # Decorators
@@ -61,11 +68,11 @@ def _sk_to_seed(SK):
 @lru_cache(maxsize=256)
 def _secret_key(seed):
     """
-    The leanXMSS key grown from ``seed``. Keys are kept, since a key builds its
-    top tree when it is created and the bottom tree of a leaf when it first
-    signs there.
+    The test key grown from ``seed``, pruned to its ``TEST_KEY_LEAVES`` leaves
+    from ``TEST_KEY_FIRST_LEAF`` on.
     """
-    return leanpq.XmssSecretKey.from_seed(seed)
+    last_leaf = TEST_KEY_FIRST_LEAF + TEST_KEY_LEAVES - 1
+    return leanpq.XmssSecretKey.from_seed_pruned(seed, TEST_KEY_FIRST_LEAF, last_leaf)
 
 
 def _verify(PK, message, signature):
@@ -89,7 +96,7 @@ def StubPk(SK):
     A placeholder public key for ``SK``, distinct for each key but not one
     that ``SK`` can sign for.
     """
-    return sha256(b"XMSS stub pubkey" + _sk_to_seed(SK)).digest()
+    return shake_256(b"XMSS stub pubkey" + _sk_to_seed(SK)).digest(PUBKEY_SIZE)
 
 
 def SkToPk(SK):
@@ -108,6 +115,9 @@ def SkToPk(SK):
 
 
 def Sign(SK, leaf_index, message):
+    """
+    Sign ``message`` at ``leaf_index``, one of the leaves of a test key.
+    """
     if not xmss_active:
         return STUB_SIGNATURE
     return _secret_key(_sk_to_seed(SK)).sign(bytes(message), int(leaf_index))

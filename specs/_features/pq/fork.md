@@ -163,13 +163,13 @@ def merge_consolidation_registrations(pre: heze.BeaconState) -> None:
     key_holders = [
         registration.validator_index
         for registration in pre.validator_pq_registrations
-        if registration.pq_data[:16] != PQ_CONSOLIDATION_PREFIX
+        if registration.pq_data[:24] != PQ_CONSOLIDATION_PREFIX
     ]
     target_of: dict[ValidatorIndex, ValidatorIndex] = {}
     for registration in pre.validator_pq_registrations:
-        if registration.pq_data[:16] != PQ_CONSOLIDATION_PREFIX:
+        if registration.pq_data[:24] != PQ_CONSOLIDATION_PREFIX:
             continue
-        target_pubkey = BLSPubkey(registration.pq_data[16:])
+        target_pubkey = BLSPubkey(registration.pq_data[24:])
         if target_pubkey not in validator_pubkeys:
             continue
         target = ValidatorIndex(validator_pubkeys.index(target_pubkey))
@@ -206,7 +206,7 @@ def merge_consolidation_registrations(pre: heze.BeaconState) -> None:
         data=[
             registration
             for registration in pre.validator_pq_registrations
-            if registration.pq_data[:16] != PQ_CONSOLIDATION_PREFIX
+            if registration.pq_data[:24] != PQ_CONSOLIDATION_PREFIX
         ]
     )
     for consolidation in pre.pending_consolidations:

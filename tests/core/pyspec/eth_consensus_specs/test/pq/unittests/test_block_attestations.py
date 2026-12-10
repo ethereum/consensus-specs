@@ -41,7 +41,9 @@ def fake_signature(spec, tag):
     A signature distinct for each ``tag``, for tests that run with XMSS off,
     where every signature verifies.
     """
-    return spec.XMSSSignature(int(tag).to_bytes(4, "little") * (spec.XMSS_SIGNATURE_SIZE // 4))
+    return spec.XMSSSignature(
+        (int(tag).to_bytes(4, "little") * spec.XMSS_SIGNATURE_SIZE)[: spec.XMSS_SIGNATURE_SIZE]
+    )
 
 
 def get_fake_single_attestations(spec, state, data, committee_index, tag_offset=0):

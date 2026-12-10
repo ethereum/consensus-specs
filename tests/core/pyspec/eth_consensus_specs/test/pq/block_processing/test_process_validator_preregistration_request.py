@@ -68,7 +68,7 @@ def test_validator_preregistration_request(spec, state):
 def test_validator_preregistration_request_full(spec, state):
     for index in range(spec.VALIDATOR_PREREGISTRATIONS_LIMIT):
         state.validator_preregistrations.append(
-            spec.ValidatorPreregistration(pubkey=index.to_bytes(32, "little"))
+            spec.ValidatorPreregistration(pubkey=index.to_bytes(36, "little"))
         )
     request = prepare_validator_preregistration_request(spec, len(state.validators))
 
@@ -124,7 +124,7 @@ def test_validator_preregistration_request_pending_deposit(spec, state):
             pubkey=spec.XMSS_DEPOSIT_PREFIX + xmss_pubkeys[key_index],
             withdrawal_credentials=WITHDRAWAL_CREDENTIALS,
             amount=spec.MIN_ACTIVATION_BALANCE,
-            signature=get_vrf_root(key_index) + b"\x00" * 64,
+            signature=get_vrf_root(key_index) + b"\x00" * 60,
             slot=state.slot,
         )
     )

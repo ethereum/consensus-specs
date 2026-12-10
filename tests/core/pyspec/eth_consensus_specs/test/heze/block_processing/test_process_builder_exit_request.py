@@ -19,10 +19,10 @@ def test_process_builder_exit_request__removes_pq_registration(spec, state):
     skip_exit_keeps_registration(spec)
     advance_past_finalization(spec, state)
     spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 32)
+        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 36)
     )
     spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 1, b"\x33" * 32)
+        state, prepare_builder_pq_registration_request(spec, state, 1, b"\x33" * 36)
     )
     request = prepare_builder_exit_request(spec, state, 0)
 
@@ -38,7 +38,7 @@ def test_process_builder_exit_request__no_pq_registration(spec, state):
     skip_pq_registrations_ignored(spec)
     advance_past_finalization(spec, state)
     spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 1, b"\x33" * 32)
+        state, prepare_builder_pq_registration_request(spec, state, 1, b"\x33" * 36)
     )
     request = prepare_builder_exit_request(spec, state, 0)
 

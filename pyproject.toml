@@ -17,7 +17,7 @@ dependencies = [
   "frozendict==2.5.1",
   "lru-dict==1.4.1",
   "marko==2.2.6",
-  "py-lean-pq==0.19.0",
+  "py-lean-pq==0.23.0b3",
   "py_arkworks_bls12381==0.5.0",
   "ruamel.yaml==0.19.1",
   "setuptools==84.2.1",

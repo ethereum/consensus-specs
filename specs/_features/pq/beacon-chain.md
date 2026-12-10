@@ -9,6 +9,7 @@
   - [New `XMSSPubkey`](#new-xmsspubkey)
   - [New `XMSSSignature`](#new-xmsssignature)
   - [New `XMSSSignatures`](#new-xmsssignatures)
+  - [New `VRFRoot`](#new-vrfroot)
   - [New `VRFProof`](#new-vrfproof)
   - [New `ValidatorPreregistrationRequests`](#new-validatorpreregistrationrequests)
   - [New `ValidatorPreregistrations`](#new-validatorpreregistrations)
@@ -50,9 +51,11 @@
     - [`VoluntaryExitRequest`](#voluntaryexitrequest)
 - [Helpers](#helpers)
   - [Crypto](#crypto)
+    - [New `shake256`](#new-shake256)
     - [New `xmss_sign`](#new-xmss_sign)
     - [New `xmss_verify`](#new-xmss_verify)
   - [Misc](#misc-1)
+    - [Modified `compute_signing_root`](#modified-compute_signing_root)
     - [New `bytes_to_uint16`](#new-bytes_to_uint16)
     - [Modified `compute_balance_weighted_selection`](#modified-compute_balance_weighted_selection)
     - [Modified `compute_ptc`](#modified-compute_ptc)
@@ -184,7 +187,7 @@ can be slashed, and exits, withdraws and consolidates as an active validator
 does.
 
 **Deposits.** Deposits continue. As in EIP-8530, a deposit for a new validator
-names `XMSS_DEPOSIT_PREFIX` followed by its XMSS public key, and the first 32
+names `XMSS_DEPOSIT_PREFIX` followed by its XMSS public key, and the first 36
 bytes of its signature field are its VRF root. When the deposit is applied, the
 new validator is registered if its key is not already registered, whatever its
 balance, as in EIP-8530. It is then activated as before the upgrade, and becomes
@@ -223,7 +226,7 @@ before.
 *[New in PQ]*
 
 ```python
-class XMSSPubkey(Bytes32):
+class XMSSPubkey(Bytes36):
     """
     A leanXMSS public key.
     """
@@ -255,12 +258,23 @@ class XMSSSignatures(ByteList):
     LIMIT = MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT * XMSS_SIGNATURE_SIZE
 ```
 
+### New `VRFRoot`
+
+*[New in PQ]*
+
+```python
+class VRFRoot(Bytes36):
+    """
+    The root of a validator's VRF tree.
+    """
+```
+
 ### New `VRFProof`
 
 *[New in PQ]*
 
 ```python
-class VRFProof(Vector[Bytes32]):
+class VRFProof(Vector[Bytes36]):
     """
     A secret committed to by a leaf of the tree under a validator's VRF root,
     followed by the leaf's Merkle branch.
@@ -358,7 +372,7 @@ class PayloadTimelinessCommittee(Vector[ValidatorIndex]):
 
 | Name                   | Value                      |
 | ---------------------- | -------------------------- |
-| `XMSS_SIGNATURE_SIZE`  | `Uint64(2404)`             |
+| `XMSS_SIGNATURE_SIZE`  | `Uint64(1894)`             |
 | `XMSS_RESERVED_LEAVES` | `Uint64(2**15)` (= 32,768) |
 
 *Note*: The leaves below `XMSS_RESERVED_LEAVES` are reserved for the messages
@@ -380,7 +394,7 @@ match the range those contracts use.
 
 | Name              | Value         |
 | ----------------- | ------------- |
-| `VRF_TREE_DEPTH`  | `Uint64(31)`  |
+| `VRF_TREE_DEPTH`  | `Uint64(32)`  |
 | `VRF_LEAF_DOMAIN` | `b"VRF_LEAF"` |
 
 ### Deposits
@@ -389,7 +403,7 @@ match the range those contracts use.
 
 | Name                  | Value       |
 | --------------------- | ----------- |
-| `XMSS_DEPOSIT_PREFIX` | `Bytes16()` |
+| `XMSS_DEPOSIT_PREFIX` | `Bytes12()` |
 
 *Note*: A compressed BLS public key always has the top bit of its first byte
 set, so no BLS public key starts with `XMSS_DEPOSIT_PREFIX`.
@@ -453,7 +467,7 @@ one keeps `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 attesting set, `2 * (CORE_SIZE + ORBIT_SIZE) // SLOTS_PER_EPOCH` on mainnet, so
 a block after a missed slot carries both slots' attestations. It bounds the
 attestation signatures of a block, those of attester slashings included, to
-about 2.35 MiB, however votes split across heads. `MAX_ATTESTATIONS_ELECTRA`
+about 1.85 MiB, however votes split across heads. `MAX_ATTESTATIONS_ELECTRA`
 attestations leave room for several distinct votes per slot in such a block.
 
 ### Execution
@@ -733,7 +747,7 @@ is signed by `pubkey`. The request therefore carries no signature.
 class ValidatorPreregistrationRequest(Container):
     pubkey: XMSSPubkey
     withdrawal_credentials: Bytes32
-    vrf_root: Root
+    vrf_root: VRFRoot
 ```
 
 #### `ValidatorPreregistration`
@@ -748,7 +762,7 @@ therefore affects only newly stored records.
 class ValidatorPreregistration(Container):
     pubkey: XMSSPubkey
     withdrawal_credentials: Bytes32
-    vrf_root: Root
+    vrf_root: VRFRoot
     expiry_epoch: Epoch
 ```
 
@@ -784,6 +798,18 @@ class VoluntaryExitRequest(Container):
 
 ### Crypto
 
+#### New `shake256`
+
+*[New in PQ]*
+
+```python
+def shake256(data: bytes) -> Bytes36:
+    """
+    Return the first 36 bytes of the SHAKE256 output of ``data``.
+    """
+    return Bytes36(shake256_hash(data).digest(36))
+```
+
 #### New `xmss_sign`
 
 *[New in PQ]*
@@ -793,7 +819,7 @@ messages at the same leaf, see the
 [honest validator guide](./validator.md#protection-best-practices).
 
 ```python
-def xmss_sign(privkey: Bytes32, leaf_index: Uint64, message: Bytes32) -> XMSSSignature:
+def xmss_sign(privkey: Bytes32, leaf_index: Uint64, message: Bytes36) -> XMSSSignature:
     """
     Return the signature of ``message`` at ``leaf_index``.
     """
@@ -811,7 +837,7 @@ so a second message signed at one of them would let anyone forge signatures at
 it.
 
 ```python
-def xmss_verify(pubkey: XMSSPubkey, message: Bytes32, signature: XMSSSignature) -> bool:
+def xmss_verify(pubkey: XMSSPubkey, message: Bytes36, signature: XMSSSignature) -> bool:
     """
     Return ``True`` only if ``signature`` is a signature of ``message`` by
     ``pubkey`` at the leaf that ``signature`` carries, which is not reserved.
@@ -823,6 +849,26 @@ def xmss_verify(pubkey: XMSSPubkey, message: Bytes32, signature: XMSSSignature) 
 ```
 
 ### Misc
+
+#### Modified `compute_signing_root`
+
+*[Modified in PQ]*
+
+```python
+def compute_signing_root(ssz_object: SSZObject, domain: Domain) -> Bytes36:
+    """
+    Return the signing root for the corresponding signing data, padded with
+    zero bytes to the 36 bytes that leanXMSS signs.
+    """
+    signing_root = hash_tree_root(
+        SigningData(
+            object_root=hash_tree_root(ssz_object),
+            domain=domain,
+        )
+    )
+    # [Modified in PQ]
+    return Bytes36(signing_root + Bytes4())
+```
 
 #### New `bytes_to_uint16`
 
@@ -918,11 +964,11 @@ tree are the same, even if its secrets repeat. A validator cannot save work by
 repeating a small subtree in place of computing the whole tree.
 
 ```python
-def compute_vrf_leaf(secret: Bytes32, index: Uint64) -> Bytes32:
+def compute_vrf_leaf(secret: Bytes36, index: Uint64) -> Bytes36:
     """
     Return the leaf at ``index`` of a VRF tree, which commits to ``secret``.
     """
-    return keccak256(VRF_LEAF_DOMAIN + secret + uint_to_bytes(index))
+    return shake256(VRF_LEAF_DOMAIN + secret + uint_to_bytes(index))
 ```
 
 ### Predicates
@@ -980,9 +1026,9 @@ def is_valid_vrf_proof(
     value = compute_vrf_leaf(proof[0], Uint64(slot))
     for height in range(VRF_TREE_DEPTH):
         if slot // (2**height) % 2:
-            value = keccak256(proof[height + 1] + value)
+            value = shake256(proof[height + 1] + value)
         else:
-            value = keccak256(value + proof[height + 1])
+            value = shake256(value + proof[height + 1])
     return value == get_validator_vrf_root(state, validator_index)
 ```
 
@@ -1032,7 +1078,7 @@ def get_validator_xmss_pubkey(state: BeaconState, index: ValidatorIndex) -> XMSS
     """
     for registration in state.validator_pq_registrations:
         if registration.validator_index == index:
-            return XMSSPubkey(registration.pq_data[:32])
+            return XMSSPubkey(registration.pq_data[:36])
     return XMSSPubkey()
 ```
 
@@ -1044,14 +1090,14 @@ def get_validator_xmss_pubkey(state: BeaconState, index: ValidatorIndex) -> XMSS
 root, which no proof verifies against.
 
 ```python
-def get_validator_vrf_root(state: BeaconState, index: ValidatorIndex) -> Root:
+def get_validator_vrf_root(state: BeaconState, index: ValidatorIndex) -> VRFRoot:
     """
     Return the VRF root that the validator at ``index`` registered.
     """
     for registration in state.validator_pq_registrations:
         if registration.validator_index == index:
-            return Root(registration.pq_data[32:])
-    return Root()
+            return VRFRoot(registration.pq_data[36:])
+    return VRFRoot()
 ```
 
 #### New `get_builder_xmss_pubkey`
@@ -1703,7 +1749,7 @@ def process_attesting_set_update(state: BeaconState) -> None:
 is not already registered, whatever its balance, as in EIP-8530. It is then
 activated as before the upgrade, and is a candidate of the attesting set once
 active. A deposit carries no signature, so it is not verified; the VRF root is
-the first 32 bytes of its signature field. Every other new validator has no key,
+the first 36 bytes of its signature field. Every other new validator has no key,
 so it is exited at once, as in EIP-8530. That includes one whose XMSS key
 another validator already registered: EIP-8530 tops up the holder of the key,
 but here validators are named by their BLS public keys, so the deposit cannot
@@ -1724,7 +1770,7 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
         return
     # [New in PQ]
-    is_xmss_deposit = deposit.pubkey[:16] == XMSS_DEPOSIT_PREFIX
+    is_xmss_deposit = deposit.pubkey[:12] == XMSS_DEPOSIT_PREFIX
     # Verify the deposit signature (proof of possession) which is not checked by the deposit contract
     # [Modified in PQ]
     if not is_xmss_deposit and not is_valid_deposit_signature(
@@ -1735,12 +1781,12 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     index = get_index_for_new_validator(state)
     add_validator_to_registry(state, deposit.pubkey, deposit.withdrawal_credentials, deposit.amount)
     # [New in PQ:EIP8530]
-    xmss_pubkey = XMSSPubkey(deposit.pubkey[16:])
+    xmss_pubkey = XMSSPubkey(deposit.pubkey[12:])
     registered_pubkeys = [
-        XMSSPubkey(registration.pq_data[:32]) for registration in state.validator_pq_registrations
+        XMSSPubkey(registration.pq_data[:36]) for registration in state.validator_pq_registrations
     ]
     if is_xmss_deposit and xmss_pubkey not in registered_pubkeys:
-        pq_data = Bytes64(xmss_pubkey + deposit.signature[:32])
+        pq_data = Bytes72(xmss_pubkey + deposit.signature[:36])
         state.validator_pq_registrations.append(
             ValidatorPQRegistration(validator_index=index, pq_data=pq_data)
         )
@@ -2240,13 +2286,13 @@ def process_attestation(
 ```python
 def process_deposit_request(state: BeaconState, deposit_request: DepositRequest) -> None:
     # [New in PQ:EIP8205]
-    if deposit_request.pubkey[:16] == XMSS_DEPOSIT_PREFIX:
-        pubkey = XMSSPubkey(deposit_request.pubkey[16:])
+    if deposit_request.pubkey[:12] == XMSS_DEPOSIT_PREFIX:
+        pubkey = XMSSPubkey(deposit_request.pubkey[12:])
         preregistration = get_validator_preregistration(state, pubkey)
         if preregistration is not None:
             if deposit_request.withdrawal_credentials != preregistration.withdrawal_credentials:
                 return
-            if Root(deposit_request.signature[:32]) != preregistration.vrf_root:
+            if VRFRoot(deposit_request.signature[:36]) != preregistration.vrf_root:
                 return
             remove_validator_preregistration(state, pubkey)
 
@@ -2281,7 +2327,7 @@ def process_validator_preregistration_request(
     if get_validator_preregistration(state, request.pubkey) is not None:
         return
     registered_pubkeys = [
-        registration.pq_data[:32] for registration in state.validator_pq_registrations
+        registration.pq_data[:36] for registration in state.validator_pq_registrations
     ]
     if request.pubkey in registered_pubkeys:
         return
@@ -2320,7 +2366,7 @@ def process_voluntary_exit_request(state: BeaconState, request: VoluntaryExitReq
     validator_indices = [
         registration.validator_index
         for registration in state.validator_pq_registrations
-        if XMSSPubkey(registration.pq_data[:32]) == request.pubkey
+        if XMSSPubkey(registration.pq_data[:36]) == request.pubkey
     ]
     if len(validator_indices) == 0:
         return

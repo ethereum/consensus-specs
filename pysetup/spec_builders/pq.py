@@ -9,8 +9,11 @@ class PQSpecBuilder(BaseSpecBuilder):
     @classmethod
     def imports(cls, preset_name: str):
         return f"""
+from hashlib import shake_256 as shake256_hash
+
 from eth_consensus_specs.heze import {preset_name} as heze
 from eth_consensus_specs.utils import xmss
+from eth_consensus_specs.utils.ssz.bytes import Bytes12
 """
 
     @classmethod

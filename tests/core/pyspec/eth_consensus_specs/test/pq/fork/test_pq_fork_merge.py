@@ -105,7 +105,7 @@ def test_fork_merges_validators_sharing_a_key(spec, phases, state):
         assert index not in get_core(post_spec, post_state, post_state.fork.epoch)
         assert not is_outside_core(post_spec, post_state, index, epoch)
         assert index not in post_state.proposer_lookahead
-    pubkeys = [registration.pq_data[:32] for registration in post_state.validator_pq_registrations]
+    pubkeys = [registration.pq_data[:36] for registration in post_state.validator_pq_registrations]
     assert pubkeys.count(xmss_pubkeys[3]) == 1
     # The queued consolidation and withdrawal now name 3
     assert post_state.pending_consolidations[0].source_index == 40
@@ -214,7 +214,7 @@ def test_fork_invalid_consolidation_entries_dropped(spec, phases, state):
     assert post_state.balances[5] == state.balances[5] + state.balances[15]
     # No consolidation entry is left
     assert all(
-        registration.pq_data[:16] != post_spec.PQ_CONSOLIDATION_PREFIX
+        registration.pq_data[:24] != post_spec.PQ_CONSOLIDATION_PREFIX
         for registration in post_state.validator_pq_registrations
     )
 

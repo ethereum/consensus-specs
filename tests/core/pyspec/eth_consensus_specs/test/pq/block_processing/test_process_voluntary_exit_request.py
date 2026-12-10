@@ -154,7 +154,7 @@ def test_voluntary_exit_request_vrf_root_ignored(spec, state):
     root.
     """
     advance_past_shard_committee_period(spec, state)
-    vrf_root = state.validator_pq_registrations[0].pq_data[32:]
+    vrf_root = state.validator_pq_registrations[0].pq_data[36:]
     voluntary_exit_request = spec.VoluntaryExitRequest(pubkey=vrf_root)
 
     yield from run_voluntary_exit_request_processing(

@@ -80,7 +80,7 @@ def prepare_validator_pq_registration_requests(spec, state, validator_index):
             spec.ValidatorPQRegistrationRequest(
                 source_address=ADDRESS,
                 validator_pubkey=state.validators[validator_index].pubkey,
-                pq_data=b"\x33" * 64,
+                pq_data=b"\x33" * 72,
             )
         ]
     )
@@ -167,7 +167,7 @@ def test_parent_payload_builder_pq_registration_ignored(spec, state):
                 spec.BuilderPQRegistrationRequest(
                     source_address=builder.execution_address,
                     builder_pubkey=builder.pubkey,
-                    pq_data=b"\x33" * 32,
+                    pq_data=b"\x33" * 36,
                 )
             ]
         )
@@ -216,7 +216,7 @@ def test_parent_payload_validator_preregistration_request(spec, state):
     request = spec.ValidatorPreregistrationRequest(
         pubkey=xmss_pubkeys[key_index],
         withdrawal_credentials=spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS,
-        vrf_root=b"\x44" * 32,
+        vrf_root=b"\x44" * 36,
     )
     requests = spec.ExecutionRequests(
         validator_preregistrations=spec.ValidatorPreregistrationRequests(data=[request]),
@@ -241,7 +241,7 @@ def test_parent_payload_deposit_before_preregistration(spec, state):
         pubkey=spec.XMSS_DEPOSIT_PREFIX + xmss_pubkeys[key_index],
         withdrawal_credentials=spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x33" * 20,
         amount=spec.MIN_ACTIVATION_BALANCE,
-        signature=get_vrf_root(key_index) + b"\x00" * 64,
+        signature=get_vrf_root(key_index) + b"\x00" * 60,
         index=0,
     )
     preregistration = spec.ValidatorPreregistrationRequest(
@@ -313,7 +313,7 @@ def test_pre_fork_parent_committed_as_heze_type(spec, state):
     )
 
     assert len(state.pending_deposits) == pre_pending_deposits + 1
-    assert spec.get_validator_xmss_pubkey(state, validator_index) != b"\x33" * 32
+    assert spec.get_validator_xmss_pubkey(state, validator_index) != b"\x33" * 36
 
 
 @with_phases([PQ])

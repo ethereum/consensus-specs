@@ -7,14 +7,14 @@ from eth_consensus_specs.test.helpers.constants import PQ
 @single_phase
 def test_validator_preregistration_requests_serialization_round_trip(spec):
     request = spec.ValidatorPreregistrationRequest(
-        pubkey=b"\x11" * 32, withdrawal_credentials=b"\x22" * 32, vrf_root=b"\x33" * 32
+        pubkey=b"\x11" * 36, withdrawal_credentials=b"\x22" * 32, vrf_root=b"\x33" * 36
     )
     requests = spec.ExecutionRequests(
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests(
             data=[spec.ValidatorPQRegistrationRequest()]
         ),
         voluntary_exits=spec.VoluntaryExitRequests(
-            data=[spec.VoluntaryExitRequest(pubkey=b"\x44" * 32)]
+            data=[spec.VoluntaryExitRequest(pubkey=b"\x44" * 36)]
         ),
         validator_preregistrations=spec.ValidatorPreregistrationRequests(data=[request]),
     )
@@ -27,5 +27,5 @@ def test_validator_preregistration_requests_serialization_round_trip(spec):
         spec.VALIDATOR_PREREGISTRATION_REQUEST_TYPE,
         spec.VOLUNTARY_EXIT_REQUEST_TYPE,
     ]
-    assert serialized[1] == b"\x07" + b"\x11" * 32 + b"\x22" * 32 + b"\x33" * 32
+    assert serialized[1] == b"\x07" + b"\x11" * 36 + b"\x22" * 32 + b"\x33" * 36
     assert spec.get_execution_requests(serialized) == requests

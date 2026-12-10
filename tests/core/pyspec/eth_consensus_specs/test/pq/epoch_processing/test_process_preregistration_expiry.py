@@ -12,7 +12,7 @@ def add_preregistrations(spec, state, expiry_epochs):
     for index, expiry_epoch in enumerate(expiry_epochs):
         state.validator_preregistrations.append(
             spec.ValidatorPreregistration(
-                pubkey=index.to_bytes(32, "little"),
+                pubkey=index.to_bytes(36, "little"),
                 expiry_epoch=expiry_epoch,
             )
         )

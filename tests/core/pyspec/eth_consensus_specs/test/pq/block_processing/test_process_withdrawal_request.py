@@ -63,7 +63,7 @@ def test_full_exit_request_xmss_pubkey_ignored(spec, state):
     set_eth1_withdrawal_credential_with_balance(spec, state, validator_index, address=ADDRESS)
     withdrawal_request = spec.WithdrawalRequest(
         source_address=ADDRESS,
-        validator_pubkey=spec.BLSPubkey(b"\x00" * 16 + xmss_pubkeys[validator_index]),
+        validator_pubkey=spec.BLSPubkey(b"\x00" * 12 + xmss_pubkeys[validator_index]),
         amount=spec.FULL_EXIT_REQUEST_AMOUNT,
     )
     pre_state = state.copy()

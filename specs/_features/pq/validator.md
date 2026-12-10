@@ -59,9 +59,10 @@ committees, so a validator has no aggregation or sync committee duties.
 
 *[New in PQ]*
 
-| Name                | Value           |
-| ------------------- | --------------- |
-| `VRF_SECRET_DOMAIN` | `b"VRF_SECRET"` |
+| Name                    | Value                     |
+| ----------------------- | ------------------------- |
+| `VRF_SECRET_DOMAIN`     | `b"VRF_SECRET"`           |
+| `VRF_SECRET_BATCH_SIZE` | `Uint64(2**10)` (= 1,024) |
 
 ## Becoming a validator
 
@@ -81,26 +82,30 @@ as it validates and take it along when it moves to another client. A tree
 derived from any other seed has a different root, so its proofs fail
 verification and the validator's blocks are invalid.
 
-The VRF tree is a Merkle tree of depth `VRF_TREE_DEPTH`, hashed with
-`keccak256`, with one leaf for each slot. The leaf at index `slot` commits to
-the validator's secret for the slot, `compute_vrf_secret(vrf_seed, slot)`. A
-validator's VRF root is the root of its VRF tree, `compute_vrf_root(vrf_seed)`.
-Its VRF proof for a slot, `compute_vrf_proof(vrf_seed, slot)`, is the secret for
-the slot followed by the leaf's Merkle branch. It reveals the proof as its
-RANDAO reveal when it proposes. The branch holds only commitments, so it reveals
-no other secret. The tree is fixed in advance, so a validator cannot grind its
-proofs, and nobody can predict them before they are revealed.
+The VRF tree is a Merkle tree of depth `VRF_TREE_DEPTH`, hashed with `shake256`,
+with one leaf for each slot. The leaf at index `slot` commits to the validator's
+secret for the slot, `compute_vrf_secret(vrf_seed, slot)`. A validator's VRF
+root is the root of its VRF tree, `compute_vrf_root(vrf_seed)`. Its VRF proof
+for a slot, `compute_vrf_proof(vrf_seed, slot)`, is the secret for the slot
+followed by the leaf's Merkle branch. It reveals the proof as its RANDAO reveal
+when it proposes. The branch holds only commitments, so it reveals no other
+secret. The tree is fixed in advance, so a validator cannot grind its proofs,
+and nobody can predict them before they are revealed.
 
 ##### New `compute_vrf_secret`
 
 *[New in PQ]*
 
 ```python
-def compute_vrf_secret(vrf_seed: Bytes32, index: Uint64) -> Bytes32:
+def compute_vrf_secret(vrf_seed: Bytes32, index: Uint64) -> Bytes36:
     """
     Return the secret for ``index`` of the VRF tree derived from ``vrf_seed``.
     """
-    return keccak256(VRF_SECRET_DOMAIN + vrf_seed + uint_to_bytes(index))
+    batch = index // VRF_SECRET_BATCH_SIZE
+    offset = 36 * (index % VRF_SECRET_BATCH_SIZE)
+    data = VRF_SECRET_DOMAIN + vrf_seed + uint_to_bytes(batch)
+    secrets = shake256_hash(data).digest(offset + 36)
+    return Bytes36(secrets[offset:])
 ```
 
 ##### New `compute_vrf_node`
@@ -108,7 +113,7 @@ def compute_vrf_secret(vrf_seed: Bytes32, index: Uint64) -> Bytes32:
 *[New in PQ]*
 
 ```python
-def compute_vrf_node(vrf_seed: Bytes32, height: Uint64, index: Uint64) -> Bytes32:
+def compute_vrf_node(vrf_seed: Bytes32, height: Uint64, index: Uint64) -> Bytes36:
     """
     Return the node at ``index`` among the nodes ``height`` levels above the
     leaves of the VRF tree derived from ``vrf_seed``.
@@ -117,7 +122,7 @@ def compute_vrf_node(vrf_seed: Bytes32, height: Uint64, index: Uint64) -> Bytes3
         return compute_vrf_leaf(compute_vrf_secret(vrf_seed, index), index)
     left = compute_vrf_node(vrf_seed, height - 1, 2 * index)
     right = compute_vrf_node(vrf_seed, height - 1, 2 * index + 1)
-    return keccak256(left + right)
+    return shake256(left + right)
 ```
 
 ##### New `compute_vrf_root`
@@ -125,11 +130,11 @@ def compute_vrf_node(vrf_seed: Bytes32, height: Uint64, index: Uint64) -> Bytes3
 *[New in PQ]*
 
 ```python
-def compute_vrf_root(vrf_seed: Bytes32) -> Root:
+def compute_vrf_root(vrf_seed: Bytes32) -> VRFRoot:
     """
     Return the root of the VRF tree derived from ``vrf_seed``.
     """
-    return Root(compute_vrf_node(vrf_seed, VRF_TREE_DEPTH, Uint64(0)))
+    return VRFRoot(compute_vrf_node(vrf_seed, VRF_TREE_DEPTH, Uint64(0)))
 ```
 
 ##### New `compute_vrf_proof`
@@ -190,7 +195,7 @@ attesting validator can.
 
 A new validator deposits to the deposit contract with `XMSS_DEPOSIT_PREFIX`
 followed by its XMSS public key as the public key, and its VRF root as the first
-32 bytes of the signature, the rest of which is ignored. It is registered if its
+36 bytes of the signature, the rest of which is ignored. It is registered if its
 key is not registered, whatever the amount; it is then activated as before the
 upgrade, once it holds `MIN_ACTIVATION_BALANCE`, and becomes a candidate of the
 attesting set. Its withdrawal credentials must have the `0x01` or `0x02` prefix,

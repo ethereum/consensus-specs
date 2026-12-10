@@ -232,11 +232,11 @@ def run_fork_test(post_spec, pre_state):
         assert post_validator.slashed == pre_validator.slashed
         # Its XMSS public key and VRF root are those it registered, if it did
         if index in registered:
-            assert post_spec.get_validator_xmss_pubkey(post_state, index) == registered[index][:32]
-            assert post_spec.get_validator_vrf_root(post_state, index) == registered[index][32:]
+            assert post_spec.get_validator_xmss_pubkey(post_state, index) == registered[index][:36]
+            assert post_spec.get_validator_vrf_root(post_state, index) == registered[index][36:]
         else:
             assert post_spec.get_validator_xmss_pubkey(post_state, index) == post_spec.XMSSPubkey()
-            assert post_spec.get_validator_vrf_root(post_state, index) == post_spec.Root()
+            assert post_spec.get_validator_vrf_root(post_state, index) == post_spec.VRFRoot()
         # Only the signers are in the core, from the fork, so no validator
         # attests in the epoch before it
         assert (index in post_spec.get_attesting_set(post_state, fork_epoch).core) == (
