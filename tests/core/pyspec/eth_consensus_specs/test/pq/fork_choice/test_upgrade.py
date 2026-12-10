@@ -118,8 +118,9 @@ def test_fork_choice_across_upgrade(state, fork_epoch, spec, post_spec, pre_tag,
     )
     yield from add_attestation(post_spec, store, late_attestation, test_steps, valid=False)
 
-    # Slot F is empty; the first PQ block, at F + 1, carries the votes of
-    # slot F, whose target is the last Heze block in the upgrade epoch
+    # The fork slot is empty; the first PQ block, at fork_slot + 1, carries the
+    # votes of the fork slot, whose target is the last Heze block in the
+    # upgrade epoch
     state = upgrade_chain_state(spec, post_spec, state, fork_epoch)
     block = build_empty_block(post_spec, state, slot=fork_slot + 1)
     signed = state_transition_with_attestations(
