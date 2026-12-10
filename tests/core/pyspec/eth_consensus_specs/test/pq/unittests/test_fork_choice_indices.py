@@ -142,3 +142,123 @@ def test_ffg_justification_checks_count_core_only(spec, state):
     assert core_total < 3 * support <= total
     assert spec.will_no_conflicting_checkpoint_be_justified(store)
     yield "post", None
+
+
+# A core and a larger orbit for the epoch of the state and the next, so that
+# each slot's committees hold orbit members
+CORE = list(range(8))
+ORBIT = list(range(8, 24))
+
+
+def set_core_and_orbit(spec, state):
+    for epoch in (0, 1):
+        state.attesting_sets[epoch % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
+            epoch=epoch,
+            core=spec.AttestingSetIndices(data=CORE),
+            orbit=spec.AttestingSetIndices(data=ORBIT),
+            orbit_candidate_count=spec.Uint64(len(ORBIT)),
+        )
+
+
+def slot_committee(spec, state, slot):
+    members = set()
+    for index in range(spec.get_committee_count_per_slot(state, 0)):
+        members.update(spec.get_beacon_committee(state, slot, spec.CommitteeIndex(index)))
+    return members
+
+
+def balance(state, indices):
+    return sum(int(state.validators[index].effective_balance) for index in indices)
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_head_weakness_ignores_orbit_equivocators(spec, state):
+    """
+    An equivocating orbit member in the head's slot adds nothing to the head's
+    weight: with no votes the head stays below the reorg threshold, though the
+    equivocator's balance alone would lift it above.
+    """
+    set_core_and_orbit(spec, state)
+    store = store_at_slot(spec, state, 1)
+    head_root = store.justified_checkpoint.root
+    assert store.blocks[head_root].slot == 0
+    equivocator = min(slot_committee(spec, state, 0) & set(ORBIT))
+    store.equivocating_indices.add(equivocator)
+    threshold = balance(state, CORE) // int(spec.SLOTS_PER_EPOCH) * 20 // 100
+    assert threshold == spec.calculate_committee_fraction(
+        state, spec.config.REORG_HEAD_WEIGHT_THRESHOLD
+    )
+    assert balance(state, [equivocator]) >= threshold
+
+    assert spec.is_head_weak(store, head_root)
+    yield "post", None
+
+
+def vote(spec, store, index, root):
+    store.latest_messages[index] = spec.LatestMessage(slot=0, root=root, payload_present=False)
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_node_support_counts_core_votes_only(spec, state):
+    """
+    Support between slots counts the votes of core members of those slots'
+    committees; an orbit member's vote for the same node adds nothing.
+    """
+    set_core_and_orbit(spec, state)
+    store = store_at_slot(spec, state, spec.SLOTS_PER_EPOCH)
+    root = store.justified_checkpoint.root
+    core_voter, orbit_voter = CORE[1], ORBIT[1]
+    for index in (core_voter, orbit_voter):
+        vote(spec, store, index, root)
+    nodes = {spec.get_supported_node(store, store.latest_messages[core_voter])}
+
+    support = spec.get_node_support_between_slots(
+        store, state, nodes, spec.Slot(0), spec.Slot(spec.SLOTS_PER_EPOCH - 1)
+    )
+    assert support == balance(state, [core_voter])
+    yield "post", None
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_committee_weight_over_full_epoch_counts_core_only(spec, state):
+    """
+    The committee weight of a range covering a whole epoch is the core's stake,
+    not the attesting set's: the orbit sits in the epoch's committees but its
+    votes count for nothing. The core's balances differ, so its weight per slot
+    does too.
+    """
+    set_core_and_orbit(spec, state)
+    for index in CORE:
+        state.validators[index].effective_balance = (
+            33 + 7 * index
+        ) * spec.EFFECTIVE_BALANCE_INCREMENT
+    store = store_at_slot(spec, state, spec.SLOTS_PER_EPOCH)
+    end = spec.Slot(spec.SLOTS_PER_EPOCH - 1)
+    assert spec.is_full_validator_set_covered(spec.Slot(0), end)
+
+    weight = spec.compute_committee_weight_between_slots(store, state, spec.Slot(0), end)
+    assert weight == balance(state, CORE)
+    assert weight < balance(state, CORE + ORBIT)
+    yield "post", None
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_equivocation_score_counts_core_only(spec, state):
+    """
+    An equivocating orbit member adds nothing to the equivocation score; an
+    equivocating core member adds its balance.
+    """
+    set_core_and_orbit(spec, state)
+    store = store_at_slot(spec, state, spec.SLOTS_PER_EPOCH)
+    core_equivocator, orbit_equivocator = CORE[2], ORBIT[2]
+    store.equivocating_indices.update({core_equivocator, orbit_equivocator})
+
+    score = spec.get_equivocation_score(
+        store, state, spec.Slot(0), spec.Slot(spec.SLOTS_PER_EPOCH - 1)
+    )
+    assert score == balance(state, [core_equivocator])
+    yield "post", None

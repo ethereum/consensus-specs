@@ -71,3 +71,44 @@ def test_flag_rewards_weigh_previous_attesting_set(spec, state):
     expected = sum(base * weight // 64 for weight in FLAG_WEIGHTS)
     assert sum(int(rewards[core[0]]) for rewards, _ in deltas) == expected
     assert int(state.balances[core[0]]) - pre == expected
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_orbit_inactivity_penalty_not_scaled_in_leak(spec, state):
+    """
+    In an inactivity leak, an orbit member that missed its target pays its
+    flag penalties at the orbit's scale, 8/3 here, and its inactivity penalty
+    unscaled: its effective balance times its inactivity score over the bias
+    and the quotient.
+    """
+    assert spec.config.INACTIVITY_SCORE_BIAS == 4
+    assert spec.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX == 2**24
+    for _ in range(6):
+        next_epoch(spec, state)
+    assert spec.is_in_inactivity_leak(state)
+    count = len(state.validators)
+    core, orbit = list(range(count - 8)), list(range(count - 8, count - 5))
+    for epoch in (spec.get_previous_epoch(state), spec.get_current_epoch(state)):
+        state.attesting_sets[epoch % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
+            epoch=epoch,
+            core=spec.AttestingSetIndices(data=core),
+            orbit=spec.AttestingSetIndices(data=orbit),
+            orbit_candidate_count=spec.Uint64(8),
+        )
+    miss = orbit[0]
+    score = 2**12
+    state.inactivity_scores[miss] = score
+    set_previous_participation(spec, state, set(core + orbit) - {miss})
+    flag_penalty = sum(
+        int(spec.get_flag_index_deltas(state, flag)[1][miss]) * 8 // 3
+        for flag in range(len(FLAG_WEIGHTS))
+    )
+    # The inactivity update before the rewards adds the bias of 4 for the miss
+    inactivity_penalty = int(state.validators[miss].effective_balance) * (score + 4) // (4 * 2**24)
+    assert inactivity_penalty > 0
+    pre = int(state.balances[miss])
+
+    yield from run_epoch_processing_with(spec, state, "process_rewards_and_penalties")
+
+    assert pre - int(state.balances[miss]) == flag_penalty + inactivity_penalty
