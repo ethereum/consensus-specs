@@ -228,11 +228,13 @@ def test_fork_epoch_before_not_rewarded_for_attesting(spec, phases, state):
 @_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
-def test_fork_restarts_exit_and_consolidation_queues(spec, phases, state):
+def test_fork_restarts_exit_queue_carries_consolidation_queue(spec, phases, state):
     """
-    Heze's exit and consolidation queues reach far into the future, but the
-    upgrade exits every validator that was exiting, so the queues start again:
-    an exit right after the upgrade is not held behind them.
+    Heze's exit queue reaches far into the future, but the upgrade exits every
+    validator that was exiting, so it starts again: an exit right after the
+    upgrade is not held behind it. The consolidation queue is carried, so a
+    consolidation requested after the upgrade is not withdrawable before one
+    still pending from before it.
     """
     count = len(state.validators)
     set_credentials(spec, state, range(count), spec.COMPOUNDING_WITHDRAWAL_PREFIX)
@@ -250,9 +252,61 @@ def test_fork_restarts_exit_and_consolidation_queues(spec, phases, state):
     expected = post_spec.compute_activation_exit_epoch(epoch)
     increment = post_spec.EFFECTIVE_BALANCE_INCREMENT
     assert post_spec.compute_exit_epoch_and_update_churn(post_state.copy(), increment) == expected
-    # The consolidation churn can be zero on the mainnet preset with few
-    # validators, so the queue is checked directly
-    assert post_state.earliest_consolidation_epoch == expected
-    assert post_state.consolidation_balance_to_consume == (
-        post_spec.get_consolidation_churn_limit(post_state)
+    assert post_state.earliest_consolidation_epoch == far
+    assert (
+        post_spec.compute_consolidation_epoch_and_update_churn(post_state.copy(), increment) >= far
     )
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@_with_config_overrides_emit(
+    {"CORE_SIZE": CAP, "SHARD_COMMITTEE_PERIOD": 0, "MIN_VALIDATOR_WITHDRAWABILITY_DELAY": 2},
+    emitted_fork=PQ,
+)
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_post_upgrade_consolidation_not_swept_while_queued(spec, phases, state):
+    """
+    A consolidation pending from before the upgrade, whose source did not
+    register, stays at the head of the carried queue. A consolidation requested
+    after the upgrade becomes withdrawable no earlier, so it applies in queue
+    order and moves its source's balance, rather than being swept while it
+    waits.
+    """
+    count = len(state.validators)
+    set_credentials(spec, state, range(count), spec.COMPOUNDING_WITHDRAWAL_PREFIX)
+    early_source, early_target, source, target = 10, 20, 11, 21
+    register_xmss_pubkeys(spec, state, [index for index in range(count) if index != early_source])
+    epoch = spec.get_current_epoch(state)
+    consolidation_epoch = epoch + 8
+    state.validators[early_source].exit_epoch = consolidation_epoch
+    state.validators[early_source].withdrawable_epoch = (
+        consolidation_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    )
+    state.pending_consolidations.append(
+        spec.PendingConsolidation(source_index=early_source, target_index=early_target)
+    )
+    state.earliest_consolidation_epoch = consolidation_epoch
+    state.consolidation_balance_to_consume = 0
+
+    post_state = yield from run_fork_test(phases[PQ], state)
+
+    post_spec = phases[PQ]
+    state = post_state
+    validator = state.validators[source]
+    request = post_spec.ConsolidationRequest(
+        source_address=validator.withdrawal_credentials[12:],
+        source_pubkey=validator.pubkey,
+        target_pubkey=state.validators[target].pubkey,
+    )
+    post_spec.process_consolidation_request(state, request)
+    assert [int(p.source_index) for p in state.pending_consolidations] == [early_source, source]
+    early_withdrawable = state.validators[early_source].withdrawable_epoch
+    assert state.validators[source].withdrawable_epoch >= early_withdrawable
+    source_balance = int(state.validators[source].effective_balance)
+    pre_target = int(state.balances[target])
+    while len(state.pending_consolidations) > 0:
+        next_epoch(post_spec, state)
+    # The target gained the source's balance, less the epochs' penalties
+    assert int(state.balances[target]) - pre_target > 9 * source_balance // 10

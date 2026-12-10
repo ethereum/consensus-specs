@@ -176,13 +176,13 @@ def run_fork_test(post_spec, pre_state):
     assert list(post_state.builder_pending_withdrawals) == (
         list(pre_state.builder_pending_withdrawals) + paid
     )
-    # The exit and consolidation queues start again
+    # The exit queue starts again, and the consolidation queue is carried
     epoch = post_spec.get_current_epoch(post_state)
     assert post_state.earliest_exit_epoch == post_spec.compute_activation_exit_epoch(epoch)
     assert post_state.exit_balance_to_consume == post_spec.get_exit_churn_limit(post_state)
-    assert post_state.earliest_consolidation_epoch == post_spec.compute_activation_exit_epoch(epoch)
+    assert post_state.earliest_consolidation_epoch == pre_state.earliest_consolidation_epoch
     assert post_state.consolidation_balance_to_consume == (
-        post_spec.get_consolidation_churn_limit(post_state)
+        pre_state.consolidation_balance_to_consume
     )
     # Every proposer of the upgrade epoch and the next is registered and active
     # then
