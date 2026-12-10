@@ -102,6 +102,7 @@
     - [Modified `process_justification_and_finalization`](#modified-process_justification_and_finalization)
     - [Modified `process_rewards_and_penalties`](#modified-process_rewards_and_penalties)
     - [New `scale_orbit_deltas`](#new-scale_orbit_deltas)
+    - [Modified `get_flag_index_deltas`](#modified-get_flag_index_deltas)
     - [New `process_attesting_set_update`](#new-process_attesting_set_update)
     - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
     - [New `process_preregistration_expiry`](#new-process_preregistration_expiry)
@@ -1857,6 +1858,50 @@ def scale_orbit_deltas(
     for index in orbit:
         rewards[index] = Gwei(rewards[index] * count // len(orbit))
         penalties[index] = Gwei(penalties[index] * count // len(orbit))
+    return rewards, penalties
+```
+
+#### Modified `get_flag_index_deltas`
+
+*[Modified in PQ]*
+
+*Note*: The participating stake of the previous epoch is weighed against the
+total of the previous epoch's attesting set, whose members it holds, not against
+the current epoch's. The orbit is drawn anew each epoch, so the current epoch's
+attesting set can hold less stake than the previous epoch's participants, and a
+reward share above 1 would overpay.
+
+```python
+def get_flag_index_deltas(
+    state: BeaconState, flag_index: int
+) -> tuple[Sequence[Gwei], Sequence[Gwei]]:
+    """
+    Return the deltas for a given ``flag_index`` by scanning through the participation flags.
+    """
+    rewards = [Gwei(0)] * len(state.validators)
+    penalties = [Gwei(0)] * len(state.validators)
+    previous_epoch = get_previous_epoch(state)
+    unslashed_participating_indices = get_unslashed_participating_indices(
+        state, flag_index, previous_epoch
+    )
+    weight = PARTICIPATION_FLAG_WEIGHTS[flag_index]
+    unslashed_participating_balance = get_total_balance(state, unslashed_participating_indices)
+    unslashed_participating_increments = (
+        unslashed_participating_balance // EFFECTIVE_BALANCE_INCREMENT
+    )
+    # [Modified in PQ]
+    previous_attesting_balance = get_total_balance(
+        state, set(get_active_validator_indices(state, previous_epoch))
+    )
+    active_increments = previous_attesting_balance // EFFECTIVE_BALANCE_INCREMENT
+    for index in get_eligible_validator_indices(state):
+        base_reward = get_base_reward(state, index)
+        if index in unslashed_participating_indices:
+            if not is_in_inactivity_leak(state):
+                reward_numerator = base_reward * weight * unslashed_participating_increments
+                rewards[index] += reward_numerator // (active_increments * WEIGHT_DENOMINATOR)
+        elif flag_index != TIMELY_HEAD_FLAG_INDEX:
+            penalties[index] += base_reward * weight // WEIGHT_DENOMINATOR
     return rewards, penalties
 ```
 
