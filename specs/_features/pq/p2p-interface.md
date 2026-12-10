@@ -50,7 +50,7 @@ The `bls_to_execution_change` and `voluntary_exit` topics are no longer used.
 
 ## Configs
 
-*[New in PQ]*
+*[New in PQ:EIP8530]*
 
 | Name                          | Value       |
 | ----------------------------- | ----------- |
@@ -63,7 +63,7 @@ node subscribes to (see [attestation subnets](#attestation-subnets)).
 
 ### Modified `SignedProposerPreferences`
 
-*[Modified in PQ]*
+*[Modified in PQ:EIP8530]*
 
 ```python
 class SignedProposerPreferences(Container):
@@ -76,7 +76,7 @@ class SignedProposerPreferences(Container):
 
 ### Modified `compute_fork_version`
 
-*[Modified in PQ]*
+*[Modified in PQ:EIP8530]*
 
 ```python
 def compute_fork_version(epoch: Epoch) -> Version:
@@ -107,7 +107,7 @@ def compute_fork_version(epoch: Epoch) -> Version:
 
 ### Modified `compute_attestation_subnet_prefix_bits`
 
-*[Modified in PQ]*
+*[Modified in PQ:EIP8530]*
 
 ```python
 def compute_attestation_subnet_prefix_bits() -> Uint64:
@@ -120,7 +120,7 @@ def compute_attestation_subnet_prefix_bits() -> Uint64:
 
 ### Modified `compute_subscribed_subnet`
 
-*[Modified in PQ]*
+*[Modified in PQ:EIP8530]*
 
 ```python
 def compute_subscribed_subnet(node_id: NodeID, epoch: Epoch, index: int) -> SubnetID:
@@ -141,7 +141,7 @@ def compute_subscribed_subnet(node_id: NodeID, epoch: Epoch, index: int) -> Subn
 
 ## MetaData
 
-*[Modified in PQ]*
+*[Modified in PQ:EIP8530]*
 
 The `MetaData` stored locally by clients is updated to remove the `syncnets`
 field, because sync committees are removed.
@@ -162,7 +162,7 @@ field and ENR entry are unchanged; only the bits of the
 
 ### Topics and messages
 
-*[Modified in PQ]*
+*[Modified in PQ:EIP8530:EIP8531]*
 
 The `beacon_aggregate_and_proof`, `sync_committee_contribution_and_proof`,
 `sync_committee_{subnet_id}`, `bls_to_execution_change`, `voluntary_exit` and
@@ -178,7 +178,7 @@ epoch only after that tick, and MAY queue it until then.
 
 ##### Modified `beacon_block`
 
-*[Modified in PQ]*
+*[Modified in PQ:EIP8530]*
 
 *Note*: The cap of `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures spans the
 attestations and the attester slashings of a block, so no SSZ type bounds them:
@@ -303,7 +303,7 @@ used.
 
 ##### Modified `attester_slashing`
 
-*[Modified in PQ]*
+*[Modified in PQ:EIP8530]*
 
 *Note*: A block carries at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`
 attestation signatures, counting both indexed attestations of its attester
@@ -381,7 +381,7 @@ def validate_attester_slashing_gossip(
 
 ##### Modified `proposer_slashing`
 
-*[Modified in PQ]*
+*[Modified in PQ:EIP8530]*
 
 ```python
 def validate_proposer_slashing_gossip(
@@ -441,7 +441,7 @@ def validate_proposer_slashing_gossip(
 
 ##### Modified `payload_attestation_message`
 
-*[Modified in PQ]*
+*[Modified in PQ:EIP8530]*
 
 ```python
 def validate_payload_attestation_message_gossip(
@@ -507,7 +507,7 @@ def validate_payload_attestation_message_gossip(
 
 ##### Modified `proposer_preferences`
 
-*[Modified in PQ]*
+*[Modified in PQ:EIP8530]*
 
 ```python
 def validate_proposer_preferences_gossip(
@@ -594,7 +594,7 @@ def validate_proposer_preferences_gossip(
 
 ##### Modified `beacon_attestation_{subnet_id}`
 
-*[Modified in PQ]*
+*[Modified in PQ:EIP8530]*
 
 There are no aggregators, so the proposer of the next slot needs the
 `SingleAttestation` of every attester, and fork choice counts only the votes a
@@ -727,7 +727,7 @@ def validate_beacon_attestation_gossip(
 
 #### GetMetaData v4
 
-*[New in PQ]*
+*[New in PQ:EIP8530]*
 
 **Protocol ID:** `/eth2/beacon_chain/req/metadata/4/`
 
@@ -751,7 +751,7 @@ unchanged from the Altair p2p networking document.
 
 #### Sync committee bitfield
 
-*[Modified in PQ]*
+*[Modified in PQ:EIP8530]*
 
 Sync committees are removed in PQ, so nodes no longer include the `syncnets`
 field in their ENR after `PQ_FORK_EPOCH`.
