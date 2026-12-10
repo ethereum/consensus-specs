@@ -14,6 +14,9 @@ from eth_consensus_specs.test.helpers.constants import MINIMAL
 from eth_consensus_specs.test.helpers.deposits import mock_deposit
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
 from eth_consensus_specs.test.helpers.forks import is_post_electra
+from eth_consensus_specs.test.helpers.pq.fork import (
+    skip_no_activations,
+)
 from eth_consensus_specs.test.helpers.state import next_epoch, next_slots
 
 
@@ -43,6 +46,7 @@ def test_add_to_activation_queue(spec, state):
 @with_all_phases
 @spec_state_test
 def test_activation_queue_to_activated_if_finalized(spec, state):
+    skip_no_activations(spec)
     # move past first two irregular epochs wrt finality
     next_epoch(spec, state)
     next_epoch(spec, state)
@@ -93,6 +97,7 @@ def test_activation_queue_no_activation_no_finality(spec, state):
 @with_all_phases
 @spec_state_test
 def test_activation_queue_sorting(spec, state):
+    skip_no_activations(spec)
     churn_limit = spec.get_validator_churn_limit(state)
 
     # try to activate more than the per-epoch churn limit
@@ -171,6 +176,7 @@ def run_test_activation_queue_efficiency(spec, state):
 @with_all_phases
 @spec_state_test
 def test_activation_queue_efficiency_min(spec, state):
+    skip_no_activations(spec)
     assert spec.get_validator_churn_limit(state) == spec.config.MIN_PER_EPOCH_CHURN_LIMIT
     yield from run_test_activation_queue_efficiency(spec, state)
 
@@ -187,6 +193,7 @@ def test_activation_queue_efficiency_min(spec, state):
 )
 @single_phase
 def test_activation_queue_efficiency_scaled(spec, state):
+    skip_no_activations(spec)
     assert spec.get_validator_churn_limit(state) > spec.config.MIN_PER_EPOCH_CHURN_LIMIT
     yield from run_test_activation_queue_efficiency(spec, state)
 
@@ -349,12 +356,14 @@ def run_test_activation_queue_activation_and_ejection(spec, state, num_per_statu
 @with_all_phases
 @spec_state_test
 def test_activation_queue_activation_and_ejection__1(spec, state):
+    skip_no_activations(spec)
     yield from run_test_activation_queue_activation_and_ejection(spec, state, 1)
 
 
 @with_all_phases
 @spec_state_test
 def test_activation_queue_activation_and_ejection__churn_limit(spec, state):
+    skip_no_activations(spec)
     churn_limit = spec.get_validator_churn_limit(state)
     assert churn_limit == spec.config.MIN_PER_EPOCH_CHURN_LIMIT
     yield from run_test_activation_queue_activation_and_ejection(spec, state, churn_limit)
@@ -363,6 +372,7 @@ def test_activation_queue_activation_and_ejection__churn_limit(spec, state):
 @with_all_phases
 @spec_state_test
 def test_activation_queue_activation_and_ejection__exceed_churn_limit(spec, state):
+    skip_no_activations(spec)
     churn_limit = spec.get_validator_churn_limit(state)
     assert churn_limit == spec.config.MIN_PER_EPOCH_CHURN_LIMIT
     yield from run_test_activation_queue_activation_and_ejection(spec, state, churn_limit + 1)
@@ -380,6 +390,7 @@ def test_activation_queue_activation_and_ejection__exceed_churn_limit(spec, stat
 )
 @single_phase
 def test_activation_queue_activation_and_ejection__scaled_churn_limit(spec, state):
+    skip_no_activations(spec)
     churn_limit = spec.get_validator_churn_limit(state)
     assert churn_limit > spec.config.MIN_PER_EPOCH_CHURN_LIMIT
     yield from run_test_activation_queue_activation_and_ejection(spec, state, churn_limit)
@@ -397,6 +408,7 @@ def test_activation_queue_activation_and_ejection__scaled_churn_limit(spec, stat
 )
 @single_phase
 def test_activation_queue_activation_and_ejection__exceed_scaled_churn_limit(spec, state):
+    skip_no_activations(spec)
     churn_limit = spec.get_validator_churn_limit(state)
     assert churn_limit > spec.config.MIN_PER_EPOCH_CHURN_LIMIT
     yield from run_test_activation_queue_activation_and_ejection(spec, state, churn_limit * 2)

@@ -19,6 +19,9 @@ from eth_consensus_specs.test.helpers.builder_deposit_requests import (
 from eth_consensus_specs.test.helpers.constants import MINIMAL
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
 from eth_consensus_specs.test.helpers.keys import pubkeys
+from eth_consensus_specs.test.helpers.pq.fork import (
+    skip_pq_registrations_ignored,
+)
 from eth_consensus_specs.test.helpers.withdrawals import (
     prepare_withdrawal_request,
     set_compounding_withdrawal_credential,
@@ -55,6 +58,7 @@ def test_process_parent_execution_payload__full_exit_and_pq_registration(spec, s
     full exit, because withdrawal requests are processed before validator PQ
     registration requests.
     """
+    skip_pq_registrations_ignored(spec)
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
     set_compounding_withdrawal_credential(spec, state, 0)
@@ -86,6 +90,7 @@ def test_process_parent_execution_payload__consolidation_and_source_pq_registrat
     payload as its consolidation, because consolidation requests are processed
     before validator PQ registration requests.
     """
+    skip_pq_registrations_ignored(spec)
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
     current_epoch = spec.get_current_epoch(state)
@@ -121,6 +126,7 @@ def test_process_parent_execution_payload__deposit_and_pq_registration(spec, sta
     its deposit, because a deposit request only queues a pending deposit and
     the validator is added to the registry later, during epoch processing.
     """
+    skip_pq_registrations_ignored(spec)
     validator_index = len(state.validators)
     address = b"\x22" * 20
     requests = spec.ExecutionRequests(
@@ -157,6 +163,7 @@ def test_process_parent_execution_payload__pq_registrations_with_same_pq_data(sp
     Test that when two validators register the same PQ data in one payload,
     the earlier request is accepted and the later one is ignored.
     """
+    skip_pq_registrations_ignored(spec)
     set_compounding_withdrawal_credential(spec, state, 0)
     set_compounding_withdrawal_credential(spec, state, 1)
     requests = spec.ExecutionRequests(
@@ -182,6 +189,7 @@ def test_process_parent_execution_payload__builder_deposit_and_pq_registration(s
     immediately and builder deposit requests are processed before builder PQ
     registration requests.
     """
+    skip_pq_registrations_ignored(spec)
     deposit_request = prepare_process_builder_deposit_request(spec, state, signed=True)
     requests = spec.ExecutionRequests(
         builder_deposits=spec.BuilderDepositRequests.of(deposit_request),
@@ -210,6 +218,7 @@ def test_process_parent_execution_payload__builder_exit_and_pq_registration(spec
     exit, because builder exit requests are processed before builder PQ
     registration requests.
     """
+    skip_pq_registrations_ignored(spec)
     # Finalize the builder's deposit epoch so that it is active
     state.finalized_checkpoint.epoch = state.builders[0].deposit_epoch + 1
     builder = state.builders[0]

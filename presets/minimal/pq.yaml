@@ -1,0 +1,31 @@
+# Minimal preset - PQ
+
+# Misc
+# ---------------------------------------------------------------
+# [customized] 2**3 (= 8) validators
+PTC_SIZE_PQ: 8
+# 3 epochs
+ATTESTING_SET_EPOCHS: 3
+# 2**14 (= 16,384) validators
+ATTESTING_SET_LIMIT: 16384
+
+# Gwei values
+# ---------------------------------------------------------------
+# 2**13 * 10**9 (= 8,192,000,000,000) Gwei
+MAX_EFFECTIVE_BALANCE_PQ: 8192000000000
+
+# Max operations per block
+# ---------------------------------------------------------------
+# [customized] 2**7 (= 128) signatures
+MAX_ATTESTATION_SIGNATURES_PER_BLOCK: 128
+
+# Execution
+# ---------------------------------------------------------------
+# 2**4 (= 16)
+MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD: 16
+# 2**6 (= 64)
+MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD: 64
+# [customized] 2**6 (= 64)
+PREREGISTRATIONS_LIMIT: 64
+# [customized] 2**3 (= 8) epochs
+PREREGISTRATION_EXPIRY_EPOCHS: 8

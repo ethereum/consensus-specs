@@ -13,8 +13,13 @@ from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
 )
 from eth_consensus_specs.test.helpers.forks import is_post_eip7805
+from eth_consensus_specs.test.helpers.gloas.state import get_ptc_size
 from eth_consensus_specs.test.helpers.gossip import get_filename, wrap_genesis_block
 from eth_consensus_specs.test.helpers.keys import builder_privkeys
+from eth_consensus_specs.test.helpers.signatures import (
+    get_dummy_signature,
+    get_execution_payload_bid_signature,
+)
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
 
@@ -50,8 +55,8 @@ def record_block_in_store(spec, store, signed_block, post_state, late=False):
     store.blocks[block_root] = signed_block.message
     store.block_states[block_root] = post_state
     store.block_timeliness[block_root] = [not late, not late]
-    store.payload_timeliness_vote[block_root] = [None] * spec.PTC_SIZE
-    store.payload_data_availability_vote[block_root] = [None] * spec.PTC_SIZE
+    store.payload_timeliness_vote[block_root] = [None] * get_ptc_size(spec)
+    store.payload_data_availability_vote[block_root] = [None] * get_ptc_size(spec)
     return block_root
 
 
@@ -325,7 +330,7 @@ def build_signed_bid(
         )
     if valid_signature and builder_index < len(builder_privkeys):
         privkey = builder_privkeys[builder_index]
-        signature = spec.get_execution_payload_bid_signature(state, bid, privkey)
+        signature = get_execution_payload_bid_signature(spec, state, bid, privkey)
     else:
-        signature = spec.BLSSignature()
+        signature = get_dummy_signature(spec)
     return spec.SignedExecutionPayloadBid(message=bid, signature=signature)

@@ -13,6 +13,10 @@ from eth_consensus_specs.test.electra.block_processing.test_process_consolidatio
     run_switch_to_compounding_processing,
 )
 from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.pq.fork import (
+    skip_exit_keeps_registration,
+    skip_pq_registrations_ignored,
+)
 from eth_consensus_specs.test.helpers.withdrawals import (
     set_compounding_withdrawal_credential,
     set_eth1_withdrawal_credential_with_balance,
@@ -31,6 +35,7 @@ from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_re
 @spec_test
 @single_phase
 def test_process_consolidation_request__removes_source_pq_registration(spec, state):
+    skip_exit_keeps_registration(spec)
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
     current_epoch = spec.get_current_epoch(state)
@@ -61,6 +66,7 @@ def test_process_consolidation_request__removes_source_pq_registration(spec, sta
 @with_heze_and_later
 @spec_state_test
 def test_process_consolidation_request__switch_to_compounding_keeps_pq_registration(spec, state):
+    skip_pq_registrations_ignored(spec)
     address = b"\x22" * 20
     set_eth1_withdrawal_credential_with_balance(spec, state, 0, address=address)
     spec.process_validator_pq_registration_request(

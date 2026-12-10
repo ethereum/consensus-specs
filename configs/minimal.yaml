@@ -63,6 +63,9 @@ EIP7805_FORK_EPOCH: 18446744073709551615
 # EIP8198
 EIP8198_FORK_VERSION: 0xe8198001
 EIP8198_FORK_EPOCH: 18446744073709551615
+# [customized] PQ
+PQ_FORK_VERSION: 0xef000001
+PQ_FORK_EPOCH: 18446744073709551615
 
 # Time parameters
 # ---------------------------------------------------------------
@@ -143,6 +146,14 @@ CHURN_LIMIT_QUOTIENT_GLOAS: 16
 CONSOLIDATION_CHURN_LIMIT_QUOTIENT: 32
 # [customized] 2**7 * 10**9 (= 128,000,000,000) Gwei
 MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS: 128000000000
+
+# PQ
+# 2**14 (= 16,384) epochs
+UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY: 16384
+# 6,144 validators in the core
+CORE_SIZE: 6144
+# 2**11 (= 2,048) validators in the orbit
+ORBIT_SIZE: 2048
 
 # Fork choice
 # ---------------------------------------------------------------
@@ -233,6 +244,10 @@ MAX_TRANSACTIONS_BYTES_PER_INCLUSION_LIST: 8192
 # EIP8198
 # 2**12 * 8 * 6,000 (= 196,608,000) milliseconds, ~2.3 days
 MIN_BLOB_DATA_RETENTION_MS: 196608000
+
+# PQ
+# 1 subnet
+ATTESTATION_SUBNET_COUNT_PQ: 1
 
 
 # Scheduling

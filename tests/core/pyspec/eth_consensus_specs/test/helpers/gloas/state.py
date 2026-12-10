@@ -1,6 +1,25 @@
+from eth_consensus_specs.test.helpers.forks import is_post_pq
+
+
+def get_ptc_size(spec):
+    if is_post_pq(spec):
+        return spec.PTC_SIZE_PQ
+    return spec.PTC_SIZE
+
+
+def get_payload_timely_threshold(spec):
+    return get_ptc_size(spec) // spec.PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR
+
+
+def get_data_availability_timely_threshold(spec):
+    return get_ptc_size(spec) // spec.DATA_AVAILABILITY_THRESHOLD_DENOMINATOR
+
+
 def initialize_ptc_window(spec, state):
     empty_previous_epoch = [
-        spec.PayloadTimelinessCommittee(data=[spec.ValidatorIndex(0) for _ in range(spec.PTC_SIZE)])
+        spec.PayloadTimelinessCommittee(
+            data=[spec.ValidatorIndex(0) for _ in range(get_ptc_size(spec))]
+        )
         for _ in range(spec.SLOTS_PER_EPOCH)
     ]
     ptcs = []

@@ -17,6 +17,7 @@ from .constants import (
     GLOAS,
     HEZE,
     PHASE0,
+    PQ,
 )
 
 PREVIOUS_FORK_OF = {
@@ -35,6 +36,7 @@ PREVIOUS_FORK_OF = {
     EIP8148: HEZE,
     EIP8198: HEZE,
     EIP8205: HEZE,
+    PQ: HEZE,
 }
 
 ALL_FORKS = list(PREVIOUS_FORK_OF.keys())

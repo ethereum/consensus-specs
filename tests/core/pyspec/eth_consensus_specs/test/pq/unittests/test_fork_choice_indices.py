@@ -1,0 +1,144 @@
+from eth_consensus_specs.test.context import (
+    spec_state_test,
+    with_phases,
+)
+from eth_consensus_specs.test.helpers.constants import PQ
+from eth_consensus_specs.test.helpers.fork_choice import get_genesis_forkchoice_store
+
+# The attesting sets the state holds for its epoch J = 0 and for J + 1
+CORE_J = list(range(8))
+ORBIT_J = [8, 9]
+CORE_NEXT = list(range(7)) + [10]
+ORBIT_NEXT = [11, 12]
+
+
+def set_attesting_sets(spec, state):
+    for epoch, core, orbit in ((0, CORE_J, ORBIT_J), (1, CORE_NEXT, ORBIT_NEXT)):
+        state.attesting_sets[epoch % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
+            epoch=epoch,
+            core=spec.AttestingSetIndices(data=core),
+            orbit=spec.AttestingSetIndices(data=orbit),
+            orbit_candidate_count=spec.Uint64(len(orbit)),
+        )
+
+
+def store_at_slot(spec, state, slot):
+    store = get_genesis_forkchoice_store(spec, state)
+    store.time_ms = store.genesis_time_ms + slot * spec.config.SLOT_DURATION_MS
+    return store
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_counts_core_of_epoch_only(spec, state):
+    """
+    Fork choice counts only the core of the state's epoch: no orbit, and not
+    the next epoch's entrant.
+    """
+    set_attesting_sets(spec, state)
+    assert spec.get_fork_choice_indices(state) == set(CORE_J)
+    yield "post", None
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_attestation_score_counts_core_votes_only(spec, state):
+    """
+    A vote from the orbit weighs nothing, whether justification is on time or
+    delayed; a core vote weighs in both.
+    """
+    set_attesting_sets(spec, state)
+    orbit_voter, core_voter = ORBIT_J[0], CORE_J[0]
+    expected_score = state.validators[core_voter].effective_balance
+    for slot in (spec.SLOTS_PER_EPOCH, 2 * spec.SLOTS_PER_EPOCH):
+        store = store_at_slot(spec, state, slot)
+        root = store.justified_checkpoint.root
+        node = spec.ForkChoiceNode(root=root, payload_status=spec.PAYLOAD_STATUS_PENDING)
+        for voter in (orbit_voter, core_voter):
+            store.latest_messages[voter] = spec.LatestMessage(
+                slot=0, root=root, payload_present=False
+            )
+        assert spec.get_attestation_score(store, node, state) == expected_score
+    yield "post", None
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_committee_fraction_counts_core(spec, state):
+    """
+    Proposer boost and the reorg thresholds are fractions of the stake of the
+    core of the state's epoch.
+    """
+    set_attesting_sets(spec, state)
+    total = sum(int(state.validators[index].effective_balance) for index in CORE_J)
+    expected = total // int(spec.SLOTS_PER_EPOCH) * 40 // 100
+    assert spec.calculate_committee_fraction(state, 40) == expected
+    yield "post", None
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_ffg_support_counts_core_only(spec, state):
+    """
+    Fast confirmation's estimate of support for the current target counts the
+    core of the current epoch only: an orbit vote for the target adds nothing,
+    and the orbit is neither in the committee weight so far nor in the total.
+    """
+    set_attesting_sets(spec, state)
+    slot = spec.SLOTS_PER_EPOCH // 2
+    store = store_at_slot(spec, state, slot)
+    target = spec.get_current_target(store)
+    orbit_voter, core_voter = ORBIT_J[0], CORE_J[0]
+    for voter in (orbit_voter, core_voter):
+        store.latest_messages[voter] = spec.LatestMessage(
+            slot=0, root=target.root, payload_present=False
+        )
+    score = int(state.validators[core_voter].effective_balance)
+    assert spec.get_current_target_score(store) == score
+
+    seen = set()
+    for committee_slot in range(slot):
+        for index in range(spec.get_committee_count_per_slot(state, 0)):
+            seen.update(
+                spec.get_beacon_committee(state, committee_slot, spec.CommitteeIndex(index))
+            )
+    assert seen & set(ORBIT_J)
+    weight_so_far = sum(
+        int(state.validators[index].effective_balance) for index in seen & set(CORE_J)
+    )
+    total = sum(int(state.validators[index].effective_balance) for index in CORE_J)
+    threshold = spec.config.CONFIRMATION_BYZANTINE_THRESHOLD
+    expected = max(0, score - weight_so_far // 100 * threshold) + (
+        (total - weight_so_far) // 100 * (100 - threshold)
+    )
+    assert spec.compute_honest_ffg_support_for_current_target(store) == expected
+    yield "post", None
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_ffg_justification_checks_count_core_only(spec, state):
+    """
+    With no votes yet, the honest support for the current target is three
+    quarters of the core. That predicts justification against the core, but not
+    against an attesting set whose orbit outweighs the core's spare quarter.
+    """
+    core, orbit = list(range(6)), list(range(6, 16))
+    for epoch in (0, 1):
+        state.attesting_sets[epoch % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
+            epoch=epoch,
+            core=spec.AttestingSetIndices(data=core),
+            orbit=spec.AttestingSetIndices(data=orbit),
+            orbit_candidate_count=spec.Uint64(len(orbit)),
+        )
+    store = store_at_slot(spec, state, 0)
+    # The current target is not yet justified
+    store.unrealized_justified_checkpoint = spec.Checkpoint()
+    support = int(spec.compute_honest_ffg_support_for_current_target(store))
+    core_total = sum(int(state.validators[index].effective_balance) for index in core)
+    total = core_total + sum(int(state.validators[index].effective_balance) for index in orbit)
+    assert 2 * core_total <= 3 * support < 2 * total
+    assert spec.will_current_target_be_justified(store)
+    assert core_total < 3 * support <= total
+    assert spec.will_no_conflicting_checkpoint_be_justified(store)
+    yield "post", None

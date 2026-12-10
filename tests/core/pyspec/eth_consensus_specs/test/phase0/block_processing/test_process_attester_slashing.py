@@ -23,6 +23,9 @@ from eth_consensus_specs.test.helpers.proposer_slashings import (
     get_min_slashing_penalty_quotient,
     get_whistleblower_reward_quotient,
 )
+from eth_consensus_specs.test.helpers.signatures import (
+    get_empty_aggregate_signature,
+)
 from eth_consensus_specs.test.helpers.state import (
     get_balance,
     next_epoch_via_block,
@@ -330,7 +333,7 @@ def test_invalid_att1_empty_indices(spec, state):
     attester_slashing = get_valid_attester_slashing(spec, state, signed_1=False, signed_2=True)
 
     attester_slashing.attestation_1.attesting_indices = spec.AttestingIndices(data=[])
-    attester_slashing.attestation_1.signature = spec.bls.G2_POINT_AT_INFINITY
+    attester_slashing.attestation_1.signature = get_empty_aggregate_signature(spec)
 
     yield from run_attester_slashing_processing(spec, state, attester_slashing, valid=False)
 
@@ -342,7 +345,7 @@ def test_invalid_att2_empty_indices(spec, state):
     attester_slashing = get_valid_attester_slashing(spec, state, signed_1=True, signed_2=False)
 
     attester_slashing.attestation_2.attesting_indices = spec.AttestingIndices(data=[])
-    attester_slashing.attestation_2.signature = spec.bls.G2_POINT_AT_INFINITY
+    attester_slashing.attestation_2.signature = get_empty_aggregate_signature(spec)
 
     yield from run_attester_slashing_processing(spec, state, attester_slashing, valid=False)
 
@@ -354,10 +357,10 @@ def test_invalid_all_empty_indices(spec, state):
     attester_slashing = get_valid_attester_slashing(spec, state, signed_1=False, signed_2=False)
 
     attester_slashing.attestation_1.attesting_indices = spec.AttestingIndices(data=[])
-    attester_slashing.attestation_1.signature = spec.bls.G2_POINT_AT_INFINITY
+    attester_slashing.attestation_1.signature = get_empty_aggregate_signature(spec)
 
     attester_slashing.attestation_2.attesting_indices = spec.AttestingIndices(data=[])
-    attester_slashing.attestation_2.signature = spec.bls.G2_POINT_AT_INFINITY
+    attester_slashing.attestation_2.signature = get_empty_aggregate_signature(spec)
 
     yield from run_attester_slashing_processing(spec, state, attester_slashing, valid=False)
 

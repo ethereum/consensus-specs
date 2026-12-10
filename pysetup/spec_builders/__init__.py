@@ -13,6 +13,7 @@ from .fulu import FuluSpecBuilder
 from .gloas import GloasSpecBuilder
 from .heze import HezeSpecBuilder
 from .phase0 import Phase0SpecBuilder
+from .pq import PQSpecBuilder
 
 spec_builders = {
     builder.fork: builder
@@ -32,5 +33,6 @@ spec_builders = {
         EIP8148SpecBuilder,
         EIP8198SpecBuilder,
         EIP8205SpecBuilder,
+        PQSpecBuilder,
     )
 }

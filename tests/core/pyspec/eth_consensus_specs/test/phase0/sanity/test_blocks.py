@@ -9,6 +9,7 @@ from eth_consensus_specs.test.context import (
     spec_state_test,
     spec_test,
     with_all_phases,
+    with_all_phases_except,
     with_all_phases_from_to,
     with_custom_state,
     with_phases,
@@ -27,7 +28,13 @@ from eth_consensus_specs.test.helpers.block import (
     sign_block,
     transition_unsigned_block,
 )
-from eth_consensus_specs.test.helpers.constants import FULU, HEZE, MINIMAL, PHASE0
+from eth_consensus_specs.test.helpers.constants import (
+    FULU,
+    HEZE,
+    MINIMAL,
+    PHASE0,
+    PQ,
+)
 from eth_consensus_specs.test.helpers.deposits import prepare_state_and_deposit
 from eth_consensus_specs.test.helpers.execution_payload import (
     build_empty_execution_payload,
@@ -43,6 +50,7 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_fulu,
     is_post_gloas,
     is_post_heze,
+    is_post_pq,
 )
 from eth_consensus_specs.test.helpers.keys import pubkeys
 from eth_consensus_specs.test.helpers.multi_operations import (
@@ -53,6 +61,9 @@ from eth_consensus_specs.test.helpers.proposer_slashings import (
     check_proposer_slashing_effect,
     get_valid_proposer_slashing,
     get_valid_proposer_slashings,
+)
+from eth_consensus_specs.test.helpers.signatures import (
+    sign,
 )
 from eth_consensus_specs.test.helpers.state import (
     get_balance,
@@ -66,7 +77,6 @@ from eth_consensus_specs.test.helpers.sync_committee import (
     compute_sync_committee_participant_reward_and_penalty,
 )
 from eth_consensus_specs.test.helpers.voluntary_exits import prepare_signed_exits
-from eth_consensus_specs.utils import bls
 
 
 @with_all_phases
@@ -192,7 +202,7 @@ def process_and_sign_block_without_header_validations(spec, state, block):
         spec.process_operations(state, block.body, parent_slot)
     else:
         spec.process_operations(state, block.body)
-    if is_post_altair(spec):
+    if is_post_altair(spec) and not is_post_pq(spec):
         spec.process_sync_aggregate(state, block.body.sync_aggregate)
 
     # Insert post-state root
@@ -312,7 +322,7 @@ def test_invalid_incorrect_block_sig(spec, state):
     )
     signing_root = spec.compute_signing_root(block, domain)
     invalid_signed_block = spec.SignedBeaconBlock(
-        message=block, signature=bls.Sign(123456, signing_root)
+        message=block, signature=sign(spec, 123456, signing_root)
     )
     expect_assertion_error(lambda: spec.state_transition(state, invalid_signed_block))
 
@@ -1095,7 +1105,7 @@ def test_duplicate_attestation_same_block(spec, state):
         )
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_voluntary_exit(spec, state):
     validator_index = spec.get_active_validator_indices(state, spec.get_current_epoch(state))[-1]
@@ -1123,7 +1133,7 @@ def test_voluntary_exit(spec, state):
     assert state.validators[validator_index].exit_epoch < spec.FAR_FUTURE_EPOCH
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_invalid_duplicate_validator_exit_same_block(spec, state):
     validator_index = spec.get_active_validator_indices(state, spec.get_current_epoch(state))[-1]
@@ -1146,7 +1156,7 @@ def test_invalid_duplicate_validator_exit_same_block(spec, state):
     yield "post", None
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_multiple_different_validator_exits_same_block(spec, state):
     validator_indices = [
@@ -1177,14 +1187,14 @@ def test_multiple_different_validator_exits_same_block(spec, state):
         assert state.validators[index].exit_epoch < spec.FAR_FUTURE_EPOCH
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_slash_and_exit_same_index(spec, state):
     validator_index = spec.get_active_validator_indices(state, spec.get_current_epoch(state))[-1]
     yield from run_slash_and_exit(spec, state, validator_index, validator_index, valid=False)
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_slash_and_exit_diff_index(spec, state):
     slash_index = spec.get_active_validator_indices(state, spec.get_current_epoch(state))[-1]

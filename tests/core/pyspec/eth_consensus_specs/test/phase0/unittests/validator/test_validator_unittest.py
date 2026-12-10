@@ -7,18 +7,31 @@ from eth_consensus_specs.test.context import (
     spec_state_test_with_matching_config,
     spec_test,
     with_all_phases,
+    with_all_phases_except,
     with_all_phases_from_to,
     with_phases,
 )
 from eth_consensus_specs.test.helpers.attestations import (
     build_attestation_data,
+    get_attestation_subnet_count,
     get_valid_attestation,
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block
-from eth_consensus_specs.test.helpers.constants import FULU, HEZE, PHASE0
+from eth_consensus_specs.test.helpers.constants import (
+    FULU,
+    HEZE,
+    PHASE0,
+    PQ,
+)
+from eth_consensus_specs.test.helpers.forks import (
+    is_post_pq,
+)
 from eth_consensus_specs.test.helpers.keys import privkeys, pubkeys
+from eth_consensus_specs.test.helpers.signatures import (
+    XMSS_TEST_LEAF_INDEX,
+)
 from eth_consensus_specs.test.helpers.state import next_epoch
-from eth_consensus_specs.utils import bls
+from eth_consensus_specs.utils import bls, xmss
 
 
 def run_get_signature_test(
@@ -26,8 +39,13 @@ def run_get_signature_test(
 ):
     if signing_ssz_object is None:
         signing_ssz_object = obj
-    signature = get_signature_fn(state, obj, privkey)
     signing_root = spec.compute_signing_root(signing_ssz_object, domain)
+    if is_post_pq(spec):
+        # From PQ onwards, signatures are XMSS signatures at a leaf
+        signature = get_signature_fn(state, obj, privkey, XMSS_TEST_LEAF_INDEX)
+        assert xmss.Verify(xmss.SkToPk(privkey), signing_root, signature)
+        return
+    signature = get_signature_fn(state, obj, privkey)
     assert bls.Verify(pubkey, signing_root, signature)
 
 
@@ -130,7 +148,7 @@ def test_is_proposer(spec, state):
 # Block proposal
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_get_epoch_signature(spec, state):
     block = spec.BeaconBlock()
@@ -398,8 +416,7 @@ def test_compute_subnet_for_attestation(spec, state):
             slots_since_epoch_start = slot % spec.SLOTS_PER_EPOCH
             committees_since_epoch_start = committees_per_slot * slots_since_epoch_start
             expected_subnet_id = spec.SubnetID(
-                (committees_since_epoch_start + committee_idx)
-                % spec.config.ATTESTATION_SUBNET_COUNT
+                (committees_since_epoch_start + committee_idx) % get_attestation_subnet_count(spec)
             )
 
             assert actual_subnet_id == expected_subnet_id
@@ -408,7 +425,7 @@ def test_compute_subnet_for_attestation(spec, state):
 # Attestation aggregation
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 @always_bls
 def test_get_slot_signature(spec, state):
@@ -427,7 +444,7 @@ def test_get_slot_signature(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 @always_bls
 def test_is_aggregator(spec, state):
@@ -498,7 +515,7 @@ def test_get_aggregate_signature_cancelling_participants(spec, state):
     assert spec.get_aggregate_signature(attestations) is None
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 @always_bls
 def test_get_aggregate_and_proof(spec, state):
@@ -513,7 +530,7 @@ def test_get_aggregate_and_proof(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 @always_bls
 def test_get_aggregate_and_proof_signature(spec, state):

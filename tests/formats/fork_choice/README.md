@@ -34,7 +34,18 @@ components of the fork choice.
 ```yaml
 description: string    -- Optional. Description of test case, purely for debugging purposes.
 bls_setting: int       -- see general test-format spec.
+post_fork: string      -- Optional. The fork after the upgrade the test crosses.
+fork_epoch: int        -- Optional. The epoch at which that upgrade takes place.
+fork_block: int        -- Optional. The index, in step order, of the last block before the upgrade.
 ```
+
+*Note*: A test with `post_fork` begins in the fork before it. The anchor state
+and block, the blocks up to `fork_block`, and the execution payload envelopes of
+those blocks are of the fork before the upgrade, even when they are delivered
+after it; `fork_block` covers blocks only. Every other object is of the fork
+before the upgrade if its step comes before the first tick in `fork_epoch`, and
+of `post_fork` otherwise, including an attestation for a slot before the
+upgrade.
 
 ### `anchor_state.ssz_snappy`
 

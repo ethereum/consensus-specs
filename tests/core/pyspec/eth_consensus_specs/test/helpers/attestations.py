@@ -7,14 +7,22 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_deneb,
     is_post_electra,
     is_post_gloas,
+    is_post_pq,
 )
 from eth_consensus_specs.test.helpers.keys import privkeys
+from eth_consensus_specs.test.helpers.signatures import sign
 from eth_consensus_specs.test.helpers.state import (
     next_epoch,
     next_slot,
     state_transition_and_sign_block,
 )
 from eth_consensus_specs.utils import bls
+
+
+def get_attestation_subnet_count(spec):
+    if is_post_pq(spec):
+        return spec.config.ATTESTATION_SUBNET_COUNT_PQ
+    return spec.config.ATTESTATION_SUBNET_COUNT
 
 
 def get_parent_slot(state):
@@ -166,7 +174,20 @@ def sign_aggregate_attestation(spec, state, attestation_data, participants: list
                 privkey,
             )
         )
+    if is_post_pq(spec):
+        return spec.XMSSSignatures(data=b"".join(bytes(signature) for signature in signatures))
     return bls.Aggregate(signatures)
+
+
+def get_unsigned_attestation_signature(spec, participant_count):
+    """
+    The signature of an unsigned attestation with ``participant_count``
+    participants: before PQ the zero signature, and from PQ onwards a zero
+    signature for each participant.
+    """
+    if is_post_pq(spec):
+        return spec.XMSSSignatures(data=b"\x00" * spec.XMSS_SIGNATURE_SIZE * participant_count)
+    return spec.BLSSignature()
 
 
 def sign_indexed_attestation(spec, state, indexed_attestation):
@@ -176,7 +197,8 @@ def sign_indexed_attestation(spec, state, indexed_attestation):
 
 
 def sign_attestation(spec, state, attestation):
-    participants = spec.get_attesting_indices(state, attestation)
+    # From PQ onwards, the signatures are concatenated in the order of the indices
+    participants = sorted(spec.get_attesting_indices(state, attestation))
 
     attestation.signature = sign_aggregate_attestation(spec, state, attestation.data, participants)
 
@@ -184,7 +206,7 @@ def sign_attestation(spec, state, attestation):
 def get_attestation_signature(spec, state, attestation_data, privkey):
     domain = spec.get_domain(state, spec.DOMAIN_BEACON_ATTESTER, attestation_data.target.epoch)
     signing_root = spec.compute_signing_root(attestation_data, domain)
-    return bls.Sign(privkey, signing_root)
+    return sign(spec, privkey, signing_root)
 
 
 def to_single_attestation(spec, state, attestation, attester_index=None):
@@ -262,6 +284,8 @@ def fill_aggregate_attestation(
 
     if signed and len(participants) > 0:
         sign_attestation(spec, state, attestation)
+    else:
+        attestation.signature = get_unsigned_attestation_signature(spec, len(participants))
 
 
 def add_attestations_to_state(spec, state, attestations, slot):
@@ -327,7 +351,36 @@ def get_valid_attestation_at_slot(
     if not attestations:
         raise Exception("No valid attestations found")
 
-    return spec.compute_on_chain_aggregate(attestations)
+    return compute_on_chain_aggregate(spec, state, attestations)
+
+
+def compute_on_chain_aggregate(spec, state, attestations):
+    """
+    Merge single-committee ``attestations`` with the same data into one on-chain
+    attestation. From PQ onwards there are no network aggregates, so the
+    signatures are concatenated in the order of the attesting indices.
+    """
+    if not is_post_pq(spec):
+        return spec.compute_on_chain_aggregate(attestations)
+    attestations = sorted(
+        attestations, key=lambda a: spec.get_committee_indices(a.committee_bits)[0]
+    )
+    aggregation_bits = []
+    signatures = {}
+    committee_bits = spec.CommitteeBits()
+    for attestation in attestations:
+        aggregation_bits.extend(attestation.aggregation_bits)
+        indices = sorted(spec.get_attesting_indices(state, attestation))
+        size = spec.XMSS_SIGNATURE_SIZE
+        for i, index in enumerate(indices):
+            signatures[index] = bytes(attestation.signature)[i * size : (i + 1) * size]
+        committee_bits[spec.get_committee_indices(attestation.committee_bits)[0]] = True
+    return spec.Attestation(
+        aggregation_bits=spec.AggregationBits(data=aggregation_bits),
+        data=attestations[0].data,
+        signature=spec.XMSSSignatures(data=b"".join(signatures[i] for i in sorted(signatures))),
+        committee_bits=committee_bits,
+    )
 
 
 def next_slots_with_attestations(

@@ -8,6 +8,7 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_bellatrix,
     is_post_electra,
     is_post_gloas,
+    is_post_pq,
 )
 
 
@@ -79,7 +80,8 @@ def test_time(spec, state):
     check_bound(spec.MIN_ATTESTATION_INCLUSION_DELAY, 1, spec.SLOTS_PER_EPOCH)
     if is_post_gloas(spec):
         assert spec.config.ATTESTATION_DUE_BPS_GLOAS <= spec.BASIS_POINTS
-        assert spec.config.AGGREGATE_DUE_BPS_GLOAS <= spec.BASIS_POINTS
+        if not is_post_pq(spec):
+            assert spec.config.AGGREGATE_DUE_BPS_GLOAS <= spec.BASIS_POINTS
     else:
         assert spec.config.ATTESTATION_DUE_BPS <= spec.BASIS_POINTS
         assert spec.config.AGGREGATE_DUE_BPS <= spec.BASIS_POINTS

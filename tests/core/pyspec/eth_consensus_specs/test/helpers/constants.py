@@ -20,6 +20,7 @@ EIP7805 = SpecForkName("eip7805")
 EIP8025 = SpecForkName("eip8025")
 EIP8148 = SpecForkName("eip8148")
 EIP8205 = SpecForkName("eip8205")
+PQ = SpecForkName("pq")
 
 #
 # SpecFork settings
@@ -40,11 +41,12 @@ ALL_PHASES = (
     EIP8025,
     EIP8148,
     EIP8205,
+    PQ,
 )
 # The forks that have light client specs
 LIGHT_CLIENT_TESTING_FORKS = [item for item in MAINNET_FORKS if item != PHASE0] + [GLOAS]
 # The forks that output to the test vectors.
-TESTGEN_FORKS = (*MAINNET_FORKS, GLOAS, HEZE)
+TESTGEN_FORKS = (*MAINNET_FORKS, GLOAS, HEZE, PQ)
 # Forks allowed in the test runner `--fork` flag, to fail fast in case of typos
 ALLOWED_TEST_RUNNER_FORKS = ALL_PHASES
 
@@ -65,6 +67,7 @@ PREVIOUS_FORK_OF = {
     EIP8025: GLOAS,
     EIP8148: HEZE,
     EIP8205: HEZE,
+    PQ: HEZE,
 }
 
 # For fork transition tests

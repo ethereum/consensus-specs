@@ -12,6 +12,9 @@ from eth_consensus_specs.test.helpers.constants import MINIMAL
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
 from eth_consensus_specs.test.helpers.forks import is_post_electra
 from eth_consensus_specs.test.helpers.keys import pubkeys
+from eth_consensus_specs.test.helpers.pq.fork import (
+    skip_no_activations,
+)
 from tests.core.pyspec.eth_consensus_specs.test.helpers.churn import get_activation_churn_limit
 
 
@@ -82,6 +85,7 @@ def run_test_activation_churn_limit(spec, state):
 )
 @single_phase
 def test_activation_churn_limit__greater_than_activation_limit(spec, state):
+    skip_no_activations(spec)
     if not is_post_electra(spec):
         assert (
             spec.get_validator_activation_churn_limit(state)
@@ -105,6 +109,7 @@ def test_activation_churn_limit__greater_than_activation_limit(spec, state):
 )
 @single_phase
 def test_activation_churn_limit__equal_to_activation_limit(spec, state):
+    skip_no_activations(spec)
     if not is_post_electra(spec):
         assert (
             spec.get_validator_activation_churn_limit(state)
@@ -124,6 +129,7 @@ def test_activation_churn_limit__equal_to_activation_limit(spec, state):
 )
 @spec_state_test
 def test_activation_churn_limit__less_than_activation_limit(spec, state):
+    skip_no_activations(spec)
     if not is_post_electra(spec):
         assert (
             spec.get_validator_activation_churn_limit(state)
