@@ -10,9 +10,14 @@ from eth_consensus_specs.test.helpers.attestations import (
     get_parent_slot,
     run_attestation_processing,
 )
+from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 from eth_consensus_specs.test.helpers.keys import privkeys
-from eth_consensus_specs.test.helpers.state import next_slot, next_slots
+from eth_consensus_specs.test.helpers.state import (
+    next_slot,
+    next_slots,
+    state_transition_and_sign_block,
+)
 
 
 def build_attestation(spec, state, slot, attesters):
@@ -269,3 +274,31 @@ def test_proposer_reward_scales_orbit_attester(spec, state):
     yield from run_attestation_processing(spec, state, attestation)
 
     assert int(state.balances[proposer]) - pre_balance == numerator // denominator
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_proposer_reward_is_eighth_of_attesters_base_reward(spec, state):
+    """
+    A timely attestation with every flag pays its proposer 8/64 of the
+    attesters' base rewards: the flags weigh 56 of 64, over the denominator
+    56 * 64 / 8. With the attesters' 56/64, that is their full base reward.
+    """
+    # A block in the attested slot, so that the head vote is timely
+    state_transition_and_sign_block(spec, state, build_empty_block_for_next_slot(spec, state))
+    slot = state.slot
+    committee = list(spec.get_beacon_committee(state, slot, spec.CommitteeIndex(0)))
+    attestation, _ = build_attestation(spec, state, slot, committee)
+    next_slots(spec, state, spec.MIN_ATTESTATION_INCLUSION_DELAY)
+    flags = spec.get_attestation_participation_flag_indices(
+        state, attestation.data, state.slot - slot, get_parent_slot(state)
+    )
+    assert sorted(int(flag) for flag in flags) == [0, 1, 2]
+    base_total = sum(int(spec.get_base_reward(state, index)) for index in committee)
+    proposer = spec.get_beacon_proposer_index(state)
+    pre_balance = int(state.balances[proposer])
+
+    yield from run_attestation_processing(spec, state, attestation)
+
+    assert int(state.balances[proposer]) - pre_balance == base_total * 56 // (56 * 64 // 8)
+    assert base_total * 56 // (56 * 64 // 8) == base_total // 8

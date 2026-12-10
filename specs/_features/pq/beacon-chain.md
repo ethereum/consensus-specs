@@ -20,6 +20,7 @@
 - [Constants](#constants)
   - [XMSS](#xmss)
   - [Domain types](#domain-types)
+  - [Incentivization weights](#incentivization-weights)
   - [VRF](#vrf)
   - [Deposits](#deposits)
   - [Execution-layer triggered requests](#execution-layer-triggered-requests)
@@ -410,6 +411,25 @@ match the range those contracts use.
 | Name           | Value                      |
 | -------------- | -------------------------- |
 | `DOMAIN_ORBIT` | `DomainType("0x12000000")` |
+
+### Incentivization weights
+
+*[Modified in PQ]*
+
+| Name                   | Value        |
+| ---------------------- | ------------ |
+| `TIMELY_SOURCE_WEIGHT` | `Uint64(15)` |
+| `TIMELY_TARGET_WEIGHT` | `Uint64(27)` |
+| `TIMELY_HEAD_WEIGHT`   | `Uint64(14)` |
+| `SYNC_REWARD_WEIGHT`   | `Uint64(0)`  |
+| `PROPOSER_WEIGHT`      | `Uint64(8)`  |
+| `WEIGHT_DENOMINATOR`   | `Uint64(64)` |
+
+*Note*: Sync committees are removed, so their weight goes to the source and
+target flags. The weights still sum to `WEIGHT_DENOMINATOR`, and the flag
+weights to `WEIGHT_DENOMINATOR - PROPOSER_WEIGHT`, so the proposer's reward for
+including attestations keeps its denominator, and an epoch in which every
+validator attests issues the full base reward, as before the removal.
 
 ### VRF
 
@@ -1946,7 +1966,8 @@ def process_preregistration_expiry(state: BeaconState) -> None:
 *[Modified in PQ:EIP8530]*
 
 *Note*: Without sync aggregates, the sync committee rewards are no longer
-issued, which lowers issuance by `SYNC_REWARD_WEIGHT / WEIGHT_DENOMINATOR`.
+issued. Their weight goes to the source and target flags, see the
+incentivization weights, so issuance is unchanged.
 
 ```python
 def process_block(state: BeaconState, block: BeaconBlock) -> None:
