@@ -285,27 +285,35 @@ attestations from the `SingleAttestation`s it received on the attestation
 subnets, one `Attestation` for each `AttestationData`, with a bit for each
 attester in committee order and their signatures in the order of their indices.
 It passes the single attestations that are valid for inclusion in the block, in
-order of priority, to `compute_block_attestations`, which keeps the first single
-attestation of each attester for each data, skips one whose committee index is
-out of range, whose attester is not in its committee, or whose signature does
-not verify in the block's pre-state, and stops at the per-block limits. Gossip
-checked each signature against another state, which another branch can give
-other committees or public keys. A node that verified the same signature for the
-same public key and signing root need not verify it again.
+order of priority, and the block's attester slashings to
+`compute_block_attestations`, which keeps the first single attestation of each
+attester for each data, skips one whose committee index is out of range, whose
+attester is not in its committee, or whose signature does not verify in the
+block's pre-state, and stops at the per-block limits, counting the signatures of
+the attester slashings. Gossip checked each signature against another state,
+which another branch can give other committees or public keys. A node that
+verified the same signature for the same public key and signing root need not
+verify it again.
 
 ```python
 def compute_block_attestations(
     state: BeaconState,
     single_attestations: Sequence[SingleAttestation],
+    attester_slashings: Sequence[AttesterSlashing],
 ) -> Sequence[Attestation]:
     """
     Return the attestations that ``single_attestations`` make up, in order of
-    the first single attestation with each data.
+    the first single attestation with each data, within the signatures that
+    ``attester_slashings`` leave.
     """
     groups: dict[Root, dict[ValidatorIndex, SingleAttestation]] = {}
-    signature_count = 0
+    signature_count = sum(
+        len(attester_slashing.attestation_1.attesting_indices)
+        + len(attester_slashing.attestation_2.attesting_indices)
+        for attester_slashing in attester_slashings
+    )
     for single_attestation in single_attestations:
-        if signature_count == MAX_ATTESTATION_SIGNATURES_PER_BLOCK:
+        if signature_count >= MAX_ATTESTATION_SIGNATURES_PER_BLOCK:
             break
         data = single_attestation.data
         committee_index = single_attestation.committee_index
