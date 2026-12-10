@@ -426,7 +426,7 @@ wheels = [
 
 [[package]]
 name = "eth-consensus-specs"
-version = "1.7.0b5"
+version = "1.7.0b6"
 source = { editable = "." }
 dependencies = [
     { name = "eth-ssz-specs" },
