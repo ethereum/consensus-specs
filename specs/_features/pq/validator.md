@@ -646,6 +646,10 @@ used before releasing the signature. Like the slashing protection database, this
 record must survive restarts and move with the key. It covers every message the
 key signs, including its preregistration and its voluntary exit.
 
+A key MUST NOT be used both as a validator's and as a builder's. Their signers
+keep separate leaf records, so they would sign at the same leaves. The beacon
+chain does not check this across validators and builders.
+
 The leaves below `XMSS_RESERVED_LEAVES` are reserved for the messages that
 system contracts verify, each at a fixed leaf, so that a signer does not need to
 track them:

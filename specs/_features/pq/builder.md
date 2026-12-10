@@ -42,8 +42,8 @@ contract, which verifies the signature and emits a
 
 The builder waits until its binding is in `state.builder_preregistrations`, then
 submits its deposit before the binding's `expiry_epoch`. If the binding is not
-stored, a validator or builder may already hold the key, so the builder
-generates a new key and preregisters that one instead.
+stored, a builder may already hold the key, so the builder generates a new key
+and preregisters that one instead.
 
 To renew an expired binding, the builder resubmits the same request after the
 binding's `expiry_epoch`. To change its binding, it generates a new key, since
@@ -56,11 +56,12 @@ anyone can resubmit the old binding once it expires.
 After the upgrade, a new builder's deposit names `XMSS_DEPOSIT_PREFIX`, 12 zero
 bytes, followed by the builder's XMSS public key, and its `signature` is
 ignored. The new builder is registered with that key, and the `pubkey` names it
-in builder exit requests. A builder MUST NOT use a key that a validator or
-another builder uses: the new builder is exited at once if the key is already
-registered, preregistered by a validator, or in a pending deposit. While the key
-has a builder preregistration, a builder deposit for it is discarded unless its
-withdrawal credentials match the binding.
+in builder exit requests. The new builder is exited at once if another builder
+in the registry registered the key. A builder MUST NOT use a key that a
+validator uses, see the
+[honest validator guide](./validator.md#protection-best-practices). While the
+key has a builder preregistration, a builder deposit for it is discarded unless
+its withdrawal credentials match the binding.
 
 ## Builder activities
 
