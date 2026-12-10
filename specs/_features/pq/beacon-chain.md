@@ -2677,7 +2677,11 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
         )
         # [New in PQ:EIP8530]
         # A builder returning under its name already holds its registration
-        if is_xmss_deposit and get_builder_xmss_pubkey(state, builder_index) == xmss_pubkey:
+        if (
+            is_xmss_deposit
+            and BuilderPQRegistration(builder_pubkey=request.pubkey, pq_data=xmss_pubkey)
+            in state.builder_pq_registrations
+        ):
             return
         if is_xmss_deposit and not is_builder_xmss_pubkey(state, xmss_pubkey):
             state.builder_pq_registrations.append(

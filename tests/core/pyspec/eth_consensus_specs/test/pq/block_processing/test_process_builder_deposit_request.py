@@ -71,6 +71,27 @@ def test_returning_builder_keeps_its_key_after_index_reuse(spec, state):
     assert state.builders[again].withdrawable_epoch == spec.FAR_FUTURE_EPOCH
 
 
+@with_phases([PQ])
+@spec_state_test
+def test_new_builder_with_all_zero_key_is_registered(spec, state):
+    """
+    A new builder whose deposit names the all-zero key has no registration to
+    keep, so its deposit registers that key, as for any other key.
+    """
+    pubkey = spec.XMSSPubkey()
+    request = prepare_xmss_builder_deposit_request(spec, pubkey)
+    count = len(state.builder_pq_registrations)
+
+    yield from run_builder_deposit_request(spec, state, request)
+
+    builder_index = builder_index_of(state, request)
+    assert len(state.builder_pq_registrations) == count + 1
+    assert state.builder_pq_registrations[-1] == spec.BuilderPQRegistration(
+        builder_pubkey=request.pubkey, pq_data=pubkey
+    )
+    assert state.builders[builder_index].withdrawable_epoch == spec.FAR_FUTURE_EPOCH
+
+
 def preregister_builder(spec, state, pubkey, address=ADDRESS):
     spec.process_builder_preregistration_request(
         state,
