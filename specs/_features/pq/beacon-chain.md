@@ -1028,16 +1028,21 @@ def compute_vrf_leaf(secret: Bytes36, index: Uint64) -> Bytes36:
 *Note*: Bytes 1 and 2 of compounding withdrawal credentials hold the maximum
 effective balance in ETH, little-endian, as in EIP-8148. Zero, which a switch to
 compounding credentials leaves, and any value outside
-`[MIN_ACTIVATION_BALANCE, MAX_EFFECTIVE_BALANCE_PQ]` mean
+`[MAX_EFFECTIVE_BALANCE_ELECTRA, MAX_EFFECTIVE_BALANCE_PQ]` mean
 `MAX_EFFECTIVE_BALANCE_ELECTRA`, so those validators keep their credentials and
-their sweep. A deposit can choose the value, including one made before the
-upgrade, which takes effect from it, and the upgrade sets it to
-`MAX_EFFECTIVE_BALANCE_PQ` for a validator it merges above
-`MAX_EFFECTIVE_BALANCE_ELECTRA`. Nothing else changes it: an EIP-7251 switch
-request only switches `0x01` credentials to compounding, as before the upgrade.
-Every reader of the maximum effective balance goes through this function, so the
-effective balance changes only in `process_effective_balance_updates`, as
-before.
+their sweep. A stored value can only raise the maximum, never lower it below
+`MAX_EFFECTIVE_BALANCE_ELECTRA`. Heze does not read these bytes, so a validator
+whose deposit stored a lower value can hold up to
+`MAX_EFFECTIVE_BALANCE_ELECTRA` at the upgrade; a lower maximum would cut its
+effective balance at the next update and let the sweep withdraw the rest without
+exit churn. Lower sweep thresholds are EIP-8148's, not this fork's. A deposit
+can choose the value, including one made before the upgrade, which takes effect
+from it, and the upgrade sets it to `MAX_EFFECTIVE_BALANCE_PQ` for a validator
+it merges above `MAX_EFFECTIVE_BALANCE_ELECTRA`. Nothing else changes it: an
+EIP-7251 switch request only switches `0x01` credentials to compounding, as
+before the upgrade. Every reader of the maximum effective balance goes through
+this function, so the effective balance changes only in
+`process_effective_balance_updates`, as before.
 
 ```python
 def get_max_effective_balance(validator: Validator) -> Gwei:
@@ -1048,7 +1053,7 @@ def get_max_effective_balance(validator: Validator) -> Gwei:
         # [New in PQ]
         increments = bytes_to_uint16(validator.withdrawal_credentials[1:3])
         max_effective_balance = Gwei(increments) * EFFECTIVE_BALANCE_INCREMENT
-        if MIN_ACTIVATION_BALANCE <= max_effective_balance <= MAX_EFFECTIVE_BALANCE_PQ:
+        if MAX_EFFECTIVE_BALANCE_ELECTRA <= max_effective_balance <= MAX_EFFECTIVE_BALANCE_PQ:
             return max_effective_balance
         return MAX_EFFECTIVE_BALANCE_ELECTRA
     else:

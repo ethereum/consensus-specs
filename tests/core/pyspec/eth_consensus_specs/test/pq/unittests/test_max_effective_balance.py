@@ -25,7 +25,10 @@ def test_max_effective_balance_from_credentials(spec, state):
     for cap_eth, expected_eth in [
         # Zero is the default
         (0, 2048),
-        (32, 32),
+        # Below the default is the default
+        (32, 2048),
+        (2047, 2048),
+        (2048, 2048),
         (4096, 4096),
         (8192, 8192),
         # Out of range is the default

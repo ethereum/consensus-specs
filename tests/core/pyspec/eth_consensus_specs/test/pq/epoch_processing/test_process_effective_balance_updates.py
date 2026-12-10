@@ -24,5 +24,7 @@ def test_stored_cap_below_effective_balance(spec, state):
 
     yield from run_epoch_processing_with(spec, state, "process_effective_balance_updates")
 
-    # The stored cap applies once hysteresis lets the effective balance change
-    assert state.validators[index].effective_balance == 64 * ETH
+    # A stored cap below the default reads as the default, so the effective
+    # balance stays at 2,048 ETH and the sweep withdraws the rest
+    assert spec.get_max_effective_balance(state.validators[index]) == 2048 * ETH
+    assert state.validators[index].effective_balance == 2048 * ETH
