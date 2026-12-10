@@ -375,3 +375,67 @@ def test_fork_next_epoch_keeps_core_against_larger_activation(spec, phases, stat
     assert late not in core
     assert get_core(post_spec, post_state, epoch + 1) == core
     assert late in post_spec.get_attesting_candidates(post_state, epoch + 1)
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_unregistered_exited_validator_keeps_exit(spec, phases, state):
+    """
+    An unregistered validator that exited before the upgrade keeps its exit
+    and withdrawable epochs. One that exits after it is exited at the upgrade
+    epoch, withdrawable after UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY at
+    the latest.
+    """
+    next_epoch(spec, state)
+    next_epoch(spec, state)
+    epoch = spec.get_current_epoch(state)
+    count = len(state.validators)
+    exited, exiting = count - 1, count - 2
+    state.validators[exited].exit_epoch = epoch - 1
+    state.validators[exited].withdrawable_epoch = epoch - 1 + 256
+    state.validators[exiting].exit_epoch = epoch + 4
+    state.validators[exiting].withdrawable_epoch = epoch + 4 + 2**15
+    register_xmss_pubkeys(spec, state, range(count - 2))
+
+    post_state = yield from run_fork_test(phases[PQ], state)
+
+    delay = int(phases[PQ].config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)
+    assert delay < 4 + 2**15
+    assert post_state.validators[exited].exit_epoch == epoch - 1
+    assert post_state.validators[exited].withdrawable_epoch == epoch - 1 + 256
+    assert post_state.validators[exiting].exit_epoch == epoch
+    assert post_state.validators[exiting].withdrawable_epoch == epoch + delay
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@_with_config_overrides_emit({"CORE_SIZE": CAP, "ORBIT_SIZE": 4}, emitted_fork=PQ)
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_orbits_drawn_per_epoch(spec, phases, state):
+    """
+    With more candidates outside the core than the orbit holds, the upgrade
+    draws the orbit of the upgrade epoch and of the next each with its own
+    epoch's seed.
+    """
+    next_epoch(spec, state)
+    register_xmss_pubkeys(spec, state)
+
+    post_state = yield from run_fork_test(phases[PQ], state)
+
+    post_spec = phases[PQ]
+    epoch = post_state.fork.epoch
+    orbits = []
+    for orbit_epoch in (epoch, epoch + 1):
+        attesting_set = post_spec.get_attesting_set(post_state, orbit_epoch)
+        core = set(attesting_set.core)
+        candidates = post_spec.get_attesting_candidates(post_state, orbit_epoch)
+        pool = [index for index in candidates if index not in core]
+        assert len(pool) > 4
+        expected = post_spec.compute_orbit(post_state, orbit_epoch, pool)
+        assert list(attesting_set.orbit) == list(expected)
+        orbits.append(list(attesting_set.orbit))
+    assert orbits[0] != orbits[1]

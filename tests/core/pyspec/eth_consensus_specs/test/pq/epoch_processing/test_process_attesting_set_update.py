@@ -145,8 +145,17 @@ def test_entry_budget_accumulates_while_entrant_waits(spec, state):
     next_epoch(spec, state)
     outside = list(range(CAP, len(state.validators)))
     outside_core(spec, state, outside)
-    churn = int(spec.get_core_entry_churn_limit(state))
+    # Half the consolidation churn of the attesting set's stake, computed here
+    # rather than read from the function under test
+    total = sum(
+        int(state.validators[index].effective_balance)
+        for index in spec.get_active_validator_indices(state, spec.get_current_epoch(state))
+    )
+    consolidation_churn = total // int(spec.config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)
+    consolidation_churn -= consolidation_churn % int(spec.EFFECTIVE_BALANCE_INCREMENT)
+    churn = consolidation_churn // 2
     assert churn > 0
+    assert spec.get_core_entry_churn_limit(state) == churn
     # Covered by three epochs of churn, not by two
     set_effective_balance(spec, state, outside[0], 3 * churn // ETH)
     assert state.validators[outside[0]].effective_balance > 2 * churn
@@ -223,11 +232,12 @@ def test_orbit_draw_ignores_effective_balance(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**CHURN, "CORE_SIZE": CAP, "ORBIT_SIZE": 4})
+@spec_configured_state_test({**CHURN, "CORE_SIZE": CAP, "ORBIT_SIZE": 3})
 def test_orbit_flag_deltas_scaled_inactivity_not(spec, state):
     """
-    The flag rewards and penalties of an orbit validator are scaled by its
-    candidate count over the orbit size; its inactivity penalty is not.
+    The flag rewards and penalties of an orbit validator are multiplied by its
+    candidate count, then divided by the orbit size, which does not divide the
+    count; its inactivity penalty is not scaled.
     """
     next_epoch(spec, state)
     outside = list(range(CAP, len(state.validators)))
@@ -245,6 +255,8 @@ def test_orbit_flag_deltas_scaled_inactivity_not(spec, state):
     participants = set(spec.get_active_validator_indices(state, previous_epoch)) - {miss}
     set_previous_participation(spec, state, participants)
     scale = (int(attesting_set.orbit_candidate_count), len(attesting_set.orbit))
+    # Flooring the ratio first would give different deltas
+    assert scale[0] % scale[1] != 0
     deltas = [
         spec.get_flag_index_deltas(state, flag)
         for flag in range(len(spec.PARTICIPATION_FLAG_WEIGHTS))
@@ -404,6 +416,34 @@ def test_seat_freed_by_exit_refills_with_equal_balance(spec, state):
     assert best in core
     assert set(core) - set(range(CAP)) == {best}
     assert state.core_entry_balance == 0
+
+
+@with_phases([PQ])
+@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
+def test_exiting_candidate_does_not_enter_core(spec, state):
+    """
+    A candidate outside the core that is exiting does not enter it, even when
+    it outranks every other candidate and a seat is free: the seat an exit
+    frees goes to the best-ranked candidate that is not exiting.
+    """
+    next_epoch(spec, state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    leaver = 0
+    epoch = target_epoch(spec, state)
+    state.validators[leaver].exit_epoch = epoch
+    # The candidates tie at 32 ETH; the best-ranked one is exiting, but is
+    # still a candidate at the epoch
+    exiting, best = sorted(outside, key=lambda index: tie_rank(spec, state, epoch, index))[:2]
+    state.validators[exiting].exit_epoch = epoch + 1
+    assert exiting in spec.get_attesting_candidates(state, epoch)
+
+    yield from run_attesting_set_update(spec, state)
+
+    core = get_core(spec, state, epoch)
+    assert leaver not in core
+    assert exiting not in core
+    assert set(core) - set(range(CAP)) == {best}
 
 
 @with_phases([PQ])
