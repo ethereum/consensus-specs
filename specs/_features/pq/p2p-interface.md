@@ -353,27 +353,24 @@ def validate_attester_slashing_gossip(
     if any(index >= len(state.validators) for index in attestation_1.attesting_indices):
         raise GossipReject("validator index out of range in indexed attestation 1")
 
-    # [REJECT] The first indexed attestation has valid properties
-    if not is_valid_indexed_attestation(state, attestation_1):
-        raise GossipReject("invalid indexed attestation 1")
-
     # [REJECT] All validator indices in the second indexed attestation are valid
     if any(index >= len(state.validators) for index in attestation_2.attesting_indices):
         raise GossipReject("validator index out of range in indexed attestation 2")
 
-    # [REJECT] The second indexed attestation has valid properties
+    # [Modified in PQ:EIP8530]
+    # [REJECT] At least one validator in the intersection is slashable
+    current_epoch = get_current_epoch(state)
+    validators = [state.validators[index] for index in slashable_indices]
+    if not any(is_slashable_validator(validator, current_epoch) for validator in validators):
+        raise GossipReject("no slashable validators in intersection")
+
+    # [Modified in PQ:EIP8530]
+    # [REJECT] Both indexed attestations have valid properties, checked last since
+    # verifying their signatures costs the most
+    if not is_valid_indexed_attestation(state, attestation_1):
+        raise GossipReject("invalid indexed attestation 1")
     if not is_valid_indexed_attestation(state, attestation_2):
         raise GossipReject("invalid indexed attestation 2")
-
-    # [REJECT] At least one validator in the intersection is slashable
-    slashable_any = False
-    current_epoch = get_current_epoch(state)
-    for index in slashable_indices:
-        if is_slashable_validator(state.validators[index], current_epoch):
-            slashable_any = True
-            break
-    if not slashable_any:
-        raise GossipReject("no slashable validators in intersection")
 
     # Mark these indices as seen
     seen.attester_slashing_indices.update(slashable_indices)
