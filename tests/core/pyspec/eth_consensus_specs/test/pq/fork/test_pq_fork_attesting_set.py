@@ -324,7 +324,7 @@ def test_fork_post_upgrade_consolidation_not_swept_while_queued(spec, phases, st
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_next_epoch_keeps_core_against_tied_activation(spec, phases, state):
     """
-    RC130: every validator ties, and the one that ranks first under the
+    Every validator ties, and the one that ranks first under the
     upgrade epoch's seed activates only at the next epoch. The next epoch keeps
     the upgrade epoch's core, so it does not take a seat there without the
     entry budget.
@@ -354,7 +354,7 @@ def test_fork_next_epoch_keeps_core_against_tied_activation(spec, phases, state)
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_next_epoch_keeps_core_against_larger_activation(spec, phases, state):
     """
-    RC135: a validator larger than every other, which activates only at the
+    A validator larger than every other, which activates only at the
     next epoch, would top the next epoch's ranking. The next epoch keeps the
     upgrade epoch's core, so it enters only through the entry budget later.
     """
