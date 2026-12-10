@@ -59,7 +59,7 @@ Heze is a consensus-layer upgrade containing a number of features. Including:
   Remove `deposit` and `eth1data` fields
 - [EIP-8365](https://github.com/ethereum/EIPs/blob/718595d75a86eafcf6f005c2b79e23ef941381e5/EIPS/eip-8365.md):
   Disallow new `0x00` validators
-- [EIP-8483](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8483.md):
+- [EIP-8483](https://github.com/ethereum/EIPs/blob/05c188b0d3a1181b7c2d24331ce8cf2db4089c1a/EIPS/eip-8483.md):
   Post-Quantum Material Registration
 
 *Note*: These EIPs are in draft and may change or be removed. Each link above
