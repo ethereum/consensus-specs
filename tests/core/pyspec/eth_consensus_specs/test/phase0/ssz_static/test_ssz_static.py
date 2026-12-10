@@ -175,8 +175,9 @@ def _template_ssz_limit_tests(
                 deserialize(ssz_type, serialized)
             yield "serialized", "ssz", serialized
         else:
+            # No value.yaml: the elements are all defaults, the root and the re-encoding pin the
+            # decoded value, and at the largest limits the YAML would dominate size and run time.
             value = _filled(ssz_type, field_name, limit, bounded=True)
-            yield "value", "data", encode.encode(value)
             yield "serialized", "ssz", serialize(value)
             roots_data = {"root": "0x" + spec.hash_tree_root(value).hex()}
             yield "roots", "data", roots_data

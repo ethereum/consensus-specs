@@ -51,8 +51,10 @@ valid: bool           -- whether a decoder must accept `serialized`
 ```
 
 - `at_limit`: the list filled to exactly `LIMIT` default elements,
-  `valid: true`, with the standard output parts. A limit set too low rejects
-  this encoding.
+  `valid: true`, with `serialized.ssz_snappy` and `roots.yaml` but no
+  `value.yaml`. Deserialization MUST succeed, the decoded value MUST have the
+  given root and MUST serialize back to the same bytes. A limit set too low
+  rejects this encoding.
 - `over_limit`: the list filled to `LIMIT + 1` default elements, `valid: false`,
   with `serialized.ssz_snappy` only. Deserialization MUST fail. A limit set too
   high accepts this encoding.
