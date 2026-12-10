@@ -37,7 +37,7 @@ def test_full_participation_pays_flag_share_of_base_reward(spec, state):
 @spec_state_test
 def test_flag_rewards_weigh_previous_attesting_set(spec, state):
     """
-    The orbit is drawn anew: the previous epoch's orbit holds a 2,048 ETH
+    The orbit is drawn anew: the previous epoch's orbit holds an 8,192 ETH
     validator, the current epoch's a 32 ETH one, so the previous epoch's
     participants hold more stake than the current attesting set. Every
     validator of the previous set attested, so each earns exactly its flag
