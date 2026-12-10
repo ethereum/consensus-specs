@@ -295,10 +295,6 @@ class ExecutionRequests(ProgressiveContainer):
 
 #### New `remove_validator_pq_registration`
 
-*Note*: The last registration moves into the slot of the removed one, so a
-removal changes at most two entries of the list instead of shifting every later
-entry.
-
 ```python
 def remove_validator_pq_registration(state: BeaconState, validator_index: ValidatorIndex) -> None:
     registrations = state.validator_pq_registrations
@@ -310,9 +306,6 @@ def remove_validator_pq_registration(state: BeaconState, validator_index: Valida
 ```
 
 #### New `remove_builder_pq_registration`
-
-*Note*: Like `remove_validator_pq_registration`, the last registration moves
-into the slot of the removed one.
 
 ```python
 def remove_builder_pq_registration(state: BeaconState, builder_pubkey: BLSPubkey) -> None:
