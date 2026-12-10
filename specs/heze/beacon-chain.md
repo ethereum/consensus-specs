@@ -58,7 +58,7 @@ Heze is a consensus-layer upgrade containing a number of features. Including:
   Remove `deposit` and `eth1data` fields
 - [EIP-8365](https://github.com/ethereum/EIPs/blob/718595d75a86eafcf6f005c2b79e23ef941381e5/EIPS/eip-8365.md):
   Disallow new `0x00` validators
-- [EIP-8483](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8483.md):
+- [EIP-8483](https://github.com/ethereum/EIPs/blob/05c188b0d3a1181b7c2d24331ce8cf2db4089c1a/EIPS/eip-8483.md):
   Post-Quantum Material Registration
 
 *Note*: These EIPs are in draft and may change or be removed. Each link above
@@ -136,15 +136,15 @@ class BuilderPQRegistrations(ProgressiveList[BuilderPQRegistration]):
 #### `ValidatorPQRegistrationRequest`
 
 *Note*: The SSZ serialization of `ValidatorPQRegistrationRequest` is the
-132-byte record returned by the validator predeploy contract. A validator
-registers 64 bytes of post-quantum (PQ) material, enough for a new public key
+140-byte record returned by the validator predeploy contract. A validator
+registers 72 bytes of post-quantum (PQ) material, enough for a new public key
 and a RANDAO commitment.
 
 ```python
 class ValidatorPQRegistrationRequest(Container):
     source_address: ExecutionAddress
     validator_pubkey: BLSPubkey
-    pq_data: Bytes64
+    pq_data: Bytes72
 ```
 
 #### `ValidatorPQRegistration`
@@ -152,13 +152,13 @@ class ValidatorPQRegistrationRequest(Container):
 ```python
 class ValidatorPQRegistration(Container):
     validator_index: ValidatorIndex
-    pq_data: Bytes64
+    pq_data: Bytes72
 ```
 
 #### `BuilderPQRegistrationRequest`
 
-*Note*: The SSZ serialization of `BuilderPQRegistrationRequest` is the 100-byte
-record returned by the builder predeploy contract. A builder registers only 32
+*Note*: The SSZ serialization of `BuilderPQRegistrationRequest` is the 104-byte
+record returned by the builder predeploy contract. A builder registers only 36
 bytes of PQ material, enough for a new public key, since builders do not
 contribute to RANDAO.
 
@@ -166,7 +166,7 @@ contribute to RANDAO.
 class BuilderPQRegistrationRequest(Container):
     source_address: ExecutionAddress
     builder_pubkey: BLSPubkey
-    pq_data: Bytes32
+    pq_data: Bytes36
 ```
 
 #### `BuilderPQRegistration`
@@ -177,7 +177,7 @@ a builder index is reused once its builder has withdrawn.
 ```python
 class BuilderPQRegistration(Container):
     builder_pubkey: BLSPubkey
-    pq_data: Bytes32
+    pq_data: Bytes36
 ```
 
 ### Modified containers
@@ -208,7 +208,7 @@ class BeaconBlockBody(ProgressiveContainer):
 #### `BeaconState`
 
 *Note*: This specification gives the PQ material in `validator_pq_registrations`
-and `builder_pq_registrations` no meaning beyond requiring its first 32 bytes to
+and `builder_pq_registrations` no meaning beyond requiring its first 36 bytes to
 be unique. A later fork that migrates to post-quantum signatures will define how
 it is used. These fields are temporary and will be removed after that migration.
 
@@ -595,11 +595,11 @@ def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequen
 *Note*: Invalid requests are ignored. Validators with `0x00` withdrawal
 credentials cannot register, and must switch to `0x01` or `0x02` credentials
 before registering. Pending and active validators can register PQ material, as
-long as the request comes from their withdrawal address and the first 32 bytes
+long as the request comes from their withdrawal address and the first 36 bytes
 of its PQ data are not registered by another validator. Exited validators cannot
 register.
 
-*Note*: The first 32 bytes of the PQ data are intended for a PQ public key.
+*Note*: The first 36 bytes of the PQ data are intended for a PQ public key.
 Before accepting a request, the predeploy contract checks a proof of possession
 over them. Because these bytes must be unique, this prevents someone from
 front-running a request by registering the same public key first, which would
@@ -627,11 +627,11 @@ def process_validator_pq_registration_request(
     if validator.withdrawal_credentials[12:] != request.source_address:
         return
 
-    # Verify the first 32 bytes of the PQ data are not already registered
+    # Verify the first 36 bytes of the PQ data are not already registered
     for registration in state.validator_pq_registrations:
         if registration.validator_index == validator_index:
             continue
-        if registration.pq_data[:32] == request.pq_data[:32]:
+        if registration.pq_data[:36] == request.pq_data[:36]:
             return
 
     # Overwrite an existing registration for this validator

@@ -28,7 +28,7 @@ def test_voluntary_exit_after_parent_payload_pq_registration(spec, state):
     set_compounding_withdrawal_credential(spec, state, validator_index)
     requests = spec.ExecutionRequests(
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, validator_index, b"\x33" * 64)
+            prepare_validator_pq_registration_request(spec, state, validator_index, b"\x33" * 72)
         ),
     )
     set_parent_block_full(spec, state)
@@ -69,7 +69,7 @@ def test_bls_to_execution_change_and_parent_payload_pq_registration(spec, state)
             spec.ValidatorPQRegistrationRequest(
                 source_address=address,
                 validator_pubkey=validator.pubkey,
-                pq_data=b"\x33" * 64,
+                pq_data=b"\x33" * 72,
             )
         ),
     )
