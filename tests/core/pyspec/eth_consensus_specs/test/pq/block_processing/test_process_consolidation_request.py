@@ -17,7 +17,7 @@ def test_switch_from_compounding_is_ignored(spec, state):
         spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
     )
     state.balances[index] = 3000 * spec.EFFECTIVE_BALANCE_INCREMENT
-    pubkey = state.validators[index].pubkey
+    pubkey = spec.XMSS_DEPOSIT_PREFIX + state.validators[index].pubkey
     request = spec.ConsolidationRequest(
         source_address=ADDRESS, source_pubkey=pubkey, target_pubkey=pubkey
     )

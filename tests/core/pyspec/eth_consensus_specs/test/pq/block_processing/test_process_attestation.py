@@ -12,7 +12,7 @@ from eth_consensus_specs.test.helpers.attestations import (
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
-from eth_consensus_specs.test.helpers.keys import privkeys
+from eth_consensus_specs.test.helpers.keys import privkeys, pubkeys
 from eth_consensus_specs.test.helpers.state import (
     next_slot,
     next_slots,
@@ -97,13 +97,9 @@ def prepare_attestation_across_committees(spec, state):
     return attestation, attesters, signatures
 
 
-def remove_registration(spec, state, validator_index):
-    state.validator_pq_registrations = spec.ValidatorPQRegistrations(
-        data=[
-            registration
-            for registration in state.validator_pq_registrations
-            if registration.validator_index != validator_index
-        ]
+def give_legacy_key(spec, state, validator_index):
+    state.validators[validator_index].pubkey = spec.compute_legacy_xmss_pubkey(
+        pubkeys[validator_index]
     )
 
 
@@ -199,33 +195,15 @@ def test_invalid_signatures_one_byte_long(spec, state):
 @with_presets([MINIMAL], reason="needs two committees per slot")
 @spec_state_test
 @always_bls
-def test_invalid_signature_of_unregistered_attester(spec, state):
+def test_invalid_signature_of_legacy_key_attester(spec, state):
     """
-    An attester whose registration is gone has no key, so its signature does
-    not verify, even though it was made with the key it registered.
+    An attester holding a legacy key has no XMSS secret key, so a signature
+    made with another key does not verify.
     """
     attestation, attesters, _ = prepare_attestation_across_committees(spec, state)
-    remove_registration(spec, state, attesters[1])
-    assert spec.get_validator_xmss_pubkey(state, attesters[1]) == spec.XMSSPubkey()
+    give_legacy_key(spec, state, attesters[1])
 
     yield from run_attestation_processing(spec, state, attestation, valid=False)
-
-
-@with_phases([PQ])
-@with_presets([MINIMAL], reason="needs two committees per slot")
-@spec_state_test
-@always_bls
-def test_registrations_out_of_index_order(spec, state):
-    """
-    Each attester's key is found by its index in the registrations, not by its
-    position in the list.
-    """
-    state.validator_pq_registrations = spec.ValidatorPQRegistrations(
-        data=list(reversed(list(state.validator_pq_registrations)))
-    )
-    attestation, _, _ = prepare_attestation_across_committees(spec, state)
-
-    yield from run_attestation_processing(spec, state, attestation)
 
 
 @with_phases([PQ])

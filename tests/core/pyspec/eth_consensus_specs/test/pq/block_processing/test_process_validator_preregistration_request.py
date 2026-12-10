@@ -95,22 +95,7 @@ def test_validator_preregistration_request_already_preregistered(spec, state):
 @spec_state_test
 def test_validator_preregistration_request_registered_key(spec, state):
     request = prepare_validator_preregistration_request(spec, 0)
-    assert spec.get_validator_xmss_pubkey(state, 0) == request.pubkey
-
-    yield from run_validator_preregistration_request_processing(spec, state, request, valid=False)
-
-
-@with_phases([PQ])
-@spec_state_test
-def test_validator_preregistration_request_existing_validator_name(spec, state):
-    """
-    A validator named by the key exists, without a registration, as a new
-    validator that was exited at once.
-    """
-    key_index = len(state.validators)
-    validator_index = len(state.validators) - 1
-    state.validators[validator_index].pubkey = spec.XMSS_DEPOSIT_PREFIX + xmss_pubkeys[key_index]
-    request = prepare_validator_preregistration_request(spec, key_index)
+    assert state.validators[0].pubkey == request.pubkey
 
     yield from run_validator_preregistration_request_processing(spec, state, request, valid=False)
 

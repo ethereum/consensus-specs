@@ -194,7 +194,6 @@ def test_xmss_named_deposit_then_blocks(spec, state):
     yield "post", state
 
     assert len(state.validators) == index + 1
-    assert state.validators[index].pubkey == deposit.pubkey
+    assert state.validators[index].pubkey == deposit.pubkey[12:]
     assert state.validators[index].exit_epoch == spec.FAR_FUTURE_EPOCH
-    assert spec.get_validator_xmss_pubkey(state, index) != spec.XMSSPubkey()
     assert state.balances[index] == deposit.amount

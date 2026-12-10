@@ -93,19 +93,21 @@ def test_fork_merges_validators_sharing_a_key(spec, phases, state):
     assert credentials[12:] == ADDRESS
     assert 3 in get_core(post_spec, post_state, post_state.fork.epoch)
     assert post_spec.get_max_effective_balance(post_state.validators[3]) == 8192 * ETH
-    assert post_spec.get_validator_xmss_pubkey(post_state, 3) == xmss_pubkeys[3]
-    assert post_spec.get_validator_vrf_root(post_state, 3) == get_vrf_root(3)
+    assert post_state.validators[3].pubkey == xmss_pubkeys[3]
+    assert post_state.validators[3].vrf_root == get_vrf_root(3)
     # 5 and 9 are exited with nothing, hold no key, and never propose
     for index in (5, 9):
         validator = post_state.validators[index]
         assert post_state.balances[index] == 0
         assert validator.effective_balance == 0
         assert validator.exit_epoch == validator.withdrawable_epoch == epoch
-        assert post_spec.get_validator_xmss_pubkey(post_state, index) == post_spec.XMSSPubkey()
+        assert post_state.validators[index].pubkey == post_spec.compute_legacy_xmss_pubkey(
+            state.validators[index].pubkey
+        )
         assert index not in get_core(post_spec, post_state, post_state.fork.epoch)
         assert not is_outside_core(post_spec, post_state, index, epoch)
         assert index not in post_state.proposer_lookahead
-    pubkeys = [registration.pq_data[:36] for registration in post_state.validator_pq_registrations]
+    pubkeys = [validator.pubkey for validator in post_state.validators]
     assert pubkeys.count(xmss_pubkeys[3]) == 1
     # The queued consolidation and withdrawal now name 3
     assert post_state.pending_consolidations[0].source_index == 40
@@ -166,7 +168,9 @@ def test_fork_merge_eth1_source(spec, phases, state):
     assert 2 in get_core(post_spec, post_state, post_state.fork.epoch)
     assert post_state.balances[7] == 0
     assert post_state.validators[7].exit_epoch == epoch
-    assert post_spec.get_validator_xmss_pubkey(post_state, 7) == post_spec.XMSSPubkey()
+    assert post_state.validators[7].pubkey == post_spec.compute_legacy_xmss_pubkey(
+        state.validators[7].pubkey
+    )
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
@@ -205,18 +209,15 @@ def test_fork_invalid_consolidation_entries_dropped(spec, phases, state):
     for index in [11, 12, 13, 14]:
         # Not consolidated: it keeps its balance, holds no key, and is exited
         assert post_state.balances[index] == state.balances[index]
-        assert post_spec.get_validator_xmss_pubkey(post_state, index) == post_spec.XMSSPubkey()
+        assert post_state.validators[index].pubkey == post_spec.compute_legacy_xmss_pubkey(
+            state.validators[index].pubkey
+        )
         assert post_state.validators[index].exit_epoch == epoch
     for index in [3, 4]:
         assert post_state.balances[index] == state.balances[index]
     # 15's own entry is valid, so only one hop is followed
     assert post_state.balances[15] == 0
     assert post_state.balances[5] == state.balances[5] + state.balances[15]
-    # No consolidation entry is left
-    assert all(
-        registration.pq_data[:24] != post_spec.PQ_CONSOLIDATION_PREFIX
-        for registration in post_state.validator_pq_registrations
-    )
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])

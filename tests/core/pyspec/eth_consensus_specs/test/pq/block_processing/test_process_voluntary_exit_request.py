@@ -1,6 +1,6 @@
 from eth_consensus_specs.test.context import spec_state_test, with_phases
 from eth_consensus_specs.test.helpers.constants import PQ
-from eth_consensus_specs.test.helpers.keys import xmss_pubkeys
+from eth_consensus_specs.test.helpers.keys import pubkeys, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
     advance_past_shard_committee_period,
     move_outside_attesting_set,
@@ -10,18 +10,18 @@ from eth_consensus_specs.test.helpers.pq.attesting_set import (
 def prepare_voluntary_exit_request(spec, validator_index):
     """
     A voluntary exit request naming the XMSS public key that the validator at
-    ``validator_index`` registered at genesis.
+    ``validator_index`` holds since genesis.
     """
     return spec.VoluntaryExitRequest(pubkey=xmss_pubkeys[validator_index])
 
 
-def remove_registration(spec, state, validator_index):
-    state.validator_pq_registrations = spec.ValidatorPQRegistrations(
-        data=[
-            registration
-            for registration in state.validator_pq_registrations
-            if registration.validator_index != validator_index
-        ]
+def give_legacy_key(spec, state, validator_index):
+    """
+    Give the validator at ``validator_index`` the legacy key the upgrade gives
+    a validator that did not register.
+    """
+    state.validators[validator_index].pubkey = spec.compute_legacy_xmss_pubkey(
+        pubkeys[validator_index]
     )
 
 
@@ -62,28 +62,8 @@ def test_voluntary_exit_request(spec, state):
     assert validator.withdrawable_epoch == (
         validator.exit_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
     )
-    # The exit keeps the registration
-    assert spec.get_validator_xmss_pubkey(state, validator_index) == xmss_pubkeys[validator_index]
-
-
-@with_phases([PQ])
-@spec_state_test
-def test_voluntary_exit_request_registrations_out_of_index_order(spec, state):
-    """
-    The request exits the validator named by the registration, not the one
-    at the registration's position in the list.
-    """
-    advance_past_shard_committee_period(spec, state)
-    state.validator_pq_registrations = spec.ValidatorPQRegistrations(
-        data=list(reversed(list(state.validator_pq_registrations)))
-    )
-    validator_index = 1
-    voluntary_exit_request = prepare_voluntary_exit_request(spec, validator_index)
-
-    yield from run_voluntary_exit_request_processing(spec, state, voluntary_exit_request)
-
-    for index, validator in enumerate(state.validators):
-        assert (validator.exit_epoch < spec.FAR_FUTURE_EPOCH) == (index == validator_index)
+    # The exit keeps the key
+    assert state.validators[validator_index].pubkey == xmss_pubkeys[validator_index]
 
 
 @with_phases([PQ])
@@ -116,13 +96,14 @@ def test_voluntary_exit_request_unknown_pubkey(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_voluntary_exit_request_unregistered_validator(spec, state):
+def test_voluntary_exit_request_legacy_key_validator(spec, state):
     """
-    A validator whose registration is gone cannot be named by its former key.
+    A validator holding a legacy key cannot be named by an XMSS key it never
+    registered.
     """
     advance_past_shard_committee_period(spec, state)
     validator_index = 0
-    remove_registration(spec, state, validator_index)
+    give_legacy_key(spec, state, validator_index)
     voluntary_exit_request = prepare_voluntary_exit_request(spec, validator_index)
 
     yield from run_voluntary_exit_request_processing(
@@ -134,11 +115,9 @@ def test_voluntary_exit_request_unregistered_validator(spec, state):
 @spec_state_test
 def test_voluntary_exit_request_zero_pubkey(spec, state):
     """
-    The zero key that a validator without a registration gets names no
-    validator.
+    The zero key names no validator.
     """
     advance_past_shard_committee_period(spec, state)
-    remove_registration(spec, state, 0)
     voluntary_exit_request = spec.VoluntaryExitRequest(pubkey=spec.XMSSPubkey())
 
     yield from run_voluntary_exit_request_processing(
@@ -150,11 +129,10 @@ def test_voluntary_exit_request_zero_pubkey(spec, state):
 @spec_state_test
 def test_voluntary_exit_request_vrf_root_ignored(spec, state):
     """
-    Only the XMSS public key of a registration names its validator, not its VRF
-    root.
+    Only the XMSS public key of a validator names it, not its VRF root.
     """
     advance_past_shard_committee_period(spec, state)
-    vrf_root = state.validator_pq_registrations[0].pq_data[36:]
+    vrf_root = state.validators[0].vrf_root
     voluntary_exit_request = spec.VoluntaryExitRequest(pubkey=vrf_root)
 
     yield from run_voluntary_exit_request_processing(

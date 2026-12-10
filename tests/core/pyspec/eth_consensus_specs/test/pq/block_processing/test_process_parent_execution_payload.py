@@ -7,7 +7,12 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
-from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
+from eth_consensus_specs.test.helpers.keys import (
+    builder_pubkeys,
+    get_vrf_root,
+    pubkeys,
+    xmss_pubkeys,
+)
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
     advance_past_shard_committee_period,
     move_outside_attesting_set,
@@ -48,17 +53,7 @@ def get_heze_requests_root(spec, requests):
     The root of ``requests`` as the Heze ``ExecutionRequests`` that the bid of a
     parent from before the fork commits to.
     """
-    return spec.hash_tree_root(
-        spec.heze.ExecutionRequests(
-            deposits=requests.deposits,
-            withdrawals=requests.withdrawals,
-            consolidations=requests.consolidations,
-            builder_deposits=requests.builder_deposits,
-            builder_exits=requests.builder_exits,
-            validator_pq_registrations=requests.validator_pq_registrations,
-            builder_pq_registrations=requests.builder_pq_registrations,
-        )
-    )
+    return spec.compute_pre_fork_execution_requests_root(requests)
 
 
 def prepare_new_validator_deposit_requests(spec, state):
@@ -79,7 +74,7 @@ def prepare_validator_pq_registration_requests(spec, state, validator_index):
         data=[
             spec.ValidatorPQRegistrationRequest(
                 source_address=ADDRESS,
-                validator_pubkey=state.validators[validator_index].pubkey,
+                validator_pubkey=pubkeys[validator_index],
                 pq_data=b"\x33" * 72,
             )
         ]
@@ -115,12 +110,10 @@ def test_parent_payload_registered_validator_keeps_key(spec, state):
             spec, state, validator_index
         )
     )
-    pre_registrations = list(state.validator_pq_registrations)
 
     yield from run_parent_execution_payload_processing(spec, state, requests)
 
-    assert list(state.validator_pq_registrations) == pre_registrations
-    assert spec.get_validator_xmss_pubkey(state, validator_index) == xmss_pubkeys[validator_index]
+    assert state.validators[validator_index].pubkey == xmss_pubkeys[validator_index]
 
 
 @with_phases([PQ])
@@ -139,20 +132,19 @@ def test_parent_payload_late_registration_ignored(spec, state):
             data=[
                 spec.ValidatorPQRegistrationRequest(
                     source_address=ADDRESS,
-                    validator_pubkey=state.validators[validator_index].pubkey,
+                    validator_pubkey=pubkeys[validator_index],
                     pq_data=pq_data,
                 )
             ]
         )
     )
 
-    pre_registrations = list(state.validator_pq_registrations)
+    pre_pubkey = state.validators[validator_index].pubkey
     pre_eligibility = state.validators[validator_index].activation_eligibility_epoch
 
     yield from run_parent_execution_payload_processing(spec, state, requests)
 
-    assert list(state.validator_pq_registrations) == pre_registrations
-    assert spec.get_validator_xmss_pubkey(state, validator_index) == spec.XMSSPubkey()
+    assert state.validators[validator_index].pubkey == pre_pubkey
     assert state.validators[validator_index].activation_eligibility_epoch == pre_eligibility
 
 
@@ -166,19 +158,17 @@ def test_parent_payload_builder_pq_registration_ignored(spec, state):
             data=[
                 spec.BuilderPQRegistrationRequest(
                     source_address=builder.execution_address,
-                    builder_pubkey=builder.pubkey,
+                    builder_pubkey=builder_pubkeys[builder_index],
                     pq_data=b"\x33" * 36,
                 )
             ]
         )
     )
-    pre_registrations = list(state.builder_pq_registrations)
-    pre_pubkey = spec.get_builder_xmss_pubkey(state, builder_index)
+    pre_pubkey = state.builders[builder_index].pubkey
 
     yield from run_parent_execution_payload_processing(spec, state, requests)
 
-    assert list(state.builder_pq_registrations) == pre_registrations
-    assert spec.get_builder_xmss_pubkey(state, builder_index) == pre_pubkey
+    assert state.builders[builder_index].pubkey == pre_pubkey
 
 
 @with_phases([PQ])
@@ -274,7 +264,7 @@ def test_invalid_post_fork_parent_committed_as_heze_type(spec, state):
             data=[
                 spec.WithdrawalRequest(
                     source_address=ADDRESS,
-                    validator_pubkey=state.validators[0].pubkey,
+                    validator_pubkey=spec.XMSS_DEPOSIT_PREFIX + state.validators[0].pubkey,
                     amount=spec.FULL_EXIT_REQUEST_AMOUNT,
                 )
             ]
@@ -313,7 +303,7 @@ def test_pre_fork_parent_committed_as_heze_type(spec, state):
     )
 
     assert len(state.pending_deposits) == pre_pending_deposits + 1
-    assert spec.get_validator_xmss_pubkey(state, validator_index) != b"\x33" * 36
+    assert state.validators[validator_index].pubkey != b"\x33" * 36
 
 
 @with_phases([PQ])

@@ -12,7 +12,7 @@ def compounding_credentials(spec, cap_eth=0):
 
 
 def switch_request(spec, state, index):
-    pubkey = state.validators[index].pubkey
+    pubkey = spec.XMSS_DEPOSIT_PREFIX + state.validators[index].pubkey
     return spec.ConsolidationRequest(
         source_address=ADDRESS, source_pubkey=pubkey, target_pubkey=pubkey
     )
@@ -78,10 +78,16 @@ def test_switch_request_from_eth1_credentials_keeps_default_cap(spec, state):
 @spec_state_test
 def test_deposit_chooses_cap(spec, state):
     validator = spec.get_validator_from_deposit(
-        state.validators[0].pubkey, compounding_credentials(spec, 4096), 5000 * ETH
+        state.validators[0].pubkey,
+        state.validators[0].vrf_root,
+        compounding_credentials(spec, 4096),
+        5000 * ETH,
     )
     assert validator.effective_balance == 4096 * ETH
     validator = spec.get_validator_from_deposit(
-        state.validators[0].pubkey, compounding_credentials(spec), 5000 * ETH
+        state.validators[0].pubkey,
+        state.validators[0].vrf_root,
+        compounding_credentials(spec),
+        5000 * ETH,
     )
     assert validator.effective_balance == 2048 * ETH

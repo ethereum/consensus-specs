@@ -14,12 +14,12 @@ from eth_consensus_specs.test.helpers.withdrawals import (
 
 def prepare_withdrawal_request(spec, state, validator_index, address, amount):
     """
-    A withdrawal request naming the BLS public key of the validator at
+    A withdrawal request naming the XMSS public key of the validator at
     ``validator_index``.
     """
     return spec.WithdrawalRequest(
         source_address=address,
-        validator_pubkey=state.validators[validator_index].pubkey,
+        validator_pubkey=spec.XMSS_DEPOSIT_PREFIX + state.validators[validator_index].pubkey,
         amount=amount,
     )
 
@@ -47,23 +47,23 @@ def test_full_exit_request(spec, state):
 
     validator = state.validators[validator_index]
     assert validator.exit_epoch < spec.FAR_FUTURE_EPOCH
-    # The exit keeps the registration
-    assert spec.get_validator_xmss_pubkey(state, validator_index) == xmss_pubkeys[validator_index]
+    # The exit keeps the key
+    assert state.validators[validator_index].pubkey == xmss_pubkeys[validator_index]
 
 
 @with_phases([PQ])
 @spec_state_test
-def test_full_exit_request_xmss_pubkey_ignored(spec, state):
+def test_full_exit_request_bls_pubkey_ignored(spec, state):
     """
-    A request that names the validator's XMSS public key, after 16 zero bytes,
-    names no validator: requests name validators by BLS public key.
+    A request that names the validator's BLS public key names no validator:
+    requests name validators by XMSS public key.
     """
     advance_past_shard_committee_period(spec, state)
     validator_index = 0
     set_eth1_withdrawal_credential_with_balance(spec, state, validator_index, address=ADDRESS)
     withdrawal_request = spec.WithdrawalRequest(
         source_address=ADDRESS,
-        validator_pubkey=spec.BLSPubkey(b"\x00" * 12 + xmss_pubkeys[validator_index]),
+        validator_pubkey=pubkeys[validator_index],
         amount=spec.FULL_EXIT_REQUEST_AMOUNT,
     )
     pre_state = state.copy()
@@ -80,7 +80,7 @@ def test_full_exit_request_unknown_pubkey(spec, state):
     set_eth1_withdrawal_credential_with_balance(spec, state, 0, address=ADDRESS)
     withdrawal_request = spec.WithdrawalRequest(
         source_address=ADDRESS,
-        validator_pubkey=pubkeys[len(state.validators)],
+        validator_pubkey=spec.XMSS_DEPOSIT_PREFIX + xmss_pubkeys[len(state.validators)],
         amount=spec.FULL_EXIT_REQUEST_AMOUNT,
     )
     pre_state = state.copy()

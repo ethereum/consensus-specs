@@ -38,7 +38,7 @@ GENESIS_ETH1_BLOCK_HASH = b"\xda" * 32
 
 def build_mock_builder(spec, i: int, balance: int):
     return spec.Builder(
-        pubkey=builder_pubkeys[i],
+        pubkey=xmss_builder_pubkeys[i] if is_post_pq(spec) else builder_pubkeys[i],
         execution_address=spec.ExecutionAddress(spec.sha256(builder_pubkeys[i])[12:]),
         balance=balance,
         deposit_epoch=0,
@@ -67,7 +67,7 @@ def build_mock_validator(spec, i: int, balance: int):
         max_effective_balance = spec.MAX_EFFECTIVE_BALANCE
 
     validator = spec.Validator(
-        pubkey=active_pubkey,
+        pubkey=xmss_pubkeys[i] if is_post_pq(spec) else active_pubkey,
         withdrawal_credentials=withdrawal_credentials,
         activation_eligibility_epoch=spec.FAR_FUTURE_EPOCH,
         activation_epoch=spec.FAR_FUTURE_EPOCH,
@@ -77,6 +77,8 @@ def build_mock_validator(spec, i: int, balance: int):
             balance - balance % spec.EFFECTIVE_BALANCE_INCREMENT, max_effective_balance
         ),
     )
+    if is_post_pq(spec):
+        validator.vrf_root = get_vrf_root(i)
 
     return validator
 
@@ -246,27 +248,6 @@ def create_genesis_state(spec, validator_balances, activation_threshold, builder
         )
         state.builder_pending_withdrawals = spec.BuilderPendingWithdrawals()
         state.ptc_window = initialize_ptc_window(spec, state)
-
-    if is_post_pq(spec):
-        # Register the XMSS public key and VRF root of every validator and the
-        # XMSS public key of every builder
-        state.validator_pq_registrations = spec.ValidatorPQRegistrations(
-            data=[
-                spec.ValidatorPQRegistration(
-                    validator_index=i, pq_data=xmss_pubkeys[i] + get_vrf_root(i)
-                )
-                # Validators beyond the pre-generated XMSS keys do not register
-                for i in range(min(len(validator_balances), len(xmss_pubkeys)))
-            ]
-        )
-        state.builder_pq_registrations = spec.BuilderPQRegistrations(
-            data=[
-                spec.BuilderPQRegistration(
-                    builder_pubkey=builder_pubkeys[i], pq_data=xmss_builder_pubkeys[i]
-                )
-                for i in range(builder_count)
-            ]
-        )
 
     if is_post_fulu(spec):
         # Initialize proposer lookahead list

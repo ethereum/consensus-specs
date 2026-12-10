@@ -1,4 +1,4 @@
-from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
+from eth_consensus_specs.test.helpers.keys import get_vrf_root, pubkeys, xmss_pubkeys
 
 ADDRESS = b"\x22" * 20
 
@@ -66,20 +66,15 @@ def move_outside_attesting_set(spec, state, index, registered=True):
     """
     Leave the validator at ``index`` as the fork leaves one that stays outside
     the core: active, with an execution withdrawal address, and in no attesting
-    set the state holds. One that did not register has no registration, so it
+    set the state holds. One that did not register holds a legacy key, so it
     never attests.
     """
     validator = state.validators[index]
     validator.withdrawal_credentials = spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
     remove_from_attesting_sets(spec, state, index)
     if not registered:
-        state.validator_pq_registrations = spec.ValidatorPQRegistrations(
-            data=[
-                registration
-                for registration in state.validator_pq_registrations
-                if registration.validator_index != index
-            ]
-        )
+        validator.pubkey = spec.compute_legacy_xmss_pubkey(pubkeys[index])
+        validator.vrf_root = spec.compute_legacy_vrf_root(pubkeys[index])
     epoch = spec.get_current_epoch(state)
     assert spec.is_active_validator(validator, epoch)
     assert index not in spec.get_active_validator_indices(state, epoch)
@@ -110,7 +105,7 @@ def set_previous_participation(spec, state, participants):
 def prepare_xmss_deposit(spec, key_index, eth, compounding=True):
     """
     A pending deposit for a new validator named by ``XMSS_DEPOSIT_PREFIX`` and
-    the XMSS public key at ``key_index``, with its VRF root in the first 32
+    the XMSS public key at ``key_index``, with its VRF root in the first 36
     bytes of the signature field.
     """
     prefix = (

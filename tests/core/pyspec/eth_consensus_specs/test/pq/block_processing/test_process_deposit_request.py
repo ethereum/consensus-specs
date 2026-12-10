@@ -5,7 +5,7 @@ from eth_consensus_specs.test.helpers.deposit_requests import (
     run_deposit_request_processing,
 )
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
-from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
+from eth_consensus_specs.test.helpers.keys import get_vrf_root, pubkeys, xmss_pubkeys
 
 WITHDRAWAL_CREDENTIALS = b"\x02" + b"\x00" * 11 + b"\x22" * 20
 OTHER_WITHDRAWAL_CREDENTIALS = b"\x02" + b"\x00" * 11 + b"\x33" * 20
@@ -110,8 +110,8 @@ def test_bls_deposit_request_ignores_preregistration(spec, state):
         validator_index,
         spec.MIN_ACTIVATION_BALANCE,
         withdrawal_credentials=OTHER_WITHDRAWAL_CREDENTIALS,
-        signed=True,
     )
+    deposit_request.pubkey = pubkeys[validator_index]
     preregister(spec, state, spec.XMSSPubkey(deposit_request.pubkey[12:]), b"\x44" * 36)
 
     pre_state = state.copy()

@@ -140,15 +140,12 @@ def run_fork_test(post_spec, pre_state):
         "next_withdrawal_validator_index",
         "historical_summaries",
         "deposit_balance_to_consume",
-        "pending_deposits",
         "pending_partial_withdrawals",
         "pending_consolidations",
         "next_withdrawal_builder_index",
         "execution_payload_availability",
         "latest_execution_payload_bid",
         "payload_expected_withdrawals",
-        "validator_pq_registrations",
-        "builder_pq_registrations",
     ]
     for field in stable_fields:
         assert getattr(pre_state, field) == getattr(post_state, field), field
@@ -156,11 +153,18 @@ def run_fork_test(post_spec, pre_state):
     # are paid and its other pending payments cleared
     epoch = post_spec.get_current_epoch(post_state)
     registered_builders = {r.builder_pubkey for r in pre_state.builder_pq_registrations}
+    builder_keys = {r.builder_pubkey: r.pq_data for r in pre_state.builder_pq_registrations}
     for pre_builder, post_builder in zip(pre_state.builders, post_state.builders, strict=True):
-        expected = pre_builder.copy()
-        if pre_builder.pubkey not in registered_builders:
-            expected.withdrawable_epoch = min(pre_builder.withdrawable_epoch, epoch)
-        assert post_builder == expected
+        assert post_builder.balance == pre_builder.balance
+        assert post_builder.execution_address == pre_builder.execution_address
+        # The builder takes the key it registered, or one derived from its BLS
+        # public key, and is exited if it did not register
+        if pre_builder.pubkey in registered_builders:
+            assert post_builder.pubkey == builder_keys[pre_builder.pubkey]
+            assert post_builder.withdrawable_epoch == pre_builder.withdrawable_epoch
+        else:
+            assert post_builder.pubkey == post_spec.compute_legacy_xmss_pubkey(pre_builder.pubkey)
+            assert post_builder.withdrawable_epoch == min(pre_builder.withdrawable_epoch, epoch)
     paid = []
     for pre_payment, post_payment in zip(
         pre_state.builder_pending_payments, post_state.builder_pending_payments, strict=True
@@ -186,15 +190,30 @@ def run_fork_test(post_spec, pre_state):
     assert post_state.consolidation_balance_to_consume == (
         pre_state.consolidation_balance_to_consume
     )
+    # Pending deposits for existing validators are renamed to their XMSS keys
+    pre_pubkeys = [validator.pubkey for validator in pre_state.validators]
+    assert len(post_state.pending_deposits) == len(pre_state.pending_deposits)
+    for pre_deposit, post_deposit in zip(
+        pre_state.pending_deposits, post_state.pending_deposits, strict=True
+    ):
+        if pre_deposit.pubkey in pre_pubkeys:
+            index = pre_pubkeys.index(pre_deposit.pubkey)
+            assert post_deposit.pubkey == (
+                post_spec.XMSS_DEPOSIT_PREFIX + post_state.validators[index].pubkey
+            )
+        else:
+            assert post_deposit.pubkey == pre_deposit.pubkey
+        assert post_deposit.amount == pre_deposit.amount
+    assert not hasattr(post_state, "validator_pq_registrations")
+    assert not hasattr(post_state, "builder_pq_registrations")
     # Every proposer of the upgrade epoch and the next is registered and active
     # then
     epoch = post_spec.get_current_epoch(post_state)
     for i, proposer_index in enumerate(post_state.proposer_lookahead):
         proposer_epoch = post_spec.Epoch(epoch + i // int(post_spec.SLOTS_PER_EPOCH))
         validator = post_state.validators[proposer_index]
-        assert (
-            post_spec.get_validator_xmss_pubkey(post_state, proposer_index)
-            != post_spec.XMSSPubkey()
+        assert validator.pubkey != post_spec.compute_legacy_xmss_pubkey(
+            pre_state.validators[proposer_index].pubkey
         )
         assert post_spec.is_active_validator(validator, proposer_epoch)
     assert not hasattr(post_state, "current_sync_committee")
@@ -235,18 +254,21 @@ def run_fork_test(post_spec, pre_state):
     for index, (pre_validator, post_validator) in enumerate(
         zip(pre_state.validators, post_state.validators, strict=True)
     ):
-        # The BLS public key stays the validator's name
-        assert post_validator.pubkey == pre_validator.pubkey
         assert post_validator.withdrawal_credentials == pre_validator.withdrawal_credentials
         assert post_validator.effective_balance == pre_validator.effective_balance
         assert post_validator.slashed == pre_validator.slashed
-        # Its XMSS public key and VRF root are those it registered, if it did
+        # Its XMSS public key and VRF root are those it registered, if it did,
+        # and otherwise derived from its BLS public key
         if index in registered:
-            assert post_spec.get_validator_xmss_pubkey(post_state, index) == registered[index][:36]
-            assert post_spec.get_validator_vrf_root(post_state, index) == registered[index][36:]
+            assert post_validator.pubkey == registered[index][:36]
+            assert post_validator.vrf_root == registered[index][36:]
         else:
-            assert post_spec.get_validator_xmss_pubkey(post_state, index) == post_spec.XMSSPubkey()
-            assert post_spec.get_validator_vrf_root(post_state, index) == post_spec.VRFRoot()
+            assert post_validator.pubkey == post_spec.compute_legacy_xmss_pubkey(
+                pre_validator.pubkey
+            )
+            assert post_validator.vrf_root == post_spec.compute_legacy_vrf_root(
+                pre_validator.pubkey
+            )
         # Only the signers are in the core, from the fork, so no validator
         # attests in the epoch before it
         assert (index in post_spec.get_attesting_set(post_state, fork_epoch).core) == (
@@ -291,17 +313,6 @@ def run_fork_test(post_spec, pre_state):
         assert attesting_set.orbit_candidate_count == len(others)
         assert set(attesting_set.orbit) <= others
         assert len(attesting_set.orbit) == min(len(others), post_spec.config.ORBIT_SIZE)
-
-    # Builders keep their keys and stay; their XMSS public keys are those they
-    # registered, if they did
-    registered_builders = {
-        registration.builder_pubkey: registration.pq_data
-        for registration in pre_state.builder_pq_registrations
-    }
-    for builder_index, builder in enumerate(post_state.builders):
-        assert post_spec.get_builder_xmss_pubkey(post_state, builder_index) == (
-            registered_builders.get(builder.pubkey, post_spec.XMSSPubkey())
-        )
 
     # Each committee in the PTC window keeps its first members
     assert len(post_state.ptc_window) == len(pre_state.ptc_window)

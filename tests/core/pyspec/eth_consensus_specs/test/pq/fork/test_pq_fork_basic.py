@@ -33,14 +33,12 @@ def test_fork_all_registered(spec, phases, state):
 
     post_spec = phases[PQ]
     for index, validator in enumerate(post_state.validators):
-        assert validator.pubkey == state.validators[index].pubkey
-        assert post_spec.get_validator_xmss_pubkey(post_state, index) == xmss_pubkeys[index]
-        assert post_spec.get_validator_vrf_root(post_state, index) == get_vrf_root(index)
+        assert post_state.validators[index].pubkey == xmss_pubkeys[index]
+        assert post_state.validators[index].vrf_root == get_vrf_root(index)
         assert validator.exit_epoch == post_spec.FAR_FUTURE_EPOCH
     assert len(post_state.builders) > 0
     for index, builder in enumerate(post_state.builders):
-        assert builder.pubkey == state.builders[index].pubkey
-        assert post_spec.get_builder_xmss_pubkey(post_state, index) == xmss_builder_pubkeys[index]
+        assert post_state.builders[index].pubkey == xmss_builder_pubkeys[index]
         assert builder.withdrawable_epoch == post_spec.FAR_FUTURE_EPOCH
 
 
@@ -62,7 +60,9 @@ def test_fork_builders_not_registered(spec, phases, state):
     for index, builder in enumerate(post_state.builders):
         assert builder.balance == state.builders[index].balance
         assert builder.withdrawable_epoch == epoch
-        assert post_spec.get_builder_xmss_pubkey(post_state, index) == post_spec.XMSSPubkey()
+        assert post_state.builders[index].pubkey == post_spec.compute_legacy_xmss_pubkey(
+            state.builders[index].pubkey
+        )
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
@@ -125,8 +125,8 @@ def test_fork_builder_shares_validator_pubkey(spec, phases, state):
     post_state = yield from run_fork_test(phases[PQ], state)
 
     post_spec = phases[PQ]
-    assert post_spec.get_validator_xmss_pubkey(post_state, 0) == xmss_pubkeys[0]
-    assert post_spec.get_builder_xmss_pubkey(post_state, 0) == xmss_builder_pubkeys[0]
+    assert post_state.validators[0].pubkey == xmss_pubkeys[0]
+    assert post_state.builders[0].pubkey == xmss_builder_pubkeys[0]
     assert post_state.validators[0].exit_epoch == post_spec.FAR_FUTURE_EPOCH
     assert post_state.builders[0].withdrawable_epoch == post_spec.FAR_FUTURE_EPOCH
 
@@ -152,7 +152,9 @@ def test_fork_no_registrations(spec, phases, state):
         assert validator.withdrawable_epoch == (
             epoch + post_spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
         )
-        assert post_spec.get_validator_xmss_pubkey(post_state, index) == post_spec.XMSSPubkey()
+        assert post_state.validators[index].pubkey == post_spec.compute_legacy_xmss_pubkey(
+            state.validators[index].pubkey
+        )
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
@@ -183,10 +185,9 @@ def test_fork_registrations_out_of_index_order(spec, phases, state):
     register_xmss_pubkeys(spec, state, reversed(range(len(state.validators))))
     post_state = yield from run_fork_test(phases[PQ], state)
 
-    post_spec = phases[PQ]
     for index in range(len(post_state.validators)):
-        assert post_spec.get_validator_xmss_pubkey(post_state, index) == xmss_pubkeys[index]
-        assert post_spec.get_validator_vrf_root(post_state, index) == get_vrf_root(index)
+        assert post_state.validators[index].pubkey == xmss_pubkeys[index]
+        assert post_state.validators[index].vrf_root == get_vrf_root(index)
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])

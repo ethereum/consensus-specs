@@ -127,7 +127,7 @@ def test_fork_registered_outside_core_and_unregistered_exited(spec, phases, stat
         assert index not in inactive
         assert index not in active
     for index in inactive:
-        assert post_spec.get_validator_xmss_pubkey(post_state, index) != post_spec.XMSSPubkey()
+        assert post_state.validators[index].pubkey != post_spec.XMSSPubkey()
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
@@ -302,8 +302,8 @@ def test_fork_post_upgrade_consolidation_not_swept_while_queued(spec, phases, st
     validator = state.validators[source]
     request = post_spec.ConsolidationRequest(
         source_address=validator.withdrawal_credentials[12:],
-        source_pubkey=validator.pubkey,
-        target_pubkey=state.validators[target].pubkey,
+        source_pubkey=post_spec.XMSS_DEPOSIT_PREFIX + validator.pubkey,
+        target_pubkey=post_spec.XMSS_DEPOSIT_PREFIX + state.validators[target].pubkey,
     )
     post_spec.process_consolidation_request(state, request)
     assert [int(p.source_index) for p in state.pending_consolidations] == [early_source, source]
