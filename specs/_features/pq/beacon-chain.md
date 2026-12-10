@@ -487,7 +487,7 @@ attestations leave room for several distinct votes per slot in such a block.
 | Name                                                 | Value                       |
 | ---------------------------------------------------- | --------------------------- |
 | `MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD` | `Uint64(2**6)` (= 64)       |
-| `VALIDATOR_PREREGISTRATIONS_LIMIT`                   | `Uint64(2**19)` (= 524,288) |
+| `PREREGISTRATIONS_LIMIT`                             | `Uint64(2**19)` (= 524,288) |
 | `PREREGISTRATION_EXPIRY_EPOCHS`                      | `Epoch(2**13)` (= 8,192)    |
 
 ## Configs
@@ -2389,7 +2389,7 @@ def process_validator_preregistration_request(
     root, unless the preregistrations are full or the key is already
     preregistered, registered, the name of a validator, or in a pending deposit.
     """
-    if len(state.validator_preregistrations) >= VALIDATOR_PREREGISTRATIONS_LIMIT:
+    if len(state.validator_preregistrations) >= PREREGISTRATIONS_LIMIT:
         return
     if get_validator_preregistration(state, request.pubkey) is not None:
         return

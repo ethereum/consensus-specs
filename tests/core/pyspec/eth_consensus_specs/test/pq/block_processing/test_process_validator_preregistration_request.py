@@ -66,7 +66,7 @@ def test_validator_preregistration_request(spec, state):
 @with_presets([MINIMAL], reason="fills the preregistrations")
 @spec_state_test
 def test_validator_preregistration_request_full(spec, state):
-    for index in range(spec.VALIDATOR_PREREGISTRATIONS_LIMIT):
+    for index in range(spec.PREREGISTRATIONS_LIMIT):
         state.validator_preregistrations.append(
             spec.ValidatorPreregistration(pubkey=index.to_bytes(36, "little"))
         )

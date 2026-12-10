@@ -18,7 +18,7 @@ from pysetup.helpers import (
     objects_to_spec,
     parse_config_vars,
 )
-from pysetup.md_doc_paths import get_md_doc_paths, PREVIOUS_FORK_OF
+from pysetup.md_doc_paths import get_md_doc_paths, is_post_fork, PREVIOUS_FORK_OF
 from pysetup.md_to_spec import MarkdownToSpec
 from pysetup.spec_builders import spec_builders
 from pysetup.typing import BuildTarget, SpecObject  # type: ignore[attr-defined]
@@ -77,13 +77,14 @@ def build_spec(
         fork: The fork name (e.g., 'phase0', 'altair', 'bellatrix')
         preset_name: The preset name (e.g., 'minimal', 'mainnet')
         source_files: List of markdown spec files to parse
-        preset_files: List of preset YAML files to load
+        preset_files: List of preset YAML files, of which only those named after
+            this fork or a fork it builds on are loaded
         config_file: Path to config YAML file
 
     Returns:
         A complete Python module as a string
     """
-    preset = load_preset(tuple(preset_files))
+    preset = load_preset(tuple(path for path in preset_files if is_post_fork(fork, path.stem)))
     config = load_config(config_file)
     all_specs = [get_spec(spec, preset, config, preset_name) for spec in source_files]
 
