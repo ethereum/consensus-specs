@@ -42,23 +42,19 @@ def test_max_effective_balance_from_credentials(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_switch_request_raises_compounding_cap(spec, state):
+def test_switch_request_from_compounding_ignored(spec, state):
     index = 0
     state.validators[index].withdrawal_credentials = compounding_credentials(spec)
     state.balances[index] = 3000 * ETH
     request = switch_request(spec, state, index)
-    assert spec.is_valid_switch_to_compounding_request(state, request)
+    assert not spec.is_valid_switch_to_compounding_request(state, request)
+    pre_state = state.copy()
 
     spec.process_consolidation_request(state, request)
 
-    validator = state.validators[index]
-    assert spec.get_max_effective_balance(validator) == 8192 * ETH
-    assert validator.withdrawal_credentials[12:] == ADDRESS
-    # Nothing is queued, and the effective balance waits for the epoch update
-    assert len(state.pending_deposits) == 0
-    assert validator.effective_balance < 3000 * ETH
-    # A second switch has nothing to raise
-    assert not spec.is_valid_switch_to_compounding_request(state, request)
+    # The credentials and the cap are unchanged
+    assert state == pre_state
+    assert spec.get_max_effective_balance(state.validators[index]) == 2048 * ETH
 
 
 @with_phases([PQ])

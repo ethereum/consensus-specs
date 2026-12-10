@@ -88,7 +88,6 @@
     - [New `compute_orbit`](#new-compute_orbit)
     - [New `compute_attesting_set`](#new-compute_attesting_set)
     - [New `set_max_effective_balance`](#new-set_max_effective_balance)
-    - [Modified `switch_to_compounding_validator`](#modified-switch_to_compounding_validator)
     - [New `remove_validator_preregistration`](#new-remove_validator_preregistration)
 - [Beacon chain state transition function](#beacon-chain-state-transition-function)
   - [Modified `verify_block_signature`](#modified-verify_block_signature)
@@ -117,8 +116,6 @@
       - [Modified `process_attestation`](#modified-process_attestation)
       - [Deposit requests](#deposit-requests)
         - [Modified `process_deposit_request`](#modified-process_deposit_request)
-      - [Consolidation requests](#consolidation-requests)
-        - [Modified `is_valid_switch_to_compounding_request`](#modified-is_valid_switch_to_compounding_request)
       - [Validator preregistration requests](#validator-preregistration-requests)
         - [New `process_validator_preregistration_request`](#new-process_validator_preregistration_request)
       - [Voluntary exit requests](#voluntary-exit-requests)
@@ -940,11 +937,13 @@ compounding credentials leaves, and any value outside
 `[MIN_ACTIVATION_BALANCE, MAX_EFFECTIVE_BALANCE_PQ]` mean
 `MAX_EFFECTIVE_BALANCE_ELECTRA`, so those validators keep their credentials and
 their sweep. A deposit can choose the value, including one made before the
-upgrade, which takes effect from it, an EIP-7251 switch request sets it to
-`MAX_EFFECTIVE_BALANCE_PQ`, and so does the upgrade for a validator it merges
-above `MAX_EFFECTIVE_BALANCE_ELECTRA`. Every reader of the maximum effective
-balance goes through this function, so the effective balance changes only in
-`process_effective_balance_updates`, as before.
+upgrade, which takes effect from it, and the upgrade sets it to
+`MAX_EFFECTIVE_BALANCE_PQ` for a validator it merges above
+`MAX_EFFECTIVE_BALANCE_ELECTRA`. Nothing else changes it: an EIP-7251 switch
+request only switches `0x01` credentials to compounding, as before the upgrade.
+Every reader of the maximum effective balance goes through this function, so the
+effective balance changes only in `process_effective_balance_updates`, as
+before.
 
 ```python
 def get_max_effective_balance(validator: Validator) -> Gwei:
@@ -1550,27 +1549,6 @@ def set_max_effective_balance(validator: Validator, max_effective_balance: Gwei)
     validator.withdrawal_credentials = Bytes32(
         credentials[:1] + uint_to_bytes(increments) + credentials[3:]
     )
-```
-
-#### Modified `switch_to_compounding_validator`
-
-*[Modified in PQ]*
-
-*Note*: A switch request from a compounding validator raises its maximum
-effective balance to `MAX_EFFECTIVE_BALANCE_PQ`. Its effective balance rises
-with its balance at the next effective balance update.
-
-```python
-def switch_to_compounding_validator(state: BeaconState, index: ValidatorIndex) -> None:
-    validator = state.validators[index]
-    # [New in PQ]
-    if has_compounding_withdrawal_credential(validator):
-        set_max_effective_balance(validator, MAX_EFFECTIVE_BALANCE_PQ)
-        return
-    validator.withdrawal_credentials = Bytes32(
-        COMPOUNDING_WITHDRAWAL_PREFIX + validator.withdrawal_credentials[1:]
-    )
-    queue_excess_active_balance(state, index)
 ```
 
 #### New `remove_validator_preregistration`
@@ -2281,56 +2259,6 @@ def process_deposit_request(state: BeaconState, deposit_request: DepositRequest)
             slot=state.slot,
         )
     )
-```
-
-##### Consolidation requests
-
-###### Modified `is_valid_switch_to_compounding_request`
-
-*[Modified in PQ]*
-
-```python
-def is_valid_switch_to_compounding_request(
-    state: BeaconState, consolidation_request: ConsolidationRequest
-) -> bool:
-    # Switch to compounding requires source and target be equal
-    if consolidation_request.source_pubkey != consolidation_request.target_pubkey:
-        return False
-
-    # Verify pubkey exists
-    source_pubkey = consolidation_request.source_pubkey
-    validator_pubkeys = [validator.pubkey for validator in state.validators]
-    if source_pubkey not in validator_pubkeys:
-        return False
-
-    source_validator = state.validators[ValidatorIndex(validator_pubkeys.index(source_pubkey))]
-
-    # Verify request has been authorized
-    if source_validator.withdrawal_credentials[12:] != consolidation_request.source_address:
-        return False
-
-    # [Modified in PQ]
-    # Verify source withdrawal credentials: `0x01`, or compounding below the
-    # largest maximum effective balance
-    if not (
-        has_eth1_withdrawal_credential(source_validator)
-        or (
-            has_compounding_withdrawal_credential(source_validator)
-            and get_max_effective_balance(source_validator) < MAX_EFFECTIVE_BALANCE_PQ
-        )
-    ):
-        return False
-
-    # Verify the source is active
-    current_epoch = get_current_epoch(state)
-    if not is_active_validator(source_validator, current_epoch):
-        return False
-
-    # Verify exit for source has not been initiated
-    if source_validator.exit_epoch != FAR_FUTURE_EPOCH:
-        return False
-
-    return True
 ```
 
 ##### Validator preregistration requests

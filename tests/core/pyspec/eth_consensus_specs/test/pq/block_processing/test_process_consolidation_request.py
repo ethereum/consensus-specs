@@ -6,10 +6,11 @@ ADDRESS = b"\x22" * 20
 
 @with_phases([PQ])
 @spec_state_test
-def test_switch_from_compounding_raises_cap(spec, state):
+def test_switch_from_compounding_is_ignored(spec, state):
     """
     A switch request from a validator that already has compounding withdrawal
-    credentials at the default cap raises its cap to ``MAX_EFFECTIVE_BALANCE_PQ``.
+    credentials is ignored, as before the upgrade: its credentials and its
+    default cap stay as they were.
     """
     index = 0
     state.validators[index].withdrawal_credentials = spec.Bytes32(
@@ -27,5 +28,7 @@ def test_switch_from_compounding_raises_cap(spec, state):
     yield "post", state
 
     validator = state.validators[index]
-    assert spec.get_max_effective_balance(validator) == spec.MAX_EFFECTIVE_BALANCE_PQ
-    assert validator.withdrawal_credentials[12:] == ADDRESS
+    assert spec.get_max_effective_balance(validator) == spec.MAX_EFFECTIVE_BALANCE_ELECTRA
+    assert validator.withdrawal_credentials == spec.Bytes32(
+        spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
+    )
