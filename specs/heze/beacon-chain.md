@@ -58,7 +58,7 @@ Heze is a consensus-layer upgrade containing a number of features. Including:
   Remove `deposit` and `eth1data` fields
 - [EIP-8365](https://github.com/ethereum/EIPs/blob/718595d75a86eafcf6f005c2b79e23ef941381e5/EIPS/eip-8365.md):
   Disallow new `0x00` validators
-- [EIP-8483](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8483.md):
+- [EIP-8483](https://github.com/ethereum/EIPs/blob/03b1c726e1f3c8a2a3ad3a9793e7253c110bb811/EIPS/eip-8483.md):
   Post-Quantum Material Registration
 
 *Note*: These EIPs are in draft and may change or be removed. Each link above
@@ -297,26 +297,24 @@ class ExecutionRequests(ProgressiveContainer):
 
 ```python
 def remove_validator_pq_registration(state: BeaconState, validator_index: ValidatorIndex) -> None:
-    state.validator_pq_registrations = ValidatorPQRegistrations(
-        data=[
-            registration
-            for registration in state.validator_pq_registrations
-            if registration.validator_index != validator_index
-        ]
-    )
+    registrations = state.validator_pq_registrations
+    for i, registration in enumerate(registrations):
+        if registration.validator_index == validator_index:
+            registrations[i] = registrations[len(registrations) - 1]
+            registrations.pop()
+            return
 ```
 
 #### New `remove_builder_pq_registration`
 
 ```python
 def remove_builder_pq_registration(state: BeaconState, builder_pubkey: BLSPubkey) -> None:
-    state.builder_pq_registrations = BuilderPQRegistrations(
-        data=[
-            registration
-            for registration in state.builder_pq_registrations
-            if registration.builder_pubkey != builder_pubkey
-        ]
-    )
+    registrations = state.builder_pq_registrations
+    for i, registration in enumerate(registrations):
+        if registration.builder_pubkey == builder_pubkey:
+            registrations[i] = registrations[len(registrations) - 1]
+            registrations.pop()
+            return
 ```
 
 #### Modified `initiate_validator_exit`
@@ -592,8 +590,8 @@ def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequen
 
 ###### New `process_validator_pq_registration_request`
 
-*Note*: Invalid requests are ignored. Validators with `0x00` or `0x01`
-withdrawal credentials cannot register, and must switch to `0x02` credentials
+*Note*: Invalid requests are ignored. Validators with `0x00` withdrawal
+credentials cannot register, and must switch to `0x01` or `0x02` credentials
 before registering. Pending and active validators can register PQ material, as
 long as the request comes from their withdrawal address and the first 36 bytes
 of its PQ data are not registered by another validator. Exited validators cannot
@@ -619,8 +617,8 @@ def process_validator_pq_registration_request(
     if validator.exit_epoch != FAR_FUTURE_EPOCH:
         return
 
-    # Verify the validator has compounding withdrawal credentials
-    if not has_compounding_withdrawal_credential(validator):
+    # Verify the validator has execution withdrawal credentials
+    if not has_execution_withdrawal_credential(validator):
         return
 
     # Verify the request comes from the validator's withdrawal address
