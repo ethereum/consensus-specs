@@ -2640,8 +2640,11 @@ by `XMSS_DEPOSIT_PREFIX` is registered with its key, so it can bid. While a key
 has a builder preregistration, such a deposit is discarded unless its withdrawal
 credentials match, and the deposit that matches consumes the binding. The new
 builder exits at once if a validator or another builder registered the key, or a
-validator preregistration or pending deposit names it, since a validator
-deposit's key is checked only when the deposit is applied. A builder that
+validator preregistration names it, or, unless the deposit matched a builder
+preregistration, a pending validator deposit names it, since a validator
+deposit's key is checked only when the deposit is applied. A pending validator
+deposit for a key that a builder then registers is exited without the key when
+it is applied, so it cannot defeat the builder's binding. A builder that
 returns under the same name after its index was reused keeps its registration,
 as a returning builder does in EIP-8530. A new builder named by a BLS public key
 has no XMSS key, so it initiates its exit at once.
@@ -2655,12 +2658,14 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
     # [New in PQ:EIP8205]
     is_xmss_deposit = request.pubkey[:12] == XMSS_DEPOSIT_PREFIX
     xmss_pubkey = XMSSPubkey(request.pubkey[12:])
+    is_bound = False
     if is_xmss_deposit:
         preregistration = get_builder_preregistration(state, xmss_pubkey)
         if preregistration is not None:
             if request.withdrawal_credentials != preregistration.withdrawal_credentials:
                 return
             remove_builder_preregistration(state, xmss_pubkey)
+            is_bound = True
 
     builder_pubkeys = [builder.pubkey for builder in state.builders]
     if request.pubkey not in builder_pubkeys:
@@ -2682,7 +2687,8 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
             is_xmss_deposit
             and not is_registered_xmss_pubkey(state, xmss_pubkey)
             and get_validator_preregistration(state, xmss_pubkey) is None
-            and request.pubkey not in [deposit.pubkey for deposit in state.pending_deposits]
+            # A pending validator deposit cannot defeat the key's builder binding
+            and (is_bound or request.pubkey not in [d.pubkey for d in state.pending_deposits])
         ):
             state.builder_pq_registrations.append(
                 BuilderPQRegistration(builder_pubkey=request.pubkey, pq_data=xmss_pubkey)

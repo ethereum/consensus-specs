@@ -336,3 +336,72 @@ def test_validator_deposit_cannot_take_a_builder_preregistered_key(spec, state):
     assert spec.get_validator_xmss_pubkey(state, index) == spec.XMSSPubkey()
     assert state.validators[index].exit_epoch < spec.FAR_FUTURE_EPOCH
     assert spec.get_builder_preregistration(state, pubkey) is not None
+
+
+def queue_validator_deposit(spec, state, pubkey, credentials):
+    spec.process_deposit_request(
+        state,
+        spec.DepositRequest(
+            pubkey=spec.XMSS_DEPOSIT_PREFIX + pubkey,
+            withdrawal_credentials=credentials,
+            amount=spec.MIN_DEPOSIT_AMOUNT,
+            signature=b"\x00" * 96,
+            index=0,
+        ),
+    )
+    return state.pending_deposits[-1]
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_pending_validator_deposit_cannot_defeat_builder_binding(spec, state):
+    """
+    An unsigned validator deposit for a key that a builder preregistered, pending
+    when the holder's matching builder deposit arrives (in the same payload, for
+    example), does not stop the builder from registering the key, and its
+    validator is exited without the key when it is applied.
+    """
+    pubkey = fresh_key(state)
+    preregister_builder(spec, state, pubkey)
+    deposit = queue_validator_deposit(
+        spec,
+        state,
+        pubkey,
+        spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + OTHER_ADDRESS,
+    )
+    request = prepare_xmss_builder_deposit_request(spec, pubkey)
+
+    yield from run_builder_deposit_request(spec, state, request)
+
+    builder_index = builder_index_of(state, request)
+    assert spec.get_builder_xmss_pubkey(state, builder_index) == pubkey
+    assert state.builders[builder_index].withdrawable_epoch == spec.FAR_FUTURE_EPOCH
+    assert spec.get_builder_preregistration(state, pubkey) is None
+    index = spec.get_index_for_new_validator(state)
+    spec.apply_pending_deposit(state, deposit)
+    assert spec.get_validator_xmss_pubkey(state, index) == spec.XMSSPubkey()
+    assert state.validators[index].exit_epoch < spec.FAR_FUTURE_EPOCH
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_pending_burned_validator_deposit_cannot_defeat_builder_binding(spec, state):
+    """
+    As above with a pending validator deposit that has 0x00 credentials, which
+    is dropped when applied: the builder still registers the key.
+    """
+    pubkey = fresh_key(state)
+    preregister_builder(spec, state, pubkey)
+    deposit = queue_validator_deposit(
+        spec, state, pubkey, spec.BLS_WITHDRAWAL_PREFIX + b"\x00" * 11 + OTHER_ADDRESS
+    )
+    request = prepare_xmss_builder_deposit_request(spec, pubkey)
+
+    yield from run_builder_deposit_request(spec, state, request)
+
+    builder_index = builder_index_of(state, request)
+    assert spec.get_builder_xmss_pubkey(state, builder_index) == pubkey
+    assert state.builders[builder_index].withdrawable_epoch == spec.FAR_FUTURE_EPOCH
+    validator_count = len(state.validators)
+    spec.apply_pending_deposit(state, deposit)
+    assert len(state.validators) == validator_count
