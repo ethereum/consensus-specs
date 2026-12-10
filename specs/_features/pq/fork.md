@@ -224,10 +224,10 @@ def merge_consolidation_registrations(pre: heze.BeaconState) -> None:
 
 *[New in PQ:EIP8530]*
 
-*Note*: As upstream's, without the keys, which stay in the registrations, so
-that the BLS public key keeps naming the validator in execution layer requests.
-A slashed validator without a PQ registration keeps its withdrawable epoch, so
-`process_slashings` still applies its penalty.
+*Note*: Unlike in EIP-8530, the keys are not copied. They stay in the
+registrations, so that the BLS public key keeps naming the validator in
+execution layer requests. A slashed validator without a PQ registration keeps
+its withdrawable epoch, so `process_slashings` still applies its penalty.
 
 ```python
 def compute_validators(pre: heze.BeaconState) -> Validators:
@@ -269,8 +269,9 @@ def compute_validators(pre: heze.BeaconState) -> Validators:
 
 *[New in PQ:EIP8530]*
 
-*Note*: As upstream's, without the key, which stays in the registrations, so
-that the BLS public key keeps naming the builder in execution layer requests.
+*Note*: Unlike in EIP-8530, the key is not copied. It stays in the
+registrations, so that the BLS public key keeps naming the builder in execution
+layer requests.
 
 ```python
 def compute_builders(pre: heze.BeaconState) -> Builders:

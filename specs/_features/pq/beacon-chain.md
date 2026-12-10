@@ -138,9 +138,9 @@ from BLS to leanXMSS, a hash-based signature scheme that a quantum computer
 cannot break. It is the smallest change on top of Heze that does this, and
 nothing else.
 
-It takes the following features from upstream PQ, where items tagged with an EIP
-are as in that EIP or derived from it, and items tagged `PQ` alone are specific
-to this upgrade:
+It includes the following features, where items tagged with an EIP are as in
+that EIP or derived from it, and items tagged `PQ` alone are specific to this
+upgrade:
 
 - [EIP-8205](https://github.com/ethereum/EIPs/blob/26eb9245919439fad389fc6802a34f9589aa1929/EIPS/eip-8205.md):
   Withdrawal credentials preregistration, for validators only
@@ -151,7 +151,7 @@ to this upgrade:
   EL-Triggered Validator Voluntary Exits
 
 *Note*: These EIPs are in draft and may change or be removed. Each link above
-points to the specific version targeted by upstream PQ.
+points to the specific version targeted by this specification.
 
 **Keys.** Validators and builders registered their XMSS public keys before the
 upgrade, through the EIP-8483 registrations of Heze, which stay in the state.
@@ -1757,7 +1757,7 @@ def process_epoch(state: BeaconState) -> None:
 
 *Note*: Only the target votes of the core count, against the stake of the core
 of the current epoch. The core changes within the churn limits, as the active
-set does upstream, except that the seat of a slashed validator refills outside
+set does in Heze, except that the seat of a slashed validator refills outside
 them, funded by its effective balance, see `update_core`; the validator that
 left is slashable already. So two conflicting finalized checkpoints make at
 least a third of the core's stake slashable, less what churned between them. The
@@ -1797,7 +1797,7 @@ that could have been drawn, so its flag rewards and penalties are scaled by that
 count over the size of the orbit. In expectation a registered validator outside
 the core is then paid and penalized as an attester for the same record. Its
 inactivity penalty is not scaled. The leak has to drain only the core, whose
-votes justify, and it does so as upstream. The inactivity score of a validator
+votes justify, and it does so as in Heze. The inactivity score of a validator
 outside the core moves only in the epochs it is in the orbit, so over a leak it
 loses about the square of the orbit size over the candidate count of what a core
 validator loses.
