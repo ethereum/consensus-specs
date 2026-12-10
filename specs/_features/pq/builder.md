@@ -5,6 +5,9 @@
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
 
 - [Introduction](#introduction)
+- [Becoming a builder](#becoming-a-builder)
+  - [Preregister](#preregister)
+  - [Submit deposit](#submit-deposit)
 - [Builder activities](#builder-activities)
   - [Constructing the `SignedExecutionPayloadBid`](#constructing-the-signedexecutionpayloadbid)
   - [Constructing the `SignedExecutionPayloadEnvelope`](#constructing-the-signedexecutionpayloadenvelope)
@@ -19,7 +22,45 @@ builder" to implement PQ.
 A builder signs its bids and envelopes with the XMSS key it registered in Heze,
 at a new leaf each time, see the
 [honest validator guide](./validator.md#protection-best-practices). A builder
-that did not register is exited at the upgrade.
+that did not register is exited at the upgrade. A new builder preregisters and
+then joins with a deposit that names its key, see
+[Becoming a builder](#becoming-a-builder).
+
+## Becoming a builder
+
+### Preregister
+
+*[New in PQ:EIP8205]*
+
+A builder deposit carries no signature, so anyone who sees the first deposit for
+a new XMSS public key before it is included could get in first with a builder
+deposit of their own withdrawal credentials. To prevent this, a builder first
+preregisters, binding its XMSS public key to its withdrawal credentials. It
+signs the binding at a new leaf and submits it with the signature to the system
+contract, which verifies the signature and emits a
+`BuilderPreregistrationRequest` without it.
+
+The builder waits until its binding is in `state.builder_preregistrations`, then
+submits its deposit before the binding's `expiry_epoch`. If the binding is not
+stored, a validator or builder may already hold the key, so the builder
+generates a new key and preregisters that one instead.
+
+To renew an expired binding, the builder resubmits the same request after the
+binding's `expiry_epoch`. To change its binding, it generates a new key, since
+anyone can resubmit the old binding once it expires.
+
+### Submit deposit
+
+*[Modified in PQ:EIP8530]*
+
+After the upgrade, a new builder's deposit names `XMSS_DEPOSIT_PREFIX`, 12 zero
+bytes, followed by the builder's XMSS public key, and its `signature` is
+ignored. The new builder is registered with that key, and the `pubkey` names it
+in builder exit requests. A builder MUST NOT use a key that a validator or
+another builder uses: the new builder is exited at once if the key is already
+registered, preregistered by a validator, or in a pending deposit. While the key
+has a builder preregistration, a builder deposit for it is discarded unless its
+withdrawal credentials match the binding.
 
 ## Builder activities
 

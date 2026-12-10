@@ -435,6 +435,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
     builder_pq_registrations = BuilderPQRegistrationRequests()
     # [New in PQ:EIP8205]
     validator_preregistrations = ValidatorPreregistrationRequests()
+    # [New in PQ:EIP8205]
+    builder_preregistrations = BuilderPreregistrationRequests()
     # [New in PQ]
     voluntary_exits = VoluntaryExitRequests()
 
@@ -448,6 +450,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
         # [New in PQ:EIP8205]
         VALIDATOR_PREREGISTRATION_REQUEST_TYPE,
+        # [New in PQ:EIP8205]
+        BUILDER_PREREGISTRATION_REQUEST_TYPE,
         # [New in PQ]
         VOLUNTARY_EXIT_REQUEST_TYPE,
     ]
@@ -486,6 +490,9 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
             validator_preregistrations = ssz_deserialize(
                 ValidatorPreregistrationRequests, request_data
             )
+        # [New in PQ:EIP8205]
+        elif request_type == BUILDER_PREREGISTRATION_REQUEST_TYPE:
+            builder_preregistrations = ssz_deserialize(BuilderPreregistrationRequests, request_data)
         # [New in PQ]
         elif request_type == VOLUNTARY_EXIT_REQUEST_TYPE:
             voluntary_exits = ssz_deserialize(VoluntaryExitRequests, request_data)
@@ -500,6 +507,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         builder_pq_registrations=builder_pq_registrations,
         # [New in PQ:EIP8205]
         validator_preregistrations=validator_preregistrations,
+        # [New in PQ:EIP8205]
+        builder_preregistrations=builder_preregistrations,
         # [New in PQ]
         voluntary_exits=voluntary_exits,
     )
