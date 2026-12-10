@@ -1554,6 +1554,88 @@ envelopes for blocks whose `ForkChoiceNode` in that chain has `payload_status`
 equal to `PAYLOAD_STATUS_EMPTY`. For slots before the finalization, that chain
 leads to the finalized block reported in the `Status` handshake.
 
+When backfilling the envelopes of blocks that precede its weak subjectivity
+checkpoint, a node MUST verify each envelope with
+`verify_backfilled_execution_payload_envelope`.
+
+```python
+def verify_backfilled_execution_payload_envelope(
+    block: BeaconBlock,
+    next_block: BeaconBlock,
+    envelope: ExecutionPayloadEnvelope,
+    execution_engine: ExecutionEngine,
+) -> None:
+    """
+    Verify the backfilled ``envelope`` of ``block``, where ``next_block`` is the
+    child of ``block`` in the canonical chain.
+    """
+    next_bid = next_block.body.signed_execution_payload_bid.message
+    assert next_bid.parent_block_hash == envelope.payload.block_hash
+
+    assert execution_payload_envelope_matches_block(
+        envelope,
+        hash_tree_root(block),
+        block.slot,
+        block.parent_root,
+        block.body.signed_execution_payload_bid.message.parent_block_hash,
+        block.body.signed_execution_payload_bid.message,
+    )
+
+    assert execution_engine.is_valid_block_hash(
+        envelope.payload,
+        envelope.parent_beacon_block_root,
+        get_execution_requests_list(envelope.execution_requests),
+    )
+```
+
+When backfilling, the envelope signature adds no security for the node itself.
+As builder indices are reusable and the node lacks historical beacon states, it
+can only verify some signatures with its weak subjectivity state, or any later
+`state`, using `verify_backfilled_execution_payload_envelope_signature`. Other
+envelopes are stored and served as received, since the received signature is the
+only copy the node can pass on to peers that verify it.
+
+```python
+def is_original_builder(
+    state: BeaconState,
+    builder_index: BuilderIndex,
+    slot: Slot,
+) -> bool:
+    """
+    Return whether the builder at ``builder_index`` in ``state`` already held
+    that index at ``slot``.
+    """
+    if builder_index >= len(state.builders):
+        return False
+    builder = state.builders[builder_index]
+    return builder.deposit_epoch < compute_epoch_at_slot(slot)
+```
+
+```python
+def verify_backfilled_execution_payload_envelope_signature(
+    state: BeaconState,
+    block: BeaconBlock,
+    signed_envelope: SignedExecutionPayloadEnvelope,
+) -> None:
+    """
+    Verify the signature of the backfilled ``signed_envelope`` of ``block`` when
+    the signer's public key is known. ``state`` may be any state at or after
+    ``block``.
+    """
+    envelope = signed_envelope.message
+    if envelope.builder_index == BUILDER_INDEX_SELF_BUILD:
+        pubkey = state.validators[block.proposer_index].pubkey
+    elif is_original_builder(state, envelope.builder_index, block.slot):
+        pubkey = state.builders[envelope.builder_index].pubkey
+    else:
+        return
+
+    fork_version = compute_fork_version(compute_epoch_at_slot(block.slot))
+    domain = compute_domain(DOMAIN_BEACON_BUILDER, fork_version, state.genesis_validators_root)
+    signing_root = compute_signing_root(envelope, domain)
+    assert bls.Verify(pubkey, signing_root, signed_envelope.signature)
+```
+
 For each successful `response_chunk`, the `ForkDigest` context epoch is
 determined by `compute_epoch_at_slot(beacon_block.slot)` based on the
 `beacon_block` referred to by
