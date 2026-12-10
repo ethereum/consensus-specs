@@ -272,7 +272,7 @@ def on_payload_attestation_message(
     # Verify the signature
     domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(data.slot))
     signing_root = compute_signing_root(data, domain)
-    pubkey = get_validator_xmss_pubkey(state, ptc_message.validator_index)
+    pubkey = state.validators[ptc_message.validator_index].pubkey
     assert xmss_verify(pubkey, signing_root, ptc_message.signature)
 
     # Update the votes for the block

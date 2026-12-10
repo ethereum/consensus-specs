@@ -19,7 +19,7 @@
 This document represents the changes to be made in the code of an "honest
 builder" to implement PQ.
 
-A builder signs its bids and envelopes with the XMSS key it registered in Heze,
+A builder signs its bids and envelopes with the XMSS key in its builder record,
 at a new leaf each time, see the
 [honest validator guide](./validator.md#protection-best-practices). A builder
 that did not register is exited at the upgrade. A new builder preregisters and
@@ -55,10 +55,12 @@ anyone can resubmit the old binding once it expires.
 
 After the upgrade, a new builder's deposit names `XMSS_DEPOSIT_PREFIX`, 12 zero
 bytes, followed by the builder's XMSS public key, and its `signature` is
-ignored. The new builder is registered with that key, and the `pubkey` names it
-in builder exit requests. The new builder is exited at once if another builder
-in the registry registered the key. A builder MUST NOT use a key that a
-validator uses, see the
+ignored. A deposit whose key a builder already holds tops up that builder; any
+other creates a builder with that key. A builder deposit whose `pubkey` does not
+start with `XMSS_DEPOSIT_PREFIX` is treated as a legacy deposit, so the builder
+it creates initiates its exit at once. A builder exit request names the builder
+the same way, by `XMSS_DEPOSIT_PREFIX` followed by its XMSS public key. A
+builder MUST NOT use a key that a validator uses, see the
 [honest validator guide](./validator.md#protection-best-practices). While the
 key has a builder preregistration, a builder deposit for it is discarded unless
 its withdrawal credentials match the binding.

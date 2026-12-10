@@ -25,6 +25,7 @@
   - [Incentivization weights](#incentivization-weights)
   - [VRF](#vrf)
   - [Deposits](#deposits)
+  - [Legacy domains](#legacy-domains)
   - [Execution-layer triggered requests](#execution-layer-triggered-requests)
 - [Presets](#presets)
   - [Misc](#misc)
@@ -42,6 +43,14 @@
     - [`BeaconBlockBody`](#beaconblockbody)
     - [`ExecutionRequests`](#executionrequests)
     - [`BeaconState`](#beaconstate)
+    - [`Builder`](#builder)
+    - [`BuilderDepositRequest`](#builderdepositrequest)
+    - [`BuilderExitRequest`](#builderexitrequest)
+    - [`ConsolidationRequest`](#consolidationrequest)
+    - [`DepositRequest`](#depositrequest)
+    - [`PendingDeposit`](#pendingdeposit)
+    - [`Validator`](#validator)
+    - [`WithdrawalRequest`](#withdrawalrequest)
     - [`PayloadAttestationMessage`](#payloadattestationmessage)
     - [`SignedBeaconBlock`](#signedbeaconblock)
     - [`SignedBeaconBlockHeader`](#signedbeaconblockheader)
@@ -65,14 +74,18 @@
     - [Modified `compute_balance_weighted_selection`](#modified-compute_balance_weighted_selection)
     - [Modified `compute_ptc`](#modified-compute_ptc)
     - [New `compute_vrf_leaf`](#new-compute_vrf_leaf)
+    - [New `compute_legacy_xmss_pubkey`](#new-compute_legacy_xmss_pubkey)
+    - [New `compute_legacy_vrf_root`](#new-compute_legacy_vrf_root)
+    - [New `compute_deposit_pubkey`](#new-compute_deposit_pubkey)
+    - [New `compute_deposit_vrf_root`](#new-compute_deposit_vrf_root)
+    - [New `compute_pre_fork_execution_requests_root`](#new-compute_pre_fork_execution_requests_root)
   - [Predicates](#predicates)
     - [Modified `get_max_effective_balance`](#modified-get_max_effective_balance)
+    - [New `is_legacy_pubkey`](#new-is_legacy_pubkey)
     - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
+    - [Modified `is_pending_validator`](#modified-is_pending_validator)
     - [Modified `is_valid_indexed_attestation`](#modified-is_valid_indexed_attestation)
   - [Beacon state accessors](#beacon-state-accessors)
-    - [New `get_validator_xmss_pubkey`](#new-get_validator_xmss_pubkey)
-    - [New `get_validator_vrf_root`](#new-get_validator_vrf_root)
-    - [New `get_builder_xmss_pubkey`](#new-get_builder_xmss_pubkey)
     - [New `get_attesting_set`](#new-get_attesting_set)
     - [Modified `get_active_validator_indices`](#modified-get_active_validator_indices)
     - [Modified `get_eligible_validator_indices`](#modified-get_eligible_validator_indices)
@@ -90,8 +103,8 @@
     - [New `get_attester_base_reward`](#new-get_attester_base_reward)
     - [New `get_validator_preregistration`](#new-get_validator_preregistration)
     - [New `get_builder_preregistration`](#new-get_builder_preregistration)
-    - [New `is_builder_xmss_pubkey`](#new-is_builder_xmss_pubkey)
   - [Beacon state mutators](#beacon-state-mutators)
+    - [Modified `queue_excess_active_balance`](#modified-queue_excess_active_balance)
     - [Modified `initiate_validator_exit`](#modified-initiate_validator_exit)
     - [Modified `initiate_validator_consolidation`](#modified-initiate_validator_consolidation)
     - [Modified `initiate_builder_exit`](#modified-initiate_builder_exit)
@@ -99,7 +112,6 @@
     - [New `update_core`](#new-update_core)
     - [New `compute_orbit`](#new-compute_orbit)
     - [New `compute_attesting_set`](#new-compute_attesting_set)
-    - [New `set_max_effective_balance`](#new-set_max_effective_balance)
     - [New `remove_validator_preregistration`](#new-remove_validator_preregistration)
     - [New `remove_builder_preregistration`](#new-remove_builder_preregistration)
 - [Beacon chain state transition function](#beacon-chain-state-transition-function)
@@ -112,6 +124,7 @@
     - [Modified `get_flag_index_deltas`](#modified-get_flag_index_deltas)
     - [New `process_attesting_set_update`](#new-process_attesting_set_update)
     - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
+    - [Modified `process_pending_deposits`](#modified-process_pending_deposits)
     - [New `process_preregistration_expiry`](#new-process_preregistration_expiry)
   - [Block processing](#block-processing)
     - [Modified `process_block`](#modified-process_block)
@@ -131,8 +144,18 @@
       - [Modified `process_attestation`](#modified-process_attestation)
       - [Deposit requests](#deposit-requests)
         - [Modified `process_deposit_request`](#modified-process_deposit_request)
+        - [Modified `get_validator_from_deposit`](#modified-get_validator_from_deposit)
+        - [Modified `add_validator_to_registry`](#modified-add_validator_to_registry)
       - [Builder deposit requests](#builder-deposit-requests)
+        - [Modified `add_builder_to_registry`](#modified-add_builder_to_registry)
         - [Modified `process_builder_deposit_request`](#modified-process_builder_deposit_request)
+      - [Builder exit requests](#builder-exit-requests)
+        - [Modified `process_builder_exit_request`](#modified-process_builder_exit_request)
+      - [Execution-layer withdrawal requests](#execution-layer-withdrawal-requests)
+        - [Modified `process_withdrawal_request`](#modified-process_withdrawal_request)
+      - [Execution-layer consolidation requests](#execution-layer-consolidation-requests)
+        - [Modified `is_valid_switch_to_compounding_request`](#modified-is_valid_switch_to_compounding_request)
+        - [Modified `process_consolidation_request`](#modified-process_consolidation_request)
       - [Validator preregistration requests](#validator-preregistration-requests)
         - [New `process_validator_preregistration_request`](#new-process_validator_preregistration_request)
       - [Builder preregistration requests](#builder-preregistration-requests)
@@ -156,30 +179,24 @@ upgrade:
 - [EIP-8205](https://github.com/ethereum/EIPs/blob/26eb9245919439fad389fc6802a34f9589aa1929/EIPS/eip-8205.md):
   Withdrawal credentials preregistration, for validators only
 - [EIP-8530](https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md):
-  Post-Quantum Consensus Signatures, without aggregation and with keys taken
-  from Heze's registrations
+  Post-Quantum Consensus Signatures, without aggregation
 - [EIP-8531](https://github.com/frisitano/EIPs/blob/2bf5d81f7350f936619cea70e623af2d41388630/EIPS/eip-8531.md):
   EL-Triggered Validator Voluntary Exits
 
 *Note*: These EIPs are in draft and may change or be removed. Each link above
 points to the specific version targeted by this specification.
 
-**Keys.** Validators and builders registered their XMSS public keys before the
-upgrade, through the EIP-8483 registrations of Heze, which stay in the state.
-From the upgrade on, every signature that a validator or builder makes is an
-XMSS signature, verified against its registered key. A validator or builder that
-did not register has no XMSS key, so it cannot sign. The BLS public key stays in
-the registry as the name of a validator or builder, so execution layer requests
-keep their formats. The upgrade exits every validator that did not register, and
-no validator or builder registers after it, so every active validator holds a
-key, and no validator changes its key.
+**Keys.** As in EIP-8530, the upgrade puts each XMSS public key registered in
+Heze in place of its validator's or builder's BLS public key, and gives the
+others a derived key that cannot sign. Execution layer requests name a validator
+or builder by `XMSS_DEPOSIT_PREFIX` followed by its XMSS public key.
 
 **RANDAO.** XMSS signatures are not unique, so a proposer could grind a
-signature-based RANDAO reveal. A validator's registration therefore also holds
-its VRF root, the root of a Merkle tree whose leaf for a slot commits to a
-secret for that slot. Its RANDAO reveal is the secret for the slot with the
-leaf's Merkle branch, a `VRFProof`, which the proposer committed to before the
-upgrade. The branch holds only commitments, so it reveals no other secret.
+signature-based RANDAO reveal. A validator's record therefore also holds its VRF
+root, the root of a Merkle tree whose leaf for a slot commits to a secret for
+that slot. Its RANDAO reveal is the secret for the slot with the leaf's Merkle
+branch, a `VRFProof`, which the proposer committed to before the upgrade. The
+branch holds only commitments, so it reveals no other secret.
 
 **Exits.** A validator signs its voluntary exit with its XMSS key, and the
 system contract verifies the signature, so the voluntary exit request it emits
@@ -221,20 +238,20 @@ does.
 
 **Deposits.** Deposits continue. As in EIP-8530, a deposit for a new validator
 names `XMSS_DEPOSIT_PREFIX` followed by its XMSS public key, and the first 36
-bytes of its signature field are its VRF root. When the deposit is applied, the
-new validator is registered if its key is not already registered, whatever its
-balance, as in EIP-8530. It is then activated as before the upgrade, and becomes
-a candidate of the attesting set. A new validator named by a BLS public key, or
-by a key already registered, has no key, so it is exited at once, as in
-EIP-8530. A deposit carries no signature, so anyone who sees a deposit for a new
-XMSS public key can get a deposit for the same key with its own withdrawal
-credentials applied first; the later deposit then tops up that validator. As in
-EIP-8530, only a preregistration, described below, protects against this, so a
-deposit made without one stays exposed. A deposit that names a new validator or
-builder by a BLS public key is not verified either, as in EIP-8530: the
-validator is exited at once, and the builder, which has no XMSS key, initiates
-its exit at once. A builder deposit names its key in the same format as a
-validator's, as in EIP-8530, and the new builder is registered with that key, so
+bytes of its signature field are its VRF root. When the deposit is applied, a
+deposit for a key that a validator holds tops it up, and any other creates a
+validator with that key, whatever its balance, as in EIP-8530. It is then
+activated as before the upgrade, and becomes a candidate of the attesting set. A
+new validator named by a BLS public key gets a derived key, so it is exited at
+once, as in EIP-8530. A deposit carries no signature, so anyone who sees a
+deposit for a new XMSS public key can get a deposit for the same key with its
+own withdrawal credentials applied first; the later deposit then tops up that
+validator. As in EIP-8530, only a preregistration, described below, protects
+against this, so a deposit made without one stays exposed. A deposit that names
+a new validator or builder by a BLS public key is not verified either, as in
+EIP-8530: the validator is exited at once, and the builder, which has no XMSS
+key, initiates its exit at once. A builder deposit names its key in the same
+format as a validator's, as in EIP-8530, and the new builder takes that key, so
 it can bid.
 
 **Preregistrations.** As in EIP-8205, the holder of a key can first bind the key
@@ -491,6 +508,15 @@ validator attests issues the full base reward, as before the removal.
 *Note*: A compressed BLS public key always has the top bit of its first byte
 set, so no BLS public key starts with `XMSS_DEPOSIT_PREFIX`.
 
+### Legacy domains
+
+*[New in PQ:EIP8530]*
+
+| Name                        | Value            |
+| --------------------------- | ---------------- |
+| `LEGACY_XMSS_PUBKEY_DOMAIN` | `Bytes1("0x00")` |
+| `LEGACY_VRF_ROOT_DOMAIN`    | `Bytes1("0x01")` |
+
 ### Execution-layer triggered requests
 
 *[New in PQ:EIP8205]*
@@ -700,19 +726,15 @@ class ExecutionRequests(ProgressiveContainer):
 
 *[Modified in PQ:EIP8205:EIP8530]*
 
-*Note*: `validator_pq_registrations` and `builder_pq_registrations` hold the
-XMSS public keys of the validators and builders that registered, and of the
-validators that entered by deposit after the upgrade, which every signature
-after the upgrade is verified against, and the VRF roots of the validators.
-`attesting_sets` holds the attesting sets of the previous, current and next
-epochs, at the position of the epoch modulo `ATTESTING_SET_EPOCHS`;
+*Note*: `attesting_sets` holds the attesting sets of the previous, current and
+next epochs, at the position of the epoch modulo `ATTESTING_SET_EPOCHS`;
 `process_attesting_set_update` writes the epoch after next over the oldest.
 `core_entry_balance` is the effective balance that waiting core entrants have
 accumulated, see `update_core`.
 
 ```python
 class BeaconState(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=53, gaps=(8, 9, 10, 22, 23, 28, 50))
+    ACTIVE_FIELDS = active_fields(width=53, gaps=(8, 9, 10, 22, 23, 28, 46, 47, 50))
 
     genesis_time: Uint64
     genesis_validators_root: Root
@@ -758,8 +780,10 @@ class BeaconState(ProgressiveContainer):
     latest_execution_payload_bid: ExecutionPayloadBid
     payload_expected_withdrawals: Withdrawals
     ptc_window: PayloadTimelinessCommitteeWindow
-    validator_pq_registrations: ValidatorPQRegistrations
-    builder_pq_registrations: BuilderPQRegistrations
+    # [Modified in PQ:EIP8530]
+    # Removed `validator_pq_registrations`
+    # [Modified in PQ:EIP8530]
+    # Removed `builder_pq_registrations`
     # [New in PQ:EIP8205]
     validator_preregistrations: ValidatorPreregistrations
     # [New in PQ:EIP8205]
@@ -768,6 +792,120 @@ class BeaconState(ProgressiveContainer):
     attesting_sets: AttestingSets
     # [New in PQ]
     core_entry_balance: Gwei
+```
+
+#### `Builder`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+class Builder(Container):
+    # [Modified in PQ:EIP8530]
+    pubkey: XMSSPubkey
+    version: Uint8
+    execution_address: ExecutionAddress
+    balance: Gwei
+    deposit_epoch: Epoch
+    withdrawable_epoch: Epoch
+```
+
+#### `BuilderDepositRequest`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+class BuilderDepositRequest(Container):
+    # [Modified in PQ:EIP8530]
+    pubkey: Bytes48
+    withdrawal_credentials: Bytes32
+    amount: Gwei
+    # [Modified in PQ:EIP8530]
+    signature: Bytes96
+```
+
+#### `BuilderExitRequest`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+class BuilderExitRequest(Container):
+    source_address: ExecutionAddress
+    # [Modified in PQ:EIP8530]
+    pubkey: Bytes48
+```
+
+#### `ConsolidationRequest`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+class ConsolidationRequest(Container):
+    source_address: ExecutionAddress
+    # [Modified in PQ:EIP8530]
+    source_pubkey: Bytes48
+    # [Modified in PQ:EIP8530]
+    target_pubkey: Bytes48
+```
+
+#### `DepositRequest`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+class DepositRequest(Container):
+    # [Modified in PQ:EIP8530]
+    pubkey: Bytes48
+    withdrawal_credentials: Bytes32
+    amount: Gwei
+    # [Modified in PQ:EIP8530]
+    signature: Bytes96
+    index: Uint64
+```
+
+#### `PendingDeposit`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+class PendingDeposit(Container):
+    # [Modified in PQ:EIP8530]
+    pubkey: Bytes48
+    withdrawal_credentials: Bytes32
+    amount: Gwei
+    # [Modified in PQ:EIP8530]
+    signature: Bytes96
+    slot: Slot
+```
+
+#### `Validator`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+class Validator(Container):
+    # [Modified in PQ:EIP8530]
+    pubkey: XMSSPubkey
+    # [New in PQ:EIP8530]
+    vrf_root: VRFRoot
+    withdrawal_credentials: Bytes32
+    effective_balance: Gwei
+    slashed: Boolean
+    activation_eligibility_epoch: Epoch
+    activation_epoch: Epoch
+    exit_epoch: Epoch
+    withdrawable_epoch: Epoch
+```
+
+#### `WithdrawalRequest`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+class WithdrawalRequest(Container):
+    source_address: ExecutionAddress
+    # [Modified in PQ:EIP8530]
+    validator_pubkey: Bytes48
+    amount: Gwei
 ```
 
 #### `PayloadAttestationMessage`
@@ -1087,6 +1225,85 @@ def compute_vrf_leaf(secret: Bytes36, index: Uint64) -> Bytes36:
     return shake256(VRF_LEAF_DOMAIN + secret + uint_to_bytes(index))
 ```
 
+#### New `compute_legacy_xmss_pubkey`
+
+*[New in PQ:EIP8530]*
+
+```python
+def compute_legacy_xmss_pubkey(pubkey: Bytes48) -> XMSSPubkey:
+    """
+    Return the XMSS public key derived from the BLS public key ``pubkey``.
+    """
+    return XMSSPubkey(shake256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN))
+```
+
+#### New `compute_legacy_vrf_root`
+
+*[New in PQ:EIP8530]*
+
+```python
+def compute_legacy_vrf_root(pubkey: Bytes48) -> VRFRoot:
+    """
+    Return the VRF root derived from the BLS public key ``pubkey``.
+    """
+    return VRFRoot(shake256(pubkey + LEGACY_VRF_ROOT_DOMAIN))
+```
+
+#### New `compute_deposit_pubkey`
+
+*[New in PQ:EIP8530]*
+
+```python
+def compute_deposit_pubkey(pubkey: Bytes48) -> XMSSPubkey:
+    """
+    Return the XMSS public key that a deposit naming ``pubkey`` is for.
+    """
+    if is_legacy_pubkey(pubkey):
+        return compute_legacy_xmss_pubkey(pubkey)
+    return XMSSPubkey(pubkey[12:])
+```
+
+#### New `compute_deposit_vrf_root`
+
+*[New in PQ:EIP8530]*
+
+```python
+def compute_deposit_vrf_root(deposit: PendingDeposit) -> VRFRoot:
+    """
+    Return the VRF root of the validator that ``deposit`` creates.
+    """
+    if is_legacy_pubkey(deposit.pubkey):
+        return compute_legacy_vrf_root(deposit.pubkey)
+    return VRFRoot(deposit.signature[:36])
+```
+
+#### New `compute_pre_fork_execution_requests_root`
+
+*[New in PQ:EIP8530]*
+
+```python
+def compute_pre_fork_execution_requests_root(requests: ExecutionRequests) -> Root:
+    """
+    Return the root of ``requests`` as the pre-fork ``ExecutionRequests``.
+    """
+    deposits = ssz_serialize(requests.deposits)
+    withdrawals = ssz_serialize(requests.withdrawals)
+    consolidations = ssz_serialize(requests.consolidations)
+    builder_deposits = ssz_serialize(requests.builder_deposits)
+    builder_exits = ssz_serialize(requests.builder_exits)
+    return hash_tree_root(
+        heze.ExecutionRequests(
+            deposits=ssz_deserialize(heze.DepositRequests, deposits),
+            withdrawals=ssz_deserialize(heze.WithdrawalRequests, withdrawals),
+            consolidations=ssz_deserialize(heze.ConsolidationRequests, consolidations),
+            builder_deposits=ssz_deserialize(heze.BuilderDepositRequests, builder_deposits),
+            builder_exits=ssz_deserialize(heze.BuilderExitRequests, builder_exits),
+            validator_pq_registrations=requests.validator_pq_registrations,
+            builder_pq_registrations=requests.builder_pq_registrations,
+        )
+    )
+```
+
 ### Predicates
 
 #### Modified `get_max_effective_balance`
@@ -1128,6 +1345,18 @@ def get_max_effective_balance(validator: Validator) -> Gwei:
         return MIN_ACTIVATION_BALANCE
 ```
 
+#### New `is_legacy_pubkey`
+
+*[New in PQ:EIP8530]*
+
+```python
+def is_legacy_pubkey(pubkey: Bytes48) -> bool:
+    """
+    Check if ``pubkey`` is a BLS public key rather than an XMSS public key.
+    """
+    return pubkey[:12] != XMSS_DEPOSIT_PREFIX
+```
+
 #### New `is_valid_vrf_proof`
 
 *[New in PQ:EIP8530]*
@@ -1150,7 +1379,27 @@ def is_valid_vrf_proof(
             value = shake256(proof[height + 1] + value)
         else:
             value = shake256(value + proof[height + 1])
-    return value == get_validator_vrf_root(state, validator_index)
+    return value == state.validators[validator_index].vrf_root
+```
+
+#### Modified `is_pending_validator`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+def is_pending_validator(
+    pending_deposits: Sequence[PendingDeposit],
+    # [Modified in PQ:EIP8530]
+    pubkey: XMSSPubkey,
+) -> bool:
+    """
+    Check if a pending deposit is in the queue for the given pubkey.
+    """
+    for pending_deposit in pending_deposits:
+        # [Modified in PQ:EIP8530]
+        if compute_deposit_pubkey(pending_deposit.pubkey) == pubkey:
+            return True
+    return False
 ```
 
 #### Modified `is_valid_indexed_attestation`
@@ -1178,67 +1427,12 @@ def is_valid_indexed_attestation(
         signature = XMSSSignature(
             indexed_attestation.signature[i * XMSS_SIGNATURE_SIZE : (i + 1) * XMSS_SIGNATURE_SIZE]
         )
-        if not xmss_verify(get_validator_xmss_pubkey(state, index), signing_root, signature):
+        if not xmss_verify(state.validators[index].pubkey, signing_root, signature):
             return False
     return True
 ```
 
 ### Beacon state accessors
-
-#### New `get_validator_xmss_pubkey`
-
-*[New in PQ]*
-
-*Note*: A validator that did not register has no XMSS public key. It gets the
-zero key, which no signature verifies against.
-
-```python
-def get_validator_xmss_pubkey(state: BeaconState, index: ValidatorIndex) -> XMSSPubkey:
-    """
-    Return the XMSS public key that the validator at ``index`` registered.
-    """
-    for registration in state.validator_pq_registrations:
-        if registration.validator_index == index:
-            return XMSSPubkey(registration.pq_data[:36])
-    return XMSSPubkey()
-```
-
-#### New `get_validator_vrf_root`
-
-*[New in PQ]*
-
-*Note*: A validator that did not register has no VRF root. It gets the zero
-root, which no proof verifies against.
-
-```python
-def get_validator_vrf_root(state: BeaconState, index: ValidatorIndex) -> VRFRoot:
-    """
-    Return the VRF root that the validator at ``index`` registered.
-    """
-    for registration in state.validator_pq_registrations:
-        if registration.validator_index == index:
-            return VRFRoot(registration.pq_data[36:])
-    return VRFRoot()
-```
-
-#### New `get_builder_xmss_pubkey`
-
-*[New in PQ]*
-
-*Note*: A builder that did not register has no XMSS public key. It gets the zero
-key, which no signature verifies against.
-
-```python
-def get_builder_xmss_pubkey(state: BeaconState, builder_index: BuilderIndex) -> XMSSPubkey:
-    """
-    Return the XMSS public key that the builder at ``builder_index`` registered.
-    """
-    builder_pubkey = state.builders[builder_index].pubkey
-    for registration in state.builder_pq_registrations:
-        if registration.builder_pubkey == builder_pubkey:
-            return XMSSPubkey(registration.pq_data)
-    return XMSSPubkey()
-```
 
 #### New `get_attesting_set`
 
@@ -1307,8 +1501,9 @@ def get_eligible_validator_indices(state: BeaconState) -> Sequence[ValidatorInde
 
 *[New in PQ]*
 
-*Note*: Every active validator is registered: the upgrade exits the validators
-that did not register, and a deposit that registers no key exits its validator.
+*Note*: Every active validator holds an XMSS key: the upgrade exits the
+validators that did not register, and a deposit naming a BLS public key exits
+its validator.
 
 ```python
 def get_attesting_candidates(state: BeaconState, epoch: Epoch) -> Sequence[ValidatorIndex]:
@@ -1573,66 +1768,64 @@ def get_builder_preregistration(
     return None
 ```
 
-#### New `is_builder_xmss_pubkey`
+### Beacon state mutators
 
-*[New in PQ]*
+#### Modified `queue_excess_active_balance`
 
-*Note*: Exits remove no registration, so a builder's registration outlives it
-once its index is reused. Such a registration no longer holds the key against a
-returning builder, which can then preregister and deposit, as in EIP-8530.
+*[Modified in PQ:EIP8530]*
 
 ```python
-def is_builder_xmss_pubkey(state: BeaconState, pubkey: XMSSPubkey) -> bool:
-    """
-    Check if a builder still in the registry registered ``pubkey``.
-    """
-    builder_pubkeys = [builder.pubkey for builder in state.builders]
-    return any(
-        registration.pq_data == pubkey and registration.builder_pubkey in builder_pubkeys
-        for registration in state.builder_pq_registrations
-    )
+def queue_excess_active_balance(state: BeaconState, index: ValidatorIndex) -> None:
+    balance = state.balances[index]
+    if balance > MIN_ACTIVATION_BALANCE:
+        excess_balance = balance - MIN_ACTIVATION_BALANCE
+        state.balances[index] = MIN_ACTIVATION_BALANCE
+        validator = state.validators[index]
+        state.pending_deposits.append(
+            PendingDeposit(
+                # [Modified in PQ:EIP8530]
+                pubkey=Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey),
+                withdrawal_credentials=validator.withdrawal_credentials,
+                amount=excess_balance,
+                # [Modified in PQ:EIP8530]
+                signature=Bytes96(),
+                slot=GENESIS_SLOT,
+            )
+        )
 ```
-
-### Beacon state mutators
 
 #### Modified `initiate_validator_exit`
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: The registration holds the validator's XMSS public key, which it signs
-with until it exits, and which slashing evidence against it is verified with. An
-exit no longer removes it.
+*Note*: This no longer removes the PQ registration.
 
 ```python
 def initiate_validator_exit(state: BeaconState, index: ValidatorIndex) -> None:
     """
     Initiate the exit of the validator with index ``index``.
     """
-    # Return if validator already initiated exit
     validator = state.validators[index]
     if validator.exit_epoch != FAR_FUTURE_EPOCH:
         return
 
-    # Compute exit queue epoch
     exit_queue_epoch = compute_exit_epoch_and_update_churn(state, validator.effective_balance)
 
-    # Set validator exit epoch and withdrawable epoch
     validator.exit_epoch = exit_queue_epoch
     validator.withdrawable_epoch = validator.exit_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-    # [Modified in PQ]
-    # Removed `remove_validator_pq_registration`
 ```
 
 #### Modified `initiate_validator_consolidation`
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: As for an exit, a consolidation no longer removes the source's
-registration.
+*Note*: This no longer removes the PQ registration.
 
 ```python
 def initiate_validator_consolidation(
-    state: BeaconState, source_index: ValidatorIndex, target_index: ValidatorIndex
+    state: BeaconState,
+    source_index: ValidatorIndex,
+    target_index: ValidatorIndex,
 ) -> None:
     """
     Initiate the consolidation of the validator with index ``source_index`` into
@@ -1648,27 +1841,21 @@ def initiate_validator_consolidation(
     state.pending_consolidations.append(
         PendingConsolidation(source_index=source_index, target_index=target_index)
     )
-    # [Modified in PQ]
-    # Removed `remove_validator_pq_registration`
 ```
 
 #### Modified `initiate_builder_exit`
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: As for a validator, an exit no longer removes the builder's
-registration.
+*Note*: This no longer removes the PQ registration.
 
 ```python
 def initiate_builder_exit(state: BeaconState, builder_index: BuilderIndex) -> None:
     """
     Initiate the exit of the builder with index ``index``.
     """
-    # Set builder exit epoch
     builder = state.builders[builder_index]
     builder.withdrawable_epoch = get_current_epoch(state) + MIN_BUILDER_WITHDRAWABILITY_DELAY
-    # [Modified in PQ]
-    # Removed `remove_builder_pq_registration`
 ```
 
 #### New `enter_core`
@@ -1792,23 +1979,6 @@ def compute_attesting_set(
     )
 ```
 
-#### New `set_max_effective_balance`
-
-*[New in PQ]*
-
-```python
-def set_max_effective_balance(validator: Validator, max_effective_balance: Gwei) -> None:
-    """
-    Store ``max_effective_balance`` in bytes 1 and 2 of the compounding
-    withdrawal credentials of ``validator``.
-    """
-    credentials = validator.withdrawal_credentials
-    increments = Uint16(max_effective_balance // EFFECTIVE_BALANCE_INCREMENT)
-    validator.withdrawal_credentials = Bytes32(
-        credentials[:1] + uint_to_bytes(increments) + credentials[3:]
-    )
-```
-
 #### New `remove_validator_preregistration`
 
 *[New in PQ:EIP8205]*
@@ -1856,13 +2026,12 @@ def remove_builder_preregistration(state: BeaconState, pubkey: XMSSPubkey) -> No
 
 ```python
 def verify_block_signature(state: BeaconState, signed_block: SignedBeaconBlock) -> bool:
-    proposer_index = signed_block.message.proposer_index
+    proposer = state.validators[signed_block.message.proposer_index]
     signing_root = compute_signing_root(
         signed_block.message, get_domain(state, DOMAIN_BEACON_PROPOSER)
     )
-    # [Modified in PQ]
-    pubkey = get_validator_xmss_pubkey(state, proposer_index)
-    return xmss_verify(pubkey, signing_root, signed_block.signature)
+    # [Modified in PQ:EIP8530]
+    return xmss_verify(proposer.pubkey, signing_root, signed_block.signature)
 ```
 
 ### Epoch processing
@@ -2060,52 +2229,100 @@ def process_attesting_set_update(state: BeaconState) -> None:
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: A new validator named by `XMSS_DEPOSIT_PREFIX` is registered if its key
-is not already registered, whatever its balance, as in EIP-8530. It is then
-activated as before the upgrade, and is a candidate of the attesting set once
-active. As in EIP-8530, no deposit for a new validator is verified, whatever key
-it names; the VRF root of an XMSS-named one is the first 36 bytes of its
-signature field. Every other new validator has no key, so it is exited at once,
-as in EIP-8530. That includes one whose XMSS key another validator already
-registered: EIP-8530 tops up the holder of the key, but here validators are
-named by their BLS public keys, so the deposit cannot name the holder.
+*Note*: Deposits carry no signature, so a deposit for a new validator is not
+verified. The validator of a legacy deposit is exited at once without consuming
+exit churn, since it was never active, and becomes withdrawable after
+`MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs, as after any exit.
 
 ```python
 def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     """
     Applies ``deposit`` to the ``state`` without creating validators with BLS withdrawal credentials.
     """
-    validator_pubkeys = [validator.pubkey for validator in state.validators]
-    if deposit.pubkey in validator_pubkeys:
-        validator_index = ValidatorIndex(validator_pubkeys.index(deposit.pubkey))
-        increase_balance(state, validator_index, deposit.amount)
-        return
-
-    # Do not create validators with BLS withdrawal credentials
-    if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
-        return
-    # [New in PQ]
-    is_xmss_deposit = deposit.pubkey[:12] == XMSS_DEPOSIT_PREFIX
-    # [Modified in PQ]
-    # Removed the deposit signature check
-    # [New in PQ]
-    index = get_index_for_new_validator(state)
-    add_validator_to_registry(state, deposit.pubkey, deposit.withdrawal_credentials, deposit.amount)
     # [New in PQ:EIP8530]
-    xmss_pubkey = XMSSPubkey(deposit.pubkey[12:])
-    registered_pubkeys = [
-        XMSSPubkey(registration.pq_data[:36]) for registration in state.validator_pq_registrations
-    ]
-    if is_xmss_deposit and xmss_pubkey not in registered_pubkeys:
-        pq_data = Bytes72(xmss_pubkey + deposit.signature[:36])
-        state.validator_pq_registrations.append(
-            ValidatorPQRegistration(validator_index=index, pq_data=pq_data)
+    pubkey = compute_deposit_pubkey(deposit.pubkey)
+    validator_pubkeys = [validator.pubkey for validator in state.validators]
+    # [Modified in PQ:EIP8530]
+    if pubkey not in validator_pubkeys:
+        # Do not create validators with BLS withdrawal credentials
+        if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
+            return
+        # [New in PQ:EIP8530]
+        index = get_index_for_new_validator(state)
+        add_validator_to_registry(
+            state,
+            # [Modified in PQ:EIP8530]
+            pubkey,
+            # [New in PQ:EIP8530]
+            compute_deposit_vrf_root(deposit),
+            deposit.withdrawal_credentials,
+            deposit.amount,
         )
+        # [New in PQ:EIP8530]
+        if is_legacy_pubkey(deposit.pubkey):
+            epoch = get_current_epoch(state)
+            validator = state.validators[index]
+            validator.exit_epoch = epoch
+            validator.withdrawable_epoch = epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
     else:
-        epoch = get_current_epoch(state)
-        validator = state.validators[index]
-        validator.exit_epoch = epoch
-        validator.withdrawable_epoch = epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+        # [Modified in PQ:EIP8530]
+        validator_index = ValidatorIndex(validator_pubkeys.index(pubkey))
+        increase_balance(state, validator_index, deposit.amount)
+```
+
+#### Modified `process_pending_deposits`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+def process_pending_deposits(state: BeaconState) -> None:
+    next_epoch = get_current_epoch(state) + 1
+    available_for_processing = state.deposit_balance_to_consume + get_activation_churn_limit(state)
+    processed_amount = 0
+    next_deposit_index = 0
+    deposits_to_postpone = []
+    is_churn_limit_reached = False
+    finalized_slot = compute_start_slot_at_epoch(state.finalized_checkpoint.epoch)
+
+    for deposit in state.pending_deposits:
+        if deposit.slot > finalized_slot:
+            break
+
+        if next_deposit_index >= MAX_PENDING_DEPOSITS_PER_EPOCH:
+            break
+
+        is_validator_exited = False
+        is_validator_withdrawn = False
+        # [New in PQ:EIP8530]
+        pubkey = compute_deposit_pubkey(deposit.pubkey)
+        validator_pubkeys = [validator.pubkey for validator in state.validators]
+        # [Modified in PQ:EIP8530]
+        if pubkey in validator_pubkeys:
+            # [Modified in PQ:EIP8530]
+            validator = state.validators[ValidatorIndex(validator_pubkeys.index(pubkey))]
+            is_validator_exited = validator.exit_epoch < FAR_FUTURE_EPOCH
+            is_validator_withdrawn = validator.withdrawable_epoch < next_epoch
+
+        if is_validator_withdrawn:
+            apply_pending_deposit(state, deposit)
+        elif is_validator_exited:
+            deposits_to_postpone.append(deposit)
+        else:
+            is_churn_limit_reached = processed_amount + deposit.amount > available_for_processing
+            if is_churn_limit_reached:
+                break
+
+            processed_amount += deposit.amount
+            apply_pending_deposit(state, deposit)
+
+        next_deposit_index += 1
+
+    state.pending_deposits = state.pending_deposits[next_deposit_index:] + deposits_to_postpone
+
+    if is_churn_limit_reached:
+        state.deposit_balance_to_consume = available_for_processing - processed_amount
+    else:
+        state.deposit_balance_to_consume = Gwei(0)
 ```
 
 #### New `process_preregistration_expiry`
@@ -2290,17 +2507,8 @@ def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> 
         assert len(requests.validator_preregistrations) == 0
         assert len(requests.builder_preregistrations) == 0
         assert len(requests.voluntary_exits) == 0
-        requests_root = hash_tree_root(
-            heze.ExecutionRequests(
-                deposits=requests.deposits,
-                withdrawals=requests.withdrawals,
-                consolidations=requests.consolidations,
-                builder_deposits=requests.builder_deposits,
-                builder_exits=requests.builder_exits,
-                validator_pq_registrations=requests.validator_pq_registrations,
-                builder_pq_registrations=requests.builder_pq_registrations,
-            )
-        )
+        # [Modified in PQ:EIP8530]
+        requests_root = compute_pre_fork_execution_requests_root(requests)
     else:
         requests_root = hash_tree_root(requests)
     # Parent was FULL -- verify the bid commitment and apply the payload
@@ -2348,20 +2556,20 @@ def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequen
 
 ```python
 def verify_execution_payload_envelope_signature(
-    state: BeaconState, signed_envelope: SignedExecutionPayloadEnvelope
+    state: BeaconState,
+    signed_envelope: SignedExecutionPayloadEnvelope,
 ) -> bool:
     builder_index = signed_envelope.message.builder_index
-    # [Modified in PQ]
     if builder_index == BUILDER_INDEX_SELF_BUILD:
         validator_index = state.latest_block_header.proposer_index
-        pubkey = get_validator_xmss_pubkey(state, validator_index)
+        pubkey = state.validators[validator_index].pubkey
     else:
-        pubkey = get_builder_xmss_pubkey(state, builder_index)
+        pubkey = state.builders[builder_index].pubkey
 
     signing_root = compute_signing_root(
         signed_envelope.message, get_domain(state, DOMAIN_BEACON_BUILDER)
     )
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     return xmss_verify(pubkey, signing_root, signed_envelope.signature)
 ```
 
@@ -2373,14 +2581,15 @@ def verify_execution_payload_envelope_signature(
 
 ```python
 def verify_execution_payload_bid_signature(
-    state: BeaconState, signed_bid: SignedExecutionPayloadBid
+    state: BeaconState,
+    signed_bid: SignedExecutionPayloadBid,
 ) -> bool:
+    builder = state.builders[signed_bid.message.builder_index]
     signing_root = compute_signing_root(
         signed_bid.message, get_domain(state, DOMAIN_BEACON_BUILDER)
     )
-    # [Modified in PQ]
-    pubkey = get_builder_xmss_pubkey(state, signed_bid.message.builder_index)
-    return xmss_verify(pubkey, signing_root, signed_bid.signature)
+    # [Modified in PQ:EIP8530]
+    return xmss_verify(builder.pubkey, signing_root, signed_bid.signature)
 ```
 
 ##### Modified `process_execution_payload_bid`
@@ -2495,9 +2704,8 @@ def process_proposer_slashing(state: BeaconState, proposer_slashing: ProposerSla
             state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(signed_header.message.slot)
         )
         signing_root = compute_signing_root(signed_header.message, domain)
-        # [Modified in PQ]
-        pubkey = get_validator_xmss_pubkey(state, header_1.proposer_index)
-        assert xmss_verify(pubkey, signing_root, signed_header.signature)
+        # [Modified in PQ:EIP8530]
+        assert xmss_verify(proposer.pubkey, signing_root, signed_header.signature)
 
     slash_validator(state, header_1.proposer_index)
 ```
@@ -2605,20 +2813,20 @@ def process_attestation(
 
 ###### Modified `process_deposit_request`
 
-*[Modified in PQ:EIP8205]*
+*[Modified in PQ:EIP8205:EIP8530]*
 
 ```python
 def process_deposit_request(state: BeaconState, deposit_request: DepositRequest) -> None:
+    # [New in PQ:EIP8530]
+    pubkey = compute_deposit_pubkey(deposit_request.pubkey)
     # [New in PQ:EIP8205]
-    if deposit_request.pubkey[:12] == XMSS_DEPOSIT_PREFIX:
-        pubkey = XMSSPubkey(deposit_request.pubkey[12:])
-        preregistration = get_validator_preregistration(state, pubkey)
-        if preregistration is not None:
-            if deposit_request.withdrawal_credentials != preregistration.withdrawal_credentials:
-                return
-            if VRFRoot(deposit_request.signature[:36]) != preregistration.vrf_root:
-                return
-            remove_validator_preregistration(state, pubkey)
+    preregistration = get_validator_preregistration(state, pubkey)
+    if preregistration is not None:
+        if deposit_request.withdrawal_credentials != preregistration.withdrawal_credentials:
+            return
+        if VRFRoot(deposit_request.signature[:36]) != preregistration.vrf_root:
+            return
+        remove_validator_preregistration(state, pubkey)
 
     state.pending_deposits.append(
         PendingDeposit(
@@ -2631,75 +2839,349 @@ def process_deposit_request(state: BeaconState, deposit_request: DepositRequest)
     )
 ```
 
+###### Modified `get_validator_from_deposit`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+def get_validator_from_deposit(
+    # [Modified in PQ:EIP8530]
+    pubkey: XMSSPubkey,
+    # [New in PQ:EIP8530]
+    vrf_root: VRFRoot,
+    withdrawal_credentials: Bytes32,
+    amount: Gwei,
+) -> Validator:
+    validator = Validator(
+        pubkey=pubkey,
+        # [New in PQ:EIP8530]
+        vrf_root=vrf_root,
+        withdrawal_credentials=withdrawal_credentials,
+        effective_balance=Gwei(0),
+        slashed=Boolean(False),
+        activation_eligibility_epoch=FAR_FUTURE_EPOCH,
+        activation_epoch=FAR_FUTURE_EPOCH,
+        exit_epoch=FAR_FUTURE_EPOCH,
+        withdrawable_epoch=FAR_FUTURE_EPOCH,
+    )
+
+    max_effective_balance = get_max_effective_balance(validator)
+    validator.effective_balance = min(
+        amount - amount % EFFECTIVE_BALANCE_INCREMENT, max_effective_balance
+    )
+
+    return validator
+```
+
+###### Modified `add_validator_to_registry`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+def add_validator_to_registry(
+    state: BeaconState,
+    # [Modified in PQ:EIP8530]
+    pubkey: XMSSPubkey,
+    # [New in PQ:EIP8530]
+    vrf_root: VRFRoot,
+    withdrawal_credentials: Bytes32,
+    amount: Gwei,
+) -> None:
+    index = get_index_for_new_validator(state)
+    # [Modified in PQ:EIP8530]
+    validator = get_validator_from_deposit(pubkey, vrf_root, withdrawal_credentials, amount)
+    set_or_append_list(state.validators, index, validator)
+    set_or_append_list(state.balances, index, amount)
+    set_or_append_list(state.previous_epoch_participation, index, ParticipationFlags(0b0000_0000))
+    set_or_append_list(state.current_epoch_participation, index, ParticipationFlags(0b0000_0000))
+    set_or_append_list(state.inactivity_scores, index, Uint64(0))
+```
+
 ##### Builder deposit requests
+
+###### Modified `add_builder_to_registry`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+def add_builder_to_registry(
+    state: BeaconState,
+    # [Modified in PQ:EIP8530]
+    pubkey: XMSSPubkey,
+    version: Uint8,
+    execution_address: ExecutionAddress,
+    amount: Gwei,
+    slot: Slot,
+) -> None:
+    set_or_append_list(
+        state.builders,
+        get_index_for_new_builder(state),
+        Builder(
+            pubkey=pubkey,
+            version=version,
+            execution_address=execution_address,
+            balance=amount,
+            deposit_epoch=compute_epoch_at_slot(slot),
+            withdrawable_epoch=FAR_FUTURE_EPOCH,
+        ),
+    )
+```
 
 ###### Modified `process_builder_deposit_request`
 
 *[Modified in PQ:EIP8205:EIP8530]*
 
-*Note*: As in EIP-8530, a builder deposit is not verified. A new builder named
-by `XMSS_DEPOSIT_PREFIX` is registered with its key, so it can bid. While a key
-has a builder preregistration, such a deposit is discarded unless its withdrawal
-credentials match, and the deposit that matches consumes the binding. The new
-builder exits at once if a builder still in the registry registered the key. A
-builder that returns under the same name after its index was reused keeps its
-registration, as a returning builder does in EIP-8530; it can preregister first,
-so that no one else's deposit under its name is accepted. A new builder named by
-a BLS public key has no XMSS key, so it initiates its exit at once.
-
 ```python
 def process_builder_deposit_request(state: BeaconState, request: BuilderDepositRequest) -> None:
-    # Ignore deposits with unexpected withdrawal credential prefixes
     if not is_builder_withdrawal_credential(request.withdrawal_credentials):
         return
 
+    # [New in PQ:EIP8530]
+    pubkey = compute_deposit_pubkey(request.pubkey)
     # [New in PQ:EIP8205]
-    is_xmss_deposit = request.pubkey[:12] == XMSS_DEPOSIT_PREFIX
-    xmss_pubkey = XMSSPubkey(request.pubkey[12:])
-    if is_xmss_deposit:
-        preregistration = get_builder_preregistration(state, xmss_pubkey)
-        if preregistration is not None:
-            if request.withdrawal_credentials != preregistration.withdrawal_credentials:
-                return
-            remove_builder_preregistration(state, xmss_pubkey)
+    preregistration = get_builder_preregistration(state, pubkey)
+    if preregistration is not None:
+        if request.withdrawal_credentials != preregistration.withdrawal_credentials:
+            return
+        remove_builder_preregistration(state, pubkey)
 
     builder_pubkeys = [builder.pubkey for builder in state.builders]
-    if request.pubkey not in builder_pubkeys:
-        # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
+    if pubkey not in builder_pubkeys:
+        # [New in PQ:EIP8530]
         builder_index = get_index_for_new_builder(state)
         add_builder_to_registry(
             state,
-            request.pubkey,
+            # [Modified in PQ:EIP8530]
+            pubkey,
             PAYLOAD_BUILDER_VERSION,
             ExecutionAddress(request.withdrawal_credentials[12:]),
             request.amount,
             state.slot,
         )
         # [New in PQ:EIP8530]
-        # A builder returning under its name already holds its registration
-        if (
-            is_xmss_deposit
-            and BuilderPQRegistration(builder_pubkey=request.pubkey, pq_data=xmss_pubkey)
-            in state.builder_pq_registrations
-        ):
-            return
-        if is_xmss_deposit and not is_builder_xmss_pubkey(state, xmss_pubkey):
-            state.builder_pq_registrations.append(
-                BuilderPQRegistration(builder_pubkey=request.pubkey, pq_data=xmss_pubkey)
-            )
-        else:
+        if is_legacy_pubkey(request.pubkey):
             initiate_builder_exit(state, builder_index)
     else:
-        builder_index = BuilderIndex(builder_pubkeys.index(request.pubkey))
+        # [Modified in PQ:EIP8530]
+        builder_index = BuilderIndex(builder_pubkeys.index(pubkey))
         builder = state.builders[builder_index]
 
-        # If exited and swept, reset the withdrawable epoch
         if builder.withdrawable_epoch != FAR_FUTURE_EPOCH and builder.balance == 0:
             epoch = get_current_epoch(state)
             builder.withdrawable_epoch = epoch + MIN_BUILDER_WITHDRAWABILITY_DELAY
 
-        # Increase balance by deposit amount
         builder.balance += request.amount
+```
+
+##### Builder exit requests
+
+###### Modified `process_builder_exit_request`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+def process_builder_exit_request(state: BeaconState, request: BuilderExitRequest) -> None:
+    # [New in PQ:EIP8530]
+    pubkey = XMSSPubkey(request.pubkey[12:])
+    builder_pubkeys = [builder.pubkey for builder in state.builders]
+    # [Modified in PQ:EIP8530]
+    if pubkey not in builder_pubkeys:
+        return
+
+    # [Modified in PQ:EIP8530]
+    builder_index = BuilderIndex(builder_pubkeys.index(pubkey))
+    builder = state.builders[builder_index]
+
+    if not is_active_builder(state, builder_index):
+        return
+    if builder.execution_address != request.source_address:
+        return
+    if get_pending_balance_to_withdraw_for_builder(state, builder_index) != 0:
+        return
+
+    initiate_builder_exit(state, builder_index)
+```
+
+##### Execution-layer withdrawal requests
+
+###### Modified `process_withdrawal_request`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+def process_withdrawal_request(state: BeaconState, withdrawal_request: WithdrawalRequest) -> None:
+    # [New in PQ:EIP8530]
+    if is_legacy_pubkey(withdrawal_request.validator_pubkey):
+        return
+
+    amount = withdrawal_request.amount
+    is_full_exit_request = amount == FULL_EXIT_REQUEST_AMOUNT
+
+    if (
+        len(state.pending_partial_withdrawals) == PENDING_PARTIAL_WITHDRAWALS_LIMIT
+        and not is_full_exit_request
+    ):
+        return
+
+    validator_pubkeys = [validator.pubkey for validator in state.validators]
+    # [Modified in PQ:EIP8530]
+    request_pubkey = XMSSPubkey(withdrawal_request.validator_pubkey[12:])
+    if request_pubkey not in validator_pubkeys:
+        return
+    index = ValidatorIndex(validator_pubkeys.index(request_pubkey))
+    validator = state.validators[index]
+
+    has_correct_credential = has_execution_withdrawal_credential(validator)
+    is_correct_source_address = (
+        validator.withdrawal_credentials[12:] == withdrawal_request.source_address
+    )
+    if not (has_correct_credential and is_correct_source_address):
+        return
+    if not is_active_validator(validator, get_current_epoch(state)):
+        return
+    if validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return
+    if get_current_epoch(state) < validator.activation_epoch + SHARD_COMMITTEE_PERIOD:
+        return
+
+    pending_balance_to_withdraw = get_pending_balance_to_withdraw(state, index)
+
+    if is_full_exit_request:
+        if pending_balance_to_withdraw == 0:
+            initiate_validator_exit(state, index)
+        return
+
+    has_sufficient_effective_balance = validator.effective_balance >= MIN_ACTIVATION_BALANCE
+    has_excess_balance = (
+        state.balances[index] > MIN_ACTIVATION_BALANCE + pending_balance_to_withdraw
+    )
+
+    if (
+        has_compounding_withdrawal_credential(validator)
+        and has_sufficient_effective_balance
+        and has_excess_balance
+    ):
+        to_withdraw = min(
+            state.balances[index] - MIN_ACTIVATION_BALANCE - pending_balance_to_withdraw, amount
+        )
+        exit_queue_epoch = compute_exit_epoch_and_update_churn(state, to_withdraw)
+        withdrawable_epoch = exit_queue_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+        state.pending_partial_withdrawals.append(
+            PendingPartialWithdrawal(
+                validator_index=index,
+                amount=to_withdraw,
+                withdrawable_epoch=withdrawable_epoch,
+            )
+        )
+```
+
+##### Execution-layer consolidation requests
+
+###### Modified `is_valid_switch_to_compounding_request`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+def is_valid_switch_to_compounding_request(
+    state: BeaconState,
+    consolidation_request: ConsolidationRequest,
+) -> bool:
+    if consolidation_request.source_pubkey != consolidation_request.target_pubkey:
+        return False
+
+    # [Modified in PQ:EIP8530]
+    source_pubkey = XMSSPubkey(consolidation_request.source_pubkey[12:])
+    validator_pubkeys = [validator.pubkey for validator in state.validators]
+    if source_pubkey not in validator_pubkeys:
+        return False
+
+    source_validator = state.validators[ValidatorIndex(validator_pubkeys.index(source_pubkey))]
+
+    if source_validator.withdrawal_credentials[12:] != consolidation_request.source_address:
+        return False
+
+    if not has_eth1_withdrawal_credential(source_validator):
+        return False
+
+    current_epoch = get_current_epoch(state)
+    if not is_active_validator(source_validator, current_epoch):
+        return False
+
+    if source_validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return False
+
+    return True
+```
+
+###### Modified `process_consolidation_request`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+def process_consolidation_request(
+    state: BeaconState,
+    consolidation_request: ConsolidationRequest,
+) -> None:
+    # [New in PQ:EIP8530]
+    if is_legacy_pubkey(consolidation_request.source_pubkey):
+        return
+    if is_legacy_pubkey(consolidation_request.target_pubkey):
+        return
+
+    if is_valid_switch_to_compounding_request(state, consolidation_request):
+        validator_pubkeys = [validator.pubkey for validator in state.validators]
+        # [Modified in PQ:EIP8530]
+        request_source_pubkey = XMSSPubkey(consolidation_request.source_pubkey[12:])
+        source_index = ValidatorIndex(validator_pubkeys.index(request_source_pubkey))
+        switch_to_compounding_validator(state, source_index)
+        return
+
+    if consolidation_request.source_pubkey == consolidation_request.target_pubkey:
+        return
+    if len(state.pending_consolidations) == PENDING_CONSOLIDATIONS_LIMIT:
+        return
+    if get_consolidation_churn_limit(state) <= MIN_ACTIVATION_BALANCE:
+        return
+
+    validator_pubkeys = [validator.pubkey for validator in state.validators]
+    # [Modified in PQ:EIP8530]
+    request_source_pubkey = XMSSPubkey(consolidation_request.source_pubkey[12:])
+    request_target_pubkey = XMSSPubkey(consolidation_request.target_pubkey[12:])
+    if request_source_pubkey not in validator_pubkeys:
+        return
+    if request_target_pubkey not in validator_pubkeys:
+        return
+    source_index = ValidatorIndex(validator_pubkeys.index(request_source_pubkey))
+    target_index = ValidatorIndex(validator_pubkeys.index(request_target_pubkey))
+    source_validator = state.validators[source_index]
+    target_validator = state.validators[target_index]
+
+    has_correct_credential = has_execution_withdrawal_credential(source_validator)
+    is_correct_source_address = (
+        source_validator.withdrawal_credentials[12:] == consolidation_request.source_address
+    )
+    if not (has_correct_credential and is_correct_source_address):
+        return
+
+    if not has_compounding_withdrawal_credential(target_validator):
+        return
+
+    current_epoch = get_current_epoch(state)
+    if not is_active_validator(source_validator, current_epoch):
+        return
+    if not is_active_validator(target_validator, current_epoch):
+        return
+    if source_validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return
+    if target_validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return
+    if current_epoch < source_validator.activation_epoch + SHARD_COMMITTEE_PERIOD:
+        return
+    if get_pending_balance_to_withdraw(state, source_index) > 0:
+        return
+
+    initiate_validator_consolidation(state, source_index, target_index)
 ```
 
 ##### Validator preregistration requests
@@ -2710,26 +3192,21 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
 
 ```python
 def process_validator_preregistration_request(
-    state: BeaconState, request: ValidatorPreregistrationRequest
+    state: BeaconState,
+    request: ValidatorPreregistrationRequest,
 ) -> None:
     """
     Preregister ``request.pubkey`` with its withdrawal credentials and VRF
     root, unless the preregistrations are full or the key is already
-    preregistered, registered, the name of a validator, or in a pending deposit.
+    preregistered, a validator, or in a pending deposit.
     """
     if len(state.validator_preregistrations) >= PREREGISTRATIONS_LIMIT:
         return
     if get_validator_preregistration(state, request.pubkey) is not None:
         return
-    registered_pubkeys = [
-        registration.pq_data[:36] for registration in state.validator_pq_registrations
-    ]
-    if request.pubkey in registered_pubkeys:
+    if request.pubkey in [validator.pubkey for validator in state.validators]:
         return
-    deposit_pubkey = BLSPubkey(XMSS_DEPOSIT_PREFIX + request.pubkey)
-    if deposit_pubkey in [validator.pubkey for validator in state.validators]:
-        return
-    if deposit_pubkey in [deposit.pubkey for deposit in state.pending_deposits]:
+    if is_pending_validator(state.pending_deposits, request.pubkey):
         return
 
     state.validator_preregistrations.append(
@@ -2750,22 +3227,18 @@ def process_validator_preregistration_request(
 
 ```python
 def process_builder_preregistration_request(
-    state: BeaconState, request: BuilderPreregistrationRequest
+    state: BeaconState,
+    request: BuilderPreregistrationRequest,
 ) -> None:
     """
     Preregister ``request.pubkey`` with its withdrawal credentials, unless the
-    preregistrations are full or the key is already preregistered, registered
-    for a builder still in the registry, or the name of a builder.
+    preregistrations are full or the key is already preregistered or a builder.
     """
     if len(state.builder_preregistrations) >= PREREGISTRATIONS_LIMIT:
         return
     if get_builder_preregistration(state, request.pubkey) is not None:
         return
-    if is_builder_xmss_pubkey(state, request.pubkey):
-        return
-    if BLSPubkey(XMSS_DEPOSIT_PREFIX + request.pubkey) in [
-        builder.pubkey for builder in state.builders
-    ]:
+    if request.pubkey in [builder.pubkey for builder in state.builders]:
         return
 
     state.builder_preregistrations.append(
@@ -2783,24 +3256,15 @@ def process_builder_preregistration_request(
 
 *[New in PQ:EIP8531]*
 
-*Note*: The request names the validator by the XMSS public key it registered, so
-a validator that did not register cannot use it; its withdrawal address can
-still ask for a full exit.
-
 ```python
 def process_voluntary_exit_request(state: BeaconState, request: VoluntaryExitRequest) -> None:
     """
-    Initiate the exit of the validator that registered ``request.pubkey`` if
-    it can exit.
+    Initiate the exit of the validator with ``request.pubkey`` if it can exit.
     """
-    validator_indices = [
-        registration.validator_index
-        for registration in state.validator_pq_registrations
-        if XMSSPubkey(registration.pq_data[:36]) == request.pubkey
-    ]
-    if len(validator_indices) == 0:
+    validator_pubkeys = [validator.pubkey for validator in state.validators]
+    if request.pubkey not in validator_pubkeys:
         return
-    index = validator_indices[0]
+    index = ValidatorIndex(validator_pubkeys.index(request.pubkey))
     validator = state.validators[index]
 
     if not is_active_validator(validator, get_current_epoch(state)):

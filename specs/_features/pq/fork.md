@@ -7,9 +7,13 @@
 - [Introduction](#introduction)
 - [Configs](#configs)
 - [Helpers](#helpers)
+  - [New `set_max_effective_balance`](#new-set_max_effective_balance)
   - [New `merge_consolidation_registrations`](#new-merge_consolidation_registrations)
+  - [New `get_validator_pq_registrations`](#new-get_validator_pq_registrations)
+  - [New `get_builder_pq_registrations`](#new-get_builder_pq_registrations)
   - [New `compute_validators`](#new-compute_validators)
   - [New `compute_builders`](#new-compute_builders)
+  - [New `compute_pending_deposits`](#new-compute_pending_deposits)
   - [New `compute_builder_pending_withdrawals`](#new-compute_builder_pending_withdrawals)
   - [New `compute_builder_pending_payments`](#new-compute_builder_pending_payments)
   - [New `compute_upgrade_attesting_set`](#new-compute_upgrade_attesting_set)
@@ -23,20 +27,19 @@
 
 This document describes the process of the PQ upgrade.
 
-Validators and builders registered their XMSS public keys in Heze. Those
-registrations stay in the state, and from the upgrade on every validator and
-builder signature is verified against the registered key. Validators and
-builders keep their indices and their BLS public keys, which name them in
-execution layer requests.
+Validators and builders registered their XMSS public keys in Heze. As in
+EIP-8530, the upgrade puts each registered key in place of the BLS public key of
+its validator or builder, with a validator's VRF root next to it, and removes
+the registrations from the state. Validators and builders keep their indices.
 
-A validator that did not register has no key to sign with. It is exited at the
-upgrade and becomes withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`
-epochs later, unless it was already due to become withdrawable sooner, as in
-EIP-8530. The exits consume no churn. A slashed validator keeps its withdrawable
-epoch, so `process_slashings` still applies its slashing penalty before the
-sweep. A validator with `0x00` withdrawal credentials has no withdrawal address,
-so its balance stays locked until a later upgrade adds a quantum-safe way to set
-one.
+A validator that did not register gets a key derived from its BLS public key,
+which no one can sign with. It is exited at the upgrade and becomes withdrawable
+`UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later, unless it was
+already due to become withdrawable sooner, as in EIP-8530. The exits consume no
+churn. A slashed validator keeps its withdrawable epoch, so `process_slashings`
+still applies its slashing penalty before the sweep. A validator with `0x00`
+withdrawal credentials has no withdrawal address, so its balance stays locked
+until a later upgrade adds a quantum-safe way to set one.
 
 Validators that registered a consolidation entry are first consolidated into
 their targets, with no churn, see
@@ -73,17 +76,19 @@ of slots before the upgrade from upgraded states, in which they are empty, so it
 should not confirm a block across the upgrade until the justified checkpoint is
 at or after the upgrade epoch.
 
-A builder that did not register has no key to bid with, so the upgrade exits it,
+A builder that did not register gets a derived key too, so the upgrade exits it,
 as in EIP-8530: it becomes withdrawable at the upgrade epoch, and the builder
 sweep withdraws its balance. Its pending payments that reached the quorum are
 paid, as withdrawals, and its other pending payments are cleared, since it can
 no longer sign the envelope that would settle them.
 
-Pending deposits are kept. A top-up for a validator that did not register and is
-exited is postponed until the validator is withdrawable, as for any exiting
-validator, and is then applied without consuming churn, so the validator sweep
-withdraws it. Every other pending deposit is applied as a deposit made after the
-upgrade is.
+Pending deposits are kept. A deposit for an existing validator is renamed to its
+XMSS public key, so it stays a top-up; a deposit for a new validator keeps its
+BLS public key, so the validator it creates is exited at once. A top-up for a
+validator that did not register and is exited is postponed until the validator
+is withdrawable, as for any exiting validator, and is then applied without
+consuming churn, so the validator sweep withdraws it. Every other pending
+deposit is applied as a deposit made after the upgrade is.
 
 The exit queue starts again at the upgrade, as at the Electra upgrade. Every
 validator that was exiting did not register, since Heze removes the registration
@@ -134,6 +139,23 @@ Warning: this configuration is not definitive.
 | `PQ_FORK_EPOCH`   | `Epoch(18446744073709551615)` **TBD** |
 
 ## Helpers
+
+### New `set_max_effective_balance`
+
+*[New in PQ]*
+
+```python
+def set_max_effective_balance(validator: heze.Validator, max_effective_balance: Gwei) -> None:
+    """
+    Store ``max_effective_balance`` in bytes 1 and 2 of the compounding
+    withdrawal credentials of ``validator``.
+    """
+    credentials = validator.withdrawal_credentials
+    increments = Uint16(max_effective_balance // EFFECTIVE_BALANCE_INCREMENT)
+    validator.withdrawal_credentials = Bytes32(
+        credentials[:1] + uint_to_bytes(increments) + credentials[3:]
+    )
+```
 
 ### New `merge_consolidation_registrations`
 
@@ -222,28 +244,83 @@ def merge_consolidation_registrations(pre: heze.BeaconState) -> None:
             withdrawal.validator_index = target_of[withdrawal.validator_index]
 ```
 
+### New `get_validator_pq_registrations`
+
+*[New in PQ:EIP8530]*
+
+*Note*: Anyone can compute the key derived from a validator's BLS public key, so
+a registration of it is ignored. Otherwise, two validators could share the same
+XMSS public key.
+
+```python
+def get_validator_pq_registrations(
+    pre: heze.BeaconState,
+) -> Sequence[heze.ValidatorPQRegistration]:
+    """
+    Return the validator registrations, except those whose XMSS public key is
+    derived from the BLS public key of a validator.
+    """
+    legacy_pubkeys = [compute_legacy_xmss_pubkey(validator.pubkey) for validator in pre.validators]
+    return [
+        registration
+        for registration in pre.validator_pq_registrations
+        if XMSSPubkey(registration.pq_data[:36]) not in legacy_pubkeys
+    ]
+```
+
+### New `get_builder_pq_registrations`
+
+*[New in PQ:EIP8530]*
+
+*Note*: A registration of the key derived from a builder's BLS public key is
+ignored, as in `get_validator_pq_registrations`.
+
+```python
+def get_builder_pq_registrations(
+    pre: heze.BeaconState,
+) -> Sequence[heze.BuilderPQRegistration]:
+    """
+    Return the builder registrations, except those whose XMSS public key is
+    derived from the BLS public key of a builder.
+    """
+    legacy_pubkeys = [compute_legacy_xmss_pubkey(builder.pubkey) for builder in pre.builders]
+    return [
+        registration
+        for registration in pre.builder_pq_registrations
+        if XMSSPubkey(registration.pq_data) not in legacy_pubkeys
+    ]
+```
+
 ### New `compute_validators`
 
 *[New in PQ:EIP8530]*
 
-*Note*: Unlike in EIP-8530, the keys are not copied. They stay in the
-registrations, so that the BLS public key keeps naming the validator in
-execution layer requests. A slashed validator without a PQ registration keeps
-its withdrawable epoch, so `process_slashings` still applies its penalty.
+*Note*: A slashed validator without a PQ registration keeps its withdrawable
+epoch, so `process_slashings` still applies its penalty.
 
 ```python
 def compute_validators(pre: heze.BeaconState) -> Validators:
     """
-    Return the validators. An unregistered validator is exited.
+    Return the validators with their XMSS public keys and VRF roots. An
+    unregistered validator gets keys derived from its BLS public key and is
+    exited.
     """
     epoch = heze.get_current_epoch(pre)
-    registered = {registration.validator_index for registration in pre.validator_pq_registrations}
+    registered = {
+        registration.validator_index: registration.pq_data
+        for registration in get_validator_pq_registrations(pre)
+    }
     validators = Validators()
     for index, validator in enumerate(pre.validators):
         if ValidatorIndex(index) in registered:
+            pq_data = registered[ValidatorIndex(index)]
+            pubkey = XMSSPubkey(pq_data[:36])
+            vrf_root = VRFRoot(pq_data[36:])
             exit_epoch = validator.exit_epoch
             withdrawable_epoch = validator.withdrawable_epoch
         else:
+            pubkey = compute_legacy_xmss_pubkey(validator.pubkey)
+            vrf_root = compute_legacy_vrf_root(validator.pubkey)
             exit_epoch = min(validator.exit_epoch, epoch)
             if validator.slashed:
                 withdrawable_epoch = validator.withdrawable_epoch
@@ -254,7 +331,8 @@ def compute_validators(pre: heze.BeaconState) -> Validators:
                 )
         validators.append(
             Validator(
-                pubkey=validator.pubkey,
+                pubkey=pubkey,
+                vrf_root=vrf_root,
                 withdrawal_credentials=validator.withdrawal_credentials,
                 effective_balance=validator.effective_balance,
                 slashed=validator.slashed,
@@ -271,26 +349,28 @@ def compute_validators(pre: heze.BeaconState) -> Validators:
 
 *[New in PQ:EIP8530]*
 
-*Note*: Unlike in EIP-8530, the key is not copied. It stays in the
-registrations, so that the BLS public key keeps naming the builder in execution
-layer requests.
-
 ```python
 def compute_builders(pre: heze.BeaconState) -> Builders:
     """
-    Return the builders. An unregistered builder is exited.
+    Return the builders with their XMSS public keys. An unregistered builder
+    gets a key derived from its BLS public key and is exited.
     """
     epoch = heze.get_current_epoch(pre)
-    registered = {registration.builder_pubkey for registration in pre.builder_pq_registrations}
+    registered = {
+        registration.builder_pubkey: registration.pq_data
+        for registration in get_builder_pq_registrations(pre)
+    }
     builders = Builders()
     for builder in pre.builders:
         if builder.pubkey in registered:
+            pubkey = XMSSPubkey(registered[builder.pubkey])
             withdrawable_epoch = builder.withdrawable_epoch
         else:
+            pubkey = compute_legacy_xmss_pubkey(builder.pubkey)
             withdrawable_epoch = min(builder.withdrawable_epoch, epoch)
         builders.append(
             Builder(
-                pubkey=builder.pubkey,
+                pubkey=pubkey,
                 version=builder.version,
                 execution_address=builder.execution_address,
                 balance=builder.balance,
@@ -299,6 +379,40 @@ def compute_builders(pre: heze.BeaconState) -> Builders:
             )
         )
     return builders
+```
+
+### New `compute_pending_deposits`
+
+*[New in PQ:EIP8530]*
+
+*Note*: A pending deposit for a validator that does not exist yet keeps its BLS
+public key. The validator it creates after the fork is exited at once, so the
+deposit is refunded.
+
+```python
+def compute_pending_deposits(pre: heze.BeaconState, validators: Validators) -> PendingDeposits:
+    """
+    Return the pending deposits, with those for existing validators updated to
+    their XMSS public keys.
+    """
+    validator_pubkeys = [validator.pubkey for validator in pre.validators]
+    pending_deposits = PendingDeposits()
+    for deposit in pre.pending_deposits:
+        if deposit.pubkey in validator_pubkeys:
+            validator = validators[validator_pubkeys.index(deposit.pubkey)]
+            pubkey = Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey)
+        else:
+            pubkey = deposit.pubkey
+        pending_deposits.append(
+            PendingDeposit(
+                pubkey=pubkey,
+                withdrawal_credentials=deposit.withdrawal_credentials,
+                amount=deposit.amount,
+                signature=deposit.signature,
+                slot=deposit.slot,
+            )
+        )
+    return pending_deposits
 ```
 
 ### New `compute_builder_pending_withdrawals`
@@ -313,7 +427,9 @@ def compute_builder_pending_withdrawals(
     Return the builder pending withdrawals, with the pending payments of
     unregistered builders that reached the quorum appended.
     """
-    builder_pubkeys = [registration.builder_pubkey for registration in pre.builder_pq_registrations]
+    builder_pubkeys = [
+        registration.builder_pubkey for registration in get_builder_pq_registrations(pre)
+    ]
     quorum = heze.get_builder_payment_quorum_threshold(pre)
     withdrawals = pre.builder_pending_withdrawals.copy()
     for payment in pre.builder_pending_payments:
@@ -335,7 +451,9 @@ def compute_builder_pending_payments(pre: heze.BeaconState) -> BuilderPendingPay
     Return the builder pending payments, with those of unregistered builders
     cleared.
     """
-    builder_pubkeys = [registration.builder_pubkey for registration in pre.builder_pq_registrations]
+    builder_pubkeys = [
+        registration.builder_pubkey for registration in get_builder_pq_registrations(pre)
+    ]
     payments = []
     for payment in pre.builder_pending_payments:
         if payment.withdrawal.amount == 0:
@@ -392,6 +510,8 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
     epoch = heze.get_current_epoch(pre)
     # [New in PQ]
     merge_consolidation_registrations(pre)
+    # [Modified in PQ:EIP8530]
+    validators = compute_validators(pre)
 
     post = BeaconState(
         genesis_time=pre.genesis_time,
@@ -407,8 +527,8 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         block_roots=pre.block_roots,
         state_roots=pre.state_roots,
         historical_roots=pre.historical_roots,
-        # [Modified in PQ]
-        validators=compute_validators(pre),
+        # [Modified in PQ:EIP8530]
+        validators=validators,
         balances=pre.balances,
         randao_mixes=pre.randao_mixes,
         slashings=pre.slashings,
@@ -434,7 +554,8 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         earliest_exit_epoch=compute_activation_exit_epoch(epoch),
         consolidation_balance_to_consume=pre.consolidation_balance_to_consume,
         earliest_consolidation_epoch=pre.earliest_consolidation_epoch,
-        pending_deposits=pre.pending_deposits,
+        # [Modified in PQ:EIP8530]
+        pending_deposits=compute_pending_deposits(pre, validators),
         pending_partial_withdrawals=pre.pending_partial_withdrawals,
         pending_consolidations=pre.pending_consolidations,
         # [Modified in PQ]
@@ -453,8 +574,10 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         ptc_window=PayloadTimelinessCommitteeWindow(
             data=[PayloadTimelinessCommittee(data=ptc[:PTC_SIZE_PQ]) for ptc in pre.ptc_window]
         ),
-        validator_pq_registrations=pre.validator_pq_registrations,
-        builder_pq_registrations=pre.builder_pq_registrations,
+        # [Modified in PQ:EIP8530]
+        # Removed `validator_pq_registrations`
+        # [Modified in PQ:EIP8530]
+        # Removed `builder_pq_registrations`
         # [New in PQ:EIP8205]
         validator_preregistrations=ValidatorPreregistrations(),
         # [New in PQ:EIP8205]
