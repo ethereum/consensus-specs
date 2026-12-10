@@ -44,13 +44,29 @@ def target_epoch(spec, state):
     return spec.get_current_epoch(state) + spec.MIN_SEED_LOOKAHEAD + 1
 
 
+def tie_rank(spec, state, epoch, index):
+    """
+    The tie-break of the validator at ``index`` for the core of ``epoch``,
+    lowest first: the first 8 bytes of SHA-256 of the epoch's orbit seed and
+    the index, little-endian.
+    """
+    seed = bytes(spec.get_seed(state, epoch, spec.DOMAIN_ORBIT))
+    digest = hashlib.sha256(seed + int(index).to_bytes(8, "little")).digest()
+    return int.from_bytes(digest[:8], "little")
+
+
+def set_seed(spec, state, epoch, seed):
+    mix_index = (epoch - spec.MIN_SEED_LOOKAHEAD - 1) % spec.EPOCHS_PER_HISTORICAL_VECTOR
+    state.randao_mixes[mix_index] = hashlib.sha256(seed.to_bytes(8, "little")).digest()
+
+
 @with_phases([PQ])
 @spec_configured_state_test({**NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
 def test_larger_candidate_replaces_smallest_core_validator(spec, state):
     """
     A candidate outside a full core that holds more than its smallest validator
-    takes its place in the epoch after next; the smallest, at the highest index
-    on a tie, leaves.
+    takes its place in the epoch after next; the smallest, at the highest
+    tie-break on a tie, leaves.
     """
     next_epoch(spec, state)
     outside = list(range(CAP, len(state.validators)))
@@ -59,7 +75,7 @@ def test_larger_candidate_replaces_smallest_core_validator(spec, state):
     epoch = target_epoch(spec, state)
     previous = get_core(spec, state, epoch - 1)
     assert len(previous) == CAP
-    smallest = max(previous)
+    smallest = max(previous, key=lambda index: tie_rank(spec, state, epoch, index))
 
     yield from run_attesting_set_update(spec, state)
 
@@ -67,15 +83,16 @@ def test_larger_candidate_replaces_smallest_core_validator(spec, state):
     assert outside[0] in core
     assert smallest not in core
     assert len(core) == CAP
-    assert state.core_entry_balance == 0
+    # What is left can wait only for a tied 32 ETH entrant
+    assert state.core_entry_balance < 32 * ETH
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
-def test_tie_keeps_core_validator(spec, state):
+@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
+def test_tie_without_budget_keeps_core(spec, state):
     """
-    A candidate outside the core that holds as much as its smallest validator
-    does not enter.
+    With no entry budget, candidates outside a full core that hold as much as
+    its validators do not enter, whatever their tie-break.
     """
     next_epoch(spec, state)
     outside = list(range(CAP, len(state.validators)))
@@ -86,6 +103,35 @@ def test_tie_keeps_core_validator(spec, state):
     yield from run_attesting_set_update(spec, state)
 
     assert get_core(spec, state, epoch) == previous
+
+
+@with_phases([PQ])
+@spec_configured_state_test({**NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
+def test_tie_rotates_by_seed_within_budget(spec, state):
+    """
+    Every validator holds 32 ETH. Within the entry budget, each entrant with a
+    lower tie-break than the core's highest takes that validator's seat, best
+    entrant first, until the budget or the entrants run out.
+    """
+    next_epoch(spec, state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    epoch = target_epoch(spec, state)
+    seats = int(spec.get_core_entry_churn_limit(state)) // (32 * ETH)
+    assert 0 < seats < len(outside)
+    rank = {index: tie_rank(spec, state, epoch, index) for index in range(len(state.validators))}
+    expected = set(get_core(spec, state, epoch - 1))
+    for entrant in sorted(outside, key=rank.get)[:seats]:
+        last = max(expected, key=rank.get)
+        if rank[entrant] > rank[last]:
+            break
+        expected = expected - {last} | {entrant}
+
+    yield from run_attesting_set_update(spec, state)
+
+    core = set(get_core(spec, state, epoch))
+    assert core == expected
+    assert core != set(range(CAP))
 
 
 @with_phases([PQ])
@@ -324,7 +370,8 @@ def test_seat_freed_during_leak_refills_after_it(spec, state):
     assert not spec.is_in_inactivity_leak(state)
 
     core = get_core(spec, state, epoch + 1)
-    assert outside[0] in core
+    best = min(outside, key=lambda index: tie_rank(spec, state, epoch + 1, index))
+    assert best in core
     assert len(core) == CAP
     assert state.core_entry_balance == 0
     yield "post", None
@@ -352,11 +399,36 @@ def test_seat_freed_by_exit_refills_with_equal_balance(spec, state):
     yield from run_attesting_set_update(spec, state)
 
     core = get_core(spec, state, epoch)
+    best = min(outside, key=lambda index: tie_rank(spec, state, epoch, index))
     assert leaver not in core
-    assert outside[0] in core
-    assert outside[1] not in core
-    assert len(core) == CAP
+    assert best in core
+    assert set(core) - set(range(CAP)) == {best}
     assert state.core_entry_balance == 0
+
+
+@with_phases([PQ])
+@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
+def test_freed_seat_goes_to_any_tied_candidate(spec, state):
+    """
+    Over many seeds a seat freed by an exit goes to every tied candidate about
+    equally often, not to the lowest index.
+    """
+    next_epoch(spec, state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    epoch = target_epoch(spec, state)
+    state.validators[0].exit_epoch = epoch
+    draws = 200
+    counts = dict.fromkeys(outside, 0)
+    for seed in range(draws):
+        set_seed(spec, state, epoch, seed)
+        trial = state.copy()
+        core = spec.update_core(trial, epoch, spec.get_attesting_candidates(trial, epoch))
+        (entrant,) = set(core) - set(range(CAP))
+        counts[entrant] += 1
+    expected = draws / len(outside)
+    for index in outside:
+        assert 0.3 * expected < counts[index] < 2 * expected
 
 
 @with_phases([PQ])
@@ -437,13 +509,14 @@ def test_leak_banks_at_most_max_effective_balance(spec, state):
     next_epoch(spec, state)
     assert not spec.is_in_inactivity_leak(state)
     core = get_core(spec, state, epoch)
-    assert outside[0] in core
-    assert outside[1] not in core
+    first_in, second_in = sorted(outside[:2], key=lambda index: tie_rank(spec, state, epoch, index))
+    assert first_in in core
+    assert second_in not in core
     assert len(core) == CAP - 1
     assert state.core_entry_balance == 0
 
     # A later departure funds the other; the leak penalties are restored
-    for index in (later, outside[1]):
+    for index in (later, second_in):
         set_max_balance(spec, state, index)
     state.finalized_checkpoint.epoch = spec.get_previous_epoch(state)
     epoch = target_epoch(spec, state)
@@ -451,6 +524,6 @@ def test_leak_banks_at_most_max_effective_balance(spec, state):
     next_epoch(spec, state)
     core = get_core(spec, state, epoch)
     assert later not in core
-    assert outside[1] in core
+    assert second_in in core
     assert len(core) == CAP - 1
     yield "post", None

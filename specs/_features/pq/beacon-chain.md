@@ -76,6 +76,7 @@
     - [New `get_total_core_balance`](#new-get_total_core_balance)
     - [Modified `get_beacon_proposer_indices`](#modified-get_beacon_proposer_indices)
     - [New `get_core_entry_churn_limit`](#new-get_core_entry_churn_limit)
+    - [New `get_core_rank`](#new-get_core_rank)
     - [New `get_core_entrants`](#new-get_core_entrants)
     - [New `get_lowest_balance_core_validator`](#new-get_lowest_balance_core_validator)
     - [New `can_enter_core`](#new-can_enter_core)
@@ -1280,24 +1281,57 @@ def get_core_entry_churn_limit(state: BeaconState) -> Gwei:
     return get_consolidation_churn_limit(state) // 2
 ```
 
+#### New `get_core_rank`
+
+*[New in PQ]*
+
+*Note*: Validators rank for the core of an epoch by effective balance, and on a
+tie by a hash of the epoch's orbit seed and their index, drawn anew each epoch.
+Ranking ties by index would leave validators with the lowest indices first in
+line for every freed seat, and a core of validators at the same effective
+balance closed to every other validator at it. With the hash, a candidate tied
+with the lowest-ranked core validator displaces it if it ranks higher, within
+the entry budget, so tied validators rotate through the core at the pace of core
+entry churn.
+
+```python
+def get_core_rank(
+    state: BeaconState, epoch: Epoch, index: ValidatorIndex
+) -> tuple[Gwei, Uint64, ValidatorIndex]:
+    """
+    Return the rank of the validator at ``index`` for the core of ``epoch``,
+    the lowest rank first: the highest effective balance, then the lowest hash
+    of the epoch's orbit seed and the index, then the lowest index.
+    """
+    seed = get_seed(state, epoch, DOMAIN_ORBIT)
+    return (
+        Gwei(MAX_EFFECTIVE_BALANCE_PQ - state.validators[index].effective_balance),
+        bytes_to_uint64(sha256(seed + uint_to_bytes(index))[0:8]),
+        index,
+    )
+```
+
 #### New `get_core_entrants`
 
 *[New in PQ]*
 
 ```python
 def get_core_entrants(
-    state: BeaconState, core: set[ValidatorIndex], candidates: Sequence[ValidatorIndex]
+    state: BeaconState,
+    epoch: Epoch,
+    core: set[ValidatorIndex],
+    candidates: Sequence[ValidatorIndex],
 ) -> Sequence[ValidatorIndex]:
     """
-    Return the candidates outside ``core`` that are not exiting, highest
-    effective balance first, lowest index first on a tie.
+    Return the candidates outside ``core`` that are not exiting, in their
+    order of rank for the core of ``epoch``.
     """
     entrants = [
         index
         for index in candidates
         if index not in core and state.validators[index].exit_epoch == FAR_FUTURE_EPOCH
     ]
-    return sorted(entrants, key=lambda index: (-state.validators[index].effective_balance, index))
+    return sorted(entrants, key=lambda index: get_core_rank(state, epoch, index))
 ```
 
 #### New `get_lowest_balance_core_validator`
@@ -1306,13 +1340,12 @@ def get_core_entrants(
 
 ```python
 def get_lowest_balance_core_validator(
-    state: BeaconState, core: set[ValidatorIndex]
+    state: BeaconState, epoch: Epoch, core: set[ValidatorIndex]
 ) -> ValidatorIndex:
     """
-    Return the core validator with the lowest effective balance, the highest
-    index on a tie.
+    Return the core validator with the last rank for the core of ``epoch``.
     """
-    return min(core, key=lambda index: (state.validators[index].effective_balance, -index))
+    return max(core, key=lambda index: get_core_rank(state, epoch, index))
 ```
 
 #### New `can_enter_core`
@@ -1320,15 +1353,17 @@ def get_lowest_balance_core_validator(
 *[New in PQ]*
 
 ```python
-def can_enter_core(state: BeaconState, core: set[ValidatorIndex], index: ValidatorIndex) -> bool:
+def can_enter_core(
+    state: BeaconState, epoch: Epoch, core: set[ValidatorIndex], index: ValidatorIndex
+) -> bool:
     """
     Check if the validator at ``index`` can enter ``core``: ``core`` has a free
-    seat, or its lowest-balance validator has a lower effective balance.
+    seat, or its last validator ranks below it for the core of ``epoch``.
     """
     if len(core) < CORE_SIZE:
         return True
-    lowest = get_lowest_balance_core_validator(state, core)
-    return state.validators[index].effective_balance > state.validators[lowest].effective_balance
+    lowest = get_lowest_balance_core_validator(state, epoch, core)
+    return get_core_rank(state, epoch, index) < get_core_rank(state, epoch, lowest)
 ```
 
 #### New `get_attestation_signature_count`
@@ -1491,13 +1526,15 @@ def initiate_builder_exit(state: BeaconState, builder_index: BuilderIndex) -> No
 *[New in PQ]*
 
 ```python
-def enter_core(state: BeaconState, core: set[ValidatorIndex], index: ValidatorIndex) -> None:
+def enter_core(
+    state: BeaconState, epoch: Epoch, core: set[ValidatorIndex], index: ValidatorIndex
+) -> None:
     """
-    Add the validator at ``index`` to ``core``, replacing its lowest-balance
-    validator if ``core`` is full.
+    Add the validator at ``index`` to ``core``, replacing its last validator
+    for the core of ``epoch`` if ``core`` is full.
     """
     if len(core) >= CORE_SIZE:
-        core.remove(get_lowest_balance_core_validator(state, core))
+        core.remove(get_lowest_balance_core_validator(state, epoch, core))
     core.add(index)
 ```
 
@@ -1505,13 +1542,13 @@ def enter_core(state: BeaconState, core: set[ValidatorIndex], index: ValidatorIn
 
 *[New in PQ]*
 
-*Note*: Entrants enter largest first, into a free seat or in place of the
-lowest-balance core validator, while the entry budget covers their effective
-balance. The budget is what waiting entrants accumulated, plus
-`get_core_entry_churn_limit`, plus the effective balance of the core validators
-that left by exiting or by being slashed: what leaves the core funds the seats
-it frees, and an entrant larger than that waits for the excess. One that does
-not fit keeps the budget for the next epoch, so a validator of up to
+*Note*: Entrants enter in their order of rank, see `get_core_rank`, into a free
+seat or in place of the last-ranked core validator, while the entry budget
+covers their effective balance. The budget is what waiting entrants accumulated,
+plus `get_core_entry_churn_limit`, plus the effective balance of the core
+validators that left by exiting or by being slashed: what leaves the core funds
+the seats it frees, and an entrant larger than that waits for the excess. One
+that does not fit keeps the budget for the next epoch, so a validator of up to
 `MAX_EFFECTIVE_BALANCE_PQ` enters in time; once no entrant waits, nothing
 accumulates. So the effective balance entering the core over any epochs is at
 most the budget carried into them plus their churn plus what left the core, and
@@ -1548,15 +1585,15 @@ def update_core(
         )
         return sorted(core)
     budget = state.core_entry_balance + get_core_entry_churn_limit(state) + departed
-    for index in get_core_entrants(state, core, candidates):
-        if not can_enter_core(state, core, index):
+    for index in get_core_entrants(state, epoch, core, candidates):
+        if not can_enter_core(state, epoch, core, index):
             break
         balance = state.validators[index].effective_balance
         # Keep the budget for the entrant that waits
         if balance > budget:
             state.core_entry_balance = budget
             return sorted(core)
-        enter_core(state, core, index)
+        enter_core(state, epoch, core, index)
         budget -= balance
     state.core_entry_balance = Gwei(0)
     return sorted(core)

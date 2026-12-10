@@ -1,3 +1,5 @@
+import hashlib
+
 from eth_consensus_specs.test.context import dump_skipping_message
 from eth_consensus_specs.test.helpers.constants import (
     PQ,
@@ -201,7 +203,8 @@ def run_fork_test(post_spec, pre_state):
     assert len(post_state.validator_preregistrations) == 0
 
     # Registered validators that are active form the core up to the cap, by
-    # effective balance, largest first, ties by lowest index, and the orbit is
+    # effective balance, largest first, ties by the epoch's tie-break (see
+    # ``core_tie_rank``), and the orbit is
     # drawn from the others. Every validator that did not register is exited.
     registered = {
         int(registration.validator_index): registration.pq_data
@@ -216,11 +219,18 @@ def run_fork_test(post_spec, pre_state):
         # Active after the fork; no registered validator is slashed
         return is_active(post_state.validators[index])
 
-    ranked = sorted(
-        (index for index in registered if is_candidate(index)),
-        key=lambda index: (-int(pre_state.validators[index].effective_balance), index),
-    )
-    signers = set(ranked[: int(post_spec.config.CORE_SIZE)])
+    def get_signers(epoch):
+        ranked = sorted(
+            (index for index in registered if is_candidate(index)),
+            key=lambda index: (
+                -int(pre_state.validators[index].effective_balance),
+                core_tie_rank(post_spec, post_state, epoch, index),
+                index,
+            ),
+        )
+        return set(ranked[: int(post_spec.config.CORE_SIZE)])
+
+    signers = get_signers(fork_epoch)
     assert len(post_state.validators) == len(pre_state.validators)
     for index, (pre_validator, post_validator) in enumerate(
         zip(pre_state.validators, post_state.validators, strict=True)
@@ -265,15 +275,17 @@ def run_fork_test(post_spec, pre_state):
                     fork_epoch + post_spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY,
                 )
 
-    # The cores of the fork epoch and the next are the signers, in index order,
-    # and their orbits are drawn from the other active registered validators
+    # The cores of the fork epoch and the next are the signers, in index order
+    # (both rank ties by the fork epoch's seed), and their orbits are drawn from
+    # the other active registered validators
     for epoch in (fork_epoch, fork_epoch + 1):
         attesting_set = post_spec.get_attesting_set(post_state, epoch)
-        assert [int(index) for index in attesting_set.core] == sorted(signers)
+        epoch_signers = signers
+        assert [int(index) for index in attesting_set.core] == sorted(epoch_signers)
         others = {
             index
             for index in registered
-            if index not in signers
+            if index not in epoch_signers
             and index in post_spec.get_attesting_candidates(post_state, epoch)
         }
         assert attesting_set.orbit_candidate_count == len(others)
@@ -303,3 +315,14 @@ def run_fork_test(post_spec, pre_state):
     yield "post", post_state
 
     return post_state
+
+
+def core_tie_rank(spec, state, epoch, index):
+    """
+    The core-entry tie-break of the validator at ``index`` for ``epoch``,
+    lowest first: the first 8 bytes of SHA-256 of the epoch's orbit seed and
+    the index, little-endian.
+    """
+    seed = bytes(spec.get_seed(state, epoch, spec.DOMAIN_ORBIT))
+    digest = hashlib.sha256(seed + int(index).to_bytes(8, "little")).digest()
+    return int.from_bytes(digest[:8], "little")

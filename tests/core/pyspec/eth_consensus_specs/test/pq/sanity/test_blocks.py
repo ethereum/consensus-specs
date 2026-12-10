@@ -29,7 +29,14 @@ CAP = 60
 
 @with_phases([PQ])
 @spec_configured_state_test(
-    {"CORE_SIZE": 32, "ORBIT_SIZE": 0, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
+    # No entry churn, so tied validators outside the core do not rotate in
+    {
+        "CORE_SIZE": 32,
+        "ORBIT_SIZE": 0,
+        "PQ_FORK_EPOCH": 2,
+        "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 2**40,
+    },
+    activate_at_genesis=True,
 )
 @never_bls
 def test_outside_attesting_set_proposes_blocks(spec, state):

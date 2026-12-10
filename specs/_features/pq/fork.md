@@ -347,6 +347,11 @@ def compute_builder_pending_payments(pre: heze.BeaconState) -> BuilderPendingPay
 
 *[New in PQ]*
 
+*Note*: The cores of the upgrade epoch and the next both rank ties by the
+upgrade epoch's seed, so they are the same validators: with no entry budget at
+the upgrade, ranking the next epoch by its own seed would swap tied validators
+across the cut between the two epochs.
+
 ```python
 def compute_upgrade_attesting_set(post: BeaconState, epoch: Epoch) -> AttestingSet:
     """
@@ -354,7 +359,7 @@ def compute_upgrade_attesting_set(post: BeaconState, epoch: Epoch) -> AttestingS
     as the core, with no entry budget, and an orbit drawn from the others.
     """
     candidates = get_attesting_candidates(post, epoch)
-    core = get_core_entrants(post, set(), candidates)[:CORE_SIZE]
+    core = get_core_entrants(post, get_current_epoch(post), set(), candidates)[:CORE_SIZE]
     return compute_attesting_set(post, epoch, sorted(core), candidates)
 ```
 
