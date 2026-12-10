@@ -593,9 +593,13 @@ class BeaconBlockBody(ProgressiveContainer):
 
 *[Modified in PQ]*
 
+*Note*: The fields keep the positions they have in EIP-8530's
+`ExecutionRequests`. Position 8, which holds builder preregistration requests
+there, is left empty.
+
 ```python
 class ExecutionRequests(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=9)
+    ACTIVE_FIELDS = active_fields(width=10, gaps=(8,))
 
     deposits: DepositRequests
     withdrawals: WithdrawalRequests
@@ -604,10 +608,10 @@ class ExecutionRequests(ProgressiveContainer):
     builder_exits: BuilderExitRequests
     validator_pq_registrations: ValidatorPQRegistrationRequests
     builder_pq_registrations: BuilderPQRegistrationRequests
-    # [New in PQ]
-    voluntary_exits: VoluntaryExitRequests
     # [New in PQ:EIP8205]
     validator_preregistrations: ValidatorPreregistrationRequests
+    # [New in PQ]
+    voluntary_exits: VoluntaryExitRequests
 ```
 
 #### `BeaconState`
@@ -2028,9 +2032,9 @@ def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> 
     # [Modified in PQ]
     if compute_epoch_at_slot(parent_bid.slot) < PQ_FORK_EPOCH:
         # Parent was FULL before the upgrade -- its bid commits to the Heze type
-        assert len(requests.voluntary_exits) == 0
         # [New in PQ:EIP8205]
         assert len(requests.validator_preregistrations) == 0
+        assert len(requests.voluntary_exits) == 0
         requests_root = hash_tree_root(
             heze.ExecutionRequests(
                 deposits=requests.deposits,
