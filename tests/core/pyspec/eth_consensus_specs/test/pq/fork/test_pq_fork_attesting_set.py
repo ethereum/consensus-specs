@@ -345,3 +345,33 @@ def test_fork_next_epoch_keeps_core_against_tied_activation(spec, phases, state)
     assert late not in core
     assert get_core(post_spec, post_state, epoch + 1) == core
     assert late in post_spec.get_attesting_candidates(post_state, epoch + 1)
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_next_epoch_keeps_core_against_larger_activation(spec, phases, state):
+    """
+    RC135: a validator larger than every other, which activates only at the
+    next epoch, would top the next epoch's ranking. The next epoch keeps the
+    upgrade epoch's core, so it enters only through the entry budget later.
+    """
+    next_epoch(spec, state)
+    next_epoch(spec, state)
+    epoch = spec.get_current_epoch(state)
+    count = len(state.validators)
+    set_credentials(spec, state, range(count), spec.COMPOUNDING_WITHDRAWAL_PREFIX)
+    late = count - 1
+    set_balance(spec, state, late, 64)
+    state.validators[late].activation_epoch = epoch + 1
+    register_xmss_pubkeys(spec, state)
+
+    post_state = yield from run_fork_test(phases[PQ], state)
+
+    post_spec = phases[PQ]
+    core = get_core(post_spec, post_state, epoch)
+    assert late not in core
+    assert get_core(post_spec, post_state, epoch + 1) == core
+    assert late in post_spec.get_attesting_candidates(post_state, epoch + 1)
