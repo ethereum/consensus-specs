@@ -6,34 +6,47 @@
 
 - [Introduction](#introduction)
 - [Types](#types)
-  - [New `InclusionListBits`](#new-inclusionlistbits)
-  - [New `InclusionListCommittee`](#new-inclusionlistcommittee)
+  - [New `ValidatorPQRegistrationRequests`](#new-validatorpqregistrationrequests)
+  - [New `ValidatorPQRegistrations`](#new-validatorpqregistrations)
+  - [New `BuilderPQRegistrationRequests`](#new-builderpqregistrationrequests)
+  - [New `BuilderPQRegistrations`](#new-builderpqregistrations)
 - [Constants](#constants)
-  - [Domains](#domains)
+  - [Execution-layer triggered requests](#execution-layer-triggered-requests)
 - [Presets](#presets)
-  - [Inclusion list committee](#inclusion-list-committee)
+  - [Execution](#execution)
 - [Containers](#containers)
   - [New containers](#new-containers)
-    - [`InclusionList`](#inclusionlist)
-    - [`SignedInclusionList`](#signedinclusionlist)
+    - [`ValidatorPQRegistrationRequest`](#validatorpqregistrationrequest)
+    - [`ValidatorPQRegistration`](#validatorpqregistration)
+    - [`BuilderPQRegistrationRequest`](#builderpqregistrationrequest)
+    - [`BuilderPQRegistration`](#builderpqregistration)
   - [Modified containers](#modified-containers)
-    - [`ExecutionPayloadBid`](#executionpayloadbid)
-    - [`SignedExecutionPayloadBid`](#signedexecutionpayloadbid)
     - [`BeaconBlockBody`](#beaconblockbody)
     - [`BeaconState`](#beaconstate)
+    - [`ExecutionRequests`](#executionrequests)
 - [Helpers](#helpers)
-  - [Predicates](#predicates)
-    - [New `is_valid_inclusion_list_signature`](#new-is_valid_inclusion_list_signature)
-  - [Beacon state accessors](#beacon-state-accessors)
-    - [New `get_inclusion_list_committee`](#new-get_inclusion_list_committee)
+  - [Beacon state mutators](#beacon-state-mutators)
+    - [New `remove_validator_pq_registration`](#new-remove_validator_pq_registration)
+    - [New `remove_builder_pq_registration`](#new-remove_builder_pq_registration)
+    - [Modified `initiate_validator_exit`](#modified-initiate_validator_exit)
+    - [Modified `initiate_validator_consolidation`](#modified-initiate_validator_consolidation)
+    - [Modified `initiate_builder_exit`](#modified-initiate_builder_exit)
 - [Beacon chain state transition function](#beacon-chain-state-transition-function)
   - [Epoch processing](#epoch-processing)
     - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
     - [Modified `process_epoch`](#modified-process_epoch)
   - [Block processing](#block-processing)
     - [Modified `process_block`](#modified-process_block)
+    - [Parent execution payload](#parent-execution-payload)
+      - [Modified `apply_parent_execution_payload`](#modified-apply_parent_execution_payload)
+      - [Modified `process_parent_execution_payload`](#modified-process_parent_execution_payload)
+    - [Execution payload](#execution-payload)
+      - [Modified `get_execution_requests_list`](#modified-get_execution_requests_list)
     - [Operations](#operations)
-      - [Modified `process_operations`](#modified-process_operations)
+      - [Validator PQ registration requests](#validator-pq-registration-requests)
+        - [New `process_validator_pq_registration_request`](#new-process_validator_pq_registration_request)
+      - [Builder PQ registration requests](#builder-pq-registration-requests)
+        - [New `process_builder_pq_registration_request`](#new-process_builder_pq_registration_request)
 
 <!-- mdformat-toc end -->
 
@@ -41,12 +54,12 @@
 
 Heze is a consensus-layer upgrade containing a number of features. Including:
 
-- [EIP-7805](https://github.com/ethereum/EIPs/blob/9a345f96c2295a678b0ce33e94d41276ddb3fdef/EIPS/eip-7805.md):
-  Fork-choice enforced Inclusion Lists (FOCIL)
 - [EIP-8015](https://github.com/ethereum/EIPs/blob/0ebff04bf89b696d51ebf2ff9d029940ef3ed693/EIPS/eip-8015.md):
   Remove `deposit` and `eth1data` fields
 - [EIP-8365](https://github.com/ethereum/EIPs/blob/718595d75a86eafcf6f005c2b79e23ef941381e5/EIPS/eip-8365.md):
   Disallow new `0x00` validators
+- [EIP-8483](https://github.com/ethereum/EIPs/blob/03b1c726e1f3c8a2a3ad3a9793e7253c110bb811/EIPS/eip-8483.md):
+  Post-Quantum Material Registration
 
 *Note*: These EIPs are in draft and may change or be removed. Each link above
 points to the specific version targeted by this specification, which may differ
@@ -54,99 +67,120 @@ from the latest published version of the EIPs.
 
 ## Types
 
-### New `InclusionListBits`
+### New `ValidatorPQRegistrationRequests`
 
 ```python
-class InclusionListBits(BitVector):
+class ValidatorPQRegistrationRequests(ProgressiveList[ValidatorPQRegistrationRequest]):
     """
-    A bitfield over the inclusion list committee, one bit per member in
-    committee order.
+    The validator PQ registration requests pertaining to a single execution payload.
     """
 
-    LENGTH = INCLUSION_LIST_COMMITTEE_SIZE
+    LIMIT = MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
 ```
 
-### New `InclusionListCommittee`
+### New `ValidatorPQRegistrations`
 
 ```python
-class InclusionListCommittee(Vector[ValidatorIndex]):
+class ValidatorPQRegistrations(ProgressiveList[ValidatorPQRegistration]):
     """
-    The inclusion list committee of a slot.
+    The registered validator PQ material, at most one entry per validator.
     """
 
-    LENGTH = INCLUSION_LIST_COMMITTEE_SIZE
+    LIMIT = None
+```
+
+### New `BuilderPQRegistrationRequests`
+
+```python
+class BuilderPQRegistrationRequests(ProgressiveList[BuilderPQRegistrationRequest]):
+    """
+    The builder PQ registration requests pertaining to a single execution payload.
+    """
+
+    LIMIT = MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
+```
+
+### New `BuilderPQRegistrations`
+
+```python
+class BuilderPQRegistrations(ProgressiveList[BuilderPQRegistration]):
+    """
+    The registered builder PQ material, at most one entry per builder.
+    """
+
+    LIMIT = None
 ```
 
 ## Constants
 
-### Domains
+### Execution-layer triggered requests
 
-| Name                              | Value                      |
-| --------------------------------- | -------------------------- |
-| `DOMAIN_INCLUSION_LIST_COMMITTEE` | `DomainType("0x10000000")` |
+| Name                                     | Value            |
+| ---------------------------------------- | ---------------- |
+| `VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE` | `Bytes1("0x05")` |
+| `BUILDER_PQ_REGISTRATION_REQUEST_TYPE`   | `Bytes1("0x06")` |
 
 ## Presets
 
-### Inclusion list committee
+### Execution
 
-| Name                            | Value                 |
-| ------------------------------- | --------------------- |
-| `INCLUSION_LIST_COMMITTEE_SIZE` | `Uint64(2**4)` (= 16) |
+| Name                                                 | Value                     |
+| ---------------------------------------------------- | ------------------------- |
+| `MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD` | `Uint64(2**10)` (= 1,024) |
+| `MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD`   | `Uint64(2**10)` (= 1,024) |
 
 ## Containers
 
 ### New containers
 
-#### `InclusionList`
+#### `ValidatorPQRegistrationRequest`
+
+*Note*: The SSZ serialization of `ValidatorPQRegistrationRequest` is the
+140-byte record returned by the validator predeploy contract. A validator
+registers 72 bytes of post-quantum (PQ) material, enough for a new public key
+and a RANDAO commitment.
 
 ```python
-class InclusionList(Container):
-    slot: Slot
-    validator_index: ValidatorIndex
-    dependent_root: Root
-    transactions: Transactions
+class ValidatorPQRegistrationRequest(Container):
+    source_address: ExecutionAddress
+    validator_pubkey: BLSPubkey
+    pq_data: Bytes72
 ```
 
-#### `SignedInclusionList`
+#### `ValidatorPQRegistration`
 
 ```python
-class SignedInclusionList(Container):
-    message: InclusionList
-    signature: BLSSignature
+class ValidatorPQRegistration(Container):
+    validator_index: ValidatorIndex
+    pq_data: Bytes72
+```
+
+#### `BuilderPQRegistrationRequest`
+
+*Note*: The SSZ serialization of `BuilderPQRegistrationRequest` is the 104-byte
+record returned by the builder predeploy contract. A builder registers only 36
+bytes of PQ material, enough for a new public key, since builders do not
+contribute to RANDAO.
+
+```python
+class BuilderPQRegistrationRequest(Container):
+    source_address: ExecutionAddress
+    builder_pubkey: BLSPubkey
+    pq_data: Bytes36
+```
+
+#### `BuilderPQRegistration`
+
+*Note*: Builder registrations are keyed by public key rather than index, because
+a builder index is reused once its builder has withdrawn.
+
+```python
+class BuilderPQRegistration(Container):
+    builder_pubkey: BLSPubkey
+    pq_data: Bytes36
 ```
 
 ### Modified containers
-
-#### `ExecutionPayloadBid`
-
-```python
-class ExecutionPayloadBid(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=13)
-
-    parent_block_hash: Hash32
-    parent_block_root: Root
-    block_hash: Hash32
-    prev_randao: Bytes32
-    fee_recipient: ExecutionAddress
-    gas_limit: Uint64
-    builder_index: BuilderIndex
-    slot: Slot
-    value: Gwei
-    execution_payment: Gwei
-    blob_kzg_commitments: BlobKZGCommitments
-    execution_requests_root: Root
-    # [New in Heze:EIP7805]
-    inclusion_list_bits: InclusionListBits
-```
-
-#### `SignedExecutionPayloadBid`
-
-```python
-class SignedExecutionPayloadBid(Container):
-    # [Modified in Heze:EIP7805]
-    message: ExecutionPayloadBid
-    signature: BLSSignature
-```
 
 #### `BeaconBlockBody`
 
@@ -166,7 +200,6 @@ class BeaconBlockBody(ProgressiveContainer):
     voluntary_exits: VoluntaryExits
     sync_aggregate: SyncAggregate
     bls_to_execution_changes: BLSToExecutionChanges
-    # [Modified in Heze:EIP7805]
     signed_execution_payload_bid: SignedExecutionPayloadBid
     payload_attestations: PayloadAttestations
     parent_execution_requests: ExecutionRequests
@@ -174,9 +207,14 @@ class BeaconBlockBody(ProgressiveContainer):
 
 #### `BeaconState`
 
+*Note*: This specification gives the PQ material in `validator_pq_registrations`
+and `builder_pq_registrations` no meaning beyond requiring its first 36 bytes to
+be unique. A later fork that migrates to post-quantum signatures will define how
+it is used. These fields are temporary and will be removed after that migration.
+
 ```python
 class BeaconState(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=46, gaps=(8, 9, 10, 28))
+    ACTIVE_FIELDS = active_fields(width=48, gaps=(8, 9, 10, 28))
 
     genesis_time: Uint64
     genesis_validators_root: Root
@@ -225,56 +263,121 @@ class BeaconState(ProgressiveContainer):
     execution_payload_availability: ExecutionPayloadAvailability
     builder_pending_payments: BuilderPendingPayments
     builder_pending_withdrawals: BuilderPendingWithdrawals
-    # [Modified in Heze:EIP7805]
     latest_execution_payload_bid: ExecutionPayloadBid
     payload_expected_withdrawals: Withdrawals
     ptc_window: PayloadTimelinessCommitteeWindow
+    # [New in Heze:EIP8483]
+    validator_pq_registrations: ValidatorPQRegistrations
+    # [New in Heze:EIP8483]
+    builder_pq_registrations: BuilderPQRegistrations
+```
+
+#### `ExecutionRequests`
+
+```python
+class ExecutionRequests(ProgressiveContainer):
+    ACTIVE_FIELDS = active_fields(width=7)
+
+    deposits: DepositRequests
+    withdrawals: WithdrawalRequests
+    consolidations: ConsolidationRequests
+    builder_deposits: BuilderDepositRequests
+    builder_exits: BuilderExitRequests
+    # [New in Heze:EIP8483]
+    validator_pq_registrations: ValidatorPQRegistrationRequests
+    # [New in Heze:EIP8483]
+    builder_pq_registrations: BuilderPQRegistrationRequests
 ```
 
 ## Helpers
 
-### Predicates
+### Beacon state mutators
 
-#### New `is_valid_inclusion_list_signature`
+#### New `remove_validator_pq_registration`
 
 ```python
-def is_valid_inclusion_list_signature(
-    state: BeaconState, signed_inclusion_list: SignedInclusionList
-) -> bool:
-    """
-    Check if ``signed_inclusion_list`` has a valid signature.
-    """
-    message = signed_inclusion_list.message
-    index = message.validator_index
-    pubkey = state.validators[index].pubkey
-    domain = compute_domain(
-        DOMAIN_INCLUSION_LIST_COMMITTEE,
-        compute_fork_version(compute_epoch_at_slot(message.slot)),
-        state.genesis_validators_root,
-    )
-    signing_root = compute_signing_root(message, domain)
-    return bls.Verify(pubkey, signing_root, signed_inclusion_list.signature)
+def remove_validator_pq_registration(state: BeaconState, validator_index: ValidatorIndex) -> None:
+    registrations = state.validator_pq_registrations
+    for i, registration in enumerate(registrations):
+        if registration.validator_index == validator_index:
+            registrations[i] = registrations[len(registrations) - 1]
+            registrations.pop()
+            return
 ```
 
-### Beacon state accessors
-
-#### New `get_inclusion_list_committee`
+#### New `remove_builder_pq_registration`
 
 ```python
-def get_inclusion_list_committee(state: BeaconState, slot: Slot) -> InclusionListCommittee:
+def remove_builder_pq_registration(state: BeaconState, builder_pubkey: BLSPubkey) -> None:
+    registrations = state.builder_pq_registrations
+    for i, registration in enumerate(registrations):
+        if registration.builder_pubkey == builder_pubkey:
+            registrations[i] = registrations[len(registrations) - 1]
+            registrations.pop()
+            return
+```
+
+#### Modified `initiate_validator_exit`
+
+```python
+def initiate_validator_exit(state: BeaconState, index: ValidatorIndex) -> None:
     """
-    Get the inclusion list committee for the given ``slot``.
+    Initiate the exit of the validator with index ``index``.
     """
-    epoch = compute_epoch_at_slot(slot)
-    indices: list[ValidatorIndex] = []
-    # Concatenate all committees for this slot in order
-    committees_per_slot = get_committee_count_per_slot(state, epoch)
-    for i in range(committees_per_slot):
-        committee = get_beacon_committee(state, slot, CommitteeIndex(i))
-        indices.extend(committee)
-    return InclusionListCommittee(
-        data=[indices[index % len(indices)] for index in range(INCLUSION_LIST_COMMITTEE_SIZE)]
+    # Return if validator already initiated exit
+    validator = state.validators[index]
+    if validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return
+
+    # Compute exit queue epoch
+    exit_queue_epoch = compute_exit_epoch_and_update_churn(state, validator.effective_balance)
+
+    # Set validator exit epoch and withdrawable epoch
+    validator.exit_epoch = exit_queue_epoch
+    validator.withdrawable_epoch = validator.exit_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+
+    # [New in Heze:EIP8483]
+    remove_validator_pq_registration(state, index)
+```
+
+#### Modified `initiate_validator_consolidation`
+
+```python
+def initiate_validator_consolidation(
+    state: BeaconState, source_index: ValidatorIndex, target_index: ValidatorIndex
+) -> None:
+    """
+    Initiate the consolidation of the validator with index ``source_index`` into
+    the validator with index ``target_index``.
+    """
+    source_validator = state.validators[source_index]
+    source_validator.exit_epoch = compute_consolidation_epoch_and_update_churn(
+        state, source_validator.effective_balance
     )
+    source_validator.withdrawable_epoch = (
+        source_validator.exit_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    )
+    state.pending_consolidations.append(
+        PendingConsolidation(source_index=source_index, target_index=target_index)
+    )
+
+    # [New in Heze:EIP8483]
+    remove_validator_pq_registration(state, source_index)
+```
+
+#### Modified `initiate_builder_exit`
+
+```python
+def initiate_builder_exit(state: BeaconState, builder_index: BuilderIndex) -> None:
+    """
+    Initiate the exit of the builder with index ``index``.
+    """
+    # Set builder exit epoch
+    builder = state.builders[builder_index]
+    builder.withdrawable_epoch = get_current_epoch(state) + MIN_BUILDER_WITHDRAWABILITY_DELAY
+
+    # [New in Heze:EIP8483]
+    remove_builder_pq_registration(state, builder.pubkey)
 ```
 
 ## Beacon chain state transition function
@@ -357,29 +460,233 @@ def process_block(state: BeaconState, block: BeaconBlock) -> None:
     process_sync_aggregate(state, block.body.sync_aggregate)
 ```
 
-#### Operations
+#### Parent execution payload
 
-##### Modified `process_operations`
+##### Modified `apply_parent_execution_payload`
 
-*Note*: `process_operations` removes the check that `body.deposits` is empty.
+*Note*: This function queues the builder payment, processes the parent's
+execution requests, updates payload availability, and updates the latest block
+hash. It is called by `process_parent_execution_payload` during block processing
+and by the validator during block production before computing withdrawals.
 
 ```python
-def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: Slot) -> None:
-    def for_ops(operations: Sequence[Any], fn: Callable[..., None], *args: Any) -> None:
+def apply_parent_execution_payload(
+    state: BeaconState,
+    requests: ExecutionRequests,
+) -> None:
+    parent_bid = state.latest_execution_payload_bid
+    parent_slot = state.latest_block_header.slot
+    parent_epoch = compute_epoch_at_slot(parent_slot)
+
+    # Settle the builder payment before the requests so that a builder exit
+    # request is rejected while the payment is pending
+    if parent_epoch == get_current_epoch(state):
+        payment_index = SLOTS_PER_EPOCH + parent_slot % SLOTS_PER_EPOCH
+        settle_builder_payment(state, payment_index)
+    elif parent_epoch == get_previous_epoch(state):
+        payment_index = parent_slot % SLOTS_PER_EPOCH
+        settle_builder_payment(state, payment_index)
+    elif parent_bid.value > 0:
+        # Parent is older than the previous epoch, its payment entry has been
+        # evicted from builder_pending_payments. Append the withdrawal directly.
+        state.builder_pending_withdrawals.append(
+            BuilderPendingWithdrawal(
+                fee_recipient=parent_bid.fee_recipient,
+                amount=parent_bid.value,
+                builder_index=parent_bid.builder_index,
+            )
+        )
+
+    # Process execution requests from parent's payload. The execution
+    # requests are processed at state.slot (child's slot), not the parent's slot.
+    def for_ops(operations: Sequence[Any], fn: Callable[[BeaconState, Any], None]) -> None:
         for operation in operations:
-            fn(state, operation, *args)
+            fn(state, operation)
 
-    assert len(body.proposer_slashings) <= MAX_PROPOSER_SLASHINGS
-    assert len(body.attester_slashings) <= MAX_ATTESTER_SLASHINGS_ELECTRA
-    assert len(body.attestations) <= MAX_ATTESTATIONS_ELECTRA
-    assert len(body.voluntary_exits) <= MAX_VOLUNTARY_EXITS
-    assert len(body.bls_to_execution_changes) <= MAX_BLS_TO_EXECUTION_CHANGES
-    assert len(body.payload_attestations) <= MAX_PAYLOAD_ATTESTATIONS
+    for_ops(requests.deposits, process_deposit_request)
+    for_ops(requests.withdrawals, process_withdrawal_request)
+    for_ops(requests.consolidations, process_consolidation_request)
+    for_ops(requests.builder_deposits, process_builder_deposit_request)
+    for_ops(requests.builder_exits, process_builder_exit_request)
+    # [New in Heze:EIP8483]
+    for_ops(requests.validator_pq_registrations, process_validator_pq_registration_request)
+    # [New in Heze:EIP8483]
+    for_ops(requests.builder_pq_registrations, process_builder_pq_registration_request)
 
-    for_ops(body.proposer_slashings, process_proposer_slashing)
-    for_ops(body.attester_slashings, process_attester_slashing)
-    for_ops(body.attestations, process_attestation, parent_slot)
-    for_ops(body.voluntary_exits, process_voluntary_exit)
-    for_ops(body.bls_to_execution_changes, process_bls_to_execution_change)
-    for_ops(body.payload_attestations, process_payload_attestation)
+    # Update parent payload availability and latest block hash
+    state.execution_payload_availability[parent_slot % SLOTS_PER_HISTORICAL_ROOT] = Boolean(True)
+    state.latest_block_hash = parent_bid.block_hash
+```
+
+##### Modified `process_parent_execution_payload`
+
+*Note*: The first block after the fork may build on a full parent from before
+the fork, whose bid commits to the Gloas `ExecutionRequests` type. Its execution
+requests are verified against that type and cannot include PQ registration
+requests.
+
+```python
+def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> None:
+    bid = block.body.signed_execution_payload_bid.message
+    parent_bid = state.latest_execution_payload_bid
+    requests = block.body.parent_execution_requests
+
+    if bid.parent_block_hash != parent_bid.block_hash:
+        # Parent was EMPTY -- no execution requests expected
+        assert requests == ExecutionRequests.empty()
+        return
+
+    # [New in Heze:EIP8483]
+    if compute_epoch_at_slot(parent_bid.slot) < HEZE_FORK_EPOCH:
+        # Parent was FULL before the fork -- its bid commits to the Gloas type
+        assert len(requests.validator_pq_registrations) == 0
+        assert len(requests.builder_pq_registrations) == 0
+        requests_root = hash_tree_root(
+            gloas.ExecutionRequests(
+                deposits=requests.deposits,
+                withdrawals=requests.withdrawals,
+                consolidations=requests.consolidations,
+                builder_deposits=requests.builder_deposits,
+                builder_exits=requests.builder_exits,
+            )
+        )
+    else:
+        requests_root = hash_tree_root(requests)
+
+    # [Modified in Heze:EIP8483]
+    # Parent was FULL -- verify the bid commitment and apply the payload
+    assert requests_root == parent_bid.execution_requests_root
+    apply_parent_execution_payload(state, requests)
+```
+
+#### Execution payload
+
+##### Modified `get_execution_requests_list`
+
+```python
+def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequence[bytes]:
+    requests: Sequence[tuple[Bytes1, ProgressiveList]] = [
+        (DEPOSIT_REQUEST_TYPE, execution_requests.deposits),
+        (WITHDRAWAL_REQUEST_TYPE, execution_requests.withdrawals),
+        (CONSOLIDATION_REQUEST_TYPE, execution_requests.consolidations),
+        (BUILDER_DEPOSIT_REQUEST_TYPE, execution_requests.builder_deposits),
+        (BUILDER_EXIT_REQUEST_TYPE, execution_requests.builder_exits),
+        # [New in Heze:EIP8483]
+        (VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.validator_pq_registrations),
+        # [New in Heze:EIP8483]
+        (BUILDER_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.builder_pq_registrations),
+    ]
+
+    return [
+        request_type + ssz_serialize(request_data)
+        for request_type, request_data in requests
+        if len(request_data) != 0
+    ]
+```
+
+#### Operations
+
+##### Validator PQ registration requests
+
+###### New `process_validator_pq_registration_request`
+
+*Note*: Invalid requests are ignored. Validators with `0x00` withdrawal
+credentials cannot register, and must switch to `0x01` or `0x02` credentials
+before registering. Pending and active validators can register PQ material, as
+long as the request comes from their withdrawal address and the first 36 bytes
+of its PQ data are not registered by another validator. Exited validators cannot
+register.
+
+*Note*: The first 36 bytes of the PQ data are intended for a PQ public key.
+Before accepting a request, the predeploy contract checks a proof of possession
+over them. Because these bytes must be unique, this prevents someone from
+front-running a request by registering the same public key first, which would
+prevent that request from being accepted.
+
+```python
+def process_validator_pq_registration_request(
+    state: BeaconState, request: ValidatorPQRegistrationRequest
+) -> None:
+    validator_pubkeys = [validator.pubkey for validator in state.validators]
+    if request.validator_pubkey not in validator_pubkeys:
+        return
+    validator_index = ValidatorIndex(validator_pubkeys.index(request.validator_pubkey))
+    validator = state.validators[validator_index]
+
+    # Verify the validator has not initiated an exit
+    if validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return
+
+    # Verify the validator has execution withdrawal credentials
+    if not has_execution_withdrawal_credential(validator):
+        return
+
+    # Verify the request comes from the validator's withdrawal address
+    if validator.withdrawal_credentials[12:] != request.source_address:
+        return
+
+    # Verify the first 36 bytes of the PQ data are not already registered
+    for registration in state.validator_pq_registrations:
+        if registration.validator_index == validator_index:
+            continue
+        if registration.pq_data[:36] == request.pq_data[:36]:
+            return
+
+    # Overwrite an existing registration for this validator
+    for registration in state.validator_pq_registrations:
+        if registration.validator_index == validator_index:
+            registration.pq_data = request.pq_data
+            return
+
+    state.validator_pq_registrations.append(
+        ValidatorPQRegistration(
+            validator_index=validator_index,
+            pq_data=request.pq_data,
+        )
+    )
+```
+
+##### Builder PQ registration requests
+
+###### New `process_builder_pq_registration_request`
+
+*Note*: Invalid requests are ignored. Pending and active builders can register
+PQ material, as long as the request comes from their execution address and its
+PQ data is not registered by another builder. Exited builders cannot register.
+
+```python
+def process_builder_pq_registration_request(
+    state: BeaconState, request: BuilderPQRegistrationRequest
+) -> None:
+    builder_pubkeys = [builder.pubkey for builder in state.builders]
+    if request.builder_pubkey not in builder_pubkeys:
+        return
+    builder_index = BuilderIndex(builder_pubkeys.index(request.builder_pubkey))
+    builder = state.builders[builder_index]
+
+    # Verify the builder has not initiated an exit
+    if builder.withdrawable_epoch != FAR_FUTURE_EPOCH:
+        return
+
+    # Verify the request comes from the builder's execution address
+    if builder.execution_address != request.source_address:
+        return
+
+    # Verify the PQ data is not already registered
+    for registration in state.builder_pq_registrations:
+        if registration.pq_data == request.pq_data:
+            return
+
+    # Overwrite an existing registration for this builder
+    for registration in state.builder_pq_registrations:
+        if registration.builder_pubkey == request.builder_pubkey:
+            registration.pq_data = request.pq_data
+            return
+
+    state.builder_pq_registrations.append(
+        BuilderPQRegistration(
+            builder_pubkey=request.builder_pubkey,
+            pq_data=request.pq_data,
+        )
+    )
 ```

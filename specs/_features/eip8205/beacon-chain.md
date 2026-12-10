@@ -69,6 +69,8 @@ class PreregistrationRequests(ProgressiveList[PreregistrationRequest]):
     """
     The preregistration requests pertaining to a single execution payload.
     """
+
+    LIMIT = MAX_PREREGISTRATION_REQUESTS_PER_PAYLOAD
 ```
 
 ### New `ValidatorPreregistrations`
@@ -79,6 +81,8 @@ class ValidatorPreregistrations(ProgressiveList[StoredPreregistration]):
     The preregistrations stored in the beacon state, including expired
     records not yet garbage-collected.
     """
+
+    LIMIT = None
 ```
 
 ## Constants
@@ -99,7 +103,7 @@ cross-network replay.
 
 | Name                           | Value            |
 | ------------------------------ | ---------------- |
-| `PREREGISTRATION_REQUEST_TYPE` | `Bytes1("0x05")` |
+| `PREREGISTRATION_REQUEST_TYPE` | `Bytes1("0x07")` |
 
 ## Presets
 
@@ -119,7 +123,7 @@ cross-network replay.
 
 ```python
 class BeaconState(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=47, gaps=(8, 9, 10, 28))
+    ACTIVE_FIELDS = active_fields(width=49, gaps=(8, 9, 10, 28))
 
     genesis_time: Uint64
     genesis_validators_root: Root
@@ -163,6 +167,8 @@ class BeaconState(ProgressiveContainer):
     latest_execution_payload_bid: ExecutionPayloadBid
     payload_expected_withdrawals: Withdrawals
     ptc_window: PayloadTimelinessCommitteeWindow
+    validator_pq_registrations: ValidatorPQRegistrations
+    builder_pq_registrations: BuilderPQRegistrations
     # [New in EIP8205]
     validator_preregistrations: ValidatorPreregistrations
 ```
@@ -171,13 +177,15 @@ class BeaconState(ProgressiveContainer):
 
 ```python
 class ExecutionRequests(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=6)
+    ACTIVE_FIELDS = active_fields(width=8)
 
     deposits: DepositRequests
     withdrawals: WithdrawalRequests
     consolidations: ConsolidationRequests
     builder_deposits: BuilderDepositRequests
     builder_exits: BuilderExitRequests
+    validator_pq_registrations: ValidatorPQRegistrationRequests
+    builder_pq_registrations: BuilderPQRegistrationRequests
     # [New in EIP8205]
     preregistrations: PreregistrationRequests
 ```
@@ -362,6 +370,8 @@ def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequen
         (CONSOLIDATION_REQUEST_TYPE, execution_requests.consolidations),
         (BUILDER_DEPOSIT_REQUEST_TYPE, execution_requests.builder_deposits),
         (BUILDER_EXIT_REQUEST_TYPE, execution_requests.builder_exits),
+        (VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.validator_pq_registrations),
+        (BUILDER_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.builder_pq_registrations),
         # [New in EIP8205]
         (PREREGISTRATION_REQUEST_TYPE, execution_requests.preregistrations),
     ]
@@ -472,13 +482,6 @@ def apply_parent_execution_payload(
     parent_slot = parent_bid.slot
     parent_epoch = compute_epoch_at_slot(parent_slot)
 
-    assert len(requests.withdrawals) <= MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD
-    assert len(requests.consolidations) <= MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD
-    assert len(requests.builder_deposits) <= MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD
-    assert len(requests.builder_exits) <= MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD
-    # [New in EIP8205]
-    assert len(requests.preregistrations) <= MAX_PREREGISTRATION_REQUESTS_PER_PAYLOAD
-
     # Settle the builder payment before the requests so that a builder exit
     # request is rejected while the payment is pending
     if parent_epoch == get_current_epoch(state):
@@ -509,6 +512,8 @@ def apply_parent_execution_payload(
     for_ops(requests.consolidations, process_consolidation_request)
     for_ops(requests.builder_deposits, process_builder_deposit_request)
     for_ops(requests.builder_exits, process_builder_exit_request)
+    for_ops(requests.validator_pq_registrations, process_validator_pq_registration_request)
+    for_ops(requests.builder_pq_registrations, process_builder_pq_registration_request)
     # [New in EIP8205]
     for_ops(requests.preregistrations, process_preregistration_request)
 

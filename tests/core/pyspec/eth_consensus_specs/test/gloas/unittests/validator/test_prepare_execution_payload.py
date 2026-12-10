@@ -218,7 +218,7 @@ def test_prepare_execution_payload__ptc_votes_data_unavailable(spec, state):
     # Model a PTC majority that observed the payload but not its blob data.
     # The locally verified payload remains in the store.
     store.payload_timeliness_vote[block_root] = [True] * spec.PTC_SIZE
-    unavailable_votes = spec.DATA_AVAILABILITY_TIMELY_THRESHOLD + 1
+    unavailable_votes = spec.PTC_SIZE // spec.DATA_AVAILABILITY_THRESHOLD_DENOMINATOR + 1
     store.payload_data_availability_vote[block_root] = [False] * unavailable_votes + [None] * (
         spec.PTC_SIZE - unavailable_votes
     )

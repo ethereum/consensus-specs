@@ -196,7 +196,7 @@ _MESSAGE_INFO = {
         "validation_fn": "validate_proposer_preferences_gossip",
     },
     ###########################################################################
-    # heze
+    # eip7805
     ###########################################################################
     "SignedInclusionList": {
         "file_prefix": "inclusion_list",
