@@ -76,6 +76,7 @@
     - [New `get_total_core_balance`](#new-get_total_core_balance)
     - [Modified `get_beacon_proposer_indices`](#modified-get_beacon_proposer_indices)
     - [New `get_core_entry_churn_limit`](#new-get_core_entry_churn_limit)
+    - [New `get_core_rank`](#new-get_core_rank)
     - [New `get_core_entrants`](#new-get_core_entrants)
     - [New `get_lowest_balance_core_validator`](#new-get_lowest_balance_core_validator)
     - [New `can_enter_core`](#new-can_enter_core)
@@ -121,6 +122,8 @@
       - [Modified `process_attestation`](#modified-process_attestation)
       - [Deposit requests](#deposit-requests)
         - [Modified `process_deposit_request`](#modified-process_deposit_request)
+      - [Builder deposit requests](#builder-deposit-requests)
+        - [Modified `process_builder_deposit_request`](#modified-process_builder_deposit_request)
       - [Validator preregistration requests](#validator-preregistration-requests)
         - [New `process_validator_preregistration_request`](#new-process_validator_preregistration_request)
       - [Voluntary exit requests](#voluntary-exit-requests)
@@ -216,9 +219,10 @@ EIP-8530. A deposit carries no signature, so anyone who sees a deposit for a new
 XMSS public key can get a deposit for the same key with its own withdrawal
 credentials applied first; the later deposit then tops up that validator. As in
 EIP-8530, only a preregistration, described below, protects against this, so a
-deposit made without one stays exposed. Builder deposits continue as before. A
-builder created after the upgrade has no XMSS key, so it cannot bid; its builder
-exit request still withdraws it.
+deposit made without one stays exposed. A deposit that names a new validator or
+builder by a BLS public key is not verified either, as in EIP-8530: the
+validator is exited at once, and the builder, which has no XMSS key, initiates
+its exit at once.
 
 **Preregistrations.** As in EIP-8205, the holder of a key can first bind the key
 to its withdrawal credentials and VRF root, with a preregistration signed by the
@@ -1296,24 +1300,57 @@ def get_core_entry_churn_limit(state: BeaconState) -> Gwei:
     return get_consolidation_churn_limit(state) // 2
 ```
 
+#### New `get_core_rank`
+
+*[New in PQ]*
+
+*Note*: Validators rank for the core of an epoch by effective balance, and on a
+tie by a hash of the epoch's orbit seed and their index, drawn anew each epoch.
+Ranking ties by index would leave validators with the lowest indices first in
+line for every freed seat, and a core of validators at the same effective
+balance closed to every other validator at it. With the hash, a candidate tied
+with the lowest-ranked core validator displaces it if it ranks higher, within
+the entry budget, so tied validators rotate through the core at the pace of core
+entry churn.
+
+```python
+def get_core_rank(
+    state: BeaconState, epoch: Epoch, index: ValidatorIndex
+) -> tuple[Gwei, Uint64, ValidatorIndex]:
+    """
+    Return the rank of the validator at ``index`` for the core of ``epoch``,
+    the lowest rank first: the highest effective balance, then the lowest hash
+    of the epoch's orbit seed and the index, then the lowest index.
+    """
+    seed = get_seed(state, epoch, DOMAIN_ORBIT)
+    return (
+        Gwei(MAX_EFFECTIVE_BALANCE_PQ - state.validators[index].effective_balance),
+        bytes_to_uint64(sha256(seed + uint_to_bytes(index))[0:8]),
+        index,
+    )
+```
+
 #### New `get_core_entrants`
 
 *[New in PQ]*
 
 ```python
 def get_core_entrants(
-    state: BeaconState, core: set[ValidatorIndex], candidates: Sequence[ValidatorIndex]
+    state: BeaconState,
+    epoch: Epoch,
+    core: set[ValidatorIndex],
+    candidates: Sequence[ValidatorIndex],
 ) -> Sequence[ValidatorIndex]:
     """
-    Return the candidates outside ``core`` that are not exiting, highest
-    effective balance first, lowest index first on a tie.
+    Return the candidates outside ``core`` that are not exiting, in their
+    order of rank for the core of ``epoch``.
     """
     entrants = [
         index
         for index in candidates
         if index not in core and state.validators[index].exit_epoch == FAR_FUTURE_EPOCH
     ]
-    return sorted(entrants, key=lambda index: (-state.validators[index].effective_balance, index))
+    return sorted(entrants, key=lambda index: get_core_rank(state, epoch, index))
 ```
 
 #### New `get_lowest_balance_core_validator`
@@ -1322,13 +1359,12 @@ def get_core_entrants(
 
 ```python
 def get_lowest_balance_core_validator(
-    state: BeaconState, core: set[ValidatorIndex]
+    state: BeaconState, epoch: Epoch, core: set[ValidatorIndex]
 ) -> ValidatorIndex:
     """
-    Return the core validator with the lowest effective balance, the highest
-    index on a tie.
+    Return the core validator with the last rank for the core of ``epoch``.
     """
-    return min(core, key=lambda index: (state.validators[index].effective_balance, -index))
+    return max(core, key=lambda index: get_core_rank(state, epoch, index))
 ```
 
 #### New `can_enter_core`
@@ -1336,15 +1372,17 @@ def get_lowest_balance_core_validator(
 *[New in PQ]*
 
 ```python
-def can_enter_core(state: BeaconState, core: set[ValidatorIndex], index: ValidatorIndex) -> bool:
+def can_enter_core(
+    state: BeaconState, epoch: Epoch, core: set[ValidatorIndex], index: ValidatorIndex
+) -> bool:
     """
     Check if the validator at ``index`` can enter ``core``: ``core`` has a free
-    seat, or its lowest-balance validator has a lower effective balance.
+    seat, or its last validator ranks below it for the core of ``epoch``.
     """
     if len(core) < CORE_SIZE:
         return True
-    lowest = get_lowest_balance_core_validator(state, core)
-    return state.validators[index].effective_balance > state.validators[lowest].effective_balance
+    lowest = get_lowest_balance_core_validator(state, epoch, core)
+    return get_core_rank(state, epoch, index) < get_core_rank(state, epoch, lowest)
 ```
 
 #### New `get_attestation_signature_count`
@@ -1507,13 +1545,15 @@ def initiate_builder_exit(state: BeaconState, builder_index: BuilderIndex) -> No
 *[New in PQ]*
 
 ```python
-def enter_core(state: BeaconState, core: set[ValidatorIndex], index: ValidatorIndex) -> None:
+def enter_core(
+    state: BeaconState, epoch: Epoch, core: set[ValidatorIndex], index: ValidatorIndex
+) -> None:
     """
-    Add the validator at ``index`` to ``core``, replacing its lowest-balance
-    validator if ``core`` is full.
+    Add the validator at ``index`` to ``core``, replacing its last validator
+    for the core of ``epoch`` if ``core`` is full.
     """
     if len(core) >= CORE_SIZE:
-        core.remove(get_lowest_balance_core_validator(state, core))
+        core.remove(get_lowest_balance_core_validator(state, epoch, core))
     core.add(index)
 ```
 
@@ -1521,13 +1561,13 @@ def enter_core(state: BeaconState, core: set[ValidatorIndex], index: ValidatorIn
 
 *[New in PQ]*
 
-*Note*: Entrants enter largest first, into a free seat or in place of the
-lowest-balance core validator, while the entry budget covers their effective
-balance. The budget is what waiting entrants accumulated, plus
-`get_core_entry_churn_limit`, plus the effective balance of the core validators
-that left by exiting or by being slashed: what leaves the core funds the seats
-it frees, and an entrant larger than that waits for the excess. One that does
-not fit keeps the budget for the next epoch, so a validator of up to
+*Note*: Entrants enter in their order of rank, see `get_core_rank`, into a free
+seat or in place of the last-ranked core validator, while the entry budget
+covers their effective balance. The budget is what waiting entrants accumulated,
+plus `get_core_entry_churn_limit`, plus the effective balance of the core
+validators that left by exiting or by being slashed: what leaves the core funds
+the seats it frees, and an entrant larger than that waits for the excess. One
+that does not fit keeps the budget for the next epoch, so a validator of up to
 `MAX_EFFECTIVE_BALANCE_PQ` enters in time; once no entrant waits, nothing
 accumulates. So the effective balance entering the core over any epochs is at
 most the budget carried into them plus their churn plus what left the core, and
@@ -1564,15 +1604,15 @@ def update_core(
         )
         return sorted(core)
     budget = state.core_entry_balance + get_core_entry_churn_limit(state) + departed
-    for index in get_core_entrants(state, core, candidates):
-        if not can_enter_core(state, core, index):
+    for index in get_core_entrants(state, epoch, core, candidates):
+        if not can_enter_core(state, epoch, core, index):
             break
         balance = state.validators[index].effective_balance
         # Keep the budget for the entrant that waits
         if balance > budget:
             state.core_entry_balance = budget
             return sorted(core)
-        enter_core(state, core, index)
+        enter_core(state, epoch, core, index)
         budget -= balance
     state.core_entry_balance = Gwei(0)
     return sorted(core)
@@ -1830,12 +1870,12 @@ def process_attesting_set_update(state: BeaconState) -> None:
 *Note*: A new validator named by `XMSS_DEPOSIT_PREFIX` is registered if its key
 is not already registered, whatever its balance, as in EIP-8530. It is then
 activated as before the upgrade, and is a candidate of the attesting set once
-active. A deposit carries no signature, so it is not verified; the VRF root is
-the first 36 bytes of its signature field. Every other new validator has no key,
-so it is exited at once, as in EIP-8530. That includes one whose XMSS key
-another validator already registered: EIP-8530 tops up the holder of the key,
-but here validators are named by their BLS public keys, so the deposit cannot
-name the holder.
+active. As in EIP-8530, no deposit for a new validator is verified, whatever key
+it names; the VRF root of an XMSS-named one is the first 36 bytes of its
+signature field. Every other new validator has no key, so it is exited at once,
+as in EIP-8530. That includes one whose XMSS key another validator already
+registered: EIP-8530 tops up the holder of the key, but here validators are
+named by their BLS public keys, so the deposit cannot name the holder.
 
 ```python
 def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
@@ -1853,12 +1893,8 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
         return
     # [New in PQ]
     is_xmss_deposit = deposit.pubkey[:12] == XMSS_DEPOSIT_PREFIX
-    # Verify the deposit signature (proof of possession) which is not checked by the deposit contract
     # [Modified in PQ]
-    if not is_xmss_deposit and not is_valid_deposit_signature(
-        deposit.pubkey, deposit.withdrawal_credentials, deposit.amount, deposit.signature
-    ):
-        return
+    # Removed the deposit signature check
     # [New in PQ]
     index = get_index_for_new_validator(state)
     add_validator_to_registry(state, deposit.pubkey, deposit.withdrawal_credentials, deposit.amount)
@@ -2387,6 +2423,48 @@ def process_deposit_request(state: BeaconState, deposit_request: DepositRequest)
             slot=state.slot,
         )
     )
+```
+
+##### Builder deposit requests
+
+###### Modified `process_builder_deposit_request`
+
+*[Modified in PQ]*
+
+*Note*: As in EIP-8530, a builder deposit for a new builder is not verified, and
+the builder it creates, which has no XMSS key, initiates its exit at once.
+
+```python
+def process_builder_deposit_request(state: BeaconState, request: BuilderDepositRequest) -> None:
+    # Ignore deposits with unexpected withdrawal credential prefixes
+    if not is_builder_withdrawal_credential(request.withdrawal_credentials):
+        return
+
+    builder_pubkeys = [builder.pubkey for builder in state.builders]
+    if request.pubkey not in builder_pubkeys:
+        # [Modified in PQ]
+        builder_index = get_index_for_new_builder(state)
+        add_builder_to_registry(
+            state,
+            request.pubkey,
+            PAYLOAD_BUILDER_VERSION,
+            ExecutionAddress(request.withdrawal_credentials[12:]),
+            request.amount,
+            state.slot,
+        )
+        # [New in PQ]
+        initiate_builder_exit(state, builder_index)
+    else:
+        builder_index = BuilderIndex(builder_pubkeys.index(request.pubkey))
+        builder = state.builders[builder_index]
+
+        # If exited and swept, reset the withdrawable epoch
+        if builder.withdrawable_epoch != FAR_FUTURE_EPOCH and builder.balance == 0:
+            epoch = get_current_epoch(state)
+            builder.withdrawable_epoch = epoch + MIN_BUILDER_WITHDRAWABILITY_DELAY
+
+        # Increase balance by deposit amount
+        builder.balance += request.amount
 ```
 
 ##### Validator preregistration requests

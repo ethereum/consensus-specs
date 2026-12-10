@@ -11,6 +11,7 @@ from eth_consensus_specs.test.helpers.pq.attesting_set import (
     is_outside_core,
 )
 from eth_consensus_specs.test.helpers.pq.fork import (
+    core_tie_rank,
     PQ_FORK_TEST_META_TAGS,
     register_xmss_pubkeys,
     run_fork_test,
@@ -54,8 +55,10 @@ def test_fork_rank_cut_with_ties(spec, phases, state):
     epoch = post_state.fork.epoch
     active = get_core(post_spec, post_state, epoch)
     assert len(active) == CAP
-    # The 8 at 64 ETH, then the lowest 24 of the 28 tied at 48 ETH
-    assert set(active) == set(range(count - 8, count)) | set(range(20, 44))
+    # The 8 at 64 ETH, then the 24 of the 28 tied at 48 ETH with the lowest
+    # tie-break
+    tied = sorted(range(20, 48), key=lambda i: core_tie_rank(post_spec, post_state, epoch, i))
+    assert set(active) == set(range(count - 8, count)) | set(tied[:24])
     inactive = get_outside_core(post_spec, post_state, epoch)
     assert len(inactive) == count - CAP
 
@@ -83,7 +86,8 @@ def test_fork_proposers_are_registered(spec, phases, state):
     post_state = yield from run_fork_test(phases[PQ], state)
 
     post_spec = phases[PQ]
-    assert set(get_core(post_spec, post_state, epoch)) == set(registered[:CAP])
+    ranked = sorted(registered, key=lambda i: core_tie_rank(post_spec, post_state, epoch, i))
+    assert set(get_core(post_spec, post_state, epoch)) == set(ranked[:CAP])
     assert set(post_state.proposer_lookahead) <= set(registered)
     assert list(post_state.proposer_lookahead[: spec.SLOTS_PER_EPOCH]) == list(
         post_spec.get_beacon_proposer_indices(post_state, epoch)
@@ -114,9 +118,10 @@ def test_fork_registered_outside_core_and_unregistered_exited(spec, phases, stat
     epoch = post_state.fork.epoch
     active = set(get_core(post_spec, post_state, epoch))
     inactive = set(get_outside_core(post_spec, post_state, epoch))
-    # The lowest 32 of the equal-balance registered ones
-    assert active == set(range(CAP))
-    assert inactive == set(range(CAP, 40))
+    # The 32 of the equal-balance registered ones with the lowest tie-break
+    ranked = sorted(registered, key=lambda i: core_tie_rank(post_spec, post_state, epoch, i))
+    assert active == set(ranked[:CAP])
+    assert inactive == set(ranked[CAP:])
     for index in range(40, count):
         assert post_state.validators[index].exit_epoch == epoch
         assert index not in inactive

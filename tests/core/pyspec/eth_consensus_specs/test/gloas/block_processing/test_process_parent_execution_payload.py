@@ -14,6 +14,7 @@ from eth_consensus_specs.test.helpers.deposits import (
 from eth_consensus_specs.test.helpers.execution_requests import (
     get_non_empty_execution_requests,
 )
+from eth_consensus_specs.test.helpers.forks import is_post_pq
 from eth_consensus_specs.test.helpers.keys import pubkeys
 from eth_consensus_specs.test.helpers.withdrawals import set_parent_block_full
 
@@ -666,7 +667,14 @@ def test_process_parent_execution_payload__duplicate_new_builder_after_slot_reus
     assert matching_indices == [reused_index]
     assert reused_pubkey not in [builder.pubkey for builder in state.builders]
     assert state.builders[reused_index].balance == amount * 2
-    assert state.builders[reused_index].withdrawable_epoch == spec.FAR_FUTURE_EPOCH
+    if is_post_pq(spec):
+        # From PQ onwards a new builder initiates its exit at once
+        expected_withdrawable_epoch = (
+            spec.get_current_epoch(state) + spec.config.MIN_BUILDER_WITHDRAWABILITY_DELAY
+        )
+    else:
+        expected_withdrawable_epoch = spec.FAR_FUTURE_EPOCH
+    assert state.builders[reused_index].withdrawable_epoch == expected_withdrawable_epoch
 
     for i, builder in other_builders:
         assert state.builders[i] == builder

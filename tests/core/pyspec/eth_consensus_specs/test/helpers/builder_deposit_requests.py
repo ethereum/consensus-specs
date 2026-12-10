@@ -1,4 +1,5 @@
 from eth_consensus_specs.test.helpers.deposits import sign_builder_deposit_request
+from eth_consensus_specs.test.helpers.forks import is_post_pq
 from eth_consensus_specs.test.helpers.keys import builder_pubkey_to_privkey, builder_pubkeys
 from eth_consensus_specs.test.helpers.state import next_epoch
 
@@ -218,6 +219,17 @@ def assert_process_builder_deposit_request(
         assert state.builders[builder_index].execution_address == expected_execution_address, (
             f"expected_execution_address: expected={expected_execution_address}, "
             f"got={state.builders[builder_index].execution_address}"
+        )
+
+    if (
+        is_post_pq(spec)
+        and pre_builder_index is None
+        and expected_builder_withdrawable_epoch is not None
+        and expected_builder_withdrawable_epoch == spec.FAR_FUTURE_EPOCH
+    ):
+        # From PQ onwards a new builder initiates its exit at once
+        expected_builder_withdrawable_epoch = (
+            spec.get_current_epoch(state) + spec.config.MIN_BUILDER_WITHDRAWABILITY_DELAY
         )
 
     if expected_builder_withdrawable_epoch is not None:
