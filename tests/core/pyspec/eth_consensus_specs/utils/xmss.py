@@ -3,7 +3,7 @@ XMSS utilities backed by py-lean-pq's leanXMSS.
 """
 
 from functools import lru_cache
-from hashlib import sha256
+from hashlib import shake_256
 
 import py_lean_pq as leanpq
 
@@ -11,8 +11,8 @@ import py_lean_pq as leanpq
 # Constants
 ################################################################################
 
-PUBKEY_SIZE = 32
-SIGNATURE_SIZE = 1556
+PUBKEY_SIZE = 36
+SIGNATURE_SIZE = 1894
 SEED_SIZE = 32
 
 # A full key hashes all 2**32 one-time keys, which takes hours, so test keys are
@@ -93,7 +93,7 @@ def StubPk(SK):
     A placeholder public key for ``SK``, distinct for each key but not one
     that ``SK`` can sign for.
     """
-    return sha256(b"XMSS stub pubkey" + _sk_to_seed(SK)).digest()
+    return shake_256(b"XMSS stub pubkey" + _sk_to_seed(SK)).digest(PUBKEY_SIZE)
 
 
 def SkToPk(SK):

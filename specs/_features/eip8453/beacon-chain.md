@@ -1021,7 +1021,7 @@ def compute_ac_snapshot_seat_indices(
     snapshot_number: Uint64,
     slot: Slot,
     validator_index: ValidatorIndex,
-    secret: Bytes32,
+    secret: Bytes36,
 ) -> Sequence[Uint64]:
     if validator_index >= len(snapshot.weights):
         return []
@@ -1610,7 +1610,7 @@ def compute_ac_seat_indices(
     dynasty: Dynasty,
     slot: Slot,
     validator_index: ValidatorIndex,
-    secret: Bytes32,
+    secret: Bytes36,
 ) -> Sequence[Uint64]:
     snapshot_number = Uint64(dynasty // AC_SNAPSHOT_CYCLE_LENGTH)
     snapshot_boundary_index = (dynasty % AC_SNAPSHOT_CYCLE_LENGTH) * HEAD_VOTE_SEATS_PER_DYNASTY
@@ -1638,7 +1638,7 @@ def compute_ac_ticket_weight(
     dynasty: Dynasty,
     slot: Slot,
     validator_index: ValidatorIndex,
-    secret: Bytes32,
+    secret: Bytes36,
 ) -> Uint64:
     snapshot_number = Uint64(dynasty // AC_SNAPSHOT_CYCLE_LENGTH)
     old_index = snapshot_number % len(snapshots)
@@ -2442,7 +2442,7 @@ def process_head_vote_rewards(state: BeaconState, head_votes: HeadVotes, parent_
 def add_validator_to_registry(
     state: BeaconState,
     pubkey: XMSSPubkey,
-    vrf_root: Root,
+    vrf_root: VRFRoot,
     withdrawal_credentials: Bytes32,
     amount: Gwei,
 ) -> None:

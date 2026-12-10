@@ -14,7 +14,7 @@ def test_valid_vrf_proof(spec, state):
 @spec_state_test
 def test_vrf_proof_wrong_secret(spec, state):
     proof = spec.VRFProof(data=get_vrf_proof(0, state.slot))
-    proof[0] = spec.Bytes32(b"\x01" * 32)
+    proof[0] = spec.Bytes36(b"\x01" * 36)
     assert not spec.is_valid_vrf_proof(state, 0, state.slot, proof)
 
 

@@ -94,7 +94,7 @@ def run_fork_test(post_spec, pre_state):
     registered = {
         int(registration.validator_index): registration.pq_data
         for registration in pre_state.validator_pq_registrations
-        if registration.pq_data[:32] not in validator_legacy_pubkeys
+        if registration.pq_data[:36] not in validator_legacy_pubkeys
     }
     assert len(post_state.validators) == len(pre_state.validators)
     for index, (pre_validator, post_validator) in enumerate(
@@ -106,8 +106,8 @@ def run_fork_test(post_spec, pre_state):
         assert post_validator.activation_epoch == pre_validator.activation_epoch
         if index in registered:
             pq_data = registered[index]
-            assert post_validator.pubkey == pq_data[:32]
-            assert post_validator.vrf_root == pq_data[32:]
+            assert post_validator.pubkey == pq_data[:36]
+            assert post_validator.vrf_root == pq_data[36:]
             assert post_validator.exit_epoch == pre_validator.exit_epoch
             assert post_validator.withdrawable_epoch == pre_validator.withdrawable_epoch
         else:

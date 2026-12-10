@@ -1,7 +1,6 @@
 from functools import cache
+from hashlib import shake_256
 from pathlib import Path
-
-from eth_hash.auto import keccak
 
 from eth_consensus_specs.test.helpers.forks import is_post_pq
 from eth_consensus_specs.utils import bls, xmss
@@ -47,18 +46,25 @@ def get_builder_privkey(spec, builder_index):
 
 
 # Depth of the VRF trees whose roots validators register
-VRF_TREE_DEPTH = 31
+VRF_TREE_DEPTH = 32
 # A full VRF tree takes billions of hashes, so the placeholder VRF trees only
 # commit to secrets for the first 2**VRF_SUBTREE_DEPTH slots, enough for the
 # longest mainnet tests
 VRF_SUBTREE_DEPTH = 16
 
 
+def vrf_hash(data):
+    """
+    The first 36 bytes of the SHAKE256 output of ``data``, as VRF trees hash.
+    """
+    return shake_256(data).digest(36)
+
+
 def get_vrf_secret(slot):
     """
     The secret for ``slot`` of every placeholder VRF tree.
     """
-    return keccak(b"vrf secret" + slot.to_bytes(8, "little"))
+    return vrf_hash(b"vrf secret" + slot.to_bytes(8, "little"))
 
 
 @cache
@@ -68,13 +74,13 @@ def get_vrf_subtree_levels():
     from its leaves up to its root. Each leaf commits to the secret for its slot.
     """
     leaves = [
-        keccak(b"VRF_LEAF" + get_vrf_secret(slot) + slot.to_bytes(8, "little"))
+        vrf_hash(b"VRF_LEAF" + get_vrf_secret(slot) + slot.to_bytes(8, "little"))
         for slot in range(2**VRF_SUBTREE_DEPTH)
     ]
     levels = [leaves]
     while len(levels[-1]) > 1:
         level = levels[-1]
-        levels.append([keccak(level[i] + level[i + 1]) for i in range(0, len(level), 2)])
+        levels.append([vrf_hash(level[i] + level[i + 1]) for i in range(0, len(level), 2)])
     return levels
 
 
@@ -87,7 +93,7 @@ def get_vrf_upper_branch(index):
     ``ValidatorIndex`` types of different presets cannot be compared.
     """
     return tuple(
-        keccak(b"vrf node" + index.to_bytes(8, "little") + height.to_bytes(8, "little"))
+        vrf_hash(b"vrf node" + index.to_bytes(8, "little") + height.to_bytes(8, "little"))
         for height in range(VRF_SUBTREE_DEPTH, VRF_TREE_DEPTH)
     )
 
@@ -98,7 +104,7 @@ def get_vrf_root(index):
     """
     node = get_vrf_subtree_levels()[-1][0]
     for sibling in get_vrf_upper_branch(int(index)):
-        node = keccak(node + sibling)
+        node = vrf_hash(node + sibling)
     return node
 
 
@@ -134,7 +140,7 @@ def get_pubkey_from_request(spec, request_pubkey):
     The public key of the validator or builder that ``request_pubkey`` names.
     """
     if is_post_pq(spec):
-        return spec.XMSSPubkey(request_pubkey[16:])
+        return spec.XMSSPubkey(request_pubkey[12:])
     return request_pubkey
 
 

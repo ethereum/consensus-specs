@@ -42,7 +42,7 @@ def test_builder_exit_request_ignores_pubkey_prefix(spec, state):
     builder_index = 0
     advance_past_finalization(spec, state)
     builder_exit_request = prepare_builder_exit_request(
-        spec, state, builder_index, prefix=b"\xff" * 16
+        spec, state, builder_index, prefix=b"\xff" * 12
     )
 
     yield from run_builder_exit_request_processing(spec, state, builder_exit_request)

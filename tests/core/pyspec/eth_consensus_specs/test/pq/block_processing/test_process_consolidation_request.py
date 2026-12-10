@@ -58,7 +58,7 @@ def test_switch_to_compounding_legacy_pubkey_ignored(spec, state):
     address = b"\x22" * 20
     set_eth1_withdrawal_credential_with_balance(spec, state, validator_index, address=address)
     request = prepare_consolidation_request(
-        spec, state, validator_index, validator_index, address, prefix=b"\xff" * 16
+        spec, state, validator_index, validator_index, address, prefix=b"\xff" * 12
     )
     pre_state = state.copy()
 

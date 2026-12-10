@@ -26,10 +26,10 @@ def run_process_pending_deposits(spec, state):
 def test_new_validator_deposit(spec, state):
     index = len(state.validators)
     pubkey = xmss_pubkeys[index]
-    vrf_root = b"\x88" * 32
+    vrf_root = b"\x88" * 36
     amount = spec.MIN_ACTIVATION_BALANCE
     deposit = prepare_pending_deposit(
-        spec, spec.XMSS_DEPOSIT_PREFIX + pubkey, amount, vrf_root + bytes(64)
+        spec, spec.XMSS_DEPOSIT_PREFIX + pubkey, amount, vrf_root + bytes(60)
     )
     state.pending_deposits.append(deposit)
     state.deposit_balance_to_consume = amount

@@ -60,13 +60,13 @@ anyone can resubmit the old binding once it expires.
 *[Modified in PQ:EIP8530]*
 
 After the upgrade, a builder deposit carries no signature. Its `pubkey` is
-`XMSS_DEPOSIT_PREFIX`, 16 zero bytes, followed by the builder's XMSS public key,
+`XMSS_DEPOSIT_PREFIX`, 12 zero bytes, followed by the builder's XMSS public key,
 and its `signature` is ignored. A deposit whose XMSS public key is already in
 `state.builders` tops up that builder. While the key has a builder
 preregistration, a builder deposit for it is discarded unless its withdrawal
 credentials match the binding.
 
-*Note*: A builder deposit whose `pubkey` does not start with 16 zero bytes is
+*Note*: A builder deposit whose `pubkey` does not start with 12 zero bytes is
 treated as a legacy deposit, so the builder it creates initiates its exit at
 once.
 

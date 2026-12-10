@@ -35,10 +35,10 @@ def test_process_consolidation_request__removes_source_pq_registration(spec, sta
     set_compounding_withdrawal_credential(spec, state, source_index, address=source_address)
     set_compounding_withdrawal_credential(spec, state, target_index)
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, source_index, b"\x33" * 64)
+        state, prepare_validator_pq_registration_request(spec, state, source_index, b"\x33" * 72)
     )
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, target_index, b"\x44" * 64)
+        state, prepare_validator_pq_registration_request(spec, state, target_index, b"\x44" * 72)
     )
     consolidation = spec.ConsolidationRequest(
         source_address=source_address,

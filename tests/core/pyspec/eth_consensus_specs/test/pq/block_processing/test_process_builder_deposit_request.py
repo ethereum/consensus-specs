@@ -66,7 +66,7 @@ def test_new_builder_deposit_ignores_signature(spec, state):
 def test_legacy_builder_deposit_initiates_exit(spec, state):
     bls_pubkey = builder_pubkeys[len(state.builders)]
     amount = spec.MIN_DEPOSIT_AMOUNT
-    request = prepare_builder_deposit_request(spec, bls_pubkey[16:], amount, prefix=bls_pubkey[:16])
+    request = prepare_builder_deposit_request(spec, bls_pubkey[12:], amount, prefix=bls_pubkey[:12])
     assert spec.is_legacy_pubkey(request.pubkey)
     current_epoch = spec.get_current_epoch(state)
 
@@ -88,7 +88,7 @@ def test_legacy_builder_deposit_tops_up_unregistered_builder(spec, state):
     pre_builder_count = len(state.builders)
     pre_balance = state.builders[builder_index].balance
     amount = spec.MIN_DEPOSIT_AMOUNT
-    request = prepare_builder_deposit_request(spec, bls_pubkey[16:], amount, prefix=bls_pubkey[:16])
+    request = prepare_builder_deposit_request(spec, bls_pubkey[12:], amount, prefix=bls_pubkey[:12])
     assert spec.is_legacy_pubkey(request.pubkey)
 
     yield from run_builder_deposit_request_processing(spec, state, request)

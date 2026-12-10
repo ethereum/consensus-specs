@@ -123,7 +123,7 @@ def test_transition_full_last_pre_fork_payload_with_pq_registration(
 
     deposits = _prepare_pre_fork_deposit_requests(spec, state)
     registrations = spec.ValidatorPQRegistrationRequests.of(
-        prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 64)
+        prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 72)
     )
     pre_fork_requests = spec.ExecutionRequests(
         deposits=deposits, validator_pq_registrations=registrations

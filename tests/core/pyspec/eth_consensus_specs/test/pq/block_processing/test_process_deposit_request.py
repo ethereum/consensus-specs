@@ -79,7 +79,7 @@ def test_deposit_request_preregistration_mismatched_vrf_root_discarded(spec, sta
     deposit_request = prepare_fresh_deposit_request(
         spec, state, preregistration_withdrawal_credentials(spec)
     )
-    deposit_request.signature = spec.Bytes96(get_vrf_root(0) + bytes(64))
+    deposit_request.signature = spec.Bytes96(get_vrf_root(0) + bytes(60))
     pre_pending_deposits = len(state.pending_deposits)
 
     yield from run_deposit_request_processing(spec, state, deposit_request)

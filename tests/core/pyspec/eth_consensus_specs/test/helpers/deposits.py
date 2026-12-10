@@ -73,12 +73,12 @@ def build_pq_deposit_data(spec, pubkey, privkey, amount, withdrawal_credentials)
     signature.
     """
     privkey = pubkey_to_privkey.get(pubkey, privkey)
-    vrf_root = get_vrf_root(privkeys.index(privkey)) if privkey in privkeys else bytes(32)
+    vrf_root = get_vrf_root(privkeys.index(privkey)) if privkey in privkeys else bytes(36)
     return spec.DepositData(
         pubkey=get_request_pubkey(spec, pubkey),
         withdrawal_credentials=withdrawal_credentials,
         amount=amount,
-        signature=spec.Bytes96(vrf_root + bytes(64)),
+        signature=spec.Bytes96(vrf_root + bytes(60)),
     )
 
 

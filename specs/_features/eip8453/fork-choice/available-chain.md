@@ -141,7 +141,7 @@ class ACVote:
     slot: Slot
     pubkey: XMSSPubkey
     supported_node: ForkChoiceNode
-    ticket_openings: frozenset[tuple[Root, Bytes32]] = field(compare=False)
+    ticket_openings: frozenset[tuple[VRFRoot, Bytes36]] = field(compare=False)
 ```
 
 #### New `get_ac_vote`
@@ -184,7 +184,7 @@ supplies the index for the lottery when both the key and commitment match.
 
 ```python
 def get_ac_vote_validator_index(
-    state: BeaconState, pubkey: XMSSPubkey, vrf_root: Root
+    state: BeaconState, pubkey: XMSSPubkey, vrf_root: VRFRoot
 ) -> ValidatorIndex | None:
     for index, validator in enumerate(state.validators):
         if validator.pubkey == pubkey:
@@ -196,7 +196,7 @@ def get_ac_vote_validator_index(
 
 ```python
 def compute_ac_opening_weight(
-    state: BeaconState, pubkey: XMSSPubkey, slot: Slot, vrf_root: Root, secret: Bytes32
+    state: BeaconState, pubkey: XMSSPubkey, slot: Slot, vrf_root: VRFRoot, secret: Bytes36
 ) -> Uint64:
     index = get_ac_vote_validator_index(state, pubkey, vrf_root)
     if index is None:

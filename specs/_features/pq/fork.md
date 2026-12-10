@@ -61,7 +61,7 @@ def get_validator_pq_registrations(
     return [
         registration
         for registration in pre.validator_pq_registrations
-        if XMSSPubkey(registration.pq_data[:32]) not in legacy_pubkeys
+        if XMSSPubkey(registration.pq_data[:36]) not in legacy_pubkeys
     ]
 ```
 
@@ -111,8 +111,8 @@ def compute_validators(pre: heze.BeaconState) -> Validators:
     for index, validator in enumerate(pre.validators):
         if ValidatorIndex(index) in registered:
             pq_data = registered[ValidatorIndex(index)]
-            pubkey = XMSSPubkey(pq_data[:32])
-            vrf_root = Root(pq_data[32:])
+            pubkey = XMSSPubkey(pq_data[:36])
+            vrf_root = VRFRoot(pq_data[36:])
             exit_epoch = validator.exit_epoch
             withdrawable_epoch = validator.withdrawable_epoch
         else:
