@@ -20,7 +20,6 @@
   - [New `compute_pending_deposits`](#new-compute_pending_deposits)
   - [New `compute_builder_pending_withdrawals`](#new-compute_builder_pending_withdrawals)
   - [New `compute_builder_pending_payments`](#new-compute_builder_pending_payments)
-  - [New `compute_upgrade_attesting_set`](#new-compute_upgrade_attesting_set)
   - [New `initialize_attesting_sets`](#new-initialize_attesting_sets)
 - [Fork to PQ](#fork-to-pq)
   - [Fork trigger](#fork-trigger)
@@ -435,43 +434,13 @@ def compute_builder_pending_payments(pre: heze.BeaconState) -> BuilderPendingPay
     return BuilderPendingPayments(data=payments)
 ```
 
-### New `compute_upgrade_attesting_set`
-
-*[New in PQ]*
-
-*Note*: The next epoch keeps the core of the upgrade epoch, less any validator
-that is no longer a candidate, since the upgrade has no entry budget.
-
-```python
-def compute_upgrade_attesting_set(post: BeaconState, epoch: Epoch) -> AttestingSet:
-    """
-    Return the attesting set of ``epoch`` at the upgrade: the largest candidates
-    of the upgrade epoch as the core, with no entry budget, and an orbit drawn
-    from the other candidates of ``epoch``.
-    """
-    upgrade_epoch = get_current_epoch(post)
-    upgrade_candidates = get_attesting_candidates(post, upgrade_epoch)
-    eligible = {
-        index
-        for index in upgrade_candidates
-        if post.validators[index].exit_epoch == FAR_FUTURE_EPOCH
-    }
-    upgrade_core = sort_by_core_rank(post, upgrade_epoch, eligible)[:CORE_SIZE]
-    # The next epoch keeps the upgrade epoch's core
-    candidates = get_attesting_candidates(post, epoch)
-    core = sorted(index for index in upgrade_core if index in candidates)
-    orbit_candidates = [index for index in candidates if index not in core]
-    return AttestingSet(
-        epoch=epoch,
-        core=AttestingSetIndices(data=core),
-        orbit=AttestingSetIndices(data=compute_orbit_indices(post, epoch, orbit_candidates)),
-        orbit_candidate_count=Uint64(len(orbit_candidates)),
-    )
-```
-
 ### New `initialize_attesting_sets`
 
 *[New in PQ]*
+
+*Note*: The core of the upgrade epoch is its largest non-exiting candidates,
+with no entry budget. The next epoch keeps that core, less any validator that is
+no longer a candidate.
 
 ```python
 def initialize_attesting_sets(state: BeaconState) -> None:
@@ -488,9 +457,24 @@ def initialize_attesting_sets(state: BeaconState) -> None:
             orbit=AttestingSetIndices(),
             orbit_candidate_count=Uint64(0),
         )
-    for next_epoch in (epoch, epoch + 1):
-        attesting_set = compute_upgrade_attesting_set(state, Epoch(next_epoch))
-        state.attesting_sets[next_epoch % ATTESTING_SET_EPOCHS] = attesting_set
+    eligible = {
+        index
+        for index in get_attesting_candidates(state, epoch)
+        if state.validators[index].exit_epoch == FAR_FUTURE_EPOCH
+    }
+    upgrade_core = sort_by_core_rank(state, epoch, eligible)[:CORE_SIZE]
+    for next_epoch in (epoch, Epoch(epoch + 1)):
+        candidates = get_attesting_candidates(state, next_epoch)
+        core = sorted(index for index in upgrade_core if index in candidates)
+        orbit_candidates = [index for index in candidates if index not in core]
+        state.attesting_sets[next_epoch % ATTESTING_SET_EPOCHS] = AttestingSet(
+            epoch=next_epoch,
+            core=AttestingSetIndices(data=core),
+            orbit=AttestingSetIndices(
+                data=compute_orbit_indices(state, next_epoch, orbit_candidates)
+            ),
+            orbit_candidate_count=Uint64(len(orbit_candidates)),
+        )
 ```
 
 ## Fork to PQ
