@@ -577,9 +577,11 @@ the block would also have to pass this check.
 More details on this check can be found in the
 [paper](https://arxiv.org/abs/2405.00549).
 
-This function **MUST** return `False` if `block_root` status is **not** `VALID`
-according to the [Optimistic sync](../bellatrix/optimistic-sync.md)
-specification.
+This function **MUST** return `False` if
+`is_optimistic(opt_store, get_node_for_root(block_root))` is `True` according
+to the [Optimistic sync](../bellatrix/optimistic-sync.md) specification. In
+Gloas, `get_node_for_root(block_root)` returns the pending node, so this checks
+the status of the payload that the block builds on.
 
 ```python
 def is_one_confirmed(store: Store, balance_source: BeaconState, block_root: Root) -> bool:
