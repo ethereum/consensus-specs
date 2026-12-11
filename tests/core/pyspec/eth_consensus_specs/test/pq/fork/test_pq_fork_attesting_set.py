@@ -235,13 +235,10 @@ def test_fork_epoch_before_not_rewarded_for_attesting(spec, phases, state):
 @_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
-def test_fork_restarts_exit_queue_carries_consolidation_queue(spec, phases, state):
+def test_fork_carries_exit_and_consolidation_queues(spec, phases, state):
     """
-    Heze's exit queue reaches far into the future, but the upgrade exits every
-    validator that was exiting, so it starts again: an exit right after the
-    upgrade is not held behind it. The consolidation queue is carried, so a
-    consolidation requested after the upgrade is not withdrawable before one
-    still pending from before it.
+    Both queues are carried, as in upstream pq: an exit or consolidation
+    requested after the upgrade waits behind those still pending from before it.
     """
     count = len(state.validators)
     set_credentials(spec, state, range(count), spec.COMPOUNDING_WITHDRAWAL_PREFIX)
@@ -255,10 +252,9 @@ def test_fork_restarts_exit_queue_carries_consolidation_queue(spec, phases, stat
     post_state = yield from run_fork_test(phases[PQ], state)
 
     post_spec = phases[PQ]
-    epoch = post_spec.get_current_epoch(post_state)
-    expected = post_spec.compute_activation_exit_epoch(epoch)
     increment = post_spec.EFFECTIVE_BALANCE_INCREMENT
-    assert post_spec.compute_exit_epoch_and_update_churn(post_state.copy(), increment) == expected
+    assert post_state.earliest_exit_epoch == far
+    assert post_spec.compute_exit_epoch_and_update_churn(post_state.copy(), increment) >= far
     assert post_state.earliest_consolidation_epoch == far
     assert (
         post_spec.compute_consolidation_epoch_and_update_churn(post_state.copy(), increment) >= far

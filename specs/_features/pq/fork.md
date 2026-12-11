@@ -45,9 +45,8 @@ computes those of the upgrade epoch and the next, and recomputes the proposer
 lookahead, from the upgraded state. The epoch before the upgrade gets an empty
 attesting set.
 
-The exit queue starts again at the upgrade, as at the Electra upgrade. The PTC
-window keeps the first `PTC_SIZE_PQ` members of each committee, which assumes
-`PTC_SIZE_PQ <= PTC_SIZE`.
+The PTC window keeps the first `PTC_SIZE_PQ` members of each committee, which
+assumes `PTC_SIZE_PQ <= PTC_SIZE`.
 
 ## Configs
 
@@ -538,10 +537,8 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         next_withdrawal_validator_index=pre.next_withdrawal_validator_index,
         historical_summaries=pre.historical_summaries,
         deposit_balance_to_consume=pre.deposit_balance_to_consume,
-        # [Modified in PQ]
-        exit_balance_to_consume=Gwei(0),
-        # [Modified in PQ]
-        earliest_exit_epoch=compute_activation_exit_epoch(epoch),
+        exit_balance_to_consume=pre.exit_balance_to_consume,
+        earliest_exit_epoch=pre.earliest_exit_epoch,
         consolidation_balance_to_consume=pre.consolidation_balance_to_consume,
         earliest_consolidation_epoch=pre.earliest_consolidation_epoch,
         # [Modified in PQ:EIP8530]
@@ -586,10 +583,6 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
     for i in range(MIN_SEED_LOOKAHEAD + 1):
         lookahead.extend(get_beacon_proposer_indices(post, Epoch(epoch + i)))
     post.proposer_lookahead = ProposerLookahead(data=lookahead)
-
-    # [New in PQ]
-    # The exit queue starts again, as at the Electra upgrade
-    post.exit_balance_to_consume = get_exit_churn_limit(post)
 
     return post
 ```
