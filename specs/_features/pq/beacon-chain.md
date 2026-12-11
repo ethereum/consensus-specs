@@ -1376,10 +1376,6 @@ def get_eligible_validator_indices(state: BeaconState) -> Sequence[ValidatorInde
 
 *[New in PQ]*
 
-*Note*: Every active validator holds an XMSS key: the upgrade exits the
-validators that did not register, and a deposit naming a BLS public key exits
-its validator.
-
 ```python
 def get_attesting_candidates(state: BeaconState, epoch: Epoch) -> Sequence[ValidatorIndex]:
     """
