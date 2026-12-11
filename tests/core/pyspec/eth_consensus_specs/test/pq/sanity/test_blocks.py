@@ -256,22 +256,32 @@ def test_invalid_attester_slashing_signatures_over_limit(spec, state):
 @with_phases([PQ])
 @spec_state_test
 @never_bls
-def test_invalid_attester_slashings_over_count_limit(spec, state):
+def test_invalid_attester_slashing_signatures_one_over_limit(spec, state):
     """
-    A block body holds at most ``MAX_ATTESTER_SLASHINGS_PQ`` attester
-    slashings: one more does not fit the list.
+    Attester slashings with one signature more than
+    ``MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`` make the block invalid. The
+    last slashing has one index in its first attestation and two in its
+    second, so the total is odd.
     """
-    count = int(spec.MAX_ATTESTER_SLASHINGS_PQ)
+    limit = int(spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK)
+    count = limit // 2 - 1
     block = build_empty_block_for_next_slot(spec, state)
     for index in range(count):
         block.body.attester_slashings.append(
-            get_valid_attester_slashing_by_indices(spec, state, [index])
+            get_valid_attester_slashing_by_indices(
+                spec, state, [index], signed_1=True, signed_2=True
+            )
         )
-    extra = get_valid_attester_slashing_by_indices(spec, state, [count])
-    try:
-        block.body.attester_slashings.append(extra)
-    except Exception:
-        pass
-    else:
-        raise AssertionError("an attester slashing over the limit was accepted")
+    block.body.attester_slashings.append(
+        get_valid_attester_slashing_by_indices(
+            spec, state, [count], [count, count + 1], signed_1=True, signed_2=True
+        )
+    )
+    assert spec.get_attester_slashing_signature_count(block.body) == limit + 1
+    assert spec.get_attestation_signature_count(block.body) <= (
+        spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+    )
+    yield "pre", state
+    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=True)
+    yield "blocks", [signed_block]
     yield "post", None

@@ -1,5 +1,7 @@
 from contextlib import contextmanager
 
+import pytest
+
 from eth_consensus_specs.test.context import spec_state_test, with_phases
 from eth_consensus_specs.test.helpers.attester_slashings import (
     get_valid_attester_slashing_by_indices,
@@ -124,3 +126,47 @@ def test_block_over_slashing_signature_limit_rejected_on_gossip(spec, state):
     assert reason == "too many signatures"
 
     state_transition_and_sign_block(spec, state.copy(), block, expect_fail=True)
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_slashing_one_over_its_own_limit_rejected(spec, state):
+    """
+    At the preset's limits, where ``MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK``
+    is below ``MAX_ATTESTATION_SIGNATURES_PER_BLOCK``, an attester slashing with
+    one signature more than the slashing limit is rejected on gossip, and one
+    at the limit is accepted.
+    """
+    limit = int(spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK)
+    assert limit < spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+    half = limit // 2
+    over = get_valid_attester_slashing_by_indices(
+        spec, state, list(range(half)), list(range(half + 1)), signed_1=True, signed_2=True
+    )
+    result, reason = validate(spec, state, over)
+    assert result == "reject"
+    assert reason == "too many attester slashing signatures"
+
+    at = get_valid_attester_slashing_by_indices(
+        spec, state, list(range(half)), signed_1=True, signed_2=True
+    )
+    result, reason = validate(spec, state, at)
+    assert result == "valid", reason
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_attester_slashings_over_count_limit_do_not_fit(spec, state):
+    """
+    A block body holds at most ``MAX_ATTESTER_SLASHINGS_PQ`` attester
+    slashings: one more does not fit the list.
+    """
+    count = int(spec.MAX_ATTESTER_SLASHINGS_PQ)
+    block = build_empty_block_for_next_slot(spec, state)
+    for index in range(count):
+        block.body.attester_slashings.append(
+            get_valid_attester_slashing_by_indices(spec, state, [index])
+        )
+    extra = get_valid_attester_slashing_by_indices(spec, state, [count])
+    with pytest.raises(ValueError, match="holds at most"):
+        block.body.attester_slashings.append(extra)
