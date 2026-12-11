@@ -1448,7 +1448,7 @@ def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerInd
 
 *[New in PQ]*
 
-*Note*: See `get_core_entry_budget` for the full entry budget.
+*Note*: See `update_core` for the full entry budget.
 
 ```python
 def get_core_entry_churn_limit(state: BeaconState) -> Gwei:
