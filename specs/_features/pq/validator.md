@@ -246,10 +246,9 @@ To renew an expired binding, the validator resubmits the same request after the
 binding's `expiry_epoch`. To change its binding, it generates a new key, since
 anyone can resubmit the old binding once it expires.
 
-The validator takes its VRF seed, and its current XMSS key with its leaf
-counter, along when it moves to another client. A VRF tree derived from any
-other seed has a different root, so its proofs fail verification and the
-validator's blocks are invalid.
+The validator takes its VRF seed along when it moves to another client. A VRF
+tree derived from any other seed has a different root, so its proofs fail
+verification and the validator's blocks are invalid.
 
 ## Beacon chain responsibilities
 

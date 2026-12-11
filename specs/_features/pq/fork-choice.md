@@ -50,7 +50,7 @@ the upgrade, is still processed by Heze.
 
 Until the justified checkpoint reaches the upgrade epoch, fork choice weighs
 votes by the core that the justified checkpoint state forms from the
-registrations up to its own epoch, not up to the upgrade. The two cores can
+registrations up to its own epoch, not up to the upgrade, and the two cores can
 differ in every validator, so votes of validators that join the core only at the
 upgrade can weigh nothing and proposer boost alone can decide the head. An
 upgrade that activates only once an epoch shortly before it is finalized limits
@@ -293,6 +293,11 @@ class Store:
 ### Modified `get_forkchoice_store`
 
 *[Modified in PQ:EIP8530]*
+
+*Note*: A node whose anchor is before the upgrade starts from Heze's
+`get_forkchoice_store`, whose payload vote lists have `PTC_SIZE` entries, and
+the upgrade converts its states from the upgrade epoch on, see
+`upgrade_store_states`.
 
 ```python
 def get_forkchoice_store(anchor_state: BeaconState, anchor_block: BeaconBlock) -> Store:

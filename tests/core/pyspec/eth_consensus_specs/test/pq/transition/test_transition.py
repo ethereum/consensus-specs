@@ -410,6 +410,22 @@ def test_transition_invalid_attestation_targeting_epoch_before_upgrade(
     # Without the attestation the block is valid
     post_spec.process_block(state.copy(), block.copy())
     block.body.attestations.append(attestation)
+
+    # A client that kept Heze's committee for the slot accepts the block, so
+    # the vector carries that client's post-state root
+    stale_state = state.copy()
+    get_beacon_committee = post_spec.get_beacon_committee
+    post_spec.get_beacon_committee = lambda state, committee_slot, index: (
+        committee
+        if committee_slot == slot and index == 0
+        else get_beacon_committee(state, committee_slot, index)
+    )
+    try:
+        post_spec.process_block(stale_state, block)
+    finally:
+        post_spec.get_beacon_committee = get_beacon_committee
+    block.state_root = stale_state.hash_tree_root()
+
     expect_assertion_error(lambda: post_spec.process_block(state, block))
     blocks.append(post_tag(sign_block(post_spec, state, block)))
 
