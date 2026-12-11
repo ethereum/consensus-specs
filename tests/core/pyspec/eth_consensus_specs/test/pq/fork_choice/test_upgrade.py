@@ -49,8 +49,21 @@ def setup(spec, post_spec, state, fork_epoch):
     register_xmss_pubkeys(spec, state)
     _, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
     # The store of a node that runs the upgrade
-    store = post_spec.get_forkchoice_store(state, anchor_block)
+    store = pre_upgrade_store(spec, post_spec, state, anchor_block)
     return post_spec, store, anchor_block
+
+
+def pre_upgrade_store(spec, post_spec, state, anchor_block):
+    """
+    A store started before the upgrade: Heze's, with its payload vote lists
+    sized for Heze's committee, held in PQ's store type, whose Heze block states
+    the upgrade fills in.
+    """
+    heze_store = spec.get_forkchoice_store(state, anchor_block)
+    for votes in heze_store.payload_timeliness_vote.values():
+        assert len(votes) == spec.PTC_SIZE
+    fields = {name: getattr(heze_store, name) for name in heze_store.__dataclass_fields__}
+    return post_spec.Store(**fields, pre_upgrade_block_states={})
 
 
 def tick_to_slot(spec, store, slot, test_steps):
@@ -265,7 +278,7 @@ def test_fork_choice_last_pre_upgrade_epoch_after_upgrade_tick(
     after an empty upgrade epoch and after the first PQ block.
     """
     post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
-    on_time_store = post_spec.get_forkchoice_store(state, anchor_block)
+    on_time_store = pre_upgrade_store(spec, post_spec, state, anchor_block)
     yield "anchor_state", state
     yield "anchor_block", anchor_block
     test_steps = []
