@@ -983,9 +983,9 @@ def process_builder_pq_registration_request(
 
 *Note*: A request is rejected if its threshold is below the validator's current
 balance. This prevents validators from gaming the sweep cycle to bypass the
-partial withdrawal queue and perform immediate withdrawals. To lower a
-threshold, validators must first request a partial withdrawal, wait for
-processing, then set the desired threshold.
+partial withdrawal queue and perform immediate withdrawals. To lower its
+threshold, a validator first withdraws its balance down to at most the desired
+threshold with a partial withdrawal request, then sets the threshold.
 
 ```python
 def process_set_sweep_threshold_request(

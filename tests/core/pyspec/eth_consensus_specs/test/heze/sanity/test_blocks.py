@@ -1,12 +1,19 @@
 from eth_consensus_specs.test.context import spec_state_test, with_heze_and_later
-from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
+from eth_consensus_specs.test.helpers.block import (
+    build_empty_block,
+    build_empty_block_for_next_slot,
+)
 from eth_consensus_specs.test.helpers.bls_to_execution_changes import get_signed_address_change
 from eth_consensus_specs.test.helpers.proposer_slashings import get_valid_proposer_slashing
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 from eth_consensus_specs.test.helpers.voluntary_exits import prepare_signed_exits
 from eth_consensus_specs.test.helpers.withdrawals import (
     set_compounding_withdrawal_credential,
+    set_compounding_withdrawal_credential_with_balance,
     set_parent_block_full,
+)
+from eth_consensus_specs.test.heze.block_processing.test_process_set_sweep_threshold_request import (
+    prepare_set_sweep_threshold_request,
 )
 from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_registration_request import (
     prepare_validator_pq_registration_request,
@@ -157,3 +164,105 @@ def test_proposer_slashing_and_voluntary_exits_remove_pq_registrations(spec, sta
         indices[3],
         indices[2],
     ]
+
+
+SWEEP_THRESHOLD_ADDRESS = b"\x11" * 20
+
+
+def _prepare_sweep_threshold_validator(
+    spec, state, validator_index, threshold, effective_balance, balance
+):
+    set_compounding_withdrawal_credential_with_balance(
+        spec,
+        state,
+        validator_index,
+        effective_balance=effective_balance,
+        balance=balance,
+        address=SWEEP_THRESHOLD_ADDRESS,
+    )
+    spec.set_sweep_threshold(state.validators[validator_index], threshold)
+
+
+def _prepare_parent_sweep_threshold_request(spec, state, validator_index, threshold):
+    requests = spec.ExecutionRequests(
+        sweep_thresholds=spec.SweepThresholdRequests.of(
+            prepare_set_sweep_threshold_request(
+                spec, state, validator_index, threshold, source_address=SWEEP_THRESHOLD_ADDRESS
+            )
+        ),
+    )
+    set_parent_block_full(spec, state)
+    state.latest_execution_payload_bid.execution_requests_root = spec.hash_tree_root(requests)
+    return requests
+
+
+@with_heze_and_later
+@spec_state_test
+def test_parent_payload_sweep_threshold_request_before_withdrawals(spec, state):
+    """
+    Test that a set sweep threshold request from the parent payload applies
+    before the block's withdrawals: raising the threshold above the effective
+    balance stops the partial withdrawal the old threshold would have made.
+    """
+    validator_index = 0
+    increment = spec.EFFECTIVE_BALANCE_INCREMENT
+    _prepare_sweep_threshold_validator(
+        spec, state, validator_index, 64 * increment, 64 * increment, 65 * increment
+    )
+    assert spec.is_partially_withdrawable_validator(
+        state.validators[validator_index], state.balances[validator_index]
+    )
+    state.next_withdrawal_validator_index = validator_index
+    requests = _prepare_parent_sweep_threshold_request(spec, state, validator_index, 65 * increment)
+
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.parent_execution_requests = requests
+
+    yield "pre", state
+    signed_block = state_transition_and_sign_block(spec, state, block)
+    yield "blocks", [signed_block]
+    yield "post", state
+
+    assert spec.get_sweep_threshold(state.validators[validator_index]) == 65 * increment
+    assert all(
+        withdrawal.validator_index != validator_index
+        for withdrawal in state.payload_expected_withdrawals
+    )
+    assert state.balances[validator_index] > 64 * increment
+
+
+@with_heze_and_later
+@spec_state_test
+def test_parent_payload_sweep_threshold_request_then_effective_balance_update(spec, state):
+    """
+    Test that a threshold set by the parent payload's requests is the
+    effective balance ceiling at the next epoch transition.
+    """
+    validator_index = 0
+    increment = spec.EFFECTIVE_BALANCE_INCREMENT
+    _prepare_sweep_threshold_validator(
+        spec,
+        state,
+        validator_index,
+        64 * increment,
+        64 * increment,
+        65 * increment + increment // 2,
+    )
+    requests = _prepare_parent_sweep_threshold_request(spec, state, validator_index, 66 * increment)
+
+    block_1 = build_empty_block_for_next_slot(spec, state)
+    block_1.body.parent_execution_requests = requests
+
+    yield "pre", state
+    signed_block_1 = state_transition_and_sign_block(spec, state, block_1)
+
+    next_epoch_slot = spec.compute_start_slot_at_epoch(spec.get_current_epoch(state) + 1)
+    block_2 = build_empty_block(spec, state, slot=next_epoch_slot)
+    signed_block_2 = state_transition_and_sign_block(spec, state, block_2)
+
+    yield "blocks", [signed_block_1, signed_block_2]
+    yield "post", state
+
+    # The previous threshold of 64 would have capped the effective balance at 64
+    assert spec.get_sweep_threshold(state.validators[validator_index]) == 66 * increment
+    assert state.validators[validator_index].effective_balance == 65 * increment
