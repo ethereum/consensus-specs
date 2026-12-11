@@ -238,3 +238,136 @@ def test_process_parent_execution_payload__builder_exit_and_pq_registration(spec
 
     assert state.builders[0].withdrawable_epoch != spec.FAR_FUTURE_EPOCH
     assert len(state.builder_pq_registrations) == 0
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__full_exits_remove_pq_registrations(spec, state):
+    """
+    Test that several full exits in one payload each move the last PQ
+    registration into the removed slot, including an entry moved by an earlier
+    exit and the last entry, and that a later registration is appended.
+    """
+    # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    for validator_index in range(7):
+        set_compounding_withdrawal_credential(spec, state, validator_index)
+    for validator_index in range(5):
+        spec.process_validator_pq_registration_request(
+            state,
+            prepare_validator_pq_registration_request(
+                spec, state, validator_index, bytes([validator_index + 1]) * 72
+            ),
+        )
+    requests = spec.ExecutionRequests(
+        withdrawals=spec.WithdrawalRequests.of(
+            prepare_withdrawal_request(spec, state, 0),
+            prepare_withdrawal_request(spec, state, 5),
+            prepare_withdrawal_request(spec, state, 4),
+            prepare_withdrawal_request(spec, state, 2),
+        ),
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
+            prepare_validator_pq_registration_request(spec, state, 6, b"\x33" * 72)
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(spec, state, requests)
+
+    for validator_index in (0, 2, 4, 5):
+        assert state.validators[validator_index].exit_epoch != spec.FAR_FUTURE_EPOCH
+    assert [registration.validator_index for registration in state.validator_pq_registrations] == [
+        3,
+        1,
+        6,
+    ]
+
+
+@with_heze_and_later
+@with_presets([MINIMAL], "need sufficient consolidation churn limit")
+@with_custom_state(
+    balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
+    threshold_fn=default_activation_threshold,
+)
+@spec_test
+@single_phase
+@with_matching_spec_config()
+def test_process_parent_execution_payload__exit_and_consolidation_remove_pq_registrations(
+    spec, state
+):
+    """
+    Test that a full exit and a consolidation in one payload each remove a PQ
+    registration, with the consolidation source being the entry moved by the
+    exit.
+    """
+    # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit and consolidation
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    indices = spec.get_active_validator_indices(state, spec.get_current_epoch(state))[:5]
+    for validator_index in indices:
+        set_compounding_withdrawal_credential(spec, state, validator_index)
+    for i, validator_index in enumerate(indices[:4]):
+        spec.process_validator_pq_registration_request(
+            state,
+            prepare_validator_pq_registration_request(
+                spec, state, validator_index, bytes([i + 1]) * 72
+            ),
+        )
+    source_index = indices[3]
+    target_index = indices[4]
+    requests = spec.ExecutionRequests(
+        withdrawals=spec.WithdrawalRequests.of(prepare_withdrawal_request(spec, state, indices[0])),
+        consolidations=spec.ConsolidationRequests.of(
+            spec.ConsolidationRequest(
+                source_address=state.validators[source_index].withdrawal_credentials[12:],
+                source_pubkey=state.validators[source_index].pubkey,
+                target_pubkey=state.validators[target_index].pubkey,
+            )
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(spec, state, requests)
+
+    assert state.validators[indices[0]].exit_epoch != spec.FAR_FUTURE_EPOCH
+    assert state.validators[source_index].exit_epoch != spec.FAR_FUTURE_EPOCH
+    assert [registration.validator_index for registration in state.validator_pq_registrations] == [
+        indices[2],
+        indices[1],
+    ]
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__builder_exits_remove_pq_registrations(spec, state):
+    """
+    Test that several builder exits in one payload each move the last PQ
+    registration into the removed slot, including an entry moved by an earlier
+    exit.
+    """
+    # Finalize the builders' deposit epochs so that they are active
+    state.finalized_checkpoint.epoch = max(state.builders[i].deposit_epoch for i in range(4)) + 1
+    for builder_index in range(4):
+        spec.process_builder_pq_registration_request(
+            state,
+            prepare_builder_pq_registration_request(
+                spec, state, builder_index, bytes([builder_index + 1]) * 36
+            ),
+        )
+    requests = spec.ExecutionRequests(
+        builder_exits=spec.BuilderExitRequests.of(
+            *[
+                spec.BuilderExitRequest(
+                    source_address=state.builders[builder_index].execution_address,
+                    pubkey=state.builders[builder_index].pubkey,
+                )
+                for builder_index in (0, 3)
+            ]
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(spec, state, requests)
+
+    for builder_index in (0, 3):
+        assert state.builders[builder_index].withdrawable_epoch != spec.FAR_FUTURE_EPOCH
+    assert [registration.builder_pubkey for registration in state.builder_pq_registrations] == [
+        state.builders[2].pubkey,
+        state.builders[1].pubkey,
+    ]

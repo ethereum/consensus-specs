@@ -37,3 +37,65 @@ def test_process_withdrawal_request__full_exit_removes_pq_registration(spec, sta
     assert [registration.validator_index for registration in state.validator_pq_registrations] == [
         1
     ]
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_withdrawal_request__full_exit_swaps_last_pq_registration(spec, state):
+    # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    address = b"\x22" * 20
+    for validator_index in (0, 1, 2):
+        set_compounding_withdrawal_credential(spec, state, validator_index, address=address)
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 72)
+    )
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x44" * 72)
+    )
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 2, b"\x55" * 72)
+    )
+    withdrawal_request = spec.WithdrawalRequest(
+        source_address=address,
+        validator_pubkey=state.validators[0].pubkey,
+        amount=spec.FULL_EXIT_REQUEST_AMOUNT,
+    )
+
+    yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
+
+    assert [registration.validator_index for registration in state.validator_pq_registrations] == [
+        2,
+        1,
+    ]
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_withdrawal_request__full_exit_removes_last_pq_registration(spec, state):
+    # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    address = b"\x22" * 20
+    for validator_index in (0, 1, 2):
+        set_compounding_withdrawal_credential(spec, state, validator_index, address=address)
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 72)
+    )
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x44" * 72)
+    )
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 2, b"\x55" * 72)
+    )
+    withdrawal_request = spec.WithdrawalRequest(
+        source_address=address,
+        validator_pubkey=state.validators[2].pubkey,
+        amount=spec.FULL_EXIT_REQUEST_AMOUNT,
+    )
+
+    yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
+
+    assert [registration.validator_index for registration in state.validator_pq_registrations] == [
+        0,
+        1,
+    ]

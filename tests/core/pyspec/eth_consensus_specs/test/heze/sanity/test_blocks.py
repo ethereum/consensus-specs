@@ -8,6 +8,7 @@ from eth_consensus_specs.test.helpers.constants import (
     HEZE,
     PQ,
 )
+from eth_consensus_specs.test.helpers.proposer_slashings import get_valid_proposer_slashing
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 from eth_consensus_specs.test.helpers.voluntary_exits import prepare_signed_exits
 from eth_consensus_specs.test.helpers.withdrawals import (
@@ -192,3 +193,53 @@ def test_parent_payload_pq_consolidation_then_registration(spec, state):
         (registration.validator_index, registration.pq_data)
         for registration in state.validator_pq_registrations
     ] == [(target_index, b"\x33" * 72)]
+
+
+@with_all_phases_from_except(HEZE, [PQ])
+@spec_state_test
+def test_proposer_slashing_and_voluntary_exits_remove_pq_registrations(spec, state):
+    """
+    Test that a proposer slashing and voluntary exits in one block each move the
+    last PQ registration into the removed slot, including an entry moved by an
+    earlier removal.
+    """
+    # Move state forward SHARD_COMMITTEE_PERIOD epochs so the validators can exit
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+
+    proposer_index = build_empty_block_for_next_slot(spec, state).proposer_index
+    indices = [
+        index
+        for index in spec.get_active_validator_indices(state, spec.get_current_epoch(state))
+        if index != proposer_index
+    ][:5]
+    for i, validator_index in enumerate(indices):
+        set_compounding_withdrawal_credential(spec, state, validator_index)
+        spec.process_validator_pq_registration_request(
+            state,
+            prepare_validator_pq_registration_request(
+                spec, state, validator_index, bytes([i + 1]) * 72
+            ),
+        )
+
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.proposer_slashings = spec.ProposerSlashings.of(
+        get_valid_proposer_slashing(
+            spec, state, slashed_index=indices[1], signed_1=True, signed_2=True
+        )
+    )
+    block.body.voluntary_exits = spec.VoluntaryExits(
+        data=prepare_signed_exits(spec, state, [indices[0], indices[4]])
+    )
+
+    yield "pre", state
+    signed_block = state_transition_and_sign_block(spec, state, block)
+    yield "blocks", [signed_block]
+    yield "post", state
+
+    assert state.validators[indices[1]].slashed
+    for validator_index in (indices[0], indices[4]):
+        assert state.validators[validator_index].exit_epoch != spec.FAR_FUTURE_EPOCH
+    assert [registration.validator_index for registration in state.validator_pq_registrations] == [
+        indices[3],
+        indices[2],
+    ]

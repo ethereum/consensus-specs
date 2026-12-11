@@ -59,7 +59,7 @@ Heze is a consensus-layer upgrade containing a number of features. Including:
   Remove `deposit` and `eth1data` fields
 - [EIP-8365](https://github.com/ethereum/EIPs/blob/718595d75a86eafcf6f005c2b79e23ef941381e5/EIPS/eip-8365.md):
   Disallow new `0x00` validators
-- [EIP-8483](https://github.com/ethereum/EIPs/blob/05c188b0d3a1181b7c2d24331ce8cf2db4089c1a/EIPS/eip-8483.md):
+- [EIP-8483](https://github.com/ethereum/EIPs/blob/03b1c726e1f3c8a2a3ad3a9793e7253c110bb811/EIPS/eip-8483.md):
   Post-Quantum Material Registration
 
 *Note*: These EIPs are in draft and may change or be removed. Each link above
@@ -306,26 +306,24 @@ class ExecutionRequests(ProgressiveContainer):
 
 ```python
 def remove_validator_pq_registration(state: BeaconState, validator_index: ValidatorIndex) -> None:
-    state.validator_pq_registrations = ValidatorPQRegistrations(
-        data=[
-            registration
-            for registration in state.validator_pq_registrations
-            if registration.validator_index != validator_index
-        ]
-    )
+    registrations = state.validator_pq_registrations
+    for i, registration in enumerate(registrations):
+        if registration.validator_index == validator_index:
+            registrations[i] = registrations[len(registrations) - 1]
+            registrations.pop()
+            return
 ```
 
 #### New `remove_builder_pq_registration`
 
 ```python
 def remove_builder_pq_registration(state: BeaconState, builder_pubkey: BLSPubkey) -> None:
-    state.builder_pq_registrations = BuilderPQRegistrations(
-        data=[
-            registration
-            for registration in state.builder_pq_registrations
-            if registration.builder_pubkey != builder_pubkey
-        ]
-    )
+    registrations = state.builder_pq_registrations
+    for i, registration in enumerate(registrations):
+        if registration.builder_pubkey == builder_pubkey:
+            registrations[i] = registrations[len(registrations) - 1]
+            registrations.pop()
+            return
 ```
 
 #### Modified `initiate_validator_exit`

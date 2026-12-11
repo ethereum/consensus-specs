@@ -40,6 +40,7 @@
   - [Modified `get_node_children`](#modified-get_node_children)
   - [Modified `get_head`](#modified-get_head)
   - [Modified `get_latest_message_epoch`](#modified-get_latest_message_epoch)
+  - [New `execution_payload_envelope_matches_block`](#new-execution_payload_envelope_matches_block)
   - [New `verify_execution_payload_envelope`](#new-verify_execution_payload_envelope)
   - [New `is_valid_dependent_root`](#new-is_valid_dependent_root)
   - [Modified `get_attestation_due_ms`](#modified-get_attestation_due_ms)
@@ -338,7 +339,8 @@ def payload_timeliness(store: Store, root: Root, timely: bool) -> bool:
         return not timely
 
     votes = [bool(vote) for vote in store.payload_timeliness_vote[root] if vote is not None]
-    threshold = PTC_SIZE // PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR
+    ptc_size = len(store.payload_timeliness_vote[root])
+    threshold = ptc_size // PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR
     return sum(vote == timely for vote in votes) > threshold
 ```
 
@@ -360,7 +362,8 @@ def payload_data_availability(store: Store, root: Root, available: bool) -> bool
         return not available
 
     votes = [bool(vote) for vote in store.payload_data_availability_vote[root] if vote is not None]
-    threshold = PTC_SIZE // DATA_AVAILABILITY_THRESHOLD_DENOMINATOR
+    ptc_size = len(store.payload_data_availability_vote[root])
+    threshold = ptc_size // DATA_AVAILABILITY_THRESHOLD_DENOMINATOR
     return sum(vote == available for vote in votes) > threshold
 ```
 
@@ -679,6 +682,39 @@ def get_latest_message_epoch(latest_message: LatestMessage) -> Epoch:
     return compute_epoch_at_slot(latest_message.slot)
 ```
 
+### New `execution_payload_envelope_matches_block`
+
+```python
+def execution_payload_envelope_matches_block(
+    envelope: ExecutionPayloadEnvelope,
+    beacon_block_root: Root,
+    slot: Slot,
+    parent_beacon_block_root: Root,
+    parent_block_hash: Hash32,
+    bid: ExecutionPayloadBid,
+) -> bool:
+    if envelope.builder_index != bid.builder_index:
+        return False
+    if envelope.payload.gas_limit != bid.gas_limit:
+        return False
+    if envelope.payload.slot_number != slot:
+        return False
+    if envelope.beacon_block_root != beacon_block_root:
+        return False
+    if envelope.parent_beacon_block_root != parent_beacon_block_root:
+        return False
+    if envelope.payload.prev_randao != bid.prev_randao:
+        return False
+    if envelope.payload.block_hash != bid.block_hash:
+        return False
+    if envelope.payload.parent_hash != parent_block_hash:
+        return False
+    if hash_tree_root(envelope.execution_requests) != bid.execution_requests_root:
+        return False
+
+    return True
+```
+
 ### New `verify_execution_payload_envelope`
 
 ```python
@@ -690,32 +726,25 @@ def verify_execution_payload_envelope(
     envelope = signed_envelope.message
     payload = envelope.payload
 
-    # Verify signature
-    assert verify_execution_payload_envelope_signature(state, signed_envelope)
-
-    # Verify consistency with the beacon block
     header = state.latest_block_header.copy()
     header.state_root = hash_tree_root(state)
-    assert envelope.beacon_block_root == hash_tree_root(header)
-    assert envelope.parent_beacon_block_root == state.latest_block_header.parent_root
+    block_root = hash_tree_root(header)
 
-    # Verify consistency with the committed bid
-    bid = state.latest_execution_payload_bid
-    assert envelope.builder_index == bid.builder_index
-    assert payload.prev_randao == bid.prev_randao
-    assert payload.gas_limit == bid.gas_limit
-    assert payload.block_hash == bid.block_hash
-    assert hash_tree_root(envelope.execution_requests) == bid.execution_requests_root
+    assert execution_payload_envelope_matches_block(
+        envelope,
+        block_root,
+        state.slot,
+        state.latest_block_header.parent_root,
+        state.latest_block_hash,
+        state.latest_execution_payload_bid,
+    )
 
-    # Verify the execution payload is valid
-    assert payload.slot_number == state.slot
-    assert payload.parent_hash == state.latest_block_hash
     assert payload.timestamp == compute_time_at_slot(state.genesis_time, state.slot)
     assert hash_tree_root(payload.withdrawals) == hash_tree_root(state.payload_expected_withdrawals)
+    assert verify_execution_payload_envelope_signature(state, signed_envelope)
 
-    # Compute versioned hashes
     versioned_hashes = VersionedHashes()
-    for commitment in bid.blob_kzg_commitments:
+    for commitment in state.latest_execution_payload_bid.blob_kzg_commitments:
         versioned_hashes.append(kzg_commitment_to_versioned_hash(commitment))
 
     assert execution_engine.verify_and_notify_new_payload(
