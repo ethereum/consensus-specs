@@ -1309,7 +1309,7 @@ def is_pending_validator(
 
 #### Modified `is_valid_indexed_attestation`
 
-*[Modified in PQ:EIP8558]*
+*[Modified in PQ:EIP8530:EIP8558]*
 
 ```python
 def is_valid_indexed_attestation(
@@ -1322,13 +1322,15 @@ def is_valid_indexed_attestation(
     indices = indexed_attestation.attesting_indices
     if len(indices) == 0 or list(indices) != sorted(set(indices)):
         return False
-    # [Modified in PQ:EIP8558]
+    # [New in PQ:EIP8558]
     # Verify one signature for each index
     if len(indexed_attestation.signature) != len(indices):
         return False
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, indexed_attestation.data.target.epoch)
     signing_root = compute_signing_root(indexed_attestation.data, domain)
+    # [Modified in PQ:EIP8558]
     for index, signature in zip(indices, indexed_attestation.signature, strict=True):
+        # [Modified in PQ:EIP8530]
         if not xmss_verify(state.validators[index].pubkey, signing_root, signature):
             return False
     return True
