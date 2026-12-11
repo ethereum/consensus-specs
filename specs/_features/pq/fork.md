@@ -459,8 +459,14 @@ def compute_upgrade_attesting_set(post: BeaconState, epoch: Epoch) -> AttestingS
     upgrade_core = sort_by_core_rank(post, upgrade_epoch, eligible)[:CORE_SIZE]
     # The next epoch keeps the upgrade epoch's core
     candidates = get_attesting_candidates(post, epoch)
-    core = [index for index in upgrade_core if index in candidates]
-    return compute_attesting_set(post, epoch, sorted(core), candidates)
+    core = sorted(index for index in upgrade_core if index in candidates)
+    orbit_candidates = [index for index in candidates if index not in core]
+    return AttestingSet(
+        epoch=epoch,
+        core=AttestingSetIndices(data=core),
+        orbit=AttestingSetIndices(data=compute_orbit_indices(post, epoch, orbit_candidates)),
+        orbit_candidate_count=Uint64(len(orbit_candidates)),
+    )
 ```
 
 ### New `initialize_attesting_sets`

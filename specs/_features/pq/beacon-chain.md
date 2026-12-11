@@ -107,9 +107,8 @@
     - [Modified `initiate_validator_exit`](#modified-initiate_validator_exit)
     - [Modified `initiate_validator_consolidation`](#modified-initiate_validator_consolidation)
     - [Modified `initiate_builder_exit`](#modified-initiate_builder_exit)
-    - [New `update_core`](#new-update_core)
-    - [New `compute_orbit`](#new-compute_orbit)
-    - [New `compute_attesting_set`](#new-compute_attesting_set)
+    - [New `compute_core_indices_and_update_churn`](#new-compute_core_indices_and_update_churn)
+    - [New `compute_orbit_indices`](#new-compute_orbit_indices)
     - [New `remove_validator_preregistration`](#new-remove_validator_preregistration)
     - [New `remove_builder_preregistration`](#new-remove_builder_preregistration)
 - [Beacon chain state transition function](#beacon-chain-state-transition-function)
@@ -1448,7 +1447,7 @@ def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerInd
 
 *[New in PQ]*
 
-*Note*: See `update_core` for the full entry budget.
+*Note*: See `compute_core_indices_and_update_churn` for the full entry budget.
 
 ```python
 def get_core_entry_churn_limit(state: BeaconState) -> Gwei:
@@ -1675,7 +1674,7 @@ def initiate_builder_exit(state: BeaconState, builder_index: BuilderIndex) -> No
     builder.withdrawable_epoch = get_current_epoch(state) + MIN_BUILDER_WITHDRAWABILITY_DELAY
 ```
 
-#### New `update_core`
+#### New `compute_core_indices_and_update_churn`
 
 *[New in PQ]*
 
@@ -1689,12 +1688,13 @@ leak no validator enters a non-empty core, and the carried balance grows only by
 departures up to `MAX_EFFECTIVE_BALANCE_PQ`.
 
 ```python
-def update_core(
-    state: BeaconState, epoch: Epoch, candidates: Sequence[ValidatorIndex]
+def compute_core_indices_and_update_churn(
+    state: BeaconState, epoch: Epoch
 ) -> Sequence[ValidatorIndex]:
     """
     Update ``state.core_entry_balance`` and return the core of ``epoch``.
     """
+    candidates = get_attesting_candidates(state, epoch)
     previous_core = get_attesting_set(state, Epoch(epoch - 1)).core
     # Core validators that are no longer candidates leave
     core = set(previous_core).intersection(candidates)
@@ -1728,12 +1728,12 @@ def update_core(
     return sorted(sort_by_core_rank(state, epoch, core.union(admitted))[:CORE_SIZE])
 ```
 
-#### New `compute_orbit`
+#### New `compute_orbit_indices`
 
 *[New in PQ]*
 
 ```python
-def compute_orbit(
+def compute_orbit_indices(
     state: BeaconState, epoch: Epoch, orbit_candidates: Sequence[ValidatorIndex]
 ) -> Sequence[ValidatorIndex]:
     """
@@ -1747,31 +1747,6 @@ def compute_orbit(
     for i in range(min(ORBIT_SIZE, total)):
         orbit.append(orbit_candidates[compute_shuffled_index(Uint64(i), total, seed)])
     return sorted(orbit)
-```
-
-#### New `compute_attesting_set`
-
-*[New in PQ]*
-
-```python
-def compute_attesting_set(
-    state: BeaconState,
-    epoch: Epoch,
-    core: Sequence[ValidatorIndex],
-    candidates: Sequence[ValidatorIndex],
-) -> AttestingSet:
-    """
-    Return the attesting set of ``epoch``: ``core``, and an orbit drawn from the
-    other candidates.
-    """
-    core_indices = set(core)
-    orbit_candidates = [index for index in candidates if index not in core_indices]
-    return AttestingSet(
-        epoch=epoch,
-        core=AttestingSetIndices(data=core),
-        orbit=AttestingSetIndices(data=compute_orbit(state, epoch, orbit_candidates)),
-        orbit_candidate_count=Uint64(len(orbit_candidates)),
-    )
 ```
 
 #### New `remove_validator_preregistration`
@@ -1953,10 +1928,15 @@ def process_attesting_set_update(state: BeaconState) -> None:
     Fix the attesting set of the epoch after next.
     """
     epoch = Epoch(get_current_epoch(state) + MIN_SEED_LOOKAHEAD + 1)
-    candidates = get_attesting_candidates(state, epoch)
-    core = update_core(state, epoch, candidates)
-    state.attesting_sets[epoch % ATTESTING_SET_EPOCHS] = compute_attesting_set(
-        state, epoch, core, candidates
+    core = compute_core_indices_and_update_churn(state, epoch)
+    orbit_candidates = [
+        index for index in get_attesting_candidates(state, epoch) if index not in core
+    ]
+    state.attesting_sets[epoch % ATTESTING_SET_EPOCHS] = AttestingSet(
+        epoch=epoch,
+        core=AttestingSetIndices(data=core),
+        orbit=AttestingSetIndices(data=compute_orbit_indices(state, epoch, orbit_candidates)),
+        orbit_candidate_count=Uint64(len(orbit_candidates)),
     )
 ```
 
