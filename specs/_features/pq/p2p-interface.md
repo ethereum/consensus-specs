@@ -28,6 +28,8 @@
       - [Modified `beacon_attestation_{subnet_id}`](#modified-beacon_attestation_subnet_id)
 - [The Req/Resp domain](#the-reqresp-domain)
   - [Messages](#messages)
+    - [ExecutionPayloadEnvelopesByRange v1](#executionpayloadenvelopesbyrange-v1)
+      - [Modified `verify_backfilled_execution_payload_envelope_signature`](#modified-verify_backfilled_execution_payload_envelope_signature)
     - [GetMetaData v4](#getmetadata-v4)
 - [The discovery domain: discv5](#the-discovery-domain-discv5)
   - [ENR structure](#enr-structure)
@@ -880,6 +882,45 @@ def validate_beacon_attestation_gossip(
 ## The Req/Resp domain
 
 ### Messages
+
+#### ExecutionPayloadEnvelopesByRange v1
+
+##### Modified `verify_backfilled_execution_payload_envelope_signature`
+
+*[Modified in PQ:EIP8530]*
+
+*Note*: The envelopes of blocks before the fork are signed with BLS keys, which
+the state no longer holds, so their signatures are not verified.
+
+```python
+def verify_backfilled_execution_payload_envelope_signature(
+    state: BeaconState,
+    block: BeaconBlock,
+    signed_envelope: SignedExecutionPayloadEnvelope,
+) -> None:
+    """
+    Verify the signature of the backfilled ``signed_envelope`` of ``block`` when
+    the signer's public key is known. ``state`` may be any state at or after
+    ``block``.
+    """
+    # [New in PQ:EIP8530]
+    if compute_epoch_at_slot(block.slot) < PQ_FORK_EPOCH:
+        return
+
+    envelope = signed_envelope.message
+    if envelope.builder_index == BUILDER_INDEX_SELF_BUILD:
+        pubkey = state.validators[block.proposer_index].pubkey
+    elif is_original_builder(state, envelope.builder_index, block.slot):
+        pubkey = state.builders[envelope.builder_index].pubkey
+    else:
+        return
+
+    fork_version = compute_fork_version(compute_epoch_at_slot(block.slot))
+    domain = compute_domain(DOMAIN_BEACON_BUILDER, fork_version, state.genesis_validators_root)
+    signing_root = compute_signing_root(envelope, domain)
+    # [Modified in PQ:EIP8530]
+    assert xmss_verify(pubkey, signing_root, signed_envelope.signature)
+```
 
 #### GetMetaData v4
 
