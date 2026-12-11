@@ -6,18 +6,11 @@
 
 - [Introduction](#introduction)
 - [Handlers](#handlers)
-  - [Modified `on_tick_per_slot`](#modified-on_tick_per_slot)
   - [Modified `on_block`](#modified-on_block)
-  - [Modified `on_execution_payload_envelope`](#modified-on_execution_payload_envelope)
   - [Modified `on_payload_attestation_message`](#modified-on_payload_attestation_message)
 - [Helpers](#helpers)
-  - [Modified `Store`](#modified-store)
   - [Modified `get_forkchoice_store`](#modified-get_forkchoice_store)
-  - [New `upgrade_state_for_fork_choice`](#new-upgrade_state_for_fork_choice)
-  - [New `upgrade_store_states`](#new-upgrade_store_states)
-  - [New `process_pre_upgrade_block`](#new-process_pre_upgrade_block)
-  - [Modified `update_checkpoints`](#modified-update_checkpoints)
-  - [Modified `store_target_checkpoint_state`](#modified-store_target_checkpoint_state)
+  - [Modified `get_checkpoint_state`](#modified-get_checkpoint_state)
   - [Modified `validate_on_attestation`](#modified-validate_on_attestation)
   - [New `has_payload_vote_margin`](#new-has_payload_vote_margin)
   - [Modified `should_extend_payload`](#modified-should_extend_payload)
@@ -42,38 +35,12 @@ This is the modification of the fork choice accompanying the PQ upgrade.
 
 Blocks no longer carry payload attestations, so the votes of the payload
 timeliness committee reach fork choice only from the wire. Fork choice and fast
-confirmation count the votes of the core only. From the upgrade epoch on, the
-store upgrades its states from before the upgrade, see `upgrade_store_states`.
+confirmation count the votes of the core only. Pre-upgrade blocks and
+checkpoints keep their pre-upgrade states; for a checkpoint from before the
+upgrade, `get_checkpoint_state` advances its block state to the upgrade epoch
+and caches it there.
 
 ## Handlers
-
-### Modified `on_tick_per_slot`
-
-*[Modified in PQ]*
-
-```python
-def on_tick_per_slot(store: Store, time_ms: Uint64) -> None:
-    previous_slot = get_current_slot(store)
-
-    # Update store time
-    store.time_ms = time_ms
-
-    current_slot = get_current_slot(store)
-
-    # If this is a new slot, reset store.proposer_boost_root
-    if current_slot > previous_slot:
-        store.proposer_boost_root = Root()
-
-    # [New in PQ]
-    if compute_epoch_at_slot(current_slot) >= PQ_FORK_EPOCH:
-        upgrade_store_states(store)
-
-    # If a new epoch, pull-up justification and finalization from previous epoch
-    if current_slot > previous_slot and compute_slots_since_epoch_start(current_slot) == 0:
-        update_checkpoints(
-            store, store.unrealized_justified_checkpoint, store.unrealized_finalized_checkpoint
-        )
-```
 
 ### Modified `on_block`
 
@@ -114,22 +81,11 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
     )
     assert store.finalized_checkpoint.root == finalized_checkpoint_block
 
-    # [Modified in PQ]
-    if block.slot < compute_start_slot_at_epoch(PQ_FORK_EPOCH):
-        state = process_pre_upgrade_block(store, signed_block)
-    else:
-        # Make a copy of the state to avoid mutability issues
-        state = store.block_states[block.parent_root].copy()
+    # Make a copy of the state to avoid mutability issues
+    state = store.block_states[block.parent_root].copy()
 
-        # Check the block is valid and compute the post-state
-        # [Modified in PQ]
-        # The upgrade of a block state from before the upgrade is already at the
-        # first slot of the upgrade epoch, where a block can follow it
-        if state.slot < block.slot:
-            process_slots(state, block.slot)
-        assert verify_block_signature(state, signed_block)
-        process_block(state, block)
-        assert block.state_root == hash_tree_root(state)
+    # Check the block is valid and compute the post-state
+    state_transition(state, signed_block, validate_result=True)
 
     # Compute head before applying the block
     head = get_head(store)
@@ -154,43 +110,6 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
 
     # Eagerly compute unrealized justification and finality.
     compute_pulled_up_tip(store, block_root)
-```
-
-### Modified `on_execution_payload_envelope`
-
-*[Modified in PQ]*
-
-```python
-def on_execution_payload_envelope(
-    store: Store, signed_envelope: SignedExecutionPayloadEnvelope
-) -> None:
-    """
-    Run ``on_execution_payload_envelope`` upon receiving a new execution payload envelope.
-    """
-    envelope = signed_envelope.message
-    # The corresponding beacon block root needs to be known
-    assert envelope.beacon_block_root in store.block_states
-
-    # Check if blob data is available
-    # If not, this payload MAY be queued and subsequently considered when blob data becomes available
-    assert is_data_available(envelope.beacon_block_root)
-
-    # [Modified in PQ]
-    if envelope.beacon_block_root in store.pre_upgrade_block_states:
-        # The envelope of a block from before the upgrade is verified by Heze
-        heze.verify_execution_payload_envelope(
-            store.pre_upgrade_block_states[envelope.beacon_block_root],
-            heze.SignedExecutionPayloadEnvelope.decode_bytes(signed_envelope.encode_bytes()),
-            heze.EXECUTION_ENGINE,
-        )
-    else:
-        state = store.block_states[envelope.beacon_block_root]
-
-        # Verify the execution payload envelope
-        verify_execution_payload_envelope(state, signed_envelope, EXECUTION_ENGINE)
-
-    # Add execution payload envelope to the store
-    store.payloads[envelope.beacon_block_root] = envelope
 ```
 
 ### Modified `on_payload_attestation_message`
@@ -247,46 +166,9 @@ def on_payload_attestation_message(
 
 ## Helpers
 
-### Modified `Store`
-
-*[Modified in PQ]*
-
-*Note*: `pre_upgrade_block_states` is needed only while a block from before the
-upgrade can still be imported or built on. Once the block of the finalized
-checkpoint is from the upgrade epoch or later, a store can drop it.
-
-```python
-@dataclass
-class Store:
-    time_ms: Uint64
-    genesis_time_ms: Uint64
-    justified_checkpoint: Checkpoint
-    finalized_checkpoint: Checkpoint
-    unrealized_justified_checkpoint: Checkpoint
-    unrealized_finalized_checkpoint: Checkpoint
-    proposer_boost_root: Root
-    equivocating_indices: set[ValidatorIndex]
-    blocks: dict[Root, BeaconBlock]
-    block_states: dict[Root, BeaconState]
-    block_timeliness: dict[Root, list[bool]]
-    checkpoint_states: dict[Checkpoint, BeaconState]
-    latest_messages: dict[ValidatorIndex, LatestMessage]
-    unrealized_justifications: dict[Root, Checkpoint]
-    payloads: dict[Root, ExecutionPayloadEnvelope]
-    payload_timeliness_vote: dict[Root, list[Boolean | None]]
-    payload_data_availability_vote: dict[Root, list[Boolean | None]]
-    # [New in PQ]
-    pre_upgrade_block_states: dict[Root, heze.BeaconState]
-```
-
 ### Modified `get_forkchoice_store`
 
 *[Modified in PQ:EIP8530]*
-
-*Note*: A node whose anchor is before the upgrade starts from Heze's
-`get_forkchoice_store`, whose payload vote lists have `PTC_SIZE` entries, and
-the upgrade converts its states from the upgrade epoch on, see
-`upgrade_store_states`.
 
 ```python
 def get_forkchoice_store(anchor_state: BeaconState, anchor_block: BeaconBlock) -> Store:
@@ -316,117 +198,24 @@ def get_forkchoice_store(anchor_state: BeaconState, anchor_block: BeaconBlock) -
         payload_timeliness_vote={anchor_root: [None] * PTC_SIZE_PQ},
         # [Modified in PQ:EIP8530]
         payload_data_availability_vote={anchor_root: [None] * PTC_SIZE_PQ},
-        # [New in PQ]
-        pre_upgrade_block_states={},
     )
 ```
 
-### New `upgrade_state_for_fork_choice`
-
-*[New in PQ]*
-
-*Note*: A Heze state is processed by Heze up to the start of `epoch`, or of the
-upgrade epoch if that is earlier, as a node processes slots across the upgrade,
-and upgraded there.
-
-```python
-def upgrade_state_for_fork_choice(pre: heze.BeaconState, epoch: Epoch) -> BeaconState:
-    """
-    Return the upgrade of ``pre``, a state from before the upgrade, in ``epoch``.
-    """
-    state = pre.copy()
-    slot = compute_start_slot_at_epoch(min(epoch, PQ_FORK_EPOCH))
-    if state.slot < slot:
-        heze.process_slots(state, slot)
-    return upgrade_to_pq(state)
-```
-
-### New `upgrade_store_states`
-
-*[New in PQ]*
-
-*Note*: A checkpoint state from before the upgrade is upgraded in its own epoch,
-and a block state in the upgrade epoch, with its Heze state kept in
-`pre_upgrade_block_states`.
-
-```python
-def upgrade_store_states(store: Store) -> None:
-    """
-    Replace each state of ``store`` from before the upgrade with its upgrade.
-    """
-    for checkpoint, state in store.checkpoint_states.items():
-        if state.fork.current_version != PQ_FORK_VERSION:
-            pre = heze.BeaconState.decode_bytes(state.encode_bytes())
-            store.checkpoint_states[checkpoint] = upgrade_state_for_fork_choice(
-                pre, checkpoint.epoch
-            )
-    for root, state in store.block_states.items():
-        if state.fork.current_version != PQ_FORK_VERSION:
-            pre = heze.BeaconState.decode_bytes(state.encode_bytes())
-            store.pre_upgrade_block_states[root] = pre
-            store.block_states[root] = upgrade_state_for_fork_choice(pre, PQ_FORK_EPOCH)
-```
-
-### New `process_pre_upgrade_block`
-
-*[New in PQ]*
-
-```python
-def process_pre_upgrade_block(store: Store, signed_block: SignedBeaconBlock) -> BeaconState:
-    """
-    Process ``signed_block``, a block from before the upgrade, with Heze, store
-    its Heze post-state, and return that post-state upgraded.
-    """
-    block = signed_block.message
-    pre = store.pre_upgrade_block_states[block.parent_root].copy()
-    heze_block = heze.SignedBeaconBlock.decode_bytes(signed_block.encode_bytes())
-    heze.state_transition(pre, heze_block, validate_result=True)
-    store.pre_upgrade_block_states[hash_tree_root(block)] = pre
-    return upgrade_state_for_fork_choice(pre, PQ_FORK_EPOCH)
-```
-
-### Modified `update_checkpoints`
+### Modified `get_checkpoint_state`
 
 *[Modified in PQ]*
 
-```python
-def update_checkpoints(
-    store: Store, justified_checkpoint: Checkpoint, finalized_checkpoint: Checkpoint
-) -> None:
-    """
-    Update checkpoints in store if necessary
-    """
-    # Update justified checkpoint
-    if justified_checkpoint.epoch > store.justified_checkpoint.epoch:
-        store.justified_checkpoint = justified_checkpoint
-        # [New in PQ]
-        # Attestations with a target before the upgrade are rejected, so they
-        # cannot store the state of a justified checkpoint before it
-        store_target_checkpoint_state(store, justified_checkpoint)
-
-    # Update finalized checkpoint
-    if finalized_checkpoint.epoch > store.finalized_checkpoint.epoch:
-        store.finalized_checkpoint = finalized_checkpoint
-```
-
-### Modified `store_target_checkpoint_state`
-
-*[Modified in PQ]*
+*Note*: If `checkpoint` is from before the upgrade, its state is obtained by
+advancing `checkpoint.root` to `PQ_FORK_EPOCH` (crossing the upgrade inside
+`process_slots`) and cached under `(PQ_FORK_EPOCH, checkpoint.root)`.
 
 ```python
-def store_target_checkpoint_state(store: Store, target: Checkpoint) -> None:
-    # Store target checkpoint state if not yet seen
-    if target not in store.checkpoint_states:
-        # [New in PQ]
-        if target.epoch < PQ_FORK_EPOCH and target.root in store.pre_upgrade_block_states:
-            store.checkpoint_states[target] = upgrade_state_for_fork_choice(
-                store.pre_upgrade_block_states[target.root], target.epoch
-            )
-            return
-        base_state = store.block_states[target.root].copy()
-        if base_state.slot < compute_start_slot_at_epoch(target.epoch):
-            process_slots(base_state, compute_start_slot_at_epoch(target.epoch))
-        store.checkpoint_states[target] = base_state
+def get_checkpoint_state(store: Store, checkpoint: Checkpoint) -> BeaconState:
+    # [New in PQ]
+    if checkpoint.epoch < PQ_FORK_EPOCH:
+        checkpoint = Checkpoint(epoch=PQ_FORK_EPOCH, root=checkpoint.root)
+        store_target_checkpoint_state(store, checkpoint)
+    return store.checkpoint_states[checkpoint]
 ```
 
 ### Modified `validate_on_attestation`
@@ -599,7 +388,7 @@ def calculate_committee_fraction(state: BeaconState, committee_percent: Uint64) 
 ```python
 def is_head_weak(store: Store, head_root: Root) -> bool:
     # Calculate weight threshold for weak head
-    justified_state = store.checkpoint_states[store.justified_checkpoint]
+    justified_state = get_checkpoint_state(store, store.justified_checkpoint)
     reorg_threshold = calculate_committee_fraction(justified_state, REORG_HEAD_WEIGHT_THRESHOLD)
 
     # Compute head weight including equivocations
@@ -630,9 +419,7 @@ def is_head_weak(store: Store, head_root: Root) -> bool:
 
 *Note*: A state holds only three epochs of attesting sets, so the committees of
 a slot are read from the head's ancestor at that slot, processed to the slot's
-epoch if needed. Slots before the upgrade read as empty from upgraded states, so
-a client should not fast-confirm a block across the upgrade until the justified
-checkpoint reaches the upgrade epoch.
+epoch if needed.
 
 ```python
 def get_slot_committee(store: Store, slot: Slot) -> set[ValidatorIndex]:

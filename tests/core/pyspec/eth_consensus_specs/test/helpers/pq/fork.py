@@ -340,3 +340,76 @@ def core_tie_rank(spec, state, epoch, index):
     seed = bytes(spec.get_seed(state, epoch, spec.DOMAIN_ORBIT))
     digest = hashlib.sha256(seed + int(index).to_bytes(8, "little")).digest()
     return int.from_bytes(digest[:8], "little")
+
+
+def enable_cross_fork_dispatch(pre_spec, post_spec):
+    """
+    Give a copy of ``post_spec`` polymorphic dispatch across the Heze -> PQ
+    boundary for state-transition and committee helpers, matching how clients
+    dispatch by fork.
+    """
+    fork_slot = post_spec.compute_start_slot_at_epoch(post_spec.config.PQ_FORK_EPOCH)
+    post_process_slots = post_spec.process_slots
+    post_state_transition = post_spec.state_transition
+    post_process_justification = post_spec.process_justification_and_finalization
+    post_verify_envelope = post_spec.verify_execution_payload_envelope
+    post_committee_count = post_spec.get_committee_count_per_slot
+    post_beacon_committee = post_spec.get_beacon_committee
+
+    def process_slots(state, slot):
+        if isinstance(state, pre_spec.BeaconState):
+            if slot < fork_slot:
+                pre_spec.process_slots(state, slot)
+                return
+            if state.slot < fork_slot:
+                pre_spec.process_slots(state, fork_slot)
+            upgraded = post_spec.upgrade_to_pq(state)
+            state.__class__ = type(upgraded)
+            state.__dict__.clear()
+            state.__dict__.update(upgraded.__dict__)
+            object.__setattr__(
+                state, "__pydantic_fields_set__", set(upgraded.__pydantic_fields_set__)
+            )
+            object.__setattr__(state, "_root_memo", None)
+            object.__setattr__(state, "_version", 0)
+            if state.slot < slot:
+                post_process_slots(state, slot)
+            return
+        post_process_slots(state, slot)
+
+    def state_transition(state, signed_block, validate_result=True):
+        if signed_block.message.slot < fork_slot:
+            pre_spec.state_transition(state, signed_block, validate_result=validate_result)
+            return
+        post_state_transition(state, signed_block, validate_result=validate_result)
+
+    def process_justification_and_finalization(state):
+        if isinstance(state, pre_spec.BeaconState):
+            pre_spec.process_justification_and_finalization(state)
+            return
+        post_process_justification(state)
+
+    def verify_execution_payload_envelope(state, signed_envelope, execution_engine):
+        if isinstance(state, pre_spec.BeaconState):
+            pre_spec.verify_execution_payload_envelope(
+                state, signed_envelope, pre_spec.EXECUTION_ENGINE
+            )
+            return
+        post_verify_envelope(state, signed_envelope, execution_engine)
+
+    def get_committee_count_per_slot(state, epoch):
+        if isinstance(state, pre_spec.BeaconState):
+            return pre_spec.get_committee_count_per_slot(state, epoch)
+        return post_committee_count(state, epoch)
+
+    def get_beacon_committee(state, slot, index):
+        if isinstance(state, pre_spec.BeaconState):
+            return pre_spec.get_beacon_committee(state, slot, index)
+        return post_beacon_committee(state, slot, index)
+
+    post_spec.process_slots = process_slots
+    post_spec.state_transition = state_transition
+    post_spec.process_justification_and_finalization = process_justification_and_finalization
+    post_spec.verify_execution_payload_envelope = verify_execution_payload_envelope
+    post_spec.get_committee_count_per_slot = get_committee_count_per_slot
+    post_spec.get_beacon_committee = get_beacon_committee

@@ -264,7 +264,7 @@ case implementations will need to keep only a single balance source around.
 ```python
 def get_previous_balance_source(fcr_store: FastConfirmationStore) -> BeaconState:
     store = fcr_store.store
-    return store.checkpoint_states[fcr_store.previous_epoch_observed_justified_checkpoint]
+    return get_checkpoint_state(store, fcr_store.previous_epoch_observed_justified_checkpoint)
 ```
 
 ##### `get_current_balance_source`
@@ -272,7 +272,7 @@ def get_previous_balance_source(fcr_store: FastConfirmationStore) -> BeaconState
 ```python
 def get_current_balance_source(fcr_store: FastConfirmationStore) -> BeaconState:
     store = fcr_store.store
-    return store.checkpoint_states[fcr_store.current_epoch_observed_justified_checkpoint]
+    return get_checkpoint_state(store, fcr_store.current_epoch_observed_justified_checkpoint)
 ```
 
 #### LMD-GHOST helpers

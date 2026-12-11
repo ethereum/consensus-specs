@@ -574,7 +574,7 @@ def get_weight(store: Store, node: ForkChoiceNode) -> Gwei:
     if is_previous_slot_payload_decision(store, node):
         return Gwei(0)
 
-    state = store.checkpoint_states[store.justified_checkpoint]
+    state = get_checkpoint_state(store, store.justified_checkpoint)
     attestation_score = get_attestation_score(store, node, state)
     # [Modified in Gloas:EIP7732]
     if not should_apply_proposer_boost(store):
@@ -840,7 +840,7 @@ def is_head_late(store: Store, head_root: Root) -> bool:
 ```python
 def is_head_weak(store: Store, head_root: Root) -> bool:
     # Calculate weight threshold for weak head
-    justified_state = store.checkpoint_states[store.justified_checkpoint]
+    justified_state = get_checkpoint_state(store, store.justified_checkpoint)
     reorg_threshold = calculate_committee_fraction(justified_state, REORG_HEAD_WEIGHT_THRESHOLD)
 
     # Compute head weight including equivocations
@@ -870,7 +870,7 @@ root regardless of its payload status.
 
 ```python
 def is_parent_strong(store: Store, root: Root) -> bool:
-    justified_state = store.checkpoint_states[store.justified_checkpoint]
+    justified_state = get_checkpoint_state(store, store.justified_checkpoint)
     parent_threshold = calculate_committee_fraction(justified_state, REORG_PARENT_WEIGHT_THRESHOLD)
     parent_root = store.blocks[root].parent_root
     # [Modified in Gloas:EIP7732]

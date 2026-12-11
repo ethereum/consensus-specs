@@ -36,7 +36,10 @@ from eth_consensus_specs.test.helpers.fork_transition import (
 )
 from eth_consensus_specs.test.helpers.gossip import get_seen, run_validate_gossip
 from eth_consensus_specs.test.helpers.pq.attestations import state_transition_with_attestations
-from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys
+from eth_consensus_specs.test.helpers.pq.fork import (
+    enable_cross_fork_dispatch,
+    register_xmss_pubkeys,
+)
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
 FORK_EPOCH = 3
@@ -46,6 +49,7 @@ def setup(spec, post_spec, state, fork_epoch):
     post_spec, _ = spec_with_config_overrides(
         get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
     )
+    enable_cross_fork_dispatch(spec, post_spec)
     register_xmss_pubkeys(spec, state)
     _, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
     # The store of a node that runs the upgrade
@@ -56,14 +60,13 @@ def setup(spec, post_spec, state, fork_epoch):
 def pre_upgrade_store(spec, post_spec, state, anchor_block):
     """
     A store started before the upgrade: Heze's, with its payload vote lists
-    sized for Heze's committee, held in PQ's store type, whose Heze block states
-    the upgrade fills in.
+    sized for Heze's committee, held in PQ's store type.
     """
     heze_store = spec.get_forkchoice_store(state, anchor_block)
     for votes in heze_store.payload_timeliness_vote.values():
         assert len(votes) == spec.PTC_SIZE
     fields = {name: getattr(heze_store, name) for name in heze_store.__dataclass_fields__}
-    return post_spec.Store(**fields, pre_upgrade_block_states={})
+    return post_spec.Store(**fields)
 
 
 def tick_to_slot(spec, store, slot, test_steps):
@@ -85,11 +88,12 @@ def upgrade_chain_state(spec, post_spec, state, fork_epoch):
 def test_fork_choice_across_upgrade(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
     """
     Heze blocks with full participation up to the last Heze slot, then PQ
-    blocks for three epochs. At the first tick of the upgrade epoch the store's
-    states are upgraded; a late attestation with a target before the upgrade
-    is then rejected; the first PQ block builds on the last Heze block
-    and carries votes whose target checkpoint state crosses the upgrade; and
-    justification and finality cross the upgrade.
+    blocks for three epochs. At the first tick of the upgrade epoch pre-upgrade
+    states stay Heze states and ``get_checkpoint_state`` lazily advances the
+    pre-upgrade justified checkpoint to the upgrade epoch; a late attestation
+    with a target before the upgrade is rejected; the first PQ block builds on
+    the last Heze block and carries votes whose target checkpoint state crosses
+    the upgrade; and justification and finality cross the upgrade.
     """
     post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
     yield "anchor_state", state
@@ -107,19 +111,19 @@ def test_fork_choice_across_upgrade(state, fork_epoch, spec, post_spec, pre_tag,
     late_vote = get_valid_attestation(spec, state, slot=state.slot, signed=False)
     assert late_vote.data.target.epoch == fork_epoch - 1
 
-    # The first tick of the upgrade epoch upgrades the store's states
+    # Pre-upgrade states remain Heze states; fork choice lazily caches the
+    # upgraded justified checkpoint state at the upgrade epoch
     tick_to_slot(post_spec, store, fork_slot, test_steps)
-    for checkpoint_state in store.checkpoint_states.values():
-        assert checkpoint_state.fork.current_version == post_spec.config.PQ_FORK_VERSION
     for block_state in store.block_states.values():
-        assert block_state.fork.current_version == post_spec.config.PQ_FORK_VERSION
+        assert isinstance(block_state, spec.BeaconState)
     check_head_against_root(post_spec, store, last_heze_root)
-
-    # A late vote with a target before the upgrade is not considered, even a PQ
-    # attestation by the committee of the upgraded state of its target
-    committee = post_spec.get_beacon_committee(
-        store.checkpoint_states[late_vote.data.target], late_vote.data.slot, 0
+    upgraded_justified_key = post_spec.Checkpoint(
+        epoch=fork_epoch, root=store.justified_checkpoint.root
     )
+    assert isinstance(store.checkpoint_states[upgraded_justified_key], post_spec.BeaconState)
+
+    # A late vote with a target before the upgrade is not considered
+    committee = spec.get_beacon_committee(state, late_vote.data.slot, 0)
     assert len(committee) > 0
     late_attestation = post_spec.Attestation(
         aggregation_bits=[True] * len(committee),
@@ -135,6 +139,7 @@ def test_fork_choice_across_upgrade(state, fork_epoch, spec, post_spec, pre_tag,
     # votes of the fork slot, whose target is the last Heze block in the
     # upgrade epoch
     state = upgrade_chain_state(spec, post_spec, state, fork_epoch)
+    fork_state_root = state.hash_tree_root()
     block = build_empty_block(post_spec, state, slot=fork_slot + 1)
     signed = state_transition_with_attestations(
         post_spec, state, fill_cur_epoch=True, fill_prev_epoch=False, block=block
@@ -142,9 +147,7 @@ def test_fork_choice_across_upgrade(state, fork_epoch, spec, post_spec, pre_tag,
     yield from tick_and_add_block(post_spec, store, post_tag(signed), test_steps)
     check_head_against_root(post_spec, store, signed.message.hash_tree_root())
     target = post_spec.Checkpoint(epoch=fork_epoch, root=last_heze_root)
-    assert store.checkpoint_states[target].hash_tree_root() == (
-        store.block_states[last_heze_root].hash_tree_root()
-    )
+    assert store.checkpoint_states[target].hash_tree_root() == fork_state_root
 
     # Three epochs of PQ blocks with full participation
     for _ in range(3 * spec.SLOTS_PER_EPOCH - 2):
@@ -169,8 +172,8 @@ def test_fork_choice_first_tick_after_upgrade(
 ):
     """
     A store anchored before the upgrade whose first tick is after it: the
-    tick upgrades the anchor's states, and the first PQ block builds on the
-    anchor.
+    anchor stays a Heze state, ``get_checkpoint_state`` lazily advances it to
+    the upgrade epoch, and the first PQ block builds on the anchor.
     """
     post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
     yield "anchor_state", state
@@ -180,9 +183,10 @@ def test_fork_choice_first_tick_after_upgrade(
     anchor_root = anchor_block.hash_tree_root()
 
     tick_to_slot(post_spec, store, fork_slot + 1, test_steps)
-    for checkpoint_state in store.checkpoint_states.values():
-        assert checkpoint_state.fork.current_version == post_spec.config.PQ_FORK_VERSION
-    assert store.block_states[anchor_root].slot == fork_slot
+    assert isinstance(store.block_states[anchor_root], spec.BeaconState)
+    upgraded_anchor = post_spec.get_checkpoint_state(store, store.justified_checkpoint)
+    assert isinstance(upgraded_anchor, post_spec.BeaconState)
+    assert upgraded_anchor.slot == fork_slot
 
     state = upgrade_chain_state(spec, post_spec, state, fork_epoch)
     block = build_empty_block(post_spec, state, slot=fork_slot + 1)
@@ -234,8 +238,8 @@ def test_fork_choice_late_pre_upgrade_blocks(state, fork_epoch, spec, post_spec,
         post_spec.on_block(store, signed)
         test_steps.append({"block": get_block_file_name(signed), "valid": True})
         root = signed.message.hash_tree_root()
-        assert store.pre_upgrade_block_states[root].hash_tree_root() == signed.message.state_root
-        assert store.block_states[root].fork.current_version == post_spec.config.PQ_FORK_VERSION
+        assert isinstance(store.block_states[root], spec.BeaconState)
+        assert store.block_states[root].hash_tree_root() == signed.message.state_root
     yield from add_execution_payload(post_spec, store, envelope, test_steps)
 
     state = upgrade_chain_state(spec, post_spec, state, fork_epoch)
@@ -305,7 +309,11 @@ def test_fork_choice_last_pre_upgrade_epoch_after_upgrade_tick(
         post_spec.on_block(store, signed)
         test_steps.append({"block": get_block_file_name(signed), "valid": True})
     assert store.justified_checkpoint.epoch == fork_epoch - 1
-    assert store.justified_checkpoint in store.checkpoint_states
+    upgraded_justified = post_spec.get_checkpoint_state(store, store.justified_checkpoint)
+    assert isinstance(upgraded_justified, post_spec.BeaconState)
+    assert upgraded_justified == post_spec.get_checkpoint_state(
+        on_time_store, on_time_store.justified_checkpoint
+    )
     assert get_store_view(post_spec, store) == get_store_view(post_spec, on_time_store)
     output_store_checks(post_spec, store, test_steps)
 

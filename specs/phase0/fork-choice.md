@@ -24,6 +24,7 @@
     - [`get_supported_node`](#get_supported_node)
     - [`get_attestation_score`](#get_attestation_score)
     - [`compute_proposer_score`](#compute_proposer_score)
+    - [`get_checkpoint_state`](#get_checkpoint_state)
     - [`get_proposer_score`](#get_proposer_score)
     - [`get_weight`](#get_weight)
     - [`get_voting_source`](#get_voting_source)
@@ -363,11 +364,18 @@ def compute_proposer_score(state: BeaconState) -> Gwei:
     return calculate_committee_fraction(state, PROPOSER_SCORE_BOOST)
 ```
 
+#### `get_checkpoint_state`
+
+```python
+def get_checkpoint_state(store: Store, checkpoint: Checkpoint) -> BeaconState:
+    return store.checkpoint_states[checkpoint]
+```
+
 #### `get_proposer_score`
 
 ```python
 def get_proposer_score(store: Store) -> Gwei:
-    justified_checkpoint_state = store.checkpoint_states[store.justified_checkpoint]
+    justified_checkpoint_state = get_checkpoint_state(store, store.justified_checkpoint)
     return compute_proposer_score(justified_checkpoint_state)
 ```
 
@@ -375,7 +383,7 @@ def get_proposer_score(store: Store) -> Gwei:
 
 ```python
 def get_weight(store: Store, node: ForkChoiceNode) -> Gwei:
-    state = store.checkpoint_states[store.justified_checkpoint]
+    state = get_checkpoint_state(store, store.justified_checkpoint)
     attestation_score = get_attestation_score(store, node, state)
     if store.proposer_boost_root == Root():
         # Return only attestation score if ``proposer_boost_root`` is not set
@@ -651,7 +659,7 @@ vice-versa.
 ```python
 def is_head_weak(store: Store, head_root: Root) -> bool:
     # Calculate weight threshold for weak head
-    justified_state = store.checkpoint_states[store.justified_checkpoint]
+    justified_state = get_checkpoint_state(store, store.justified_checkpoint)
     reorg_threshold = calculate_committee_fraction(justified_state, REORG_HEAD_WEIGHT_THRESHOLD)
 
     # Compute head weight including equivocations
@@ -677,7 +685,7 @@ def is_head_weak(store: Store, head_root: Root) -> bool:
 
 ```python
 def is_parent_strong(store: Store, root: Root) -> bool:
-    justified_state = store.checkpoint_states[store.justified_checkpoint]
+    justified_state = get_checkpoint_state(store, store.justified_checkpoint)
     parent_threshold = calculate_committee_fraction(justified_state, REORG_PARENT_WEIGHT_THRESHOLD)
     parent_root = store.blocks[root].parent_root
     parent_node = ForkChoiceNode(root=parent_root)
@@ -1045,7 +1053,7 @@ def on_attester_slashing(store: Store, attester_slashing: AttesterSlashing) -> N
     attestation_1 = attester_slashing.attestation_1
     attestation_2 = attester_slashing.attestation_2
     assert is_slashable_attestation_data(attestation_1.data, attestation_2.data)
-    state = store.block_states[store.justified_checkpoint.root]
+    state = get_checkpoint_state(store, store.justified_checkpoint)
     assert is_valid_indexed_attestation(state, attestation_1)
     assert is_valid_indexed_attestation(state, attestation_2)
 
