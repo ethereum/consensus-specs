@@ -888,7 +888,7 @@ def validate_beacon_attestation_gossip(
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: The envelopes of blocks before the fork are signed with BLS keys,
+*Note*: The envelopes of blocks before the upgrade are signed with BLS keys,
 which the state no longer holds, so their signatures are not verified.
 
 ```python

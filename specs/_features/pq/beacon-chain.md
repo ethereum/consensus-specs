@@ -169,8 +169,7 @@ cannot break. It is the smallest change on top of Heze that does this, and
 nothing else.
 
 It includes the following features, where items tagged with an EIP are as in
-that EIP or derived from it, and items tagged `PQ` alone are specific to this
-upgrade:
+that EIP or derived from it:
 
 - [EIP-8205](https://github.com/ethereum/EIPs/blob/26eb9245919439fad389fc6802a34f9589aa1929/EIPS/eip-8205.md):
   Withdrawal credentials preregistration
@@ -1187,7 +1186,7 @@ def compute_deposit_vrf_root(deposit: PendingDeposit) -> VRFRoot:
 ```python
 def compute_pre_fork_execution_requests_root(requests: ExecutionRequests) -> Root:
     """
-    Return the root of ``requests`` as the pre-fork ``ExecutionRequests``.
+    Return the root of ``requests`` as the Heze ``ExecutionRequests``.
     """
     deposits = ssz_serialize(requests.deposits)
     withdrawals = ssz_serialize(requests.withdrawals)
@@ -1344,8 +1343,7 @@ def get_attesting_set(state: BeaconState, epoch: Epoch) -> AttestingSet:
 
 *[Modified in PQ]*
 
-*Note*: This function returns the attesting set of `epoch`, its core and its
-orbit. `get_total_active_stake` gives the stake of all active validators.
+*Note*: `get_total_active_stake` gives the stake of all active validators.
 
 ```python
 def get_active_validator_indices(state: BeaconState, epoch: Epoch) -> Sequence[ValidatorIndex]:
@@ -1450,7 +1448,7 @@ def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerInd
 
 *[New in PQ]*
 
-*Note*: See `update_core` for the full entry budget.
+*Note*: See `get_core_entry_budget` for the full entry budget.
 
 ```python
 def get_core_entry_churn_limit(state: BeaconState) -> Gwei:
@@ -2236,9 +2234,6 @@ def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> 
 ##### Modified `get_execution_requests_list`
 
 *[Modified in PQ:EIP8205:EIP8531]*
-
-*Note*: Encodes execution requests as defined by
-[EIP-7685](https://eips.ethereum.org/EIPS/eip-7685).
 
 ```python
 def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequence[bytes]:

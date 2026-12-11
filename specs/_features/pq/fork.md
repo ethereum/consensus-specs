@@ -354,7 +354,7 @@ def compute_builders(pre: heze.BeaconState) -> Builders:
 *[New in PQ:EIP8530]*
 
 *Note*: A pending deposit for a validator that does not exist yet keeps its BLS
-public key. The validator it creates after the fork is exited at once, so the
+public key. The validator it creates after the upgrade is exited at once, so the
 deposit is refunded.
 
 ```python
