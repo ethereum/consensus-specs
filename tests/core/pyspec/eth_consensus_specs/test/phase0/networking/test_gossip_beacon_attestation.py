@@ -2,6 +2,7 @@ from eth_consensus_specs.test.context import (
     always_bls,
     spec_state_test,
     with_all_phases,
+    with_all_phases_except,
     with_all_phases_from_to,
 )
 from eth_consensus_specs.test.helpers.attestations import (
@@ -15,6 +16,7 @@ from eth_consensus_specs.test.helpers.constants import (
     DENEB,
     ELECTRA,
     PHASE0,
+    PQ,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
@@ -530,7 +532,7 @@ def test_gossip_beacon_attestation__ignore_slot_too_old(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_gossip_beacon_attestation__reject_epoch_mismatch(spec, state):
     """

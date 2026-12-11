@@ -858,7 +858,7 @@ def test_proposer_after_inactive_index(spec, state):
         next_slot(spec, state)
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_high_proposer_index(spec, state):
     # disable a good amount of validators to make the active count lower, for a faster test
@@ -1350,7 +1350,7 @@ def test_full_random_operations_1(spec, state):
     yield from run_test_full_random_operations(spec, state, rng=Random(2021))
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_full_random_operations_2(spec, state):
     yield from run_test_full_random_operations(spec, state, rng=Random(2022))

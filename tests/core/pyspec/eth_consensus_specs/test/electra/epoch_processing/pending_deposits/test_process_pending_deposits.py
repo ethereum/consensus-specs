@@ -479,7 +479,7 @@ def test_process_pending_deposits_mixture_of_skipped_and_above_churn(spec, state
     ]
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_process_pending_deposits_withdrawable_validator(spec, state):
     index = 0

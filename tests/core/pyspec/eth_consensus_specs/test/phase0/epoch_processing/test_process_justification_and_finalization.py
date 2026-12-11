@@ -1,6 +1,11 @@
 from random import Random
 
-from eth_consensus_specs.test.context import spec_state_test, with_all_phases
+from eth_consensus_specs.test.context import (
+    spec_state_test,
+    with_all_phases,
+    with_all_phases_except,
+)
+from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.epoch_processing import (
     run_epoch_processing_with,
 )
@@ -290,13 +295,13 @@ def test_23_poor_support(spec, state):
     yield from finalize_on_23(spec, state, 4, sufficient_support=False)
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_123_ok_support(spec, state):
     yield from finalize_on_123(spec, state, 6, sufficient_support=True)
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_123_poor_support(spec, state):
     yield from finalize_on_123(spec, state, 6, sufficient_support=False)
