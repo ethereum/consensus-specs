@@ -397,13 +397,9 @@ class PayloadTimelinessCommittee(Vector[ValidatorIndex]):
 
 *[New in PQ:EIP8530]*
 
-| Name                   | Value                      |
-| ---------------------- | -------------------------- |
-| `XMSS_SIGNATURE_SIZE`  | `Uint64(1894)`             |
-| `XMSS_RESERVED_LEAVES` | `Uint64(2**15)` (= 32,768) |
-
-*Note*: Leaves below `XMSS_RESERVED_LEAVES` are reserved for messages that
-system contracts verify. The value must match the range those contracts use.
+| Name                  | Value          |
+| --------------------- | -------------- |
+| `XMSS_SIGNATURE_SIZE` | `Uint64(1894)` |
 
 ### Domain types
 
@@ -1009,18 +1005,12 @@ def xmss_sign(privkey: Bytes32, leaf_index: Uint64, message: Bytes36) -> XMSSSig
 
 *[New in PQ:EIP8530]*
 
-*Note*: Signatures at leaves below `XMSS_RESERVED_LEAVES` are rejected, since
-those leaves sign the messages that system contracts verify.
-
 ```python
 def xmss_verify(pubkey: XMSSPubkey, message: Bytes36, signature: XMSSSignature) -> bool:
     """
     Return ``True`` only if ``signature`` is a signature of ``message`` by
-    ``pubkey`` at the leaf that ``signature`` carries, which is not reserved.
+    ``pubkey`` at the leaf that ``signature`` carries.
     """
-    # [New in PQ]
-    if xmss.LeafIndex(signature) < XMSS_RESERVED_LEAVES:
-        return False
     return xmss.Verify(pubkey, message, signature)
 ```
 

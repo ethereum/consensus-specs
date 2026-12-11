@@ -7,6 +7,9 @@
 - [Introduction](#introduction)
 - [Constants](#constants)
   - [Misc](#misc)
+- [Helpers](#helpers)
+  - [New `XMSSLeafCounter`](#new-xmssleafcounter)
+  - [New `get_next_xmss_leaf_index`](#new-get_next_xmss_leaf_index)
 - [Becoming a validator](#becoming-a-validator)
   - [Initialization](#initialization)
     - [VRF tree](#vrf-tree)
@@ -62,10 +65,47 @@ committees, so a validator has no aggregation or sync committee duties.
 
 *[New in PQ:EIP8530]*
 
-| Name                    | Value                     |
-| ----------------------- | ------------------------- |
-| `VRF_SECRET_DOMAIN`     | `b"VRF_SECRET"`           |
-| `VRF_SECRET_BATCH_SIZE` | `Uint64(2**10)` (= 1,024) |
+| Name                    | Value                             |
+| ----------------------- | --------------------------------- |
+| `VRF_SECRET_DOMAIN`     | `b"VRF_SECRET"`                   |
+| `VRF_SECRET_BATCH_SIZE` | `Uint64(2**10)` (= 1,024)         |
+| `XMSS_KEY_LEAVES`       | `Uint64(2**32)` (= 4,294,967,296) |
+
+## Helpers
+
+### New `XMSSLeafCounter`
+
+*[New in PQ:EIP8530]*
+
+```python
+@dataclass
+class XMSSLeafCounter:
+    next_leaf_index: Uint64
+```
+
+### New `get_next_xmss_leaf_index`
+
+*[New in PQ:EIP8530]*
+
+*Note*: This function is a minimal example of leaf management. Validator clients
+must make sure a leaf is never used twice, even across restarts, crashes,
+concurrent signing requests, and migrations between clients. Leaf 0 signs the
+proof of possession of the key's EIP-8483 registration, so a counter for a
+registered key starts at leaf 1.
+
+*Note*: Once all `XMSS_KEY_LEAVES` leaves are used, the validator must rotate
+its key.
+
+```python
+def get_next_xmss_leaf_index(counter: XMSSLeafCounter) -> Uint64:
+    """
+    Return the next unused leaf of an XMSS key and advance ``counter`` past it.
+    """
+    assert counter.next_leaf_index < XMSS_KEY_LEAVES
+    leaf_index = counter.next_leaf_index
+    counter.next_leaf_index += 1
+    return leaf_index
+```
 
 ## Becoming a validator
 
@@ -181,8 +221,8 @@ followed by 60 zero bytes. Its withdrawal credentials must have the `0x01` or
 The deposit is not signed, so another deposit for the same key that is applied
 first creates the validator with its own withdrawal credentials. To prevent
 this, a new validator first preregisters, binding its key to its withdrawal
-credentials and VRF root. It signs the binding at leaf 2 and submits it to the
-system contract, which emits a `ValidatorPreregistrationRequest`. Once the
+credentials and VRF root. It signs the binding at a new leaf and submits it to
+the system contract, which emits a `ValidatorPreregistrationRequest`. Once the
 binding is in `state.validator_preregistrations`, the validator submits its
 deposit before the binding's `expiry_epoch`. If the binding is not stored, the
 validator generates a new key and preregisters that one instead.
@@ -382,9 +422,9 @@ the shared indices, and splits them into attester slashings of at most
 *[Modified in PQ:EIP8531]*
 
 The block body no longer has `voluntary_exits`. To exit, a validator signs its
-exit at leaf 1 and submits it with the signature to the system contract, which
-verifies the signature and emits a `VoluntaryExitRequest` without it. Anyone can
-submit a signed exit, not only the validator's withdrawal address.
+exit at a new leaf and submits it with the signature to the system contract,
+which verifies the signature and emits a `VoluntaryExitRequest` without it.
+Anyone can submit a signed exit, not only the validator's withdrawal address.
 
 ##### Sync committee
 
@@ -649,26 +689,12 @@ def get_payload_attestation_message_signature(
 
 An XMSS key MUST NOT sign two different messages at the same leaf, because that
 exposes the leaf and lets others forge signatures at it. A validator client
-SHOULD therefore sign each message at a new leaf, and record that the leaf is
-used before releasing the signature. Like the slashing protection database, this
-record must survive restarts and move with the key. It covers every message the
-key signs, including its preregistration and its voluntary exit.
+SHOULD therefore sign each message at a new leaf, for example one from
+`get_next_xmss_leaf_index`, and record that the leaf is used before releasing
+the signature. Like the slashing protection database, this record must survive
+restarts and move with the key. It covers every message the key signs, including
+its preregistration, which is signed before the validator exists.
 
 A key MUST NOT be used both as a validator's and as a builder's. Their signers
 keep separate leaf records, so they would sign at the same leaves. As in
 EIP-8530, the beacon chain does not check this across validators and builders.
-
-The leaves below `XMSS_RESERVED_LEAVES` are reserved for the messages that
-system contracts verify, each at a fixed leaf, so that a signer does not need to
-track them:
-
-- Leaf 0: the proof of possession of the key's EIP-8483 registration, which is
-  public, so leaf 0 is never used for anything else.
-- Leaf 1: the voluntary exit. After the upgrade a key belongs to one validator,
-  which exits once.
-- Leaf 2: the preregistration, which binds a key that has no registration.
-
-A signed exit or preregistration that is submitted again MUST be the same bytes,
-since a new signature of the same message can differ. Every message that the
-beacon chain verifies MUST use a leaf at or above `XMSS_RESERVED_LEAVES`, since
-no signature at a reserved leaf is accepted there.
