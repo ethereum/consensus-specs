@@ -84,12 +84,16 @@ def test_process_validator_pq_registration_request__overwrites_registration(spec
     spec.process_validator_pq_registration_request(
         state, prepare_validator_pq_registration_request(spec, state, 0, b"\x22" * 72)
     )
+    first_slot = state.slot
+    state.slot += 3
     request = prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 72)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request)
 
     assert len(state.validator_pq_registrations) == 1
     assert state.validator_pq_registrations[0].pq_data == b"\x33" * 72
+    # The registration records the slot of its latest request
+    assert state.validator_pq_registrations[0].slot == first_slot + 3
 
 
 @with_all_phases_from_except(HEZE, [PQ])

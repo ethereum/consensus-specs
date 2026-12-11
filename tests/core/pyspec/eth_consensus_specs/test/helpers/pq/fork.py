@@ -223,10 +223,13 @@ def run_fork_test(post_spec, pre_state):
     # Registered validators that are active form the core up to the cap, by
     # effective balance, largest first, ties by the epoch's tie-break (see
     # ``core_tie_rank``), and the orbit is
-    # drawn from the others. Every validator that did not register is exited.
+    # drawn from the others. Every validator without a finalized registration
+    # is exited.
+    finalized_slot = post_spec.compute_start_slot_at_epoch(pre_state.finalized_checkpoint.epoch)
     registered = {
         int(registration.validator_index): registration.pq_data
         for registration in pre_state.validator_pq_registrations
+        if registration.slot <= finalized_slot
     }
     fork_epoch = post_state.fork.epoch
 
