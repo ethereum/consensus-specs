@@ -253,10 +253,10 @@ def validate_beacon_block_gossip(
 
     # [Modified in PQ:EIP8530]
     # [REJECT] The proposer signature is valid
-    pubkey = state.validators[block.proposer_index].pubkey
+    proposer = state.validators[block.proposer_index]
     domain = get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))
     signing_root = compute_signing_root(block, domain)
-    if not xmss_verify(pubkey, signing_root, signed_beacon_block.signature):
+    if not xmss_verify(proposer.pubkey, signing_root, signed_beacon_block.signature):
         raise GossipReject("invalid proposer signature")
 
     # [New in Gloas:EIP7732]
@@ -451,13 +451,12 @@ def validate_proposer_slashing_gossip(
 
     # [Modified in PQ:EIP8530]
     # [REJECT] The signatures are valid
-    pubkey = state.validators[proposer_index].pubkey
     for signed_header in (proposer_slashing.signed_header_1, proposer_slashing.signed_header_2):
         domain = get_domain(
             state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(signed_header.message.slot)
         )
         signing_root = compute_signing_root(signed_header.message, domain)
-        if not xmss_verify(pubkey, signing_root, signed_header.signature):
+        if not xmss_verify(proposer.pubkey, signing_root, signed_header.signature):
             raise GossipReject("invalid proposer slashing signature")
 
     # Mark this proposer slashing as seen
@@ -520,10 +519,10 @@ def validate_payload_attestation_message_gossip(
 
     # [Modified in PQ:EIP8530]
     # [REJECT] The signature is valid
-    pubkey = state.validators[validator_index].pubkey
+    validator = state.validators[validator_index]
     domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(data.slot))
     signing_root = compute_signing_root(data, domain)
-    if not xmss_verify(pubkey, signing_root, payload_attestation_message.signature):
+    if not xmss_verify(validator.pubkey, signing_root, payload_attestation_message.signature):
         raise GossipReject("invalid payload attestation signature")
 
     # Mark this payload_attestation as seen
@@ -743,14 +742,14 @@ def validate_proposer_preferences_gossip(
 
     # [Modified in PQ:EIP8530]
     # [REJECT] The signature is valid
-    pubkey = state.validators[preferences.validator_index].pubkey
+    validator = state.validators[preferences.validator_index]
     domain = compute_domain(
         DOMAIN_PROPOSER_PREFERENCES,
         compute_fork_version(proposal_epoch),
         state.genesis_validators_root,
     )
     signing_root = compute_signing_root(preferences, domain)
-    if not xmss_verify(pubkey, signing_root, signed_proposer_preferences.signature):
+    if not xmss_verify(validator.pubkey, signing_root, signed_proposer_preferences.signature):
         raise GossipReject("invalid proposer preferences signature")
 
     # Mark these preferences as seen
@@ -854,10 +853,10 @@ def validate_beacon_attestation_gossip(
 
     # [Modified in PQ:EIP8530]
     # [REJECT] The attestation signature is valid
-    pubkey = state.validators[attester_index].pubkey
+    attester = state.validators[attester_index]
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, target_epoch)
     signing_root = compute_signing_root(data, domain)
-    if not xmss_verify(pubkey, signing_root, attestation.signature):
+    if not xmss_verify(attester.pubkey, signing_root, attestation.signature):
         raise GossipReject("invalid attestation signature")
 
     # [REJECT] The attestation's target block is an ancestor of the LMD vote block
@@ -889,8 +888,8 @@ def validate_beacon_attestation_gossip(
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: The envelopes of blocks before the fork are signed with BLS keys, which
-the state no longer holds, so their signatures are not verified.
+*Note*: The envelopes of blocks before the fork are signed with BLS keys,
+which the state no longer holds, so their signatures are not verified.
 
 ```python
 def verify_backfilled_execution_payload_envelope_signature(
