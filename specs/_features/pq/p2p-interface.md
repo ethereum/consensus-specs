@@ -13,6 +13,7 @@
   - [Modified `compute_attestation_subnet_prefix_bits`](#modified-compute_attestation_subnet_prefix_bits)
   - [Modified `compute_subscribed_subnet`](#modified-compute_subscribed_subnet)
   - [Modified `compute_subscribed_subnets`](#modified-compute_subscribed_subnets)
+  - [New `get_head_state`](#new-get_head_state)
 - [MetaData](#metadata)
 - [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
   - [Topics and messages](#topics-and-messages)
@@ -156,6 +157,26 @@ def compute_subscribed_subnets(node_id: NodeID, epoch: Epoch) -> Sequence[Subnet
     ]
 ```
 
+### New `get_head_state`
+
+*[New in PQ]*
+
+*Note*: While the head block is still from before the upgrade, its state has no
+XMSS keys and holds the pre-upgrade fork version. Advancing it through
+`get_checkpoint_state` caches the upgraded state at `(PQ_FORK_EPOCH, head_root)`
+once, until the first PQ block becomes head.
+
+```python
+def get_head_state(store: Store) -> BeaconState:
+    head_root = get_head(store).root
+    state = store.block_states[head_root]
+    if get_current_epoch(state) < PQ_FORK_EPOCH:
+        return get_checkpoint_state(
+            store, Checkpoint(epoch=get_current_epoch(state), root=head_root)
+        )
+    return state
+```
+
 ## MetaData
 
 *[Modified in PQ:EIP8530]*
@@ -185,9 +206,8 @@ The `beacon_aggregate_and_proof`, `sync_committee_contribution_and_proof`,
 light client topics are removed. The other topics follow the same specification
 as in prior upgrades, with the modified types and validations below.
 
-*Note*: A node validates a message for a slot of the upgrade epoch only after
-the store has upgraded its states, see [fork choice](./fork-choice.md), and MAY
-queue it until then.
+*Note*: A node validates PQ gossip messages once the store reaches
+`PQ_FORK_EPOCH`, and MAY queue early messages until then.
 
 #### Global topics
 
@@ -245,7 +265,8 @@ def validate_beacon_block_gossip(
     if block.parent_root not in store.block_states:
         raise GossipReject("block's parent is invalid")
 
-    state = store.block_states[get_head(store).root]
+    # [Modified in PQ]
+    state = get_head_state(store)
 
     # [REJECT] The proposer index is a valid validator index
     if block.proposer_index >= len(state.validators):
@@ -289,11 +310,7 @@ def validate_beacon_block_gossip(
 
     # [REJECT] The block is proposed by the expected proposer for the slot
     parent_state = store.block_states[block.parent_root].copy()
-    # [Modified in PQ]
-    # The upgrade of a block state from before the upgrade is already at the
-    # first slot of the upgrade epoch
-    if parent_state.slot < block.slot:
-        process_slots(parent_state, block.slot)
+    process_slots(parent_state, block.slot)
     expected_proposer = get_beacon_proposer_index(parent_state)
     if block.proposer_index != expected_proposer:
         raise GossipReject("block proposer_index does not match expected proposer")
@@ -355,7 +372,8 @@ def validate_attester_slashing_gossip(
     if not is_slashable_attestation_data(attestation_1.data, attestation_2.data):
         raise GossipReject("attestation data is not slashable")
 
-    state = store.block_states[get_head(store).root]
+    # [Modified in PQ]
+    state = get_head_state(store)
 
     # [REJECT] All validator indices in the first indexed attestation are valid
     if any(index >= len(state.validators) for index in attestation_1.attesting_indices):
@@ -438,7 +456,8 @@ def validate_proposer_slashing_gossip(
     if header_1 == header_2:
         raise GossipReject("headers are not different")
 
-    state = store.block_states[get_head(store).root]
+    # [Modified in PQ]
+    state = get_head_state(store)
 
     # [REJECT] The proposer index is a valid validator index
     if proposer_index >= len(state.validators):

@@ -222,6 +222,41 @@ def test_on_attester_slashing_with_pre_upgrade_justified_checkpoint(spec, phases
 @with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
 @with_state
 @never_bls
+def test_get_head_state_across_the_upgrade(spec, phases, state):
+    """
+    While the head block is still a Heze block, ``get_head_state`` advances it
+    through ``get_checkpoint_state`` and caches the PQ state at
+    ``(PQ_FORK_EPOCH, head_root)`` with ``PQ_FORK_VERSION`` and XMSS keys.
+    Once a PQ block becomes head, ``get_head_state`` returns its stored block
+    state directly.
+    """
+    post_spec, store, root = setup_heze_store(spec, phases, state)
+    assert isinstance(store.block_states[root], spec.BeaconState)
+
+    head_state = post_spec.get_head_state(store)
+    assert isinstance(head_state, post_spec.BeaconState)
+    assert head_state.fork.current_version == post_spec.config.PQ_FORK_VERSION
+    assert post_spec.get_current_epoch(head_state) == FORK_EPOCH
+    assert store.checkpoint_states[post_spec.Checkpoint(epoch=FORK_EPOCH, root=root)] is head_state
+    assert post_spec.get_head_state(store) is head_state
+
+    # Import a PQ block at fork_slot; get_head_state now returns its block state directly
+    fork_slot = post_spec.compute_start_slot_at_epoch(FORK_EPOCH)
+    chain_state = state.copy()
+    spec.process_slots(chain_state, fork_slot)
+    chain_state = post_spec.upgrade_to_pq(chain_state)
+    signed = _state_transition_and_sign_block_at_slot(post_spec, chain_state)
+    post_spec.on_block(store, signed)
+    pq_root = signed.message.hash_tree_root()
+    assert post_spec.get_head(store).root == pq_root
+    assert post_spec.get_head_state(store) is store.block_states[pq_root]
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
+@with_state
+@never_bls
 def test_fast_confirmation_end_to_end_across_upgrade(spec, phases, state):
     """
     Fast confirmation runs across F-1, F and F+1 without rewriting the store:
