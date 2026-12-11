@@ -451,7 +451,13 @@ def compute_upgrade_attesting_set(post: BeaconState, epoch: Epoch) -> AttestingS
     """
     upgrade_epoch = get_current_epoch(post)
     upgrade_candidates = get_attesting_candidates(post, upgrade_epoch)
-    upgrade_core = get_core_entrants(post, upgrade_epoch, set(), upgrade_candidates)[:CORE_SIZE]
+    eligible = {
+        index
+        for index in upgrade_candidates
+        if post.validators[index].exit_epoch == FAR_FUTURE_EPOCH
+    }
+    ranked = sorted(eligible, key=lambda index: get_core_rank(post, upgrade_epoch, index))
+    upgrade_core = ranked[:CORE_SIZE]
     # The next epoch keeps the upgrade epoch's core
     candidates = get_attesting_candidates(post, epoch)
     core = [index for index in upgrade_core if index in candidates]
