@@ -246,9 +246,10 @@ def run_fork_test(post_spec, pre_state):
                 index,
             ),
         )
-        return set(ranked[: int(post_spec.config.CORE_SIZE)])
+        return ranked[: int(post_spec.config.CORE_SIZE)]
 
-    signers = get_signers(fork_epoch)
+    ranked_signers = get_signers(fork_epoch)
+    signers = set(ranked_signers)
     assert len(post_state.validators) == len(pre_state.validators)
     for index, (pre_validator, post_validator) in enumerate(
         zip(pre_state.validators, post_state.validators, strict=True)
@@ -297,12 +298,15 @@ def run_fork_test(post_spec, pre_state):
                 )
 
     # The cores of the fork epoch and the next are the signers still candidates
-    # then, in index order (the next epoch keeps the fork epoch's core), and
-    # their orbits are drawn from the other active registered validators
+    # then, in the fork epoch's rank order (the next epoch keeps the fork
+    # epoch's core), and their orbits are drawn from the other active
+    # registered validators
     for epoch in (fork_epoch, fork_epoch + 1):
         attesting_set = post_spec.get_attesting_set(post_state, epoch)
         epoch_signers = signers & set(post_spec.get_attesting_candidates(post_state, epoch))
-        assert [int(index) for index in attesting_set.core] == sorted(epoch_signers)
+        assert [int(index) for index in attesting_set.core] == [
+            index for index in ranked_signers if index in epoch_signers
+        ]
         others = {
             index
             for index in registered

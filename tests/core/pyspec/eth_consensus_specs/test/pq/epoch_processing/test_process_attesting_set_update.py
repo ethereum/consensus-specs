@@ -108,7 +108,7 @@ def test_tie_without_budget_keeps_core(spec, state):
 
     yield from run_attesting_set_update(spec, state)
 
-    assert get_core(spec, state, epoch) == previous
+    assert set(get_core(spec, state, epoch)) == set(previous)
 
 
 @with_phases([PQ])
