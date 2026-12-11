@@ -123,8 +123,6 @@
   - [Epoch processing](#epoch-processing)
     - [Modified `process_epoch`](#modified-process_epoch)
     - [Modified `process_justification_and_finalization`](#modified-process_justification_and_finalization)
-    - [Modified `process_rewards_and_penalties`](#modified-process_rewards_and_penalties)
-    - [New `scale_orbit_deltas`](#new-scale_orbit_deltas)
     - [Modified `get_flag_index_deltas`](#modified-get_flag_index_deltas)
     - [New `process_attesting_set_update`](#new-process_attesting_set_update)
     - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
@@ -1693,7 +1691,7 @@ def get_base_reward_per_increment(state: BeaconState) -> Gwei:
 *[New in PQ]*
 
 *Note*: The proposer reward for an orbit validator's attestation is scaled as
-that validator's flag rewards are, see `scale_orbit_deltas`.
+that validator's flag rewards are, see `get_flag_index_deltas`.
 
 ```python
 def get_attester_base_reward(state: BeaconState, index: ValidatorIndex, epoch: Epoch) -> Gwei:
@@ -2029,60 +2027,14 @@ def process_justification_and_finalization(state: BeaconState) -> None:
     )
 ```
 
-#### Modified `process_rewards_and_penalties`
-
-*[Modified in PQ]*
-
-*Note*: The flag rewards and penalties of an orbit validator are scaled by
-`orbit_candidate_count` over the orbit size. Inactivity penalties are not
-scaled.
-
-```python
-def process_rewards_and_penalties(state: BeaconState) -> None:
-    # No rewards are applied at the end of `GENESIS_EPOCH` because rewards are for work done in the previous epoch
-    if get_current_epoch(state) == GENESIS_EPOCH:
-        return
-
-    flag_deltas = [
-        scale_orbit_deltas(state, get_flag_index_deltas(state, flag_index))
-        for flag_index in range(len(PARTICIPATION_FLAG_WEIGHTS))
-    ]
-    deltas = flag_deltas + [get_inactivity_penalty_deltas(state)]
-    for rewards, penalties in deltas:
-        for index in range(len(state.validators)):
-            increase_balance(state, ValidatorIndex(index), rewards[index])
-            decrease_balance(state, ValidatorIndex(index), penalties[index])
-```
-
-#### New `scale_orbit_deltas`
-
-*[New in PQ]*
-
-```python
-def scale_orbit_deltas(
-    state: BeaconState, deltas: tuple[Sequence[Gwei], Sequence[Gwei]]
-) -> tuple[Sequence[Gwei], Sequence[Gwei]]:
-    """
-    Return ``deltas`` with those of the previous epoch's orbit multiplied by its
-    number of candidates over its size.
-    """
-    rewards = list(deltas[0])
-    penalties = list(deltas[1])
-    attesting_set = get_attesting_set(state, get_previous_epoch(state))
-    orbit = attesting_set.orbit
-    count = attesting_set.orbit_candidate_count
-    for index in orbit:
-        rewards[index] = Gwei(rewards[index] * count // len(orbit))
-        penalties[index] = Gwei(penalties[index] * count // len(orbit))
-    return rewards, penalties
-```
-
 #### Modified `get_flag_index_deltas`
 
 *[Modified in PQ]*
 
 *Note*: Participation in the previous epoch is weighed against the stake of the
-previous epoch's attesting set.
+previous epoch's attesting set. The rewards and penalties of an orbit validator
+are multiplied by `orbit_candidate_count` over the orbit size; inactivity
+penalties are not.
 
 ```python
 def get_flag_index_deltas(
@@ -2115,6 +2067,13 @@ def get_flag_index_deltas(
                 rewards[index] += reward_numerator // (active_increments * WEIGHT_DENOMINATOR)
         elif flag_index != TIMELY_HEAD_FLAG_INDEX:
             penalties[index] += base_reward * weight // WEIGHT_DENOMINATOR
+    # [New in PQ]
+    attesting_set = get_attesting_set(state, previous_epoch)
+    orbit = attesting_set.orbit
+    count = attesting_set.orbit_candidate_count
+    for index in orbit:
+        rewards[index] = Gwei(rewards[index] * count // len(orbit))
+        penalties[index] = Gwei(penalties[index] * count // len(orbit))
     return rewards, penalties
 ```
 

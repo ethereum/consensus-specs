@@ -100,10 +100,9 @@ def test_orbit_inactivity_penalty_not_scaled_in_leak(spec, state):
     score = 2**12
     state.inactivity_scores[miss] = score
     set_previous_participation(spec, state, set(core + orbit) - {miss})
-    flag_penalty = sum(
-        int(spec.get_flag_index_deltas(state, flag)[1][miss]) * 8 // 3
-        for flag in range(len(FLAG_WEIGHTS))
-    )
+    # Missed source and target flags, each at the orbit's scale
+    base = int(spec.get_base_reward(state, miss))
+    flag_penalty = sum(base * weight // 64 * 8 // 3 for weight in FLAG_WEIGHTS[:2])
     # The inactivity update before the rewards adds the bias of 4 for the miss
     inactivity_penalty = int(state.validators[miss].effective_balance) * (score + 4) // (4 * 2**24)
     assert inactivity_penalty > 0

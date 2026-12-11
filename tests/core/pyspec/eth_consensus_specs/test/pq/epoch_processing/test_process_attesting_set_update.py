@@ -260,14 +260,35 @@ def test_orbit_flag_deltas_scaled_inactivity_not(spec, state):
     scale = (int(attesting_set.orbit_candidate_count), len(attesting_set.orbit))
     # Flooring the ratio first would give different deltas
     assert scale[0] % scale[1] != 0
-    deltas = [
-        spec.get_flag_index_deltas(state, flag)
-        for flag in range(len(spec.PARTICIPATION_FLAG_WEIGHTS))
-    ]
+    # Unscaled flag deltas, from the base reward and the participating stake
+    increment = int(spec.EFFECTIVE_BALANCE_INCREMENT)
+    attesting = spec.get_active_validator_indices(state, previous_epoch)
+    active_increments = sum(int(state.validators[i].effective_balance) for i in attesting)
+    active_increments //= increment
+    participating_increments = sum(
+        int(state.validators[i].effective_balance) for i in attesting if i in participants
+    )
+    participating_increments //= increment
+    denominator = int(spec.WEIGHT_DENOMINATOR)
+
+    def flag_reward(index, weight):
+        base = int(spec.get_base_reward(state, index))
+        return base * weight * participating_increments // (active_increments * denominator)
+
+    def flag_penalty(index, weight):
+        return int(spec.get_base_reward(state, index)) * weight // denominator
+
+    weights = [int(weight) for weight in spec.PARTICIPATION_FLAG_WEIGHTS]
+    head = spec.TIMELY_HEAD_FLAG_INDEX
     _, inactivity = spec.get_inactivity_penalty_deltas(state)
-    expected_hit = sum(rewards[hit] * scale[0] // scale[1] for rewards, _ in deltas)
-    expected_miss = sum(penalties[miss] * scale[0] // scale[1] for _, penalties in deltas)
+    expected_hit = sum(flag_reward(hit, w) * scale[0] // scale[1] for w in weights)
+    expected_miss = sum(
+        flag_penalty(miss, w) * scale[0] // scale[1]
+        for flag, w in enumerate(weights)
+        if flag != head
+    )
     expected_miss += inactivity[miss]
+    expected_core = sum(flag_reward(core, w) for w in weights)
     assert expected_hit > 0
     assert expected_miss > 0
     pre = [int(balance) for balance in state.balances]
@@ -276,7 +297,7 @@ def test_orbit_flag_deltas_scaled_inactivity_not(spec, state):
 
     assert int(state.balances[hit]) - pre[hit] == expected_hit - inactivity[hit]
     assert pre[miss] - int(state.balances[miss]) == expected_miss
-    assert int(state.balances[core]) - pre[core] == sum(rewards[core] for rewards, _ in deltas)
+    assert int(state.balances[core]) - pre[core] == expected_core
     # A candidate outside the orbit earns nothing
     idle = next(index for index in outside if index not in attesting_set.orbit)
     assert int(state.balances[idle]) == pre[idle]
