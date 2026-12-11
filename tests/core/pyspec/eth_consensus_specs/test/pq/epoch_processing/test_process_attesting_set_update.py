@@ -230,7 +230,7 @@ def test_orbit_draw_ignores_effective_balance(spec, state):
         mix_index = (epoch - spec.MIN_SEED_LOOKAHEAD - 1) % spec.EPOCHS_PER_HISTORICAL_VECTOR
         state.randao_mixes[mix_index] = mix
         orbit_candidates = list(outside)
-        for index in spec.compute_orbit(state, epoch, orbit_candidates):
+        for index in spec.compute_orbit_indices(state, epoch, orbit_candidates):
             counts[index] += 1
     expected = draws * 2 / len(outside)
     for index in outside:
@@ -253,8 +253,13 @@ def test_orbit_flag_deltas_scaled_inactivity_not(spec, state):
     # Fill the attesting sets of the previous and current epochs with an orbit
     for epoch in (spec.get_previous_epoch(state), spec.get_current_epoch(state)):
         core = get_core(spec, state, epoch)
-        state.attesting_sets[epoch % spec.ATTESTING_SET_EPOCHS] = spec.compute_attesting_set(
-            state, epoch, core, spec.get_attesting_candidates(state, epoch)
+        candidates = spec.get_attesting_candidates(state, epoch)
+        orbit_candidates = [index for index in candidates if index not in core]
+        state.attesting_sets[epoch % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
+            epoch=epoch,
+            core=core,
+            orbit=spec.compute_orbit_indices(state, epoch, orbit_candidates),
+            orbit_candidate_count=len(orbit_candidates),
         )
     previous_epoch = spec.get_previous_epoch(state)
     attesting_set = spec.get_attesting_set(state, previous_epoch)
@@ -493,7 +498,7 @@ def test_freed_seat_goes_to_any_tied_candidate(spec, state):
     for seed in range(draws):
         set_seed(spec, state, epoch, seed)
         trial = state.copy()
-        core = spec.update_core(trial, epoch, spec.get_attesting_candidates(trial, epoch))
+        core = spec.compute_core_indices_and_update_churn(trial, epoch)
         (entrant,) = set(core) - set(range(CAP))
         counts[entrant] += 1
     expected = draws / len(outside)

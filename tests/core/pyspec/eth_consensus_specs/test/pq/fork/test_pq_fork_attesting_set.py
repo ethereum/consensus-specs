@@ -434,7 +434,7 @@ def test_fork_orbits_drawn_per_epoch(spec, phases, state):
         candidates = post_spec.get_attesting_candidates(post_state, orbit_epoch)
         orbit_candidates = [index for index in candidates if index not in core]
         assert len(orbit_candidates) > 4
-        expected = post_spec.compute_orbit(post_state, orbit_epoch, orbit_candidates)
+        expected = post_spec.compute_orbit_indices(post_state, orbit_epoch, orbit_candidates)
         assert list(attesting_set.orbit) == list(expected)
         orbits.append(list(attesting_set.orbit))
     assert orbits[0] != orbits[1]
