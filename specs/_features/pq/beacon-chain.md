@@ -935,8 +935,9 @@ class BuilderPreregistration(Container):
 
 *[New in PQ]*
 
-*Note*: `core` and `orbit` are sorted by validator index.
-`orbit_candidate_count` is the number of candidates the orbit was drawn from.
+*Note*: `core` is in core rank order, best first, as of the last update that
+ranked it. `orbit` is sorted by validator index. `orbit_candidate_count` is the
+number of candidates the orbit was drawn from.
 
 ```python
 class AttestingSet(Container):
@@ -1690,7 +1691,7 @@ def compute_core_indices_and_update_churn(
         state.core_entry_balance = min(
             state.core_entry_balance + departed_balance, MAX_EFFECTIVE_BALANCE_PQ
         )
-        return sorted(core)
+        return [index for index in previous_core if index in core]
     budget = state.core_entry_balance + get_core_entry_churn_limit(state) + departed_balance
 
     # The target core is the top of the core and the non-exiting candidates
@@ -1711,7 +1712,7 @@ def compute_core_indices_and_update_churn(
     state.core_entry_balance = budget if len(admitted) < len(entrants) else Gwei(0)
     # Each entrant takes a free seat or displaces the lowest-ranked core validator
     ranked = sorted(core.union(admitted), key=lambda index: get_core_rank(state, epoch, index))
-    return sorted(ranked[:CORE_SIZE])
+    return ranked[:CORE_SIZE]
 ```
 
 #### New `compute_orbit_indices`
