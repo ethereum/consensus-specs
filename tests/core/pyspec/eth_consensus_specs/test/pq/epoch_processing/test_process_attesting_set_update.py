@@ -35,8 +35,13 @@ def set_effective_balance(spec, state, index, eth):
 
 def outside_core(spec, state, indices):
     """
-    Leave the validators at ``indices`` out of every attesting set held.
+    Make the core of every attesting set held the validators not at
+    ``indices``, and leave those out of every attesting set held. The genesis
+    core holds every validator, more than ``CAP``.
     """
+    core = [index for index in range(len(state.validators)) if index not in indices]
+    for attesting_set in state.attesting_sets:
+        attesting_set.core = core
     for index in indices:
         remove_from_attesting_sets(spec, state, index)
 
