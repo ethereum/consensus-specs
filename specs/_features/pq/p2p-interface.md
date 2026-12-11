@@ -169,9 +169,8 @@ field, because sync committees are removed.
 )
 ```
 
-`Attnets` keeps its length of `ATTESTATION_SUBNET_COUNT` bits, so the `attnets`
-field and ENR entry are unchanged; only the bits of the
-`ATTESTATION_SUBNET_COUNT_PQ` subnets may be set, so a node sets bit 0 only.
+`Attnets` keeps its length of `ATTESTATION_SUBNET_COUNT` bits, and a node sets
+bit 0 only.
 
 ## The gossip domain: gossipsub
 
@@ -184,10 +183,9 @@ The `beacon_aggregate_and_proof`, `sync_committee_contribution_and_proof`,
 light client topics are removed. The other topics follow the same specification
 as in prior upgrades, with the modified types and validations below.
 
-*Note*: Until the first tick of the upgrade epoch, see
-[fork choice](./fork-choice.md), the store holds Heze states, which PQ gossip
-validations cannot read. A node validates a message for a slot of the upgrade
-epoch only after that tick, and MAY queue it until then.
+*Note*: A node validates a message for a slot of the upgrade epoch only after
+the store has upgraded its states, see [fork choice](./fork-choice.md), and MAY
+queue it until then.
 
 #### Global topics
 
@@ -195,11 +193,8 @@ epoch only after that tick, and MAY queue it until then.
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: The cap of `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures spans the
-attestations and the attester slashings of a block, so no SSZ type bounds them:
-each attestation and each indexed attestation can carry as many signatures as it
-has participants, and a block decodes up to `MAX_PAYLOAD_SIZE` before the count
-is checked. The same holds for the `attester_slashing` topic.
+*Note*: No SSZ type bounds the attestation signatures of a block, so
+`MAX_ATTESTATION_SIGNATURES_PER_BLOCK` is checked after decoding.
 
 ```python
 def validate_beacon_block_gossip(
@@ -320,13 +315,9 @@ used.
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: A block carries at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`
-attestation signatures, counting both indexed attestations of its attester
-slashing, so the topic rejects an attester slashing that carries more, which no
-block could include. Each attesting index has a signature of its own, so a
-larger slashing can be trimmed and split, see
-[Attester slashings](./validator.md#attester-slashings). No SSZ type bounds an
-attester slashing by this count, so it is checked after decoding.
+*Note*: The topic rejects an attester slashing with more than
+`MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures, which no block could include,
+see [Attester slashings](./validator.md#attester-slashings).
 
 ```python
 def validate_attester_slashing_gossip(
@@ -390,11 +381,14 @@ def validate_attester_slashing_gossip(
         if len(indexed_attestation.signature) != len(indices) * XMSS_SIGNATURE_SIZE:
             raise GossipReject(f"indexed attestation {number} has the wrong signature length")
 
-    # [Modified in PQ:EIP8530]
     # [REJECT] At least one validator in the intersection is slashable
+    slashable_any = False
     current_epoch = get_current_epoch(state)
-    validators = [state.validators[index] for index in slashable_indices]
-    if not any(is_slashable_validator(validator, current_epoch) for validator in validators):
+    for index in slashable_indices:
+        if is_slashable_validator(state.validators[index], current_epoch):
+            slashable_any = True
+            break
+    if not slashable_any:
         raise GossipReject("no slashable validators in intersection")
 
     # [Modified in PQ:EIP8530]
@@ -767,20 +761,11 @@ def validate_proposer_preferences_gossip(
 
 *[Modified in PQ:EIP8530]*
 
-There are no aggregators, so the proposer of the next slot needs the
-`SingleAttestation` of every attester, and fork choice counts only the votes a
-node receives. There are `ATTESTATION_SUBNET_COUNT_PQ` attestation subnets, one,
-and `compute_subscribed_subnets` puts every node on it, so every node receives
-every `SingleAttestation`. The topic carries the attestations of one slot's
-committees each slot, `(CORE_SIZE + ORBIT_SIZE) // SLOTS_PER_EPOCH` on mainnet,
-whatever the committee count per slot.
+There are no aggregators, so every node subscribes to the one attestation subnet
+and receives every `SingleAttestation`.
 
-The epoch checks run before any committee is read, and committees are read from
-the head state processed to the target epoch. A state holds only the attesting
-sets of the previous, current and next epochs, so an older target, or a current
-one after empty epochs, would otherwise read a set the head state does not hold.
-A target two epochs before the head state's, which the clock disparity admits at
-the start of an epoch, is ignored.
+Committees are read from the head state processed to the target epoch, since a
+state holds only three epochs of attesting sets.
 
 ```python
 def validate_beacon_attestation_gossip(
