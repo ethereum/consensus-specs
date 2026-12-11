@@ -12,6 +12,7 @@
   - [Modified `compute_fork_version`](#modified-compute_fork_version)
   - [Modified `compute_attestation_subnet_prefix_bits`](#modified-compute_attestation_subnet_prefix_bits)
   - [Modified `compute_subscribed_subnet`](#modified-compute_subscribed_subnet)
+  - [Modified `compute_subscribed_subnets`](#modified-compute_subscribed_subnets)
 - [MetaData](#metadata)
 - [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
   - [Topics and messages](#topics-and-messages)
@@ -56,6 +57,7 @@ them the sync committee topics and the light client protocol. The
 | Name                          | Value       |
 | ----------------------------- | ----------- |
 | `ATTESTATION_SUBNET_COUNT_PQ` | `Uint64(1)` |
+| `SUBNETS_PER_NODE_PQ`         | `Uint64(1)` |
 
 *Note*: There is one attestation subnet, `beacon_attestation_0`, which every
 node subscribes to (see [attestation subnets](#attestation-subnets)).
@@ -138,6 +140,18 @@ def compute_subscribed_subnet(node_id: NodeID, epoch: Epoch, index: int) -> Subn
     )
     # [Modified in PQ]
     return SubnetID((permutated_prefix + index) % ATTESTATION_SUBNET_COUNT_PQ)
+```
+
+### Modified `compute_subscribed_subnets`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+def compute_subscribed_subnets(node_id: NodeID, epoch: Epoch) -> Sequence[SubnetID]:
+    # [Modified in PQ:EIP8530]
+    return [
+        compute_subscribed_subnet(node_id, epoch, index) for index in range(SUBNETS_PER_NODE_PQ)
+    ]
 ```
 
 ## MetaData

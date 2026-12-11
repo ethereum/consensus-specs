@@ -2,6 +2,10 @@ from eth_consensus_specs.test.context import (
     spec_state_test,
     with_all_phases,
 )
+from eth_consensus_specs.test.helpers.attestations import (
+    get_attestation_subnet_count,
+    get_subnets_per_node,
+)
 from eth_consensus_specs.test.helpers.constants import UINT64_MAX
 from eth_consensus_specs.test.helpers.forks import (
     is_post_altair,
@@ -90,7 +94,7 @@ def test_time(spec, state):
 @with_all_phases
 @spec_state_test
 def test_networking(spec, state):
-    assert spec.config.SUBNETS_PER_NODE <= spec.config.ATTESTATION_SUBNET_COUNT
+    assert get_subnets_per_node(spec) <= get_attestation_subnet_count(spec)
     node_id_length = spec.NodeID(1).get_byte_length()  # in bytes
     assert node_id_length * 8 == spec.NODE_ID_BITS  # in bits
 

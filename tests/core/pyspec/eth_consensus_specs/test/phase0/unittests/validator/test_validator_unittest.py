@@ -14,6 +14,7 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.attestations import (
     build_attestation_data,
     get_attestation_subnet_count,
+    get_subnets_per_node,
     get_valid_attestation,
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block
@@ -560,7 +561,7 @@ def run_compute_subscribed_subnets_arguments(spec, rng=None):
     node_id = rng.randint(0, 2**256 - 1)
     epoch = rng.randint(0, 2**64 - 1)
     subnets = spec.compute_subscribed_subnets(node_id, epoch)
-    assert len(subnets) == spec.config.SUBNETS_PER_NODE
+    assert len(subnets) == get_subnets_per_node(spec)
 
 
 @with_all_phases

@@ -93,6 +93,7 @@ get_attesting_indices = cache_this(
         return {
             "AGGREGATE_DUE_BPS_GLOAS",
             "CONTRIBUTION_DUE_BPS_GLOAS",
+            "SUBNETS_PER_NODE",
             "SYNC_MESSAGE_DUE_BPS_GLOAS",
         }
 

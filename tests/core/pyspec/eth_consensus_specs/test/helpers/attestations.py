@@ -25,6 +25,12 @@ def get_attestation_subnet_count(spec):
     return spec.config.ATTESTATION_SUBNET_COUNT
 
 
+def get_subnets_per_node(spec):
+    if is_post_pq(spec):
+        return spec.config.SUBNETS_PER_NODE_PQ
+    return spec.config.SUBNETS_PER_NODE
+
+
 def get_parent_slot(state):
     return state.latest_block_header.slot
 
