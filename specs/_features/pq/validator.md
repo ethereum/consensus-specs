@@ -309,7 +309,7 @@ proposer's VRF proof for `block.slot`.
 
 ##### Attestations
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8558]*
 
 Attestations are not aggregated on the network. The proposer builds the block's
 attestations with `compute_block_attestations`, from the `SingleAttestation`s it
@@ -445,7 +445,7 @@ single attestations by the reward they bring:
 
 ##### Attester slashings
 
-*[New in PQ]*
+*[New in PQ:EIP8558]*
 
 Each attesting index of an attester slashing carries its own signature, so any
 subset of the indices that both attestations share is itself a valid attester
@@ -670,7 +670,7 @@ def get_attestation_signature(
 
 ##### Modified `compute_subnet_for_attestation`
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8558]*
 
 *Note*: With one subnet, every attestation goes to subnet 0.
 
@@ -686,13 +686,13 @@ def compute_subnet_for_attestation(
     slots_since_epoch_start = Uint64(slot % SLOTS_PER_EPOCH)
     committees_since_epoch_start = committees_per_slot * slots_since_epoch_start
 
-    # [Modified in PQ:EIP8530]
+    # [Modified in PQ:EIP8558]
     return SubnetID((committees_since_epoch_start + committee_index) % ATTESTATION_SUBNET_COUNT_PQ)
 ```
 
 ### Attestation aggregation
 
-*[Modified in PQ]*
+*[Modified in PQ:EIP8558]*
 
 Attestations are not aggregated. A validator is never an aggregator, and sends
 no `SignedAggregateAndProof`.

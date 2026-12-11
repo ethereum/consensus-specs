@@ -29,15 +29,15 @@ def compute_weak_subjectivity_period(state: BeaconState) -> Epoch:
         - consolidation churn (weighted 1)
         - core entry churn (weighted 1)
     """
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8558]
     t = get_total_core_balance(state)
     delta = (
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8558]
         # An exit also frees a core seat, which its effective balance refills
         get_exit_churn_limit(state)
         + get_activation_churn_limit(state) // 3
         + get_consolidation_churn_limit(state)
-        # [New in PQ]
+        # [New in PQ:EIP8558]
         + get_core_entry_churn_limit(state)
     )
     epochs_for_validator_set_churn = Epoch(SAFETY_DECAY * t // (2 * delta * 100))
