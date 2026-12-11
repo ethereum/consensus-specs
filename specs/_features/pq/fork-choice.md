@@ -626,7 +626,9 @@ def is_head_weak(store: Store, head_root: Root) -> bool:
 
 *Note*: A state holds only three epochs of attesting sets, so the committees of
 a slot are read from the head's ancestor at that slot, processed to the slot's
-epoch if needed. Slots before the upgrade have empty committees.
+epoch if needed. Slots before the upgrade read as empty from upgraded states, so
+a client should not fast-confirm a block across the upgrade until the justified
+checkpoint reaches the upgrade epoch.
 
 ```python
 def get_slot_committee(store: Store, slot: Slot) -> set[ValidatorIndex]:
