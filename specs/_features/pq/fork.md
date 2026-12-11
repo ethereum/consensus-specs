@@ -36,8 +36,8 @@ As in EIP-8530, the upgrade puts each XMSS public key registered in Heze in
 place of the BLS public key of its validator or builder, with a validator's VRF
 root, and removes the registrations from the state. A validator or builder that
 did not register gets a key derived from its BLS public key, which no one can
-sign with, and is exited at the upgrade without consuming churn. Only
-registrations written in a finalized epoch count, see
+sign with, and is exited at the upgrade without consuming churn. Only finalized
+registrations count, see
 [`remove_unfinalized_registrations`](#new-remove_unfinalized_registrations).
 Validators that registered a consolidation entry are first consolidated into
 their targets, see
@@ -182,23 +182,25 @@ def retarget_pending_operations(
 
 *[New in PQ]*
 
-*Note*: As pending deposits wait for finality, branches that agree on finality
-then give each validator index the same key, or the derived key on one of them,
-never two keys anyone can sign with. A validator whose registration was last
-written in an epoch that is not finalized counts as unregistered, even if an
-earlier version of it was finalized.
+*Note*: A registration counts only once finalized, as a pending deposit is
+processed only once finalized. Branches that agree on finality then give each
+validator index the same key, or the derived key on one of them, never two keys
+anyone can sign with. A validator whose registration was last written after the
+finalized slot counts as unregistered, even if an earlier version of it was
+finalized.
 
 ```python
 def remove_unfinalized_registrations(pre: heze.BeaconState) -> None:
     """
-    Remove every validator registration last written in an epoch that is not
-    finalized in ``pre``.
+    Remove every validator registration last written after the finalized slot
+    of ``pre``.
     """
+    finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
     pre.validator_pq_registrations = heze.ValidatorPQRegistrations(
         data=[
             registration
             for registration in pre.validator_pq_registrations
-            if registration.epoch < pre.finalized_checkpoint.epoch
+            if registration.slot <= finalized_slot
         ]
     )
 ```
