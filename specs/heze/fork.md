@@ -44,6 +44,11 @@ upgrade cannot recompute it because the state stores only the commitment.
 Instead, `process_parent_execution_payload` verifies the execution requests of a
 full pre-fork parent against `gloas.ExecutionRequests`.
 
+*Note*: The sweep threshold of every existing compounding validator is set to
+the default, `MAX_EFFECTIVE_BALANCE_ELECTRA`, regardless of what its credentials
+carried before. This changes the withdrawal credentials of every compounding
+validator.
+
 ```python
 def upgrade_to_heze(pre: gloas.BeaconState) -> BeaconState:
     epoch = gloas.get_current_epoch(pre)
@@ -109,6 +114,11 @@ def upgrade_to_heze(pre: gloas.BeaconState) -> BeaconState:
         # [New in Heze:EIP8483]
         builder_pq_registrations=BuilderPQRegistrations(),
     )
+
+    # [New in Heze:EIP8148]
+    for validator in post.validators:
+        if has_compounding_withdrawal_credential(validator):
+            set_sweep_threshold(validator, MAX_EFFECTIVE_BALANCE_ELECTRA)
 
     return post
 ```

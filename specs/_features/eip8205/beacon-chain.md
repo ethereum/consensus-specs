@@ -103,7 +103,7 @@ cross-network replay.
 
 | Name                           | Value            |
 | ------------------------------ | ---------------- |
-| `PREREGISTRATION_REQUEST_TYPE` | `Bytes1("0x07")` |
+| `PREREGISTRATION_REQUEST_TYPE` | `Bytes1("0x08")` |
 
 ## Presets
 
@@ -177,7 +177,7 @@ class BeaconState(ProgressiveContainer):
 
 ```python
 class ExecutionRequests(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=8)
+    ACTIVE_FIELDS = active_fields(width=9)
 
     deposits: DepositRequests
     withdrawals: WithdrawalRequests
@@ -186,6 +186,7 @@ class ExecutionRequests(ProgressiveContainer):
     builder_exits: BuilderExitRequests
     validator_pq_registrations: ValidatorPQRegistrationRequests
     builder_pq_registrations: BuilderPQRegistrationRequests
+    sweep_thresholds: SweepThresholdRequests
     # [New in EIP8205]
     preregistrations: PreregistrationRequests
 ```
@@ -372,6 +373,7 @@ def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequen
         (BUILDER_EXIT_REQUEST_TYPE, execution_requests.builder_exits),
         (VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.validator_pq_registrations),
         (BUILDER_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.builder_pq_registrations),
+        (SWEEP_THRESHOLD_REQUEST_TYPE, execution_requests.sweep_thresholds),
         # [New in EIP8205]
         (PREREGISTRATION_REQUEST_TYPE, execution_requests.preregistrations),
     ]
@@ -514,6 +516,7 @@ def apply_parent_execution_payload(
     for_ops(requests.builder_exits, process_builder_exit_request)
     for_ops(requests.validator_pq_registrations, process_validator_pq_registration_request)
     for_ops(requests.builder_pq_registrations, process_builder_pq_registration_request)
+    for_ops(requests.sweep_thresholds, process_set_sweep_threshold_request)
     # [New in EIP8205]
     for_ops(requests.preregistrations, process_preregistration_request)
 

@@ -142,3 +142,69 @@ def test_bls_withdrawal_credentials_queued_before_heze(spec, phases, state):
     assert len(state.validators) == validator_index
     assert len(state.balances) == validator_index
     assert state.pending_deposits == spec.PendingDeposits()
+
+
+def _compounding_credentials(spec, increments):
+    return spec.Bytes32(
+        spec.COMPOUNDING_WITHDRAWAL_PREFIX
+        + int(increments).to_bytes(2, "little")
+        + b"\x00" * 9
+        + b"\x11" * 20
+    )
+
+
+def _run_new_compounding_validator_out_of_range_sweep_threshold(spec, state, increments):
+    validator_index = len(state.validators)
+    withdrawal_credentials = _compounding_credentials(spec, increments)
+    amount = spec.MIN_ACTIVATION_BALANCE + spec.EFFECTIVE_BALANCE_INCREMENT
+    deposit = prepare_pending_deposit(
+        spec, validator_index, amount, withdrawal_credentials=withdrawal_credentials, signed=True
+    )
+
+    yield from run_pending_deposit_applying(spec, state, deposit, validator_index)
+
+    validator = state.validators[validator_index]
+    default_increments = spec.MAX_EFFECTIVE_BALANCE_ELECTRA // spec.EFFECTIVE_BALANCE_INCREMENT
+    assert validator.withdrawal_credentials[1:3] == int(default_increments).to_bytes(2, "little")
+    assert validator.withdrawal_credentials[3:] == withdrawal_credentials[3:]
+    assert validator.effective_balance == amount
+
+
+@with_heze_and_later
+@spec_state_test
+def test_new_compounding_validator_custom_sweep_threshold(spec, state):
+    validator_index = len(state.validators)
+    threshold = spec.MIN_ACTIVATION_BALANCE + spec.EFFECTIVE_BALANCE_INCREMENT
+    withdrawal_credentials = _compounding_credentials(
+        spec, threshold // spec.EFFECTIVE_BALANCE_INCREMENT
+    )
+    amount = threshold + 4 * spec.EFFECTIVE_BALANCE_INCREMENT
+    deposit = prepare_pending_deposit(
+        spec, validator_index, amount, withdrawal_credentials=withdrawal_credentials, signed=True
+    )
+
+    yield from run_pending_deposit_applying(spec, state, deposit, validator_index)
+
+    validator = state.validators[validator_index]
+    assert validator.withdrawal_credentials == withdrawal_credentials
+    assert validator.effective_balance == threshold
+
+
+@with_heze_and_later
+@spec_state_test
+def test_new_compounding_validator_zero_sweep_threshold_set_to_default(spec, state):
+    yield from _run_new_compounding_validator_out_of_range_sweep_threshold(spec, state, 0)
+
+
+@with_heze_and_later
+@spec_state_test
+def test_new_compounding_validator_sweep_threshold_below_min_set_to_default(spec, state):
+    increments = spec.MIN_ACTIVATION_BALANCE // spec.EFFECTIVE_BALANCE_INCREMENT - 1
+    yield from _run_new_compounding_validator_out_of_range_sweep_threshold(spec, state, increments)
+
+
+@with_heze_and_later
+@spec_state_test
+def test_new_compounding_validator_sweep_threshold_above_max_set_to_default(spec, state):
+    increments = spec.MAX_EFFECTIVE_BALANCE_ELECTRA // spec.EFFECTIVE_BALANCE_INCREMENT + 1
+    yield from _run_new_compounding_validator_out_of_range_sweep_threshold(spec, state, increments)

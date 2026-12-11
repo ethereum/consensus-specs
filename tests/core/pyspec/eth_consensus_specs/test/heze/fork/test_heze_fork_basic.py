@@ -100,3 +100,23 @@ def test_fork_unset_deposit_requests_start_index(spec, phases, state):
     # A network that starts at Fulu or later never sets the start index
     state.deposit_requests_start_index = spec.UNSET_DEPOSIT_REQUESTS_START_INDEX
     yield from run_fork_test(phases[HEZE], state)
+
+
+@with_phases(phases=[GLOAS], other_phases=[HEZE])
+@spec_test
+@with_state
+@with_meta_tags(HEZE_FORK_TEST_META_TAGS)
+def test_fork_sets_default_sweep_threshold(spec, phases, state):
+    address = b"\x11" * 20
+    custom_threshold = (128).to_bytes(2, "little")
+    state.validators[0].withdrawal_credentials = (
+        spec.COMPOUNDING_WITHDRAWAL_PREFIX + custom_threshold + b"\x00" * 9 + address
+    )
+    state.validators[1].withdrawal_credentials = (
+        spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + custom_threshold + b"\x00" * 9 + address
+    )
+
+    post_state = yield from run_fork_test(phases[HEZE], state)
+
+    assert post_state.validators[0].withdrawal_credentials[1:3] == (2048).to_bytes(2, "little")
+    assert post_state.validators[1].withdrawal_credentials[1:3] == custom_threshold

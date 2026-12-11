@@ -58,6 +58,7 @@ Operations:
 | `builder_exit_request`              | `BuilderExitRequest`             | `builder_exit_request`              | `process_builder_exit_request(state, builder_exit_request)` (new in Gloas)                          |
 | `validator_pq_registration_request` | `ValidatorPQRegistrationRequest` | `validator_pq_registration_request` | `process_validator_pq_registration_request(state, validator_pq_registration_request)` (new in Heze) |
 | `builder_pq_registration_request`   | `BuilderPQRegistrationRequest`   | `builder_pq_registration_request`   | `process_builder_pq_registration_request(state, builder_pq_registration_request)` (new in Heze)     |
+| `set_sweep_threshold_request`       | `SetSweepThresholdRequest`       | `set_sweep_threshold_request`       | `process_set_sweep_threshold_request(state, set_sweep_threshold_request)` (new in Heze)             |
 
 Note that `block_header` is not strictly an operation (and is a full `Block`),
 but processed in the same manner, and hence included here.

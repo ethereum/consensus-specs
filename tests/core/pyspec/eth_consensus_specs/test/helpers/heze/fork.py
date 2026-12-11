@@ -24,7 +24,6 @@ def run_fork_test(post_spec, pre_state):
         "block_roots",
         "state_roots",
         "historical_roots",
-        "validators",
         "balances",
         "randao_mixes",
         "slashings",
@@ -72,20 +71,17 @@ def run_fork_test(post_spec, pre_state):
     assert len(post_state.validator_pq_registrations) == 0
     assert len(post_state.builder_pq_registrations) == 0
 
+    # Compounding validators start at the default sweep threshold, the rest is unchanged
     assert len(pre_state.validators) == len(post_state.validators)
     for pre_validator, post_validator in zip(
-        pre_state.validators, post_state.validators, strict=False
+        pre_state.validators, post_state.validators, strict=True
     ):
-        stable_validator_fields = [
-            "pubkey",
-            "withdrawal_credentials",
-            "slashed",
-            "activation_epoch",
-            "exit_epoch",
-            "withdrawable_epoch",
-        ]
-        for field in stable_validator_fields:
-            assert getattr(pre_validator, field) == getattr(post_validator, field)
+        expected_validator = pre_validator.copy()
+        if post_spec.has_compounding_withdrawal_credential(expected_validator):
+            post_spec.set_sweep_threshold(
+                expected_validator, post_spec.MAX_EFFECTIVE_BALANCE_ELECTRA
+            )
+        assert post_validator == expected_validator
 
     assert pre_state.fork.current_version == post_state.fork.previous_version
     assert post_state.fork.current_version == post_spec.config.HEZE_FORK_VERSION
