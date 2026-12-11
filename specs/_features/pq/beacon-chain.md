@@ -97,8 +97,12 @@
     - [New `get_core_entry_churn_limit`](#new-get_core_entry_churn_limit)
     - [New `get_core_rank`](#new-get_core_rank)
     - [New `get_core_entrants`](#new-get_core_entrants)
-    - [New `get_lowest_balance_core_validator`](#new-get_lowest_balance_core_validator)
-    - [New `can_enter_core`](#new-can_enter_core)
+    - [New `is_core_entry_frozen`](#new-is_core_entry_frozen)
+    - [New `get_core_entry_budget`](#new-get_core_entry_budget)
+    - [New `get_qualified_core_entrants`](#new-get_qualified_core_entrants)
+    - [New `compute_funded_core_entrants`](#new-compute_funded_core_entrants)
+    - [New `get_displaced_core_validators`](#new-get_displaced_core_validators)
+    - [New `compute_updated_core`](#new-compute_updated_core)
     - [New `get_attestation_signature_count`](#new-get_attestation_signature_count)
     - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
     - [New `get_attester_base_reward`](#new-get_attester_base_reward)
@@ -109,8 +113,6 @@
     - [Modified `initiate_validator_exit`](#modified-initiate_validator_exit)
     - [Modified `initiate_validator_consolidation`](#modified-initiate_validator_consolidation)
     - [Modified `initiate_builder_exit`](#modified-initiate_builder_exit)
-    - [New `enter_core`](#new-enter_core)
-    - [New `add_core_entrants`](#new-add_core_entrants)
     - [New `update_core`](#new-update_core)
     - [New `compute_orbit`](#new-compute_orbit)
     - [New `compute_attesting_set`](#new-compute_attesting_set)
@@ -1471,8 +1473,7 @@ def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerInd
 ```python
 def get_core_entry_churn_limit(state: BeaconState) -> Gwei:
     """
-    Return the effective balance that may enter the core per epoch by
-    displacing its last-ranked validators.
+    Return the per-epoch balance churn limit for core entry.
     """
     return get_consolidation_churn_limit(state) // 2
 ```
@@ -1481,17 +1482,15 @@ def get_core_entry_churn_limit(state: BeaconState) -> Gwei:
 
 *[New in PQ]*
 
-*Note*: Ties in effective balance are broken by a hash that changes every epoch,
-so that tied validators rotate through the core.
+*Note*: Ties in effective balance are broken by a per-epoch hash so tied
+validators rotate through the core.
 
 ```python
 def get_core_rank(
     state: BeaconState, epoch: Epoch, index: ValidatorIndex
 ) -> tuple[Gwei, Uint64, ValidatorIndex]:
     """
-    Return the rank of the validator at ``index`` for the core of ``epoch``,
-    the lowest rank first: the highest effective balance, then the lowest hash
-    of the epoch's orbit seed and the index, then the lowest index.
+    Return the rank of validator ``index`` for the core of ``epoch``, lowest first.
     """
     seed = get_seed(state, epoch, DOMAIN_ORBIT)
     return (
@@ -1513,47 +1512,153 @@ def get_core_entrants(
     candidates: Sequence[ValidatorIndex],
 ) -> Sequence[ValidatorIndex]:
     """
-    Return the candidates outside ``core`` that are not exiting, in their
-    order of rank for the core of ``epoch``.
+    Return the non-exiting candidates outside ``core``, ordered by rank for ``epoch``.
     """
-    entrants = [
-        index
-        for index in candidates
-        if index not in core and state.validators[index].exit_epoch == FAR_FUTURE_EPOCH
-    ]
+    entrants: list[ValidatorIndex] = []
+    for index in candidates:
+        if index in core:
+            continue
+        if state.validators[index].exit_epoch != FAR_FUTURE_EPOCH:
+            continue
+        entrants.append(index)
     return sorted(entrants, key=lambda index: get_core_rank(state, epoch, index))
 ```
 
-#### New `get_lowest_balance_core_validator`
+#### New `is_core_entry_frozen`
 
 *[New in PQ]*
 
 ```python
-def get_lowest_balance_core_validator(
-    state: BeaconState, epoch: Epoch, core: set[ValidatorIndex]
-) -> ValidatorIndex:
+def is_core_entry_frozen(state: BeaconState, staying_core: Sequence[ValidatorIndex]) -> bool:
     """
-    Return the core validator with the last rank for the core of ``epoch``.
+    Check if core entry is frozen by an inactivity leak on a non-empty core.
     """
-    return max(core, key=lambda index: get_core_rank(state, epoch, index))
+    if not is_in_inactivity_leak(state):
+        return False
+    return len(staying_core) > 0
 ```
 
-#### New `can_enter_core`
+#### New `get_core_entry_budget`
 
 *[New in PQ]*
 
 ```python
-def can_enter_core(
-    state: BeaconState, epoch: Epoch, core: set[ValidatorIndex], index: ValidatorIndex
-) -> bool:
+def get_core_entry_budget(
+    state: BeaconState,
+    previous_core: Sequence[ValidatorIndex],
+    staying_core: Sequence[ValidatorIndex],
+) -> Gwei:
     """
-    Check if the validator at ``index`` can enter ``core``: ``core`` has a free
-    seat, or its last validator ranks below it for the core of ``epoch``.
+    Return the core entry budget from carried balance, churn limit, and departed validators.
     """
-    if len(core) < CORE_SIZE:
-        return True
-    lowest = get_lowest_balance_core_validator(state, epoch, core)
-    return get_core_rank(state, epoch, index) < get_core_rank(state, epoch, lowest)
+    staying = set(staying_core)
+    departed_balance = Gwei(0)
+    for index in previous_core:
+        if index not in staying:
+            departed_balance += state.validators[index].effective_balance
+    if is_core_entry_frozen(state, staying_core):
+        return min(state.core_entry_balance + departed_balance, MAX_EFFECTIVE_BALANCE_PQ)
+    return state.core_entry_balance + get_core_entry_churn_limit(state) + departed_balance
+```
+
+#### New `get_qualified_core_entrants`
+
+*[New in PQ]*
+
+```python
+def get_qualified_core_entrants(
+    state: BeaconState,
+    epoch: Epoch,
+    staying_core: Sequence[ValidatorIndex],
+    entrants: Sequence[ValidatorIndex],
+) -> Sequence[ValidatorIndex]:
+    """
+    Return the entrants that fill free seats or outrank staying core validators.
+    """
+    free_seats = saturating_sub(CORE_SIZE, len(staying_core))
+    qualified = list(entrants[:free_seats])
+    remaining_entrants = entrants[free_seats:]
+    staying_by_rank = sorted(
+        staying_core,
+        key=lambda index: get_core_rank(state, epoch, index),
+        reverse=True,
+    )
+    for entrant, incumbent in zip(remaining_entrants, staying_by_rank, strict=False):
+        if get_core_rank(state, epoch, entrant) >= get_core_rank(state, epoch, incumbent):
+            break
+        qualified.append(entrant)
+    return qualified
+```
+
+#### New `compute_funded_core_entrants`
+
+*[New in PQ]*
+
+```python
+def compute_funded_core_entrants(
+    state: BeaconState,
+    qualified_entrants: Sequence[ValidatorIndex],
+    budget: Gwei,
+) -> tuple[Sequence[ValidatorIndex], Gwei]:
+    """
+    Return the prefix of ``qualified_entrants`` covered by ``budget`` and the carried balance.
+    """
+    accepted: list[ValidatorIndex] = []
+    remaining_budget = budget
+    carried_budget = Gwei(0)
+    for index in qualified_entrants:
+        balance = state.validators[index].effective_balance
+        if balance > remaining_budget:
+            carried_budget = remaining_budget
+            break
+        accepted.append(index)
+        remaining_budget -= balance
+    return accepted, carried_budget
+```
+
+#### New `get_displaced_core_validators`
+
+*[New in PQ]*
+
+```python
+def get_displaced_core_validators(
+    state: BeaconState,
+    epoch: Epoch,
+    staying_core: Sequence[ValidatorIndex],
+    entrant_count: int,
+) -> Sequence[ValidatorIndex]:
+    """
+    Return the lowest-ranked validators in ``staying_core`` displaced by ``entrant_count`` entrants.
+    """
+    free_seats = saturating_sub(CORE_SIZE, len(staying_core))
+    if entrant_count <= free_seats:
+        return []
+    displaced_count = entrant_count - free_seats
+    staying_by_rank = sorted(
+        staying_core,
+        key=lambda index: get_core_rank(state, epoch, index),
+        reverse=True,
+    )
+    return staying_by_rank[:displaced_count]
+```
+
+#### New `compute_updated_core`
+
+*[New in PQ]*
+
+```python
+def compute_updated_core(
+    staying_core: Sequence[ValidatorIndex],
+    entrants: Sequence[ValidatorIndex],
+    displaced: Sequence[ValidatorIndex],
+) -> Sequence[ValidatorIndex]:
+    """
+    Return the sorted core after removing ``displaced`` and adding ``entrants``.
+    """
+    displaced_set = set(displaced)
+    core = [index for index in staying_core if index not in displaced_set]
+    core.extend(entrants)
+    return sorted(core)
 ```
 
 #### New `get_attestation_signature_count`
@@ -1737,79 +1842,38 @@ def initiate_builder_exit(state: BeaconState, builder_index: BuilderIndex) -> No
     builder.withdrawable_epoch = get_current_epoch(state) + MIN_BUILDER_WITHDRAWABILITY_DELAY
 ```
 
-#### New `enter_core`
-
-*[New in PQ]*
-
-```python
-def enter_core(
-    state: BeaconState, epoch: Epoch, core: set[ValidatorIndex], index: ValidatorIndex
-) -> None:
-    """
-    Add the validator at ``index`` to ``core``, replacing its last validator
-    for the core of ``epoch`` if ``core`` is full.
-    """
-    if len(core) >= CORE_SIZE:
-        core.remove(get_lowest_balance_core_validator(state, epoch, core))
-    core.add(index)
-```
-
-#### New `add_core_entrants`
-
-*[New in PQ]*
-
-```python
-def add_core_entrants(
-    state: BeaconState,
-    epoch: Epoch,
-    core: set[ValidatorIndex],
-    candidates: Sequence[ValidatorIndex],
-    budget: Gwei,
-) -> Gwei:
-    """
-    Add to ``core`` the entrants that ``budget`` covers, in their order of rank
-    for the core of ``epoch``, and return the budget kept for the entrant that
-    waits.
-    """
-    for index in get_core_entrants(state, epoch, core, candidates):
-        if not can_enter_core(state, epoch, core, index):
-            return Gwei(0)
-        balance = state.validators[index].effective_balance
-        if balance > budget:
-            return budget
-        enter_core(state, epoch, core, index)
-        budget -= balance
-    return Gwei(0)
-```
-
 #### New `update_core`
 
 *[New in PQ]*
 
-*Note*: The entry budget is the balance kept from earlier epochs, plus
-`get_core_entry_churn_limit`, plus the effective balance of the core validators
-that left. During an inactivity leak no validator enters a non-empty core, and
-the kept balance grows only by what left, up to `MAX_EFFECTIVE_BALANCE_PQ`.
+*Note*: The entry budget is the carried balance, `get_core_entry_churn_limit`,
+and the effective balance of departed core validators. During an inactivity leak
+no validator enters a non-empty core, and the carried balance grows only by
+departures up to `MAX_EFFECTIVE_BALANCE_PQ`.
 
 ```python
 def update_core(
     state: BeaconState, epoch: Epoch, candidates: Sequence[ValidatorIndex]
 ) -> Sequence[ValidatorIndex]:
     """
-    Return the core of ``epoch``: the previous core, less the validators that
-    are no longer candidates, with the entrants that the entry budget covers.
+    Update ``state.core_entry_balance`` and return the core of ``epoch``.
     """
-    previous = get_attesting_set(state, Epoch(epoch - 1)).core
-    core = set(previous) & set(candidates)
-    departed = sum(state.validators[index].effective_balance for index in set(previous) - core)
-    if is_in_inactivity_leak(state) and len(core) > 0:
-        state.core_entry_balance = min(
-            state.core_entry_balance + departed, MAX_EFFECTIVE_BALANCE_PQ
-        )
+    previous_core = get_attesting_set(state, Epoch(epoch - 1)).core
+    candidate_set = set(candidates)
+    staying_core = [index for index in previous_core if index in candidate_set]
+    budget = get_core_entry_budget(state, previous_core, staying_core)
+    if is_core_entry_frozen(state, staying_core):
+        entrants: Sequence[ValidatorIndex] = []
+        carried_budget = budget
     else:
-        budget = state.core_entry_balance + get_core_entry_churn_limit(state) + departed
-        state.core_entry_balance = add_core_entrants(state, epoch, core, candidates, budget)
-    return sorted(core)
+        ranked_entrants = get_core_entrants(state, epoch, set(staying_core), candidates)
+        qualified_entrants = get_qualified_core_entrants(
+            state, epoch, staying_core, ranked_entrants
+        )
+        entrants, carried_budget = compute_funded_core_entrants(state, qualified_entrants, budget)
+    displaced = get_displaced_core_validators(state, epoch, staying_core, len(entrants))
+    state.core_entry_balance = carried_budget
+    return compute_updated_core(staying_core, entrants, displaced)
 ```
 
 #### New `compute_orbit`
