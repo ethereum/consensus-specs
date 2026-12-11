@@ -77,23 +77,13 @@ committees, so a validator has no aggregation or sync committee duties.
 
 A validator's VRF seed, `vrf_seed`, is a secret 32-byte value from which its VRF
 tree is derived. It must be securely generated and kept secret, since anyone who
-learns it can compute the validator's future RANDAO reveals.
-
-The VRF seed is independent of the validator's XMSS private key. A validator's
-VRF root cannot be changed, so the validator must keep its VRF seed for as long
-as it validates and take it along when it moves to another client. A tree
-derived from any other seed has a different root, so its proofs fail
-verification and the validator's blocks are invalid.
+learns it can compute the validator's future RANDAO reveals. The validator must
+keep it for as long as it validates, since its VRF root cannot be changed.
 
 The VRF tree is a Merkle tree of depth `VRF_TREE_DEPTH`, hashed with `shake256`,
-with one leaf for each slot. The leaf at index `slot` commits to the validator's
-secret for the slot, `compute_vrf_secret(vrf_seed, slot)`. A validator's VRF
-root is the root of its VRF tree, `compute_vrf_root(vrf_seed)`. Its VRF proof
-for a slot, `compute_vrf_proof(vrf_seed, slot)`, is the secret for the slot
-followed by the leaf's Merkle branch. It reveals the proof as its RANDAO reveal
-when it proposes. The branch holds only commitments, so it reveals no other
-secret. The tree is fixed in advance, so a validator cannot grind its proofs,
-and nobody can predict them before they are revealed.
+with one leaf for each slot, committing to the validator's secret for that slot.
+The validator's VRF root is `compute_vrf_root(vrf_seed)`, and its RANDAO reveal
+for a slot is `compute_vrf_proof(vrf_seed, slot)`.
 
 ##### New `compute_vrf_secret`
 
@@ -168,60 +158,34 @@ sign data throughout the lifetime of the validator.
 
 ## Validator assignments
 
-The upgrade empties the attesting set of the epoch before it and changes that of
-the upgrade epoch and the next, after their seeds are fixed. A validator
-computes its attestation and proposer duties for the upgrade epoch and the next
-from the upgraded state, not from a Heze state. A client drops every shuffling,
-committee and proposer lookahead it computed for any of these epochs before the
-upgrade, whatever key it cached them under, such as the seed, the epoch and
-decision root, or a cache carried through the upgrade, and computes them again
-from the upgraded state. After the upgrade, no attestation whose target is
-before the upgrade epoch is included in a block. The PTC window is carried over.
-
-The upgrade draws the proposers of the upgrade epoch again, from the validators
-registered at its start, so a validator learns whether it proposes in that epoch
-only near the end of the epoch before, by processing its head state through the
-upgrade with `upgrade_to_pq`, and again if that head changes.
-
 A validator attests in an epoch only if it is in that epoch's attesting set,
-`get_attesting_set(state, epoch)`, in its core or its orbit. The set of the next
-epoch is in the state from the start of the current one, so a validator finds
-its committee assignment an epoch ahead, as before. A registered validator
-outside the core is drawn into the orbit from time to time with no action of its
-own, so its client should keep running and propose in the slots that
-`state.proposer_lookahead` gives it. It can be slashed for what it signs, as an
-attesting validator can.
+`get_attesting_set(state, epoch)`, in its core or its orbit. The attesting set
+of the next epoch is in the state from the start of the current one. A validator
+outside the attesting set still proposes in the slots that
+`state.proposer_lookahead` gives it.
+
+The upgrade changes the attesting sets and proposers of the upgrade epoch and
+the next. A client computes duties for these epochs from the upgraded state, see
+`upgrade_to_pq`, and drops any shufflings, committees or proposer lookahead it
+computed for them before the upgrade.
 
 ## Depositing after the upgrade
 
 *[New in PQ]*
 
-A new validator deposits to the deposit contract with `XMSS_DEPOSIT_PREFIX`
-followed by its XMSS public key as the public key, and its VRF root as the first
-36 bytes of the signature, followed by 60 zero bytes. A deposit whose key a
-validator already holds tops up that validator; any other creates a validator
-with that key, whatever the amount, which is activated as before the upgrade,
-once it holds `MIN_ACTIVATION_BALANCE`, and becomes a candidate of the attesting
-set. Execution layer requests name the validator the same way, by
-`XMSS_DEPOSIT_PREFIX` followed by its XMSS public key. Its withdrawal
-credentials must have the `0x01` or `0x02` prefix, since a deposit with `0x00`
-credentials for a new validator is dropped. The deposit is not signed, so
-another deposit with the same public key that is applied first creates the
-validator with its own withdrawal credentials. A depositor should preregister
-its key, or otherwise send its deposit privately, so that it is not copied
-first.
+A new validator deposits with `XMSS_DEPOSIT_PREFIX` followed by its XMSS public
+key as the public key, and its VRF root as the first 36 bytes of the signature,
+followed by 60 zero bytes. Its withdrawal credentials must have the `0x01` or
+`0x02` prefix. Execution layer requests name the validator the same way.
 
-To protect its deposit, a new validator can first preregister, binding its XMSS
-public key to its withdrawal credentials and VRF root. It signs the binding at
-leaf 2 and submits it with the signature to the system contract, which verifies
-the signature and emits a `ValidatorPreregistrationRequest` without it. The
-validator waits until its binding is in `state.validator_preregistrations`, then
-submits its deposit before the binding's `expiry_epoch`. Until then, a deposit
-for the key is discarded unless its withdrawal credentials and VRF root match
-the binding. If the binding is not stored, a validator may already hold the key,
-or it may be in a deposit, so the validator generates a new key and preregisters
-that one instead. Anyone can resubmit an expired binding, so a validator that
-wants different credentials or VRF root uses a new key.
+The deposit is not signed, so another deposit for the same key that is applied
+first creates the validator with its own withdrawal credentials. To prevent
+this, a new validator first preregisters, binding its key to its withdrawal
+credentials and VRF root. It signs the binding at leaf 2 and submits it to the
+system contract, which emits a `ValidatorPreregistrationRequest`. Once the
+binding is in `state.validator_preregistrations`, the validator submits its
+deposit before the binding's `expiry_epoch`. If the binding is not stored, the
+validator generates a new key and preregisters that one instead.
 
 ## Beacon chain responsibilities
 
@@ -285,17 +249,97 @@ proposer's VRF proof for `block.slot`.
 *[Modified in PQ:EIP8530]*
 
 Attestations are not aggregated on the network. The proposer builds the block's
-attestations from the `SingleAttestation`s it received on the attestation
-subnets, one `Attestation` for each `AttestationData`, with a bit for each
-attester in committee order and their signatures in the order of their indices.
-It passes the single attestations that are valid for inclusion in the block, in
-order of priority, to `compute_block_attestations`, which keeps the first single
-attestation of each attester for each data, skips one whose committee index is
-out of range, whose attester is not in its committee, or whose signature does
-not verify in the block's pre-state, and stops at the per-block limits. Gossip
-checked each signature against another state, which another branch can give
-other committees or public keys. A node that verified the same signature for the
-same public key and signing root need not verify it again.
+attestations with `compute_block_attestations`, from the `SingleAttestation`s it
+received that are valid for inclusion in the block, in order of priority. A node
+that already verified a signature for the same public key and signing root need
+not verify it again.
+
+```python
+def is_valid_single_attestation_for_block(
+    state: BeaconState, single_attestation: SingleAttestation
+) -> bool:
+    """
+    Check that the attester of ``single_attestation`` is in its committee in
+    ``state``, and that its signature verifies against its public key in
+    ``state``.
+    """
+    data = single_attestation.data
+    committee_index = single_attestation.committee_index
+    attester_index = single_attestation.attester_index
+    if committee_index >= get_committee_count_per_slot(state, compute_epoch_at_slot(data.slot)):
+        return False
+    if attester_index not in get_beacon_committee(state, data.slot, committee_index):
+        return False
+    domain = get_domain(state, DOMAIN_BEACON_ATTESTER, data.target.epoch)
+    return xmss_verify(
+        state.validators[attester_index].pubkey,
+        compute_signing_root(data, domain),
+        single_attestation.signature,
+    )
+```
+
+```python
+def group_single_attestations(
+    state: BeaconState,
+    single_attestations: Sequence[SingleAttestation],
+) -> Sequence[Sequence[SingleAttestation]]:
+    """
+    Return the valid ``single_attestations`` grouped by data, in order of the
+    first single attestation with each data, keeping the first single
+    attestation of each attester for each data, within the per-block limits.
+    """
+    data_roots: list[Root] = []
+    groups: list[list[SingleAttestation]] = []
+    signature_count = 0
+    for single_attestation in single_attestations:
+        if signature_count == MAX_ATTESTATION_SIGNATURES_PER_BLOCK:
+            break
+        if not is_valid_single_attestation_for_block(state, single_attestation):
+            continue
+        data_root = hash_tree_root(single_attestation.data)
+        if data_root not in data_roots:
+            if len(groups) == MAX_ATTESTATIONS_PQ:
+                continue
+            data_roots.append(data_root)
+            groups.append([])
+        group = groups[data_roots.index(data_root)]
+        attester_indices = [single.attester_index for single in group]
+        if single_attestation.attester_index not in attester_indices:
+            group.append(single_attestation)
+            signature_count += 1
+    return groups
+```
+
+```python
+def compute_attestation_from_group(
+    state: BeaconState, group: Sequence[SingleAttestation]
+) -> Attestation:
+    """
+    Return the attestation that ``group``, single attestations with the same
+    data from distinct attesters, makes up.
+    """
+    data = group[0].data
+    committee_indices = sorted({single.committee_index for single in group})
+    attester_indices = [single.attester_index for single in group]
+
+    aggregation_bits = []
+    for committee_index in committee_indices:
+        for validator_index in get_beacon_committee(state, data.slot, committee_index):
+            aggregation_bits.append(validator_index in attester_indices)
+
+    signature = b""
+    for single in sorted(group, key=lambda single: single.attester_index):
+        signature += bytes(single.signature)
+
+    return Attestation(
+        aggregation_bits=AggregationBits(data=aggregation_bits),
+        data=data,
+        signature=XMSSSignatures(data=signature),
+        committee_bits=CommitteeBits(
+            data=[index in committee_indices for index in range(MAX_COMMITTEES_PER_SLOT)]
+        ),
+    )
+```
 
 ```python
 def compute_block_attestations(
@@ -306,91 +350,32 @@ def compute_block_attestations(
     Return the attestations that ``single_attestations`` make up, in order of
     the first single attestation with each data.
     """
-    groups: dict[Root, dict[ValidatorIndex, SingleAttestation]] = {}
-    signature_count = 0
-    for single_attestation in single_attestations:
-        if signature_count == MAX_ATTESTATION_SIGNATURES_PER_BLOCK:
-            break
-        data = single_attestation.data
-        committee_index = single_attestation.committee_index
-        attester_index = single_attestation.attester_index
-        # Skip an attester that is not in its committee in ``state``, or whose
-        # signature does not verify against its public key in ``state``, as
-        # when its attestation was checked against another branch
-        if committee_index >= get_committee_count_per_slot(state, compute_epoch_at_slot(data.slot)):
-            continue
-        if attester_index not in get_beacon_committee(state, data.slot, committee_index):
-            continue
-        domain = get_domain(state, DOMAIN_BEACON_ATTESTER, data.target.epoch)
-        if not xmss_verify(
-            state.validators[attester_index].pubkey,
-            compute_signing_root(data, domain),
-            single_attestation.signature,
-        ):
-            continue
-        data_root = hash_tree_root(data)
-        if data_root not in groups:
-            if len(groups) == MAX_ATTESTATIONS_PQ:
-                continue
-            groups[data_root] = {}
-        group = groups[data_root]
-        if attester_index not in group:
-            group[attester_index] = single_attestation
-            signature_count += 1
-
     attestations = []
-    for group in groups.values():
-        data = next(iter(group.values())).data
-        committee_indices = sorted({single.committee_index for single in group.values()})
-        aggregation_bits = [
-            validator_index in group
-            for committee_index in committee_indices
-            for validator_index in get_beacon_committee(state, data.slot, committee_index)
-        ]
-        signature = b"".join(bytes(group[index].signature) for index in sorted(group))
-        attestations.append(
-            Attestation(
-                aggregation_bits=AggregationBits(data=aggregation_bits),
-                data=data,
-                signature=XMSSSignatures(data=signature),
-                committee_bits=CommitteeBits(
-                    data=[index in committee_indices for index in range(MAX_COMMITTEES_PER_SLOT)]
-                ),
-            )
-        )
+    for group in group_single_attestations(state, single_attestations):
+        attestations.append(compute_attestation_from_group(state, group))
     return attestations
 ```
 
 A block holds at most `MAX_ATTESTATIONS_PQ` attestations, one per data, and
 `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures. After missed slots, the
 single attestations of several slots wait for one block and can exceed these
-limits. A signature costs the same block space whatever it earns, so the
-proposer orders the single attestations by the reward they bring:
+limits, so the proposer orders the single attestations by the reward they bring:
 
-1. Those of attesters that the chain does not yet credit for the data's target
-   epoch with the flags the attestation would earn come first. Others earn
-   nothing, and the proposer leaves them out.
-2. Among those, the previous slot's come first, since only they earn the head
-   flag, then those still timely for the source flag, then the rest, those with
-   a target in the previous epoch first, since they all leave the includable
-   range at the next epoch boundary.
-3. Within a slot, data with more attesters comes first, so the attestation limit
-   leaves out the fewest signatures.
+1. Only those that would earn their attester a flag it does not yet have for the
+   data's target epoch are included.
+2. Among those, the previous slot's come first, then those still timely for the
+   source flag, then the rest, those with a target in the previous epoch first.
+3. Within a slot, data with more attesters comes first.
 
 ##### Attester slashings
 
 *[New in PQ]*
 
-A block carries at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` attestation
-signatures, counting both indexed attestations of its attester slashing, and the
-`attester_slashing` topic rejects a slashing with more. Each attesting index has
-a signature of its own, so any subset of the indices that both attestations
-share, with their signatures from each attestation, is itself a valid attester
-slashing. A validator that builds or includes an attester slashing therefore
-keeps in each indexed attestation only the indices that both share, and splits
-them into attester slashings of at most
-`MAX_ATTESTATION_SIGNATURES_PER_BLOCK // 2` indices each, which later blocks
-include one by one.
+Each attesting index of an attester slashing carries its own signature, so any
+subset of the indices that both attestations share is itself a valid attester
+slashing. A validator that builds or includes an attester slashing keeps only
+the shared indices, and splits them into attester slashings of at most
+`MAX_ATTESTATION_SIGNATURES_PER_BLOCK // 2` indices each.
 
 ##### Voluntary exits
 
