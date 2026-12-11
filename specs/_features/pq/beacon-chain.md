@@ -96,6 +96,7 @@
     - [Modified `get_beacon_proposer_indices`](#modified-get_beacon_proposer_indices)
     - [New `get_core_entry_churn_limit`](#new-get_core_entry_churn_limit)
     - [New `get_core_rank`](#new-get_core_rank)
+    - [New `sort_by_core_rank`](#new-sort_by_core_rank)
     - [New `get_attestation_signature_count`](#new-get_attestation_signature_count)
     - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
     - [New `get_attester_base_reward`](#new-get_attester_base_reward)
@@ -1481,6 +1482,20 @@ def get_core_rank(
     )
 ```
 
+#### New `sort_by_core_rank`
+
+*[New in PQ]*
+
+```python
+def sort_by_core_rank(
+    state: BeaconState, epoch: Epoch, indices: set[ValidatorIndex]
+) -> Sequence[ValidatorIndex]:
+    """
+    Return ``indices`` ordered by rank for the core of ``epoch``, best first.
+    """
+    return sorted(indices, key=lambda index: get_core_rank(state, epoch, index))
+```
+
 #### New `get_attestation_signature_count`
 
 *[New in PQ]*
@@ -1699,7 +1714,7 @@ def update_core(
     eligible = core.union(
         index for index in candidates if state.validators[index].exit_epoch == FAR_FUTURE_EPOCH
     )
-    target = sorted(eligible, key=lambda index: get_core_rank(state, epoch, index))[:CORE_SIZE]
+    target = sort_by_core_rank(state, epoch, eligible)[:CORE_SIZE]
     # Target validators outside the core enter in rank order while the budget lasts
     entrants = [index for index in target if index not in core]
     admitted: list[ValidatorIndex] = []
@@ -1712,8 +1727,7 @@ def update_core(
     # The leftover budget is kept only while an entrant waits
     state.core_entry_balance = budget if len(admitted) < len(entrants) else Gwei(0)
     # Each entrant takes a free seat or displaces the lowest-ranked core validator
-    ranked = sorted(core.union(admitted), key=lambda index: get_core_rank(state, epoch, index))
-    return sorted(ranked[:CORE_SIZE])
+    return sorted(sort_by_core_rank(state, epoch, core.union(admitted))[:CORE_SIZE])
 ```
 
 #### New `compute_orbit`
