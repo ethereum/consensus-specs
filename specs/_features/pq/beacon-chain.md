@@ -1912,8 +1912,9 @@ def process_attesting_set_update(state: BeaconState) -> None:
     """
     epoch = Epoch(get_current_epoch(state) + MIN_SEED_LOOKAHEAD + 1)
     core = compute_core_indices_and_update_churn(state, epoch)
+    core_indices = set(core)
     orbit_candidates = [
-        index for index in get_attesting_candidates(state, epoch) if index not in core
+        index for index in get_attesting_candidates(state, epoch) if index not in core_indices
     ]
     state.attesting_sets[epoch % ATTESTING_SET_EPOCHS] = AttestingSet(
         epoch=epoch,

@@ -439,8 +439,7 @@ def compute_builder_pending_payments(pre: heze.BeaconState) -> BuilderPendingPay
 *[New in PQ]*
 
 *Note*: The core of the upgrade epoch is its largest non-exiting candidates,
-with no entry budget. The next epoch keeps that core, less any validator that is
-no longer a candidate.
+with no entry budget. The next epoch keeps that core.
 
 ```python
 def initialize_attesting_sets(state: BeaconState) -> None:
@@ -464,13 +463,16 @@ def initialize_attesting_sets(state: BeaconState) -> None:
     }
     ranked = sorted(eligible, key=lambda index: get_core_rank(state, epoch, index))
     upgrade_core = ranked[:CORE_SIZE]
+    core_indices = set(upgrade_core)
     for next_epoch in (epoch, Epoch(epoch + 1)):
-        candidates = get_attesting_candidates(state, next_epoch)
-        core = [index for index in upgrade_core if index in candidates]
-        orbit_candidates = [index for index in candidates if index not in core]
+        orbit_candidates = [
+            index
+            for index in get_attesting_candidates(state, next_epoch)
+            if index not in core_indices
+        ]
         state.attesting_sets[next_epoch % ATTESTING_SET_EPOCHS] = AttestingSet(
             epoch=next_epoch,
-            core=AttestingSetIndices(data=core),
+            core=AttestingSetIndices(data=upgrade_core),
             orbit=AttestingSetIndices(
                 data=compute_orbit_indices(state, next_epoch, orbit_candidates)
             ),
