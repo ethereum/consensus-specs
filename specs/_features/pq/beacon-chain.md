@@ -555,7 +555,7 @@ set, so no BLS public key starts with `XMSS_DEPOSIT_PREFIX`.
 
 | Name                   | Value                      |
 | ---------------------- | -------------------------- |
-| `PTC_SIZE_PQ`          | `Uint64(2**7)` (= 128)     |
+| `PTC_SIZE_PQ`          | `Uint64(2**5)` (= 32)      |
 | `ATTESTING_SET_EPOCHS` | `Uint64(3)`                |
 | `ATTESTING_SET_LIMIT`  | `Uint64(2**14)` (= 16,384) |
 
