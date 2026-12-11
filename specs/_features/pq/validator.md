@@ -28,6 +28,8 @@
       - [Sync committee](#sync-committee)
       - [BLS to execution changes](#bls-to-execution-changes)
       - [Payload attestations](#payload-attestations)
+      - [Signed execution payload bid](#signed-execution-payload-bid)
+      - [Parent execution requests](#parent-execution-requests)
       - [Execution requests](#execution-requests)
     - [Packaging into a `SignedBeaconBlock`](#packaging-into-a-signedbeaconblock)
       - [State root](#state-root)
@@ -196,7 +198,7 @@ attesting validator can.
 
 A new validator deposits to the deposit contract with `XMSS_DEPOSIT_PREFIX`
 followed by its XMSS public key as the public key, and its VRF root as the first
-36 bytes of the signature, the rest of which is ignored. A deposit whose key a
+36 bytes of the signature, followed by 60 zero bytes. A deposit whose key a
 validator already holds tops up that validator; any other creates a validator
 with that key, whatever the amount, which is activated as before the upgrade,
 once it holds `MIN_ACTIVATION_BALANCE`, and becomes a candidate of the attesting
@@ -419,12 +421,31 @@ Sync committees are removed, so the block body has no `sync_aggregate`.
 The block body has no `payload_attestations`. The payload timeliness committee
 still broadcasts its votes, which fork choice uses.
 
+##### Signed execution payload bid
+
+*[Modified in PQ:EIP8530]*
+
+For self-builds, the signature MUST be the empty `XMSSSignature()`, which is all
+zero bytes, and the `bid.value` MUST be zero. All other conditions on
+`signed_execution_payload_bid` are unchanged.
+
+##### Parent execution requests
+
+*[Modified in PQ:EIP8530]*
+
+When building on a full parent from before the fork,
+`store.payloads[head.root].execution_requests` has the Heze `ExecutionRequests`
+type. The proposer converts it to the PQ type by copying its request lists and
+leaving the preregistration and voluntary exit request lists empty, both for
+`parent_execution_requests` and for the call to `apply_parent_execution_payload`
+in `prepare_execution_payload`.
+
 ##### Execution requests
 
 *[Modified in PQ:EIP8205:EIP8531]*
 
-*Note*: The function `get_execution_requests` is modified to parse the voluntary
-exit and validator preregistration requests.
+*Note*: The function `get_execution_requests` is modified to parse validator
+preregistration, builder preregistration, and voluntary exit requests.
 
 ```python
 def get_execution_requests(execution_requests_list: Sequence[bytes]) -> ExecutionRequests:
