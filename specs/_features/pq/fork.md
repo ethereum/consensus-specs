@@ -508,7 +508,7 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         slot=pre.slot,
         fork=Fork(
             previous_version=pre.fork.current_version,
-            # [Modified in PQ]
+            # [Modified in PQ:EIP8530]
             current_version=PQ_FORK_VERSION,
             epoch=epoch,
         ),
@@ -528,9 +528,9 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         current_justified_checkpoint=pre.current_justified_checkpoint,
         finalized_checkpoint=pre.finalized_checkpoint,
         inactivity_scores=pre.inactivity_scores,
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         # Removed `current_sync_committee`
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         # Removed `next_sync_committee`
         latest_block_hash=pre.latest_block_hash,
         next_withdrawal_index=pre.next_withdrawal_index,
@@ -557,7 +557,7 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         builder_pending_withdrawals=compute_builder_pending_withdrawals(pre),
         latest_execution_payload_bid=pre.latest_execution_payload_bid,
         payload_expected_withdrawals=pre.payload_expected_withdrawals,
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8530]
         ptc_window=PayloadTimelinessCommitteeWindow(
             data=[PayloadTimelinessCommittee(data=ptc[:PTC_SIZE_PQ]) for ptc in pre.ptc_window]
         ),

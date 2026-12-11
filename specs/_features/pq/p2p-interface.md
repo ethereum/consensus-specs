@@ -73,7 +73,7 @@ node subscribes to (see [attestation subnets](#attestation-subnets)).
 ```python
 class SignedProposerPreferences(Container):
     message: ProposerPreferences
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     signature: XMSSSignature
 ```
 
@@ -88,7 +88,7 @@ def compute_fork_version(epoch: Epoch) -> Version:
     """
     Return the fork version at the given ``epoch``.
     """
-    # [New in PQ]
+    # [New in PQ:EIP8530]
     if epoch >= PQ_FORK_EPOCH:
         return PQ_FORK_VERSION
     if epoch >= HEZE_FORK_EPOCH:
@@ -119,7 +119,7 @@ def compute_attestation_subnet_prefix_bits() -> Uint64:
     """
     Return the number of NodeId bits to use when mapping to a subscribed subnet.
     """
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     return ceillog2(ATTESTATION_SUBNET_COUNT_PQ) + ATTESTATION_SUBNET_EXTRA_BITS
 ```
 
@@ -140,7 +140,7 @@ def compute_subscribed_subnet(node_id: NodeID, epoch: Epoch, index: int) -> Subn
         Uint64(1 << prefix_bits),
         permutation_seed,
     )
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     return SubnetID((permutated_prefix + index) % ATTESTATION_SUBNET_COUNT_PQ)
 ```
 
@@ -251,7 +251,7 @@ def validate_beacon_block_gossip(
     if block.proposer_index >= len(state.validators):
         raise GossipReject("proposer index out of range")
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # [REJECT] The proposer signature is valid
     pubkey = state.validators[block.proposer_index].pubkey
     domain = get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))
@@ -449,7 +449,7 @@ def validate_proposer_slashing_gossip(
     if not is_slashable_validator(proposer, get_current_epoch(state)):
         raise GossipReject("proposer is not slashable")
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # [REJECT] The signatures are valid
     pubkey = state.validators[proposer_index].pubkey
     for signed_header in (proposer_slashing.signed_header_1, proposer_slashing.signed_header_2):
@@ -518,7 +518,7 @@ def validate_payload_attestation_message_gossip(
     if validator_index not in get_ptc(state, data.slot):
         raise GossipReject("validator is not in the payload timeliness committee")
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # [REJECT] The signature is valid
     pubkey = state.validators[validator_index].pubkey
     domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(data.slot))
@@ -741,7 +741,7 @@ def validate_proposer_preferences_gossip(
     if state.proposer_lookahead[lookahead_index] != preferences.validator_index:
         raise GossipReject("validator is not the proposer for the given slot")
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # [REJECT] The signature is valid
     pubkey = state.validators[preferences.validator_index].pubkey
     domain = compute_domain(
@@ -852,7 +852,7 @@ def validate_beacon_attestation_gossip(
     if attester_index not in committee:
         raise GossipReject("attester is not a member of the committee")
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     # [REJECT] The attestation signature is valid
     pubkey = state.validators[attester_index].pubkey
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, target_epoch)
