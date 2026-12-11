@@ -65,6 +65,47 @@ def test_process_builder_pq_registration_request__overwrites_registration(spec, 
 
 @with_heze_and_later
 @spec_state_test
+def test_process_builder_pq_registration_request__records_slot(spec, state):
+    state.slot += 3
+    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 36)
+
+    yield from run_builder_pq_registration_request_processing(spec, state, request)
+
+    assert state.builder_pq_registrations[0].slot == state.slot
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_builder_pq_registration_request__overwrite_updates_slot(spec, state):
+    spec.process_builder_pq_registration_request(
+        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 36)
+    )
+    state.slot += 3
+    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 36)
+
+    yield from run_builder_pq_registration_request_processing(spec, state, request)
+
+    assert state.builder_pq_registrations[0].pq_data == b"\x33" * 36
+    assert state.builder_pq_registrations[0].slot == state.slot
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_builder_pq_registration_request__resubmission_keeps_slot(spec, state):
+    spec.process_builder_pq_registration_request(
+        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 36)
+    )
+    registered_slot = state.slot
+    state.slot += 3
+    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 36)
+
+    yield from run_builder_pq_registration_request_processing(spec, state, request, valid=False)
+
+    assert state.builder_pq_registrations[0].slot == registered_slot
+
+
+@with_heze_and_later
+@spec_state_test
 def test_process_builder_pq_registration_request__registrations_for_two_builders(spec, state):
     spec.process_builder_pq_registration_request(
         state, prepare_builder_pq_registration_request(spec, state, 1, b"\x22" * 36)

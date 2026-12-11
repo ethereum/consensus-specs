@@ -68,6 +68,35 @@ def test_process_withdrawal_request__full_exit_swaps_last_pq_registration(spec, 
 
 @with_heze_and_later
 @spec_state_test
+def test_process_withdrawal_request__full_exit_keeps_slot_of_moved_pq_registration(spec, state):
+    # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    address = b"\x22" * 20
+    for validator_index in (0, 1, 2):
+        set_compounding_withdrawal_credential(spec, state, validator_index, address=address)
+    for validator_index, pq_byte in ((0, b"\x33"), (1, b"\x44"), (2, b"\x55")):
+        spec.process_validator_pq_registration_request(
+            state,
+            prepare_validator_pq_registration_request(spec, state, validator_index, pq_byte * 72),
+        )
+        state.slot += 1
+    moved_slot = state.validator_pq_registrations[2].slot
+    withdrawal_request = spec.WithdrawalRequest(
+        source_address=address,
+        validator_pubkey=state.validators[0].pubkey,
+        amount=spec.FULL_EXIT_REQUEST_AMOUNT,
+    )
+
+    yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
+
+    assert [
+        (registration.validator_index, registration.slot)
+        for registration in state.validator_pq_registrations
+    ] == [(2, moved_slot), (1, moved_slot - 1)]
+
+
+@with_heze_and_later
+@spec_state_test
 def test_process_withdrawal_request__full_exit_removes_last_pq_registration(spec, state):
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
