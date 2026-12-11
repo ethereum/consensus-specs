@@ -1233,8 +1233,8 @@ def compute_pre_fork_execution_requests_root(requests: ExecutionRequests) -> Roo
 
 *Note*: Bytes 1 and 2 of compounding withdrawal credentials hold the maximum
 effective balance in ETH, little-endian, as in EIP-8148. A value outside
-`[MAX_EFFECTIVE_BALANCE_ELECTRA, MAX_EFFECTIVE_BALANCE_PQ]`, including zero,
-means `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+`[MIN_ACTIVATION_BALANCE, MAX_EFFECTIVE_BALANCE_PQ]`, including zero, means
+`MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
 ```python
 def get_max_effective_balance(validator: Validator) -> Gwei:
@@ -1245,7 +1245,7 @@ def get_max_effective_balance(validator: Validator) -> Gwei:
         # [New in PQ]
         increments = bytes_to_uint16(validator.withdrawal_credentials[1:3])
         max_effective_balance = Gwei(increments) * EFFECTIVE_BALANCE_INCREMENT
-        if MAX_EFFECTIVE_BALANCE_ELECTRA <= max_effective_balance <= MAX_EFFECTIVE_BALANCE_PQ:
+        if MIN_ACTIVATION_BALANCE <= max_effective_balance <= MAX_EFFECTIVE_BALANCE_PQ:
             return max_effective_balance
         return MAX_EFFECTIVE_BALANCE_ELECTRA
     else:
