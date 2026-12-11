@@ -497,7 +497,7 @@ zero bytes, and the `bid.value` MUST be zero. All other conditions on
 
 *[Modified in PQ:EIP8530]*
 
-When building on a full parent from before the fork,
+When building on a full parent from before the upgrade,
 `store.payloads[head.root].execution_requests` has the Heze `ExecutionRequests`
 type. The proposer converts it to the PQ type by copying its request lists and
 leaving the preregistration and voluntary exit request lists empty, both for
