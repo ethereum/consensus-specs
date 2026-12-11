@@ -181,7 +181,7 @@ def sign_aggregate_attestation(spec, state, attestation_data, participants: list
             )
         )
     if is_post_pq(spec):
-        return spec.XMSSSignatures(data=b"".join(bytes(signature) for signature in signatures))
+        return spec.XMSSSignatures(data=signatures)
     return bls.Aggregate(signatures)
 
 
@@ -192,7 +192,7 @@ def get_unsigned_attestation_signature(spec, participant_count):
     signature for each participant.
     """
     if is_post_pq(spec):
-        return spec.XMSSSignatures(data=b"\x00" * spec.XMSS_SIGNATURE_SIZE * participant_count)
+        return spec.XMSSSignatures(data=[spec.XMSSSignature()] * participant_count)
     return spec.BLSSignature()
 
 
@@ -203,7 +203,7 @@ def sign_indexed_attestation(spec, state, indexed_attestation):
 
 
 def sign_attestation(spec, state, attestation):
-    # From PQ onwards, the signatures are concatenated in the order of the indices
+    # From PQ onwards, the signatures are listed in the order of the indices
     participants = sorted(spec.get_attesting_indices(state, attestation))
 
     attestation.signature = sign_aggregate_attestation(spec, state, attestation.data, participants)
@@ -364,7 +364,7 @@ def compute_on_chain_aggregate(spec, state, attestations):
     """
     Merge single-committee ``attestations`` with the same data into one on-chain
     attestation. From PQ onwards there are no network aggregates, so the
-    signatures are concatenated in the order of the attesting indices.
+    signatures are listed in the order of the attesting indices.
     """
     if not is_post_pq(spec):
         return spec.compute_on_chain_aggregate(attestations)
@@ -377,14 +377,13 @@ def compute_on_chain_aggregate(spec, state, attestations):
     for attestation in attestations:
         aggregation_bits.extend(attestation.aggregation_bits)
         indices = sorted(spec.get_attesting_indices(state, attestation))
-        size = spec.XMSS_SIGNATURE_SIZE
-        for i, index in enumerate(indices):
-            signatures[index] = bytes(attestation.signature)[i * size : (i + 1) * size]
+        for index, signature in zip(indices, attestation.signature, strict=True):
+            signatures[index] = signature
         committee_bits[spec.get_committee_indices(attestation.committee_bits)[0]] = True
     return spec.Attestation(
         aggregation_bits=spec.AggregationBits(data=aggregation_bits),
         data=attestations[0].data,
-        signature=spec.XMSSSignatures(data=b"".join(signatures[i] for i in sorted(signatures))),
+        signature=spec.XMSSSignatures(data=[signatures[i] for i in sorted(signatures)]),
         committee_bits=committee_bits,
     )
 

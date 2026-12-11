@@ -204,7 +204,7 @@ def test_on_attester_slashing_with_pre_upgrade_justified_checkpoint(spec, phases
         source=store.justified_checkpoint,
         target=post_spec.Checkpoint(epoch=FORK_EPOCH, root=root),
     )
-    sig = post_spec.XMSSSignatures(data=b"\x00" * post_spec.XMSS_SIGNATURE_SIZE)
+    sig = post_spec.XMSSSignatures(data=[post_spec.XMSSSignature()])
     slashing = post_spec.AttesterSlashing(
         attestation_1=post_spec.IndexedAttestation(
             attesting_indices=[culprit], data=data_1, signature=sig

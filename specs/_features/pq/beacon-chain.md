@@ -189,9 +189,8 @@ Items tagged `PQ` alone are specific to this upgrade:
   balances, whose target votes alone justify, and an orbit of up to `ORBIT_SIZE`
   other validators drawn uniformly each epoch, whose rewards are scaled to
   compensate.
-- **Attestations:** an attestation carries the XMSS signatures of its attesters
-  concatenated, in the order of their validator indices. There are no
-  aggregators.
+- **Attestations:** an attestation carries a list of the XMSS signatures of its
+  attesters, in the order of their validator indices. There are no aggregators.
 - **Removed:** sync committees, `BLSToExecutionChange`, and payload attestations
   in blocks.
 
@@ -242,12 +241,12 @@ class XMSSSignature(ByteVector):
 *[New in PQ]*
 
 ```python
-class XMSSSignatures(ByteList):
+class XMSSSignatures(ProgressiveList[XMSSSignature]):
     """
-    The XMSS signatures of the participants of an attestation, concatenated.
+    The XMSS signatures of the participants of an attestation.
     """
 
-    LIMIT = MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT * XMSS_SIGNATURE_SIZE
+    LIMIT = MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT
 ```
 
 ### New `VRFRoot`
@@ -1326,14 +1325,11 @@ def is_valid_indexed_attestation(
         return False
     # [Modified in PQ]
     # Verify one signature for each index
-    if len(indexed_attestation.signature) != len(indices) * XMSS_SIGNATURE_SIZE:
+    if len(indexed_attestation.signature) != len(indices):
         return False
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, indexed_attestation.data.target.epoch)
     signing_root = compute_signing_root(indexed_attestation.data, domain)
-    for i, index in enumerate(indices):
-        signature = XMSSSignature(
-            indexed_attestation.signature[i * XMSS_SIGNATURE_SIZE : (i + 1) * XMSS_SIGNATURE_SIZE]
-        )
+    for index, signature in zip(indices, indexed_attestation.signature, strict=True):
         if not xmss_verify(state.validators[index].pubkey, signing_root, signature):
             return False
     return True

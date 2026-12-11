@@ -398,8 +398,8 @@ def validate_attester_slashing_gossip(
 
         # [New in PQ]
         # [REJECT] The indexed attestation has one signature for each index
-        if len(indexed_attestation.signature) != len(indices) * XMSS_SIGNATURE_SIZE:
-            raise GossipReject(f"indexed attestation {number} has the wrong signature length")
+        if len(indexed_attestation.signature) != len(indices):
+            raise GossipReject(f"indexed attestation {number} has the wrong number of signatures")
 
     # [REJECT] At least one validator in the intersection is slashable
     slashable_any = False

@@ -103,7 +103,7 @@ def build_unsigned_attestation(spec, state, slot, set_bits):
     return spec.Attestation(
         aggregation_bits=spec.AggregationBits(data=bits),
         data=data,
-        signature=spec.XMSSSignatures(data=b"\x00" * spec.XMSS_SIGNATURE_SIZE * set_bits),
+        signature=spec.XMSSSignatures(data=[spec.XMSSSignature()] * set_bits),
         committee_bits=spec.CommitteeBits(
             data=[index < committee_count for index in range(spec.MAX_COMMITTEES_PER_SLOT)]
         ),

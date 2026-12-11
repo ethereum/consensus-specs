@@ -394,10 +394,10 @@ def test_transition_invalid_attestation_targeting_epoch_before_upgrade(
     assert len(post_spec.get_beacon_committee(state, slot, post_spec.CommitteeIndex(0))) == 0
 
     post_data = post_spec.AttestationData.decode_bytes(data.encode_bytes())
-    signature = b"".join(
-        bytes(get_attestation_signature(post_spec, state, post_data, privkeys[index]))
+    signature = [
+        get_attestation_signature(post_spec, state, post_data, privkeys[index])
         for index in sorted(committee)
-    )
+    ]
     attestation = post_spec.Attestation(
         aggregation_bits=post_spec.AggregationBits(data=[True] * len(committee)),
         data=post_data,

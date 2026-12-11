@@ -394,9 +394,9 @@ def compute_attestation_from_group(
         for validator_index in get_beacon_committee(state, data.slot, committee_index):
             aggregation_bits.append(validator_index in attester_indices)
 
-    signature = b""
-    for single in sorted(group, key=lambda single: single.attester_index):
-        signature += bytes(single.signature)
+    signature = [
+        single.signature for single in sorted(group, key=lambda single: single.attester_index)
+    ]
 
     return Attestation(
         aggregation_bits=AggregationBits(data=aggregation_bits),

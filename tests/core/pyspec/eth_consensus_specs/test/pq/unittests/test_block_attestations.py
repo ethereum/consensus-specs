@@ -84,12 +84,12 @@ def get_fake_single_attestations(spec, state, data, committee_index, tag_offset=
     ]
 
 
-def concat(singles):
+def ordered_signatures(singles):
     """
     The signatures of ``singles`` in the order of their attester indices.
     """
     ordered = sorted(singles, key=lambda single: single.attester_index)
-    return b"".join(bytes(single.signature) for single in ordered)
+    return [single.signature for single in ordered]
 
 
 @with_phases([PQ])
@@ -130,10 +130,10 @@ def test_block_attestations_from_single_attestations(spec, state):
     assert bits(first.aggregation_bits) == [True] * len(committee_0) + [False] + [True] * (
         len(committee_1) - 1
     )
-    assert bytes(first.signature) == concat(committee_0 + committee_1[1:])
+    assert list(first.signature) == ordered_signatures(committee_0 + committee_1[1:])
     assert spec.get_committee_indices(second.committee_bits) == [1]
     assert bits(second.aggregation_bits) == [True] + [False] * (len(committee_1) - 1)
-    assert bytes(second.signature) == concat(other)
+    assert list(second.signature) == ordered_signatures(other)
 
     block = build_empty_block_for_next_slot(spec, state)
     block.body.attestations = spec.Attestations(data=attestations)
@@ -175,12 +175,12 @@ def test_block_attestations_stop_at_limits(spec, state):
     assert len(attestations) == 1
     assert attestations[0].data == head
     assert bits(attestations[0].aggregation_bits) == [True] * 3 + [False] * (len(committee) - 3)
-    assert bytes(attestations[0].signature) == concat(committee[:3])
+    assert list(attestations[0].signature) == ordered_signatures(committee[:3])
 
     with limits(spec, max_signatures=2, max_attestations=2):
         attestations = spec.compute_block_attestations(state, committee[:2] + other[:1], [])
     assert [attestation.data for attestation in attestations] == [head]
-    assert bytes(attestations[0].signature) == concat(committee[:2])
+    assert list(attestations[0].signature) == ordered_signatures(committee[:2])
 
     assert spec.compute_block_attestations(state, [], []) == []
 
@@ -222,7 +222,7 @@ def test_block_attestations_skip_attester_outside_committee(spec, state):
     assert len(attestations) == 1
     assert spec.get_committee_indices(attestations[0].committee_bits) == [0]
     assert bits(attestations[0].aggregation_bits) == [True] * 2 + [False] * (len(committee) - 2)
-    assert bytes(attestations[0].signature) == concat(committee[:2])
+    assert list(attestations[0].signature) == ordered_signatures(committee[:2])
 
 
 @with_phases([PQ])
@@ -252,7 +252,7 @@ def test_block_attestations_skip_signature_of_other_key(spec, state):
     assert len(attestations) == 1
     attestation = attestations[0]
     assert bits(attestation.aggregation_bits) == [False, True, True] + [False] * (len(members) - 3)
-    assert bytes(attestation.signature) == concat(committee[1:3])
+    assert list(attestation.signature) == ordered_signatures(committee[1:3])
 
     next_slot(spec, state)
     process_attestation(spec, state, attestation)
