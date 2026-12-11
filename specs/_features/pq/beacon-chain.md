@@ -110,6 +110,7 @@
     - [Modified `initiate_validator_consolidation`](#modified-initiate_validator_consolidation)
     - [Modified `initiate_builder_exit`](#modified-initiate_builder_exit)
     - [New `enter_core`](#new-enter_core)
+    - [New `add_core_entrants`](#new-add_core_entrants)
     - [New `update_core`](#new-update_core)
     - [New `compute_orbit`](#new-compute_orbit)
     - [New `compute_attesting_set`](#new-compute_attesting_set)
@@ -187,90 +188,18 @@ upgrade:
 *Note*: These EIPs are in draft and may change or be removed. Each link above
 points to the specific version targeted by this specification.
 
-**Keys.** As in EIP-8530, the upgrade puts each XMSS public key registered in
-Heze in place of its validator's or builder's BLS public key, and gives the
-others a derived key that cannot sign. Execution layer requests name a validator
-or builder by `XMSS_DEPOSIT_PREFIX` followed by its XMSS public key.
+Items tagged `PQ` alone are specific to this upgrade:
 
-**RANDAO.** XMSS signatures are not unique, so a proposer could grind a
-signature-based RANDAO reveal. A validator's record therefore also holds its VRF
-root, the root of a Merkle tree whose leaf for a slot commits to a secret for
-that slot. Its RANDAO reveal is the secret for the slot with the leaf's Merkle
-branch, a `VRFProof`, which the proposer committed to before the upgrade. The
-branch holds only commitments, so it reveals no other secret.
-
-**Exits.** A validator signs its voluntary exit with its XMSS key, and the
-system contract verifies the signature, so the voluntary exit request it emits
-as an execution layer request carries none. Anyone can submit a signed exit. The
-block body no longer has `voluntary_exits`, since their BLS signatures could be
-forged.
-
-**Attestations.** XMSS has no aggregation. An attestation instead carries the
-XMSS signatures of its attesters concatenated, in the order of their validator
-indices, as in an indexed attestation. A block carries at most
-`MAX_ATTESTATION_SIGNATURES_PER_BLOCK` attestation signatures, counting those of
-its attester slashings. There are no aggregators: the proposer builds the
-attestations of its block from the single attestations it receives.
-
-**Attesting set.** Only the validators of the attesting set attest, which bounds
-the signatures a slot needs. The attesting set of an epoch is its core and its
-orbit, and the state holds those of the previous, current and next epochs.
-Justification and finalization count the target votes of the core only, so the
-orbit, which is drawn anew each epoch, never takes part in a supermajority link.
-Everything else that weighs votes, and every churn limit, counts the attesting
-set; only the base reward counts all active stake (see
-`get_active_validator_indices`). At the end of each epoch, the attesting set of
-the epoch after next is fixed, when its seed is. Its candidates are the active
-validators that are not slashed, all of which are registered. The core is the
-`CORE_SIZE` candidates with the largest effective balances: those of the
-previous core that are still candidates keep their place, and a candidate with a
-higher effective balance than the lowest of them takes its place, or a seat that
-a validator freed by leaving, as long as the effective balance entering the core
-stays within the entry budget: `get_core_entry_churn_limit` per epoch plus the
-effective balance of the core validators that left. The orbit is `ORBIT_SIZE` of
-the other candidates, drawn uniformly whatever their effective balance, and its
-votes count at their own effective balance. A validator in the orbit is paid for
-the epoch it attests: its flag rewards and penalties are scaled by the number of
-candidates it was drawn from over the size of the orbit, so that in expectation
-a registered validator outside the core is paid as an attester. An active
-validator outside the attesting set is otherwise active as before: it proposes,
-can be slashed, and exits, withdraws and consolidates as an active validator
-does.
-
-**Deposits.** Deposits continue. As in EIP-8530, a deposit for a new validator
-names `XMSS_DEPOSIT_PREFIX` followed by its XMSS public key, and the first 36
-bytes of its signature field are its VRF root. When the deposit is applied, a
-deposit for a key that a validator holds tops it up, and any other creates a
-validator with that key, whatever its balance, as in EIP-8530. It is then
-activated as before the upgrade, and becomes a candidate of the attesting set. A
-new validator named by a BLS public key gets a derived key, so it is exited at
-once, as in EIP-8530. A deposit carries no signature, so anyone who sees a
-deposit for a new XMSS public key can get a deposit for the same key with its
-own withdrawal credentials applied first; the later deposit then tops up that
-validator. As in EIP-8530, only a preregistration, described below, protects
-against this, so a deposit made without one stays exposed. A deposit that names
-a new validator or builder by a BLS public key is not verified either, as in
-EIP-8530: the validator is exited at once, and the builder, which has no XMSS
-key, initiates its exit at once. A builder deposit names its key in the same
-format as a validator's, as in EIP-8530, and the new builder takes that key, so
-it can bid.
-
-**Preregistrations.** As in EIP-8205, the holder of a key can first bind the key
-to its withdrawal credentials and VRF root, with a preregistration signed by the
-key. The system contract verifies the signature, so the preregistration request
-it emits carries none. While the binding is active, a deposit for the key is
-discarded unless it matches the binding, and the deposit that matches consumes
-it. A builder preregisters its key with its withdrawal credentials in the same
-way, and a builder deposit for the key is discarded unless its withdrawal
-credentials match.
-
-**Removed.** Sync committees are removed, since their aggregate signatures are
-BLS signatures, and with them the light client protocol, which this upgrade does
-not replace. `BLSToExecutionChange` is removed, because its BLS signature could
-be forged. Blocks no longer carry payload attestations, whose aggregate
-signatures are BLS signatures; the payload timeliness committee, reduced to
-`PTC_SIZE_PQ` members, still broadcasts its votes, which fork choice uses as
-before.
+- **Attesting set:** only the validators of an epoch's attesting set attest. The
+  set is a core of up to `CORE_SIZE` validators with the largest effective
+  balances, whose target votes alone justify, and an orbit of up to `ORBIT_SIZE`
+  other validators drawn uniformly each epoch, whose rewards are scaled to
+  compensate.
+- **Attestations:** an attestation carries the XMSS signatures of its attesters
+  concatenated, in the order of their validator indices. There are no
+  aggregators.
+- **Removed:** sync committees, `BLSToExecutionChange`, and payload attestations
+  in blocks.
 
 *Note*: This specification is built upon [Heze](../../heze/beacon-chain.md).
 
@@ -471,10 +400,8 @@ class PayloadTimelinessCommittee(Vector[ValidatorIndex]):
 | `XMSS_SIGNATURE_SIZE`  | `Uint64(1894)`             |
 | `XMSS_RESERVED_LEAVES` | `Uint64(2**15)` (= 32,768) |
 
-*Note*: The leaves below `XMSS_RESERVED_LEAVES` are reserved for the messages
-that system contracts verify: the proof of possession of an EIP-8483
-registration at leaf 0, preregistrations and voluntary exits. The value must
-match the range those contracts use.
+*Note*: Leaves below `XMSS_RESERVED_LEAVES` are reserved for messages that
+system contracts verify. The value must match the range those contracts use.
 
 ### Domain types
 
@@ -497,11 +424,8 @@ match the range those contracts use.
 | `PROPOSER_WEIGHT`      | `Uint64(8)`  |
 | `WEIGHT_DENOMINATOR`   | `Uint64(64)` |
 
-*Note*: Sync committees are removed, so their weight goes to the source and
-target flags. The weights still sum to `WEIGHT_DENOMINATOR`, and the flag
-weights to `WEIGHT_DENOMINATOR - PROPOSER_WEIGHT`, so the proposer's reward for
-including attestations keeps its denominator, and an epoch in which every
-validator attests issues the full base reward, as before the removal.
+*Note*: Sync committees are removed, so their weight moves to the source and
+target flags. The weights still sum to `WEIGHT_DENOMINATOR`.
 
 ### VRF
 
@@ -559,12 +483,7 @@ set, so no BLS public key starts with `XMSS_DEPOSIT_PREFIX`.
 | `ATTESTING_SET_EPOCHS` | `Uint64(3)`                |
 | `ATTESTING_SET_LIMIT`  | `Uint64(2**14)` (= 16,384) |
 
-*Note*: `ATTESTING_SET_LIMIT` bounds the core and the orbit of an attesting set
-in SSZ; `CORE_SIZE + ORBIT_SIZE` must not exceed it.
-
-The state holds the attesting sets of the previous epoch, whose attestations
-blocks still include and rewards count, of the current one, and of the next,
-whose duties validators look ahead to.
+*Note*: `CORE_SIZE + ORBIT_SIZE` must not exceed `ATTESTING_SET_LIMIT`.
 
 ### Gwei values
 
@@ -574,11 +493,8 @@ whose duties validators look ahead to.
 | -------------------------- | ------------------------------------------- |
 | `MAX_EFFECTIVE_BALANCE_PQ` | `Gwei(2**13 * 10**9)` (= 8,192,000,000,000) |
 
-*Note*: A validator with compounding withdrawal credentials can choose a maximum
-effective balance up to `MAX_EFFECTIVE_BALANCE_PQ` in bytes 1 and 2 of its
-credentials, see
-[`get_max_effective_balance`](#modified-get_max_effective_balance). Every other
-one keeps `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+*Note*: See [`get_max_effective_balance`](#modified-get_max_effective_balance)
+for how a validator sets its maximum effective balance.
 
 ### Max operations per block
 
@@ -589,12 +505,10 @@ one keeps `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 | `MAX_ATTESTATIONS_PQ`                  | `Uint64(2**4)` (= 16)     |
 | `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` | `Uint64(2**10)` (= 1,024) |
 
-*Note*: `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` is at least two slots of a full
-attesting set, `2 * (CORE_SIZE + ORBIT_SIZE) // SLOTS_PER_EPOCH` on mainnet, so
-a block after a missed slot carries both slots' attestations. It bounds the
-attestation signatures of a block, those of attester slashings included, to
-about 1.85 MiB, however votes split across heads. `MAX_ATTESTATIONS_PQ`
-attestations leave room for several distinct votes per slot in such a block.
+*Note*: `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` counts the signatures of
+attestations and attester slashings. It must be at least
+`2 * (CORE_SIZE + ORBIT_SIZE) // SLOTS_PER_EPOCH`, so that a block can include
+two slots of attestations.
 
 ### Execution
 
@@ -641,9 +555,7 @@ attestations leave room for several distinct votes per slot in such a block.
 *[Modified in PQ:EIP8530]*
 
 *Note*: `signature` holds one XMSS signature for each attester, in the order of
-their validator indices, so that `get_indexed_attestation` passes it on to the
-`IndexedAttestation` unchanged. Bytes beyond the signatures of the attesters
-fail the length check of `is_valid_indexed_attestation`.
+their validator indices.
 
 ```python
 class Attestation(ProgressiveContainer):
@@ -743,10 +655,8 @@ class ExecutionRequests(ProgressiveContainer):
 *[Modified in PQ:EIP8205:EIP8530]*
 
 *Note*: `attesting_sets` holds the attesting sets of the previous, current and
-next epochs, at the position of the epoch modulo `ATTESTING_SET_EPOCHS`;
-`process_attesting_set_update` writes the epoch after next over the oldest.
-`core_entry_balance` is the effective balance that waiting core entrants have
-accumulated, see `update_core`.
+next epochs, at the position of the epoch modulo `ATTESTING_SET_EPOCHS`.
+`core_entry_balance` is the entry budget kept for waiting core entrants.
 
 ```python
 class BeaconState(ProgressiveContainer):
@@ -1000,9 +910,7 @@ class ValidatorPreregistrationRequest(Container):
 
 *[New in PQ:EIP8205]*
 
-*Note*: `expiry_epoch` is the absolute deadline computed when the
-preregistration is stored. A later change to `PREREGISTRATION_EXPIRY_EPOCHS`
-therefore affects only newly stored records.
+*Note*: `expiry_epoch` is set when the preregistration is stored.
 
 ```python
 class ValidatorPreregistration(Container):
@@ -1040,9 +948,8 @@ class BuilderPreregistration(Container):
 
 *[New in PQ]*
 
-*Note*: The attesting set of `epoch`: the validators of the core and of the
-orbit, each in the order of their indices, and the number of candidates the
-orbit was drawn from, which scales its rewards.
+*Note*: `core` and `orbit` are sorted by validator index.
+`orbit_candidate_count` is the number of candidates the orbit was drawn from.
 
 ```python
 class AttestingSet(Container):
@@ -1100,11 +1007,8 @@ def xmss_sign(privkey: Bytes32, leaf_index: Uint64, message: Bytes36) -> XMSSSig
 
 *[New in PQ:EIP8530]*
 
-*Note*: No signature at a reserved leaf is accepted. Those leaves sign the
-messages that system contracts verify, such as the proof of possession at leaf
-0, which are public and often made with other tools than the validator client,
-so a second message signed at one of them would let anyone forge signatures at
-it.
+*Note*: Signatures at leaves below `XMSS_RESERVED_LEAVES` are rejected, since
+those leaves sign the messages that system contracts verify.
 
 ```python
 def xmss_verify(pubkey: XMSSPubkey, message: Bytes36, signature: XMSSSignature) -> bool:
@@ -1230,8 +1134,7 @@ def compute_ptc(state: BeaconState, slot: Slot) -> PayloadTimelinessCommittee:
 *[New in PQ:EIP8530]*
 
 *Note*: A leaf commits to its index as well as its secret, so no two leaves of a
-tree are the same, even if its secrets repeat. A validator cannot save work by
-repeating a small subtree in place of computing the whole tree.
+tree are equal.
 
 ```python
 def compute_vrf_leaf(secret: Bytes36, index: Uint64) -> Bytes36:
@@ -1327,23 +1230,9 @@ def compute_pre_fork_execution_requests_root(requests: ExecutionRequests) -> Roo
 *[Modified in PQ]*
 
 *Note*: Bytes 1 and 2 of compounding withdrawal credentials hold the maximum
-effective balance in ETH, little-endian, as in EIP-8148. Zero, which a switch to
-compounding credentials leaves, and any value outside
-`[MAX_EFFECTIVE_BALANCE_ELECTRA, MAX_EFFECTIVE_BALANCE_PQ]` mean
-`MAX_EFFECTIVE_BALANCE_ELECTRA`, so those validators keep their credentials and
-their sweep. A stored value can only raise the maximum, never lower it below
-`MAX_EFFECTIVE_BALANCE_ELECTRA`. Heze does not read these bytes, so a validator
-whose deposit stored a lower value can hold up to
-`MAX_EFFECTIVE_BALANCE_ELECTRA` at the upgrade; a lower maximum would cut its
-effective balance at the next update and let the sweep withdraw the rest without
-exit churn. Lower sweep thresholds are EIP-8148's, not this fork's. A deposit
-can choose the value, including one made before the upgrade, which takes effect
-from it, and the upgrade sets it to `MAX_EFFECTIVE_BALANCE_PQ` for a validator
-it merges above `MAX_EFFECTIVE_BALANCE_ELECTRA`. Nothing else changes it: an
-EIP-7251 switch request only switches `0x01` credentials to compounding, as
-before the upgrade. Every reader of the maximum effective balance goes through
-this function, so the effective balance changes only in
-`process_effective_balance_updates`, as before.
+effective balance in ETH, little-endian, as in EIP-8148. A value outside
+`[MAX_EFFECTIVE_BALANCE_ELECTRA, MAX_EFFECTIVE_BALANCE_PQ]`, including zero,
+means `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
 ```python
 def get_max_effective_balance(validator: Validator) -> Gwei:
@@ -1454,9 +1343,8 @@ def is_valid_indexed_attestation(
 
 *[New in PQ]*
 
-*Note*: The assertion catches a read outside the epochs the state holds, which
-would otherwise return the attesting set of an epoch three apart. The upgrade
-writes an empty attesting set for the epoch before it.
+*Note*: The assertion rejects an epoch whose attesting set the state does not
+hold.
 
 ```python
 def get_attesting_set(state: BeaconState, epoch: Epoch) -> AttestingSet:
@@ -1472,18 +1360,8 @@ def get_attesting_set(state: BeaconState, epoch: Epoch) -> AttestingSet:
 
 *[Modified in PQ]*
 
-*Note*: The function keeps its inherited name, so that every inherited caller
-that weighs votes or totals active stake counts the attesting set: committees,
-the payload timeliness committee, builder payments, attestation rewards, the
-inactivity leak, the proportional slashing penalty, and every churn limit.
-Justification counts the core only, see
-`process_justification_and_finalization`, and so does the weak subjectivity
-period. Only the base reward counts all active stake. `is_active_validator`
-keeps its meaning, so a validator outside the attesting set still proposes, can
-be slashed, and exits, withdraws and consolidates through the same churn. A
-slashed validator outside the attesting set adds its effective balance to
-`state.slashings` as any other, which raises the penalty measured against the
-stake of the attesting set.
+*Note*: This function returns the attesting set of `epoch`, its core and its
+orbit. `get_total_active_stake` gives the stake of all active validators.
 
 ```python
 def get_active_validator_indices(state: BeaconState, epoch: Epoch) -> Sequence[ValidatorIndex]:
@@ -1540,8 +1418,8 @@ def get_attesting_candidates(state: BeaconState, epoch: Epoch) -> Sequence[Valid
 ```python
 def get_total_active_stake(state: BeaconState) -> Gwei:
     """
-    Return the combined effective balance of all active validators, in the
-    attesting set or not.
+    Return the combined effective balance of all active validators, including
+    those outside the attesting set.
     """
     epoch = get_current_epoch(state)
     return get_total_balance(
@@ -1561,8 +1439,7 @@ def get_total_active_stake(state: BeaconState) -> Gwei:
 ```python
 def get_total_core_balance(state: BeaconState) -> Gwei:
     """
-    Return the combined effective balance of the core of the current epoch,
-    whose target votes justify.
+    Return the combined effective balance of the core of the current epoch.
     """
     return get_total_balance(state, set(get_attesting_set(state, get_current_epoch(state)).core))
 ```
@@ -1571,8 +1448,8 @@ def get_total_core_balance(state: BeaconState) -> Gwei:
 
 *[Modified in PQ]*
 
-*Note*: Proposers are drawn from the attesting candidates, in the attesting set
-or not.
+*Note*: Proposers are drawn from all attesting candidates, not only the
+attesting set.
 
 ```python
 def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerIndices:
@@ -1589,12 +1466,7 @@ def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerInd
 
 *[New in PQ]*
 
-*Note*: The entry budget of the core is this displacement churn, half the
-consolidation churn, plus the effective balance of the core validators that
-left, which funds the seats they freed. `compute_weak_subjectivity_period`
-counts the displacement churn in full, since an entrant joins the attesting set
-and the validator it replaces leaves it, and counts exit churn in full, since
-the seat an exit frees refills.
+*Note*: See `update_core` for the full entry budget.
 
 ```python
 def get_core_entry_churn_limit(state: BeaconState) -> Gwei:
@@ -1609,14 +1481,8 @@ def get_core_entry_churn_limit(state: BeaconState) -> Gwei:
 
 *[New in PQ]*
 
-*Note*: Validators rank for the core of an epoch by effective balance, and on a
-tie by a hash of the epoch's orbit seed and their index, drawn anew each epoch.
-Ranking ties by index would leave validators with the lowest indices first in
-line for every freed seat, and a core of validators at the same effective
-balance closed to every other validator at it. With the hash, a candidate tied
-with the lowest-ranked core validator displaces it if it ranks higher, within
-the entry budget, so tied validators rotate through the core at the pace of core
-entry churn.
+*Note*: Ties in effective balance are broken by a hash that changes every epoch,
+so that tied validators rotate through the core.
 
 ```python
 def get_core_rank(
@@ -1714,9 +1580,8 @@ def get_attestation_signature_count(body: BeaconBlockBody) -> Uint64:
 
 *[Modified in PQ]*
 
-*Note*: This is the one total over all active stake (see
-`get_active_validator_indices`), so a change of the attesting set changes no
-validator's base reward.
+*Note*: The base reward is computed from all active stake, not only the
+attesting set.
 
 ```python
 def get_base_reward_per_increment(state: BeaconState) -> Gwei:
@@ -1732,10 +1597,8 @@ def get_base_reward_per_increment(state: BeaconState) -> Gwei:
 
 *[New in PQ]*
 
-*Note*: The proposer's reward for including an attestation is built from the
-base rewards of its attesters. That of a validator of the orbit is multiplied as
-its flag rewards are, see `scale_orbit_deltas`, so that the proposer is paid in
-expectation as if every candidate attested.
+*Note*: The proposer reward for an orbit validator's attestation is scaled as
+that validator's flag rewards are, see `scale_orbit_deltas`.
 
 ```python
 def get_attester_base_reward(state: BeaconState, index: ValidatorIndex, epoch: Epoch) -> Gwei:
@@ -1891,32 +1754,42 @@ def enter_core(
     core.add(index)
 ```
 
+#### New `add_core_entrants`
+
+*[New in PQ]*
+
+```python
+def add_core_entrants(
+    state: BeaconState,
+    epoch: Epoch,
+    core: set[ValidatorIndex],
+    candidates: Sequence[ValidatorIndex],
+    budget: Gwei,
+) -> Gwei:
+    """
+    Add to ``core`` the entrants that ``budget`` covers, in their order of rank
+    for the core of ``epoch``, and return the budget kept for the entrant that
+    waits.
+    """
+    for index in get_core_entrants(state, epoch, core, candidates):
+        if not can_enter_core(state, epoch, core, index):
+            return Gwei(0)
+        balance = state.validators[index].effective_balance
+        if balance > budget:
+            return budget
+        enter_core(state, epoch, core, index)
+        budget -= balance
+    return Gwei(0)
+```
+
 #### New `update_core`
 
 *[New in PQ]*
 
-*Note*: Entrants enter in their order of rank, see `get_core_rank`, into a free
-seat or in place of the last-ranked core validator, while the entry budget
-covers their effective balance. The budget is what waiting entrants accumulated,
-plus `get_core_entry_churn_limit`, plus the effective balance of the core
-validators that left by exiting or by being slashed: what leaves the core funds
-the seats it frees, and an entrant larger than that waits for the excess. One
-that does not fit keeps the budget for the next epoch, so a validator of up to
-`MAX_EFFECTIVE_BALANCE_PQ` enters in time; once no entrant waits, nothing
-accumulates. So the effective balance entering the core over any epochs is at
-most the budget carried into them plus their churn plus what left the core, and
-the carry is at most `MAX_EFFECTIVE_BALANCE_PQ`.
-
-As an activation needs a finalized eligibility epoch, no validator enters the
-core during an inactivity leak, and the budget gains no churn. It keeps the
-effective balance of the core validators that leave, up to
-`MAX_EFFECTIVE_BALANCE_PQ`, so their seats refill once the leak ends, at once up
-to that balance and then from later departures and churn. The cap keeps core
-entry after a leak stricter than the activations after a stall, where every
-validator whose eligibility epoch becomes finalized activates at once. A core
-that the leak has emptied takes entrants within the budget, since justification
-counts only the core: an empty core would justify with no votes, as its total is
-floored at `EFFECTIVE_BALANCE_INCREMENT`.
+*Note*: The entry budget is the balance kept from earlier epochs, plus
+`get_core_entry_churn_limit`, plus the effective balance of the core validators
+that left. During an inactivity leak no validator enters a non-empty core, and
+the kept balance grows only by what left, up to `MAX_EFFECTIVE_BALANCE_PQ`.
 
 ```python
 def update_core(
@@ -1924,31 +1797,18 @@ def update_core(
 ) -> Sequence[ValidatorIndex]:
     """
     Return the core of ``epoch``: the previous core, less the validators that
-    are no longer candidates, with the entrants that fill its free seats or
-    outrank its last-ranked validators, within the entry budget.
+    are no longer candidates, with the entrants that the entry budget covers.
     """
     previous = get_attesting_set(state, Epoch(epoch - 1)).core
     core = set(previous) & set(candidates)
-    # The effective balance of the core validators that left funds their seats
     departed = sum(state.validators[index].effective_balance for index in set(previous) - core)
-    # No entrants while finality is stalled, unless the core is empty
     if is_in_inactivity_leak(state) and len(core) > 0:
         state.core_entry_balance = min(
             state.core_entry_balance + departed, MAX_EFFECTIVE_BALANCE_PQ
         )
-        return sorted(core)
-    budget = state.core_entry_balance + get_core_entry_churn_limit(state) + departed
-    for index in get_core_entrants(state, epoch, core, candidates):
-        if not can_enter_core(state, epoch, core, index):
-            break
-        balance = state.validators[index].effective_balance
-        # Keep the budget for the entrant that waits
-        if balance > budget:
-            state.core_entry_balance = budget
-            return sorted(core)
-        enter_core(state, epoch, core, index)
-        budget -= balance
-    state.core_entry_balance = Gwei(0)
+    else:
+        budget = state.core_entry_balance + get_core_entry_churn_limit(state) + departed
+        state.core_entry_balance = add_core_entrants(state, epoch, core, candidates, budget)
     return sorted(core)
 ```
 
@@ -1986,7 +1846,8 @@ def compute_attesting_set(
     Return the attesting set of ``epoch``: ``core``, and an orbit drawn from the
     other candidates.
     """
-    pool = [index for index in candidates if index not in set(core)]
+    core_indices = set(core)
+    pool = [index for index in candidates if index not in core_indices]
     return AttestingSet(
         epoch=epoch,
         core=AttestingSetIndices(data=core),
@@ -1998,9 +1859,6 @@ def compute_attesting_set(
 #### New `remove_validator_preregistration`
 
 *[New in PQ:EIP8205]*
-
-*Note*: Removal preserves the order of the remaining records, which the state
-root commits to.
 
 ```python
 def remove_validator_preregistration(state: BeaconState, pubkey: XMSSPubkey) -> None:
@@ -2056,9 +1914,9 @@ def verify_block_signature(state: BeaconState, signed_block: SignedBeaconBlock) 
 
 *[Modified in PQ:EIP8205:EIP8530]*
 
-*Note*: `process_attesting_set_update` runs once effective balances are final,
-and before `process_ptc_window`, which reads the committees of the epoch after
-next.
+*Note*: `process_attesting_set_update` runs after
+`process_effective_balance_updates` and before `process_ptc_window`, which reads
+the committees of the epoch after next.
 
 ```python
 def process_epoch(state: BeaconState) -> None:
@@ -2089,15 +1947,8 @@ def process_epoch(state: BeaconState) -> None:
 
 *[Modified in PQ]*
 
-*Note*: Only the target votes of the core count, against the stake of the core
-of the current epoch. The core changes within the churn limits, as the active
-set does in Heze, except that the seat of a slashed validator refills outside
-them, funded by its effective balance, see `update_core`; the validator that
-left is slashable already. So two conflicting finalized checkpoints make at
-least a third of the core's stake slashable, less what churned between them. The
-orbit is drawn anew each epoch, so counting its votes would subtract up to its
-weight from that bound. Its votes are still paid, and count neither here nor in
-fork choice.
+*Note*: Only target votes of the core count, against the stake of the current
+epoch's core.
 
 ```python
 def process_justification_and_finalization(state: BeaconState) -> None:
@@ -2126,15 +1977,9 @@ def process_justification_and_finalization(state: BeaconState) -> None:
 
 *[Modified in PQ]*
 
-*Note*: A validator of the orbit is one of `orbit_candidate_count` validators
-that could have been drawn, so its flag rewards and penalties are scaled by that
-count over the size of the orbit. In expectation a registered validator outside
-the core is then paid and penalized as an attester for the same record. Its
-inactivity penalty is not scaled. The leak has to drain only the core, whose
-votes justify, and it does so as in Heze. The inactivity score of a validator
-outside the core moves only in the epochs it is in the orbit, so over a leak it
-loses about the square of the orbit size over the candidate count of what a core
-validator loses.
+*Note*: The flag rewards and penalties of an orbit validator are scaled by
+`orbit_candidate_count` over the orbit size. Inactivity penalties are not
+scaled.
 
 ```python
 def process_rewards_and_penalties(state: BeaconState) -> None:
@@ -2165,9 +2010,11 @@ def scale_orbit_deltas(
     Return ``deltas`` with those of the previous epoch's orbit multiplied by its
     number of candidates over its size.
     """
-    rewards, penalties = list(deltas[0]), list(deltas[1])
+    rewards = list(deltas[0])
+    penalties = list(deltas[1])
     attesting_set = get_attesting_set(state, get_previous_epoch(state))
-    orbit, count = attesting_set.orbit, attesting_set.orbit_candidate_count
+    orbit = attesting_set.orbit
+    count = attesting_set.orbit_candidate_count
     for index in orbit:
         rewards[index] = Gwei(rewards[index] * count // len(orbit))
         penalties[index] = Gwei(penalties[index] * count // len(orbit))
@@ -2178,11 +2025,8 @@ def scale_orbit_deltas(
 
 *[Modified in PQ]*
 
-*Note*: The participating stake of the previous epoch is weighed against the
-total of the previous epoch's attesting set, whose members it holds, not against
-the current epoch's. The orbit is drawn anew each epoch, so the current epoch's
-attesting set can hold less stake than the previous epoch's participants, and a
-reward share above 1 would overpay.
+*Note*: Participation in the previous epoch is weighed against the stake of the
+previous epoch's attesting set.
 
 ```python
 def get_flag_index_deltas(
@@ -2222,11 +2066,7 @@ def get_flag_index_deltas(
 
 *[New in PQ]*
 
-*Note*: The attesting set of the epoch after next is fixed when its seed is,
-from the effective balances, registrations and finality of the state at the end
-of the current epoch. So its committees, and the duties of its validators, are
-known an epoch ahead, as its proposers are, and caches keyed by the seed or the
-dependent root stay correct.
+*Note*: Attesting sets have `MIN_SEED_LOOKAHEAD` epochs of lookahead.
 
 ```python
 def process_attesting_set_update(state: BeaconState) -> None:
@@ -2245,10 +2085,8 @@ def process_attesting_set_update(state: BeaconState) -> None:
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: Deposits carry no signature, so a deposit for a new validator is not
-verified. The validator of a legacy deposit is exited at once without consuming
-exit churn, since it was never active, and becomes withdrawable after
-`MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs, as after any exit.
+*Note*: The validator of a legacy deposit is exited at once without consuming
+exit churn.
 
 ```python
 def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
@@ -2345,10 +2183,8 @@ def process_pending_deposits(state: BeaconState) -> None:
 
 *[New in PQ:EIP8205]*
 
-*Note*: Expiry is evaluated against the epoch of the latest payload, since its
-execution requests are not applied until the next block. This keeps a
-preregistration until every payload before its `expiry_epoch` has had its
-requests checked against it, even across empty epochs.
+*Note*: Expiry uses the epoch of the latest payload bid, since that payload's
+execution requests are applied only in the next block.
 
 ```python
 def process_preregistration_expiry(state: BeaconState) -> None:
@@ -2378,10 +2214,6 @@ def process_preregistration_expiry(state: BeaconState) -> None:
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: Without sync aggregates, the sync committee rewards are no longer
-issued. Their weight goes to the source and target flags, see the
-incentivization weights, so issuance is unchanged.
-
 ```python
 def process_block(state: BeaconState, block: BeaconBlock) -> None:
     parent_slot = state.latest_block_header.slot
@@ -2400,11 +2232,7 @@ def process_block(state: BeaconState, block: BeaconBlock) -> None:
 *[Modified in PQ:EIP8530]*
 
 *Note*: The reveal is the proposer's VRF proof for the slot, and the secret it
-reveals is mixed in. The proposer committed to its secrets when it registered
-its VRF root, so it cannot grind the reveal and can only withhold its block, as
-with BLS. Since Heze lets a validator update the VRF root of its registration
-without a new XMSS key (#5956), a validator can change its VRF root until the
-upgrade, but not after it.
+reveals is mixed in.
 
 ```python
 def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:
@@ -2429,15 +2257,8 @@ def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:
 
 *[Modified in PQ:EIP8205:EIP8530:EIP8531]*
 
-*Note*: This function queues the builder payment, processes the parent's
-execution requests, updates payload availability, and updates the latest block
-hash. It is called by `process_parent_execution_payload` during block processing
-and by the validator during block production before computing withdrawals.
-
-*Note*: Builder PQ registration requests are no longer processed, even those of
-a full parent from before the upgrade. They are still part of the payload's
-execution requests, whose root the bid commits to. Neither are validator PQ
-registration requests: registration ends at the upgrade.
+*Note*: Validator and builder PQ registration requests are no longer processed,
+even those of a full parent from before the upgrade.
 
 ```python
 def apply_parent_execution_payload(
@@ -2499,11 +2320,7 @@ def apply_parent_execution_payload(
 *[Modified in PQ:EIP8205:EIP8530:EIP8531]*
 
 *Note*: The bid of a full parent from before the upgrade commits to the Heze
-`ExecutionRequests` type, so the parent's execution requests are checked against
-that type, and it cannot include voluntary exit or preregistration requests. The
-upgrade assumes that `HEZE_FORK_EPOCH < PQ_FORK_EPOCH` and that the chain has a
-block after the Heze upgrade, so the bid of a full parent is never a Gloas bid.
-Otherwise a block after the upgrade can build on such a parent only as empty.
+`ExecutionRequests`.
 
 ```python
 def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> None:
