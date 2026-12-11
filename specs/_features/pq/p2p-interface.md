@@ -372,6 +372,24 @@ def validate_attester_slashing_gossip(
     if any(index >= len(state.validators) for index in attestation_2.attesting_indices):
         raise GossipReject("validator index out of range in indexed attestation 2")
 
+    for number, indexed_attestation in enumerate((attestation_1, attestation_2), start=1):
+        indices = indexed_attestation.attesting_indices
+
+        # [New in PQ:EIP8530]
+        # [REJECT] The indexed attestation has at least one index
+        if len(indices) == 0:
+            raise GossipReject(f"indexed attestation {number} has no indices")
+
+        # [New in PQ:EIP8530]
+        # [REJECT] The indexed attestation indices are sorted and unique
+        if list(indices) != sorted(set(indices)):
+            raise GossipReject(f"indexed attestation {number} indices are not sorted and unique")
+
+        # [New in PQ]
+        # [REJECT] The indexed attestation has one signature for each index
+        if len(indexed_attestation.signature) != len(indices) * XMSS_SIGNATURE_SIZE:
+            raise GossipReject(f"indexed attestation {number} has the wrong signature length")
+
     # [Modified in PQ:EIP8530]
     # [REJECT] At least one validator in the intersection is slashable
     current_epoch = get_current_epoch(state)
@@ -380,8 +398,7 @@ def validate_attester_slashing_gossip(
         raise GossipReject("no slashable validators in intersection")
 
     # [Modified in PQ:EIP8530]
-    # [REJECT] Both indexed attestations have valid properties, checked last since
-    # verifying their signatures costs the most
+    # [REJECT] Both indexed attestations have valid signatures
     if not is_valid_indexed_attestation(state, attestation_1):
         raise GossipReject("invalid indexed attestation 1")
     if not is_valid_indexed_attestation(state, attestation_2):

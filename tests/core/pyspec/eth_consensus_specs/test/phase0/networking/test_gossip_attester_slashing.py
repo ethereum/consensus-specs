@@ -6,6 +6,7 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.attester_slashings import (
     get_valid_attester_slashing,
 )
+from eth_consensus_specs.test.helpers.forks import is_post_pq
 from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
@@ -413,7 +414,10 @@ def test_gossip_attester_slashing__reject_unsorted_indices_1(spec, state):
         spec, seen=seen, store=store, attester_slashing=attester_slashing
     )
     assert result == "reject"
-    assert reason == "invalid indexed attestation 1"
+    if is_post_pq(spec):
+        assert reason == "indexed attestation 1 indices are not sorted and unique"
+    else:
+        assert reason == "invalid indexed attestation 1"
 
     yield (
         "messages",
@@ -457,7 +461,10 @@ def test_gossip_attester_slashing__reject_unsorted_indices_2(spec, state):
         spec, seen=seen, store=store, attester_slashing=attester_slashing
     )
     assert result == "reject"
-    assert reason == "invalid indexed attestation 2"
+    if is_post_pq(spec):
+        assert reason == "indexed attestation 2 indices are not sorted and unique"
+    else:
+        assert reason == "invalid indexed attestation 2"
 
     yield (
         "messages",
