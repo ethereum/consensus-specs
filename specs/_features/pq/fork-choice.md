@@ -517,7 +517,7 @@ def compute_committee_weight_between_slots(
     # [Modified in PQ:EIP8558]
     # Keep the validators whose votes fork choice counts
     voters = get_fork_choice_indices(balance_source)
-    active_participants = participants & voters
+    active_participants = participants.intersection(voters)
 
     # Return total balance of the participants
     return get_total_balance(balance_source, active_participants)
