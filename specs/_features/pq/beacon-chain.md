@@ -22,8 +22,8 @@
   - [Modified `PayloadTimelinessCommittee`](#modified-payloadtimelinesscommittee)
 - [Constants](#constants)
   - [XMSS](#xmss)
-  - [Domain types](#domain-types)
   - [Incentivization weights](#incentivization-weights)
+  - [Domains](#domains)
   - [VRF](#vrf)
   - [Deposits](#deposits)
   - [Legacy domains](#legacy-domains)
@@ -382,14 +382,6 @@ class PayloadTimelinessCommittee(Vector[ValidatorIndex]):
 | --------------------- | -------------- |
 | `XMSS_SIGNATURE_SIZE` | `Uint64(1894)` |
 
-### Domain types
-
-*[New in PQ:EIP8558]*
-
-| Name           | Value                      |
-| -------------- | -------------------------- |
-| `DOMAIN_ORBIT` | `DomainType("0x12000000")` |
-
 ### Incentivization weights
 
 *[Modified in PQ:EIP8558]*
@@ -405,6 +397,14 @@ class PayloadTimelinessCommittee(Vector[ValidatorIndex]):
 
 *Note*: Sync committees are removed, so their weight moves to the source and
 head flags. The weights still sum to `WEIGHT_DENOMINATOR`.
+
+### Domains
+
+*[New in PQ:EIP8558]*
+
+| Name           | Value                      |
+| -------------- | -------------------------- |
+| `DOMAIN_ORBIT` | `DomainType("0x12000000")` |
 
 ### VRF
 

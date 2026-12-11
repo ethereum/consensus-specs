@@ -40,7 +40,7 @@
   - [Attesting](#attesting)
     - [Construct attestation](#construct-attestation)
       - [Signature](#signature-1)
-    - [Attestation subnet](#attestation-subnet)
+    - [Broadcast attestation](#broadcast-attestation)
       - [Modified `compute_subnet_for_attestation`](#modified-compute_subnet_for_attestation)
   - [Attestation aggregation](#attestation-aggregation)
   - [Sync committees](#sync-committees)
@@ -666,7 +666,7 @@ def get_attestation_signature(
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
 
-#### Attestation subnet
+#### Broadcast attestation
 
 ##### Modified `compute_subnet_for_attestation`
 
