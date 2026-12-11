@@ -17,6 +17,7 @@ from eth_consensus_specs.test.helpers.keys import (
     get_request_pubkey,
 )
 from eth_consensus_specs.test.helpers.registry import get_balances, get_validators
+from eth_consensus_specs.test.helpers.state import advance_past_shard_committee_period
 from eth_consensus_specs.test.helpers.withdrawals import (
     set_compounding_withdrawal_credential,
     set_compounding_withdrawal_credential_with_balance,
@@ -38,7 +39,7 @@ from eth_consensus_specs.test.helpers.withdrawals import (
 @single_phase
 def test_basic_consolidation_in_current_consolidation_epoch(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # This state has 256 validators each with 32 ETH in MINIMAL preset, 128 ETH consolidation churn
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
@@ -85,7 +86,7 @@ def test_basic_consolidation_in_current_consolidation_epoch(spec, state):
 @single_phase
 def test_basic_consolidation_with_excess_target_balance(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # This state has 256 validators each with 32 ETH in MINIMAL preset, 128 ETH consolidation churn
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
@@ -137,7 +138,7 @@ def test_basic_consolidation_with_excess_target_balance(spec, state):
 @single_phase
 def test_basic_consolidation_in_new_consolidation_epoch(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # This state has 256 validators each with 32 ETH in MINIMAL preset, 128 ETH consolidation churn
     # Set consolidation balance to consume to some arbitrary nonzero value below the churn limit
     state.consolidation_balance_to_consume = spec.EFFECTIVE_BALANCE_INCREMENT
@@ -182,7 +183,7 @@ def test_basic_consolidation_in_new_consolidation_epoch(spec, state):
 @single_phase
 def test_basic_consolidation_with_preexisting_churn(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # This state has 256 validators each with 32 ETH in MINIMAL preset, 128 ETH consolidation churn
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
@@ -226,7 +227,7 @@ def test_basic_consolidation_with_preexisting_churn(spec, state):
 @single_phase
 def test_basic_consolidation_with_insufficient_preexisting_churn(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # This state has 256 validators each with 32 ETH in MINIMAL preset, 128 ETH consolidation churn
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
@@ -273,7 +274,7 @@ def test_basic_consolidation_with_insufficient_preexisting_churn(spec, state):
 @single_phase
 def test_basic_consolidation_with_compounding_credentials(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # This state has 256 validators each with 32 ETH in MINIMAL preset, 128 ETH consolidation churn
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
@@ -318,7 +319,7 @@ def test_basic_consolidation_with_compounding_credentials(spec, state):
 @single_phase
 def test_consolidation_churn_limit_balance(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # This state has 256 validators each with 32 ETH in MINIMAL preset, 128 ETH consolidation churn
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
@@ -366,7 +367,7 @@ def test_consolidation_churn_limit_balance(spec, state):
 @single_phase
 def test_basic_consolidation_source_has_less_than_max_effective_balance(spec, state):
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
 
     # This state has 256 validators each with 32 ETH in MINIMAL preset, 128 ETH consolidation churn
     current_epoch = spec.get_current_epoch(state)
@@ -419,7 +420,7 @@ def test_basic_consolidation_source_has_less_than_max_effective_balance(spec, st
 @single_phase
 def test_basic_consolidation_target_has_less_than_min_activation_effective_balance(spec, state):
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
 
     # This state has 256 validators each with 32 ETH in MINIMAL preset, 128 ETH consolidation churn
     current_epoch = spec.get_current_epoch(state)
@@ -468,7 +469,7 @@ def test_basic_consolidation_target_has_less_than_min_activation_effective_balan
 @single_phase
 def test_consolidation_balance_larger_than_churn_limit(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # This state has 256 validators each with 32 ETH in MINIMAL preset, 128 ETH consolidation churn
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
@@ -518,7 +519,7 @@ def test_consolidation_balance_larger_than_churn_limit(spec, state):
 @single_phase
 def test_consolidation_balance_through_two_churn_epochs(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # This state has 256 validators each with 32 ETH in MINIMAL preset, 128 ETH consolidation churn
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
@@ -558,7 +559,7 @@ def test_consolidation_balance_through_two_churn_epochs(spec, state):
 @spec_state_test
 def test_basic_switch_to_compounding(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
 
@@ -639,7 +640,7 @@ def test_switch_to_compounding_with_pending_consolidations_at_limit(spec, state)
 @single_phase
 def test_incorrect_same_source_target(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
 
     # Set up an otherwise correct consolidation
     current_epoch = spec.get_current_epoch(state)
@@ -672,7 +673,7 @@ def test_incorrect_same_source_target(spec, state):
 @single_phase
 def test_incorrect_exceed_pending_consolidations_limit(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
 
     state.pending_consolidations = spec.PendingConsolidations(
         data=[spec.PendingConsolidation(source_index=0, target_index=1)]
@@ -703,7 +704,7 @@ def test_incorrect_exceed_pending_consolidations_limit(spec, state):
 @single_phase
 def test_incorrect_not_enough_consolidation_churn_available(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
 
     state.pending_consolidations = spec.PendingConsolidations.of(
         spec.PendingConsolidation(source_index=0, target_index=1)
@@ -750,7 +751,7 @@ def test_incorrect_not_enough_consolidation_churn_available(spec, state):
 @single_phase
 def test_incorrect_exited_source(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # Set up an otherwise correct consolidation
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
@@ -783,7 +784,7 @@ def test_incorrect_exited_source(spec, state):
 @single_phase
 def test_incorrect_exited_target(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # Set up an otherwise correct consolidation
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
@@ -815,7 +816,7 @@ def test_incorrect_exited_target(spec, state):
 @single_phase
 def test_incorrect_inactive_source(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # Set up an otherwise correct consolidation
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
@@ -848,7 +849,7 @@ def test_incorrect_inactive_source(spec, state):
 @single_phase
 def test_incorrect_inactive_target(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # Set up an otherwise correct consolidation
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
@@ -881,7 +882,7 @@ def test_incorrect_inactive_target(spec, state):
 @single_phase
 def test_incorrect_no_source_execution_withdrawal_credential(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # Set up a correct consolidation, but source does not have
     # an execution withdrawal credential
     current_epoch = spec.get_current_epoch(state)
@@ -911,7 +912,7 @@ def test_incorrect_no_source_execution_withdrawal_credential(spec, state):
 @single_phase
 def test_incorrect_target_with_bls_credential(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # Set up a correct consolidation, but target does not have
     # an execution withdrawal credential
     current_epoch = spec.get_current_epoch(state)
@@ -941,7 +942,7 @@ def test_incorrect_target_with_bls_credential(spec, state):
 @single_phase
 def test_incorrect_source_with_bls_credential(spec, state):
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
 
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
@@ -978,7 +979,7 @@ def test_incorrect_source_with_bls_credential(spec, state):
 @single_phase
 def test_incorrect_target_with_eth1_credential(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # Set up an otherwise correct consolidation
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
@@ -1007,7 +1008,7 @@ def test_incorrect_target_with_eth1_credential(spec, state):
 @single_phase
 def test_incorrect_source_address(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # Set up an otherwise correct consolidation
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
@@ -1041,7 +1042,7 @@ def test_incorrect_source_address(spec, state):
 @single_phase
 def test_incorrect_source_pubkey_is_target_pubkey(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # Set up an otherwise correct consolidation
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
@@ -1069,7 +1070,7 @@ def test_incorrect_source_pubkey_is_target_pubkey(spec, state):
 @single_phase
 def test_incorrect_unknown_source_pubkey(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # Set up an otherwise correct consolidation
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
@@ -1102,7 +1103,7 @@ def test_incorrect_unknown_source_pubkey(spec, state):
 @single_phase
 def test_incorrect_unknown_target_pubkey(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # Set up an otherwise correct consolidation
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]
@@ -1135,7 +1136,7 @@ def test_incorrect_unknown_target_pubkey(spec, state):
 @single_phase
 def test_incorrect_source_has_pending_withdrawal(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
     # Set up an otherwise correct consolidation
     current_epoch = spec.get_current_epoch(state)
     source_index = spec.get_active_validator_indices(state, current_epoch)[0]

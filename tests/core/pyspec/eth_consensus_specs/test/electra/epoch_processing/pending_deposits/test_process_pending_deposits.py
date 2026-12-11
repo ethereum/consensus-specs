@@ -28,6 +28,7 @@ from eth_consensus_specs.test.helpers.state import (
     advance_finality_to,
     next_epoch_with_full_participation,
     set_full_participation,
+    set_slot_without_processing,
 )
 
 
@@ -491,7 +492,9 @@ def test_process_pending_deposits_withdrawable_validator(spec, state):
     spec.initiate_validator_exit(state, index)
     # Set epoch to withdrawable epoch + 1 to allow processing of the deposit
     withdrawable_epoch = get_validators(spec, state)[index].withdrawable_epoch
-    state.slot = spec.compute_start_slot_at_epoch(withdrawable_epoch + 1)
+    set_slot_without_processing(
+        spec, state, spec.compute_start_slot_at_epoch(withdrawable_epoch + 1)
+    )
 
     yield from run_process_pending_deposits(spec, state)
 
@@ -515,7 +518,7 @@ def test_process_pending_deposits_withdrawable_validator_not_churned(spec, state
     spec.initiate_validator_exit(state, 0)
     # Set epoch to withdrawable epoch + 1 to allow processing of the deposit
     withdraw_epoch = get_validators(spec, state)[0].withdrawable_epoch
-    state.slot = spec.compute_start_slot_at_epoch(withdraw_epoch + 1)
+    set_slot_without_processing(spec, state, spec.compute_start_slot_at_epoch(withdraw_epoch + 1))
     # Don't use run_epoch_processing_with to avoid penalties being applied
     yield "pre", state
     spec.process_pending_deposits(state)
