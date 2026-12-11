@@ -224,8 +224,8 @@ def test_orbit_draw_ignores_effective_balance(spec, state):
         mix = hashlib.sha256(seed.to_bytes(8, "little")).digest()
         mix_index = (epoch - spec.MIN_SEED_LOOKAHEAD - 1) % spec.EPOCHS_PER_HISTORICAL_VECTOR
         state.randao_mixes[mix_index] = mix
-        pool = list(outside)
-        for index in spec.compute_orbit(state, epoch, pool):
+        orbit_candidates = list(outside)
+        for index in spec.compute_orbit(state, epoch, orbit_candidates):
             counts[index] += 1
     expected = draws * 2 / len(outside)
     for index in outside:

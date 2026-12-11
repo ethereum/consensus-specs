@@ -1872,17 +1872,19 @@ def update_core(
 
 ```python
 def compute_orbit(
-    state: BeaconState, epoch: Epoch, pool: Sequence[ValidatorIndex]
+    state: BeaconState, epoch: Epoch, orbit_candidates: Sequence[ValidatorIndex]
 ) -> Sequence[ValidatorIndex]:
     """
-    Return ``ORBIT_SIZE`` validators of ``pool``, drawn uniformly without
-    replacement, in the order of their indices.
+    Return ``ORBIT_SIZE`` validators of ``orbit_candidates``, the candidates
+    outside the core, drawn uniformly without replacement, in the order of
+    their indices.
     """
     seed = get_seed(state, epoch, DOMAIN_ORBIT)
-    size = min(ORBIT_SIZE, len(pool))
-    return sorted(
-        pool[compute_shuffled_index(Uint64(i), Uint64(len(pool)), seed)] for i in range(size)
-    )
+    total = Uint64(len(orbit_candidates))
+    orbit = []
+    for i in range(min(ORBIT_SIZE, total)):
+        orbit.append(orbit_candidates[compute_shuffled_index(Uint64(i), total, seed)])
+    return sorted(orbit)
 ```
 
 #### New `compute_attesting_set`
@@ -1901,12 +1903,12 @@ def compute_attesting_set(
     other candidates.
     """
     core_indices = set(core)
-    pool = [index for index in candidates if index not in core_indices]
+    orbit_candidates = [index for index in candidates if index not in core_indices]
     return AttestingSet(
         epoch=epoch,
         core=AttestingSetIndices(data=core),
-        orbit=AttestingSetIndices(data=compute_orbit(state, epoch, pool)),
-        orbit_candidate_count=Uint64(len(pool)),
+        orbit=AttestingSetIndices(data=compute_orbit(state, epoch, orbit_candidates)),
+        orbit_candidate_count=Uint64(len(orbit_candidates)),
     )
 ```
 
