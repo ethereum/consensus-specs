@@ -5,7 +5,6 @@ from .constants import (
     DENEB,
     EIP7805,
     EIP8025,
-    EIP8148,
     EIP8205,
     ELECTRA,
     FULU,
@@ -70,10 +69,6 @@ def is_post_eip7805(spec):
 
 def is_post_eip8025(spec):
     return is_post_fork(spec.fork, EIP8025)
-
-
-def is_post_eip8148(spec):
-    return is_post_fork(spec.fork, EIP8148)
 
 
 def is_post_eip8205(spec):

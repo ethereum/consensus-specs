@@ -45,14 +45,14 @@ All validator responsibilities remain unchanged other than those noted below.
 *Note*: When building on a full parent from before the fork,
 `store.payloads[head.root].execution_requests` has the Gloas `ExecutionRequests`
 type. The proposer converts it to the new type by copying its fields and leaving
-the PQ registration request lists empty, both for `parent_execution_requests`
-and for the call to `apply_parent_execution_payload` in
-`prepare_execution_payload`.
+the PQ registration and set sweep threshold request lists empty, both for
+`parent_execution_requests` and for the call to `apply_parent_execution_payload`
+in `prepare_execution_payload`.
 
 ##### Execution requests
 
 *Note*: The function `get_execution_requests` is modified to parse the validator
-and builder PQ registration requests.
+and builder PQ registration requests and the set sweep threshold requests.
 
 ```python
 def get_execution_requests(execution_requests_list: Sequence[bytes]) -> ExecutionRequests:
@@ -65,6 +65,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
     validator_pq_registrations = ValidatorPQRegistrationRequests()
     # [New in Heze:EIP8483]
     builder_pq_registrations = BuilderPQRegistrationRequests()
+    # [New in Heze:EIP8148]
+    sweep_thresholds = SweepThresholdRequests()
 
     request_types = [
         DEPOSIT_REQUEST_TYPE,
@@ -76,6 +78,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
         # [New in Heze:EIP8483]
         BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
+        # [New in Heze:EIP8148]
+        SWEEP_THRESHOLD_REQUEST_TYPE,
     ]
 
     prev_request_type = None
@@ -109,6 +113,9 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         # [New in Heze:EIP8483]
         elif request_type == BUILDER_PQ_REGISTRATION_REQUEST_TYPE:
             builder_pq_registrations = ssz_deserialize(BuilderPQRegistrationRequests, request_data)
+        # [New in Heze:EIP8148]
+        elif request_type == SWEEP_THRESHOLD_REQUEST_TYPE:
+            sweep_thresholds = ssz_deserialize(SweepThresholdRequests, request_data)
 
     return ExecutionRequests(
         deposits=deposits,
@@ -120,5 +127,7 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         validator_pq_registrations=validator_pq_registrations,
         # [New in Heze:EIP8483]
         builder_pq_registrations=builder_pq_registrations,
+        # [New in Heze:EIP8148]
+        sweep_thresholds=sweep_thresholds,
     )
 ```

@@ -39,6 +39,7 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
     builder_exits = BuilderExitRequests()
     validator_pq_registrations = ValidatorPQRegistrationRequests()
     builder_pq_registrations = BuilderPQRegistrationRequests()
+    sweep_thresholds = SweepThresholdRequests()
     # [New in EIP8205]
     preregistrations = PreregistrationRequests()
 
@@ -50,6 +51,7 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         BUILDER_EXIT_REQUEST_TYPE,
         VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
         BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
+        SWEEP_THRESHOLD_REQUEST_TYPE,
         # [New in EIP8205]
         PREREGISTRATION_REQUEST_TYPE,
     ]
@@ -83,6 +85,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
             )
         elif request_type == BUILDER_PQ_REGISTRATION_REQUEST_TYPE:
             builder_pq_registrations = ssz_deserialize(BuilderPQRegistrationRequests, request_data)
+        elif request_type == SWEEP_THRESHOLD_REQUEST_TYPE:
+            sweep_thresholds = ssz_deserialize(SweepThresholdRequests, request_data)
         # [New in EIP8205]
         elif request_type == PREREGISTRATION_REQUEST_TYPE:
             preregistrations = ssz_deserialize(PreregistrationRequests, request_data)
@@ -95,6 +99,7 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         builder_exits=builder_exits,
         validator_pq_registrations=validator_pq_registrations,
         builder_pq_registrations=builder_pq_registrations,
+        sweep_thresholds=sweep_thresholds,
         # [New in EIP8205]
         preregistrations=preregistrations,
     )
