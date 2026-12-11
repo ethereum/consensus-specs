@@ -336,7 +336,7 @@ def test_apply_pending_deposit_top_up__less_effective_balance(spec, state):
     assert state.validators[validator_index].effective_balance == initial_effective_balance
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 @always_bls
 def test_apply_pending_deposit_incorrect_sig_top_up(spec, state):

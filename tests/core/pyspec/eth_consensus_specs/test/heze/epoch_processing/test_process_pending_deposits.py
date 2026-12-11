@@ -2,11 +2,12 @@ from eth_consensus_specs.test.context import (
     always_bls,
     spec_state_test,
     spec_test,
+    with_all_phases_from_except,
     with_heze_and_later,
     with_phases,
     with_state,
 )
-from eth_consensus_specs.test.helpers.constants import GLOAS, HEZE
+from eth_consensus_specs.test.helpers.constants import GLOAS, HEZE, PQ
 from eth_consensus_specs.test.helpers.deposits import (
     prepare_pending_deposit,
     run_pending_deposit_applying,
@@ -50,7 +51,7 @@ def test_new_bls_withdrawal_credentials_invalid_signature(spec, state):
     yield from run_pending_deposit_applying(spec, state, deposit, validator_index, effective=False)
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 @always_bls
 def test_bls_withdrawal_credentials_top_up_valid_signature(spec, state):
