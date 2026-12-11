@@ -124,8 +124,8 @@ def on_payload_attestation_message(
     # Removed `is_from_block`
 ) -> None:
     """
-    Run ``on_payload_attestation_message`` upon receiving a new payload attestation message
-    directly on the wire.
+    Run ``on_payload_attestation_message`` upon receiving a new payload
+    attestation message directly on the wire.
     """
     data = ptc_message.data
 
@@ -569,7 +569,8 @@ count the core only.
 ```python
 def get_current_target_score(store: Store) -> Gwei:
     """
-    Return the estimate of FFG support of the current epoch target by using LMD-GHOST votes.
+    Return the estimate of FFG support of the current epoch target by using
+    LMD-GHOST votes.
     """
     target = get_current_target(store)
     state = get_pulled_up_head_state(store)
@@ -644,7 +645,8 @@ def compute_honest_ffg_support_for_current_target(store: Store) -> Gwei:
 ```python
 def will_no_conflicting_checkpoint_be_justified(store: Store) -> bool:
     """
-    Return ``True`` if and only if no checkpoint conflicting with the current target can ever be justified.
+    Return ``True`` if and only if no checkpoint conflicting with the current
+    target can ever be justified.
     """
 
     # If the target is unrealized justified then no conflicting checkpoint can be justified
@@ -665,7 +667,8 @@ def will_no_conflicting_checkpoint_be_justified(store: Store) -> bool:
 ```python
 def will_current_target_be_justified(store: Store) -> bool:
     """
-    Return ``True`` if and only if the current target will eventually be justified.
+    Return ``True`` if and only if the current target will eventually be
+    justified.
     """
     state = get_pulled_up_head_state(store)
     # [Modified in PQ:EIP8558]

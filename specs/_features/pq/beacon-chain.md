@@ -1051,7 +1051,8 @@ def compute_signing_root(ssz_object: SSZObject, domain: Domain) -> Bytes36:
 ```python
 def bytes_to_uint16(data: bytes) -> Uint16:
     """
-    Return the integer deserialization of ``data`` interpreted as ``ENDIANNESS``-endian.
+    Return the integer deserialization of ``data`` interpreted as
+    ``ENDIANNESS``-endian.
     """
     return Uint16(int.from_bytes(data, ENDIANNESS))
 ```
@@ -1107,7 +1108,8 @@ def compute_balance_weighted_selection(
 ```python
 def compute_ptc(state: BeaconState, slot: Slot) -> PayloadTimelinessCommittee:
     """
-    Get the payload timeliness committee, with possible duplicates, for the given ``slot``.
+    Get the payload timeliness committee, with possible duplicates, for the
+    given ``slot``.
     """
     epoch = compute_epoch_at_slot(slot)
     seed = sha256(get_seed(state, epoch, DOMAIN_PTC_ATTESTER) + uint_to_bytes(slot))
@@ -1316,7 +1318,8 @@ def is_valid_indexed_attestation(
     state: BeaconState, indexed_attestation: IndexedAttestation
 ) -> bool:
     """
-    Check if ``indexed_attestation`` is not empty, has sorted and unique indices and has a valid signature for each index.
+    Check if ``indexed_attestation`` is not empty, has sorted and unique indices
+    and has a valid signature for each index.
     """
     # Verify indices are sorted and unique
     indices = indexed_attestation.attesting_indices
@@ -1482,7 +1485,8 @@ def get_core_rank(
     state: BeaconState, epoch: Epoch, index: ValidatorIndex
 ) -> tuple[Gwei, Uint64, ValidatorIndex]:
     """
-    Return the rank of validator ``index`` for the core of ``epoch``, lowest first.
+    Return the rank of validator ``index`` for the core of ``epoch``, lowest
+    first.
     """
     seed = get_seed(state, epoch, DOMAIN_ORBIT)
     return (
@@ -1915,7 +1919,8 @@ def get_flag_index_deltas(
     state: BeaconState, flag_index: int
 ) -> tuple[Sequence[Gwei], Sequence[Gwei]]:
     """
-    Return the deltas for a given ``flag_index`` by scanning through the participation flags.
+    Return the deltas for a given ``flag_index`` by scanning through the
+    participation flags.
     """
     rewards = [Gwei(0)] * len(state.validators)
     penalties = [Gwei(0)] * len(state.validators)
@@ -1986,7 +1991,8 @@ exit churn.
 ```python
 def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     """
-    Applies ``deposit`` to the ``state`` without creating validators with BLS withdrawal credentials.
+    Applies ``deposit`` to the ``state`` without creating validators with BLS
+    withdrawal credentials.
     """
     # [New in PQ:EIP8530]
     pubkey = compute_deposit_pubkey(deposit.pubkey)

@@ -147,7 +147,8 @@ def apply_upgrade_consolidation(
 def settle_consolidation_target(pre: heze.BeaconState, target: ValidatorIndex) -> None:
     """
     Set ``target``'s effective balance from its balance, raising its stored cap
-    to ``MAX_EFFECTIVE_BALANCE_PQ`` when above ``MAX_EFFECTIVE_BALANCE_ELECTRA``.
+    to ``MAX_EFFECTIVE_BALANCE_PQ`` when above
+    ``MAX_EFFECTIVE_BALANCE_ELECTRA``.
     """
     balance = pre.balances[target]
     target_validator = pre.validators[target]
