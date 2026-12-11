@@ -597,11 +597,11 @@ def check_attester_slashing_effect(spec, pre_state, state, slashed_indices):
         assert slashed_validator.exit_epoch < spec.FAR_FUTURE_EPOCH
         assert slashed_validator.withdrawable_epoch < spec.FAR_FUTURE_EPOCH
         # lost whistleblower reward
-        assert get_balance(state, slashed_index) < get_balance(pre_state, slashed_index)
+        assert get_balance(spec, state, slashed_index) < get_balance(spec, pre_state, slashed_index)
 
     proposer_index = spec.get_beacon_proposer_index(state)
     # gained whistleblower reward
-    assert get_balance(state, proposer_index) > get_balance(pre_state, proposer_index)
+    assert get_balance(spec, state, proposer_index) > get_balance(spec, pre_state, proposer_index)
 
 
 @with_all_phases
@@ -924,7 +924,7 @@ def test_deposit_in_block(spec, state):
     if is_post_electra(spec):
         balance = state.pending_deposits[0].amount
     else:
-        balance = get_balance(state, validator_index)
+        balance = get_balance(spec, state, validator_index)
 
     assert len(state.validators) == initial_registry_len + 1
     assert len(state.balances) == initial_balances_len + 1
@@ -962,7 +962,7 @@ def test_deposit_top_up(spec, state):
 
     initial_registry_len = len(state.validators)
     initial_balances_len = len(state.balances)
-    validator_pre_balance = get_balance(state, validator_index)
+    validator_pre_balance = get_balance(spec, state, validator_index)
 
     pre_state = state.copy()
     yield "pre", pre_state
@@ -993,7 +993,7 @@ def test_deposit_top_up(spec, state):
             )
         )
 
-    balance = get_balance(state, validator_index)
+    balance = get_balance(spec, state, validator_index)
     if is_post_electra(spec):
         balance += state.pending_deposits[0].amount
 

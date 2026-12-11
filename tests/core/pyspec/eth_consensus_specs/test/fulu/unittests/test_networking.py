@@ -14,9 +14,6 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.blob import (
     get_sample_blob_tx,
 )
-from eth_consensus_specs.test.helpers.block import (
-    sign_block,
-)
 from eth_consensus_specs.test.helpers.constants import (
     FULU,
     GLOAS,
@@ -27,6 +24,7 @@ from eth_consensus_specs.test.helpers.execution_payload import (
 from eth_consensus_specs.test.helpers.forks import (
     is_post_gloas,
 )
+from eth_consensus_specs.test.helpers.registry import get_validators
 from eth_consensus_specs.utils import kzg
 
 # Helpers
@@ -59,7 +57,8 @@ def compute_data_column_sidecar(spec, state):
             spec, block.body.execution_payload, state
         )
 
-    signed_block = sign_block(spec, state, block, proposer_index=0)
+    # The sidecar checks do not verify the block signature
+    signed_block = spec.SignedBeaconBlock(message=block)
     sidecar = spec.get_data_column_sidecars_from_block(signed_block, cells_and_kzg_proofs)[0]
     return sidecar, blob_kzg_commitments
 
@@ -266,7 +265,9 @@ def test_get_validators_custody_requirement__zero_validators(spec, state):
 def test_get_validators_custody_requirement__single_validator(spec, state):
     validator_indices = [0]
 
-    state.validators[0].effective_balance = spec.config.BALANCE_PER_ADDITIONAL_CUSTODY_GROUP
+    get_validators(spec, state)[
+        0
+    ].effective_balance = spec.config.BALANCE_PER_ADDITIONAL_CUSTODY_GROUP
 
     result = spec.get_validators_custody_requirement(state, validator_indices)
 
@@ -288,14 +289,14 @@ def test_get_validators_custody_requirement__multiple_validators(spec, state):
     validator_indices = range(10)
 
     for validator_index in validator_indices:
-        state.validators[
+        get_validators(spec, state)[
             validator_index
         ].effective_balance = spec.config.BALANCE_PER_ADDITIONAL_CUSTODY_GROUP
 
     result = spec.get_validators_custody_requirement(state, validator_indices)
 
     # Calculate expected: total_balance // BALANCE_PER_ADDITIONAL_CUSTODY_GROUP
-    total_balance = sum(state.validators[i].effective_balance for i in validator_indices)
+    total_balance = sum(get_validators(spec, state)[i].effective_balance for i in validator_indices)
     expected_count = total_balance // spec.config.BALANCE_PER_ADDITIONAL_CUSTODY_GROUP
     expected = min(
         max(expected_count, spec.config.VALIDATOR_CUSTODY_REQUIREMENT),
@@ -327,7 +328,7 @@ def test_get_validators_custody_requirement__unknown_validator_index(spec, state
 def _run_get_validators_custody_requirement__maximum(spec, state, validator_indices):
     # This will force count to be more than NUMBER_OF_CUSTODY_GROUPS
     for validator_index in validator_indices:
-        state.validators[validator_index].effective_balance = (
+        get_validators(spec, state)[validator_index].effective_balance = (
             (
                 (
                     spec.config.BALANCE_PER_ADDITIONAL_CUSTODY_GROUP
@@ -341,7 +342,7 @@ def _run_get_validators_custody_requirement__maximum(spec, state, validator_indi
 
     # Check here that it is
     total_node_balance = sum(
-        state.validators[index].effective_balance for index in validator_indices
+        get_validators(spec, state)[index].effective_balance for index in validator_indices
     )
     assert total_node_balance > (
         spec.config.BALANCE_PER_ADDITIONAL_CUSTODY_GROUP * spec.config.NUMBER_OF_CUSTODY_GROUPS
@@ -386,14 +387,14 @@ def test_get_validators_custody_requirement__maximum_all_validators(spec, state)
 def _run_get_validators_custody_requirement__minimum(spec, state, validator_indices):
     # This will force count to be more than NUMBER_OF_CUSTODY_GROUPS
     for validator_index in validator_indices:
-        state.validators[validator_index].effective_balance = (
+        get_validators(spec, state)[validator_index].effective_balance = (
             (spec.config.VALIDATOR_CUSTODY_REQUIREMENT * spec.config.NUMBER_OF_CUSTODY_GROUPS)
             // len(validator_indices)
         ) - 1
 
     # Check here that it is
     total_node_balance = sum(
-        state.validators[index].effective_balance for index in validator_indices
+        get_validators(spec, state)[index].effective_balance for index in validator_indices
     )
     assert total_node_balance < (
         spec.config.BALANCE_PER_ADDITIONAL_CUSTODY_GROUP * spec.config.VALIDATOR_CUSTODY_REQUIREMENT

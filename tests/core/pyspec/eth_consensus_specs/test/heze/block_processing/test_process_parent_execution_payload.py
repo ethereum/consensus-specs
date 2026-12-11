@@ -4,6 +4,7 @@ from eth_consensus_specs.test.context import (
     single_phase,
     spec_state_test,
     spec_test,
+    with_all_phases_from_except,
     with_custom_state,
     with_heze_and_later,
     with_matching_spec_config,
@@ -16,7 +17,7 @@ from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_sl
 from eth_consensus_specs.test.helpers.builder_deposit_requests import (
     prepare_process_builder_deposit_request,
 )
-from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.constants import HEZE, MINIMAL, PQ
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
 from eth_consensus_specs.test.helpers.keys import pubkeys
 from eth_consensus_specs.test.helpers.pq.fork import (
@@ -240,7 +241,7 @@ def test_process_parent_execution_payload__builder_exit_and_pq_registration(spec
     assert len(state.builder_pq_registrations) == 0
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_parent_execution_payload__full_exits_remove_pq_registrations(spec, state):
     """
@@ -282,7 +283,7 @@ def test_process_parent_execution_payload__full_exits_remove_pq_registrations(sp
     ]
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
@@ -334,7 +335,7 @@ def test_process_parent_execution_payload__exit_and_consolidation_remove_pq_regi
     ]
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_parent_execution_payload__builder_exits_remove_pq_registrations(spec, state):
     """

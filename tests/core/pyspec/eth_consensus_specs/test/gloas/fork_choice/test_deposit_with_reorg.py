@@ -1,12 +1,16 @@
 from eth_consensus_specs.test.context import (
     spec_state_test,
-    with_gloas_and_later,
+    with_all_phases_from_except,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.block import (
     build_empty_block_for_next_slot,
 )
-from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.constants import (
+    GLOAS,
+    MINIMAL,
+    PQ,
+)
 from eth_consensus_specs.test.helpers.deposits import (
     prepare_deposit_request,
 )
@@ -21,13 +25,15 @@ from eth_consensus_specs.test.helpers.fork_choice import (
     tick_and_add_block,
 )
 from eth_consensus_specs.test.helpers.forks import is_post_heze
+from eth_consensus_specs.test.helpers.keys import get_deposit_pubkey
+from eth_consensus_specs.test.helpers.registry import get_validators
 from eth_consensus_specs.test.helpers.state import (
     next_slot,
     state_transition_and_sign_block,
 )
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 @with_presets([MINIMAL], reason="too slow")
 def test_new_validator_deposit_with_multiple_epoch_transitions(spec, state):
@@ -102,8 +108,10 @@ def test_new_validator_deposit_with_multiple_epoch_transitions(spec, state):
 
     # check new validator has been created
     assert post_state.pending_deposits == spec.PendingDeposits()
-    new_validator = post_state.validators[len(post_state.validators) - 1]
-    assert new_validator.pubkey == pending_deposit.pubkey
+    new_validator = get_validators(spec, post_state)[len(post_state.validators) - 1]
+    assert post_state.validators[len(post_state.validators) - 1].pubkey == get_deposit_pubkey(
+        spec, pending_deposit.pubkey
+    )
     assert new_validator.withdrawal_credentials == pending_deposit.withdrawal_credentials
 
     # (3) create a conflicting block that triggers deposit processing on another fork
@@ -129,8 +137,10 @@ def test_new_validator_deposit_with_multiple_epoch_transitions(spec, state):
 
     # check new validator has been created on another fork
     assert post_state.pending_deposits == spec.PendingDeposits()
-    new_validator = post_state.validators[len(post_state.validators) - 1]
-    assert new_validator.pubkey == pending_deposit.pubkey
+    new_validator = get_validators(spec, post_state)[len(post_state.validators) - 1]
+    assert post_state.validators[len(post_state.validators) - 1].pubkey == get_deposit_pubkey(
+        spec, pending_deposit.pubkey
+    )
     assert new_validator.withdrawal_credentials == pending_deposit.withdrawal_credentials
 
     yield "steps", test_steps

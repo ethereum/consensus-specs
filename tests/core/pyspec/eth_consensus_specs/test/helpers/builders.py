@@ -1,5 +1,7 @@
 """Helper functions for builder registry management in tests."""
 
+from eth_consensus_specs.test.helpers.registry import append_builder, get_builders
+
 
 def add_builder_to_registry(
     spec,
@@ -18,7 +20,7 @@ def add_builder_to_registry(
         spec: The spec object
         state: The beacon state to modify
         builder_index: The index for the builder in the registry
-        pubkey: Builder's BLS public key (default: derived from builder_index)
+        pubkey: Builder's public key (default: derived from builder_index)
         execution_address: Builder's execution layer address (default: derived from builder_index)
         balance: Builder's balance in Gwei (default: spec.MIN_DEPOSIT_AMOUNT)
         deposit_epoch: Epoch when builder deposited (default: 0)
@@ -26,11 +28,15 @@ def add_builder_to_registry(
     """
     # Grow registry if needed
     while len(state.builders) <= builder_index:
-        state.builders.append(spec.Builder())
+        append_builder(spec, state, spec.Builder())
 
-    # Set builder properties
-    builder = state.builders[builder_index]
-    builder.pubkey = pubkey if pubkey is not None else builder_index.to_bytes(48, "little")
+    # Set builder properties. The default pubkey has the length of the fork's
+    # pubkey type, BLS before PQ and XMSS from PQ onwards.
+    pubkey_length = len(state.builders[builder_index].pubkey)
+    state.builders[builder_index].pubkey = (
+        pubkey if pubkey is not None else builder_index.to_bytes(pubkey_length, "little")
+    )
+    builder = get_builders(spec, state)[builder_index]
     builder.execution_address = (
         execution_address if execution_address is not None else builder_index.to_bytes(20, "little")
     )

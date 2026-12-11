@@ -15,7 +15,7 @@ from eth_consensus_specs.utils import bls
 from eth_consensus_specs.utils.ssz.bytes import Bytes32
 
 
-def get_balance(state, index):
+def get_balance(spec, state, index):
     return state.balances[index]
 
 

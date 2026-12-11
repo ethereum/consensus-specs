@@ -1,4 +1,5 @@
 from eth_consensus_specs.test.context import (
+    always_bls,
     spec_configured_state_test,
     spec_state_test_with_matching_config,
     with_gloas_and_later,
@@ -449,14 +450,15 @@ def test_gossip_proposer_preferences__ignore_far_future_slot(spec, state):
     messages = []
 
     for slot in get_far_future_slots(spec):
-        # The dependent root is a placeholder, this check fires before any
-        # dependent_root lookup.
+        # The dependent root and signature are placeholders, this check fires
+        # before either is used.
         signed_prefs = build_signed_proposer_preferences(
             spec,
             state,
             proposal_slot=slot,
             validator_index=spec.ValidatorIndex(0),
             dependent_root=spec.Root(),
+            valid_signature=False,
         )
         yield get_filename(signed_prefs), signed_prefs
 
@@ -875,6 +877,7 @@ def test_gossip_proposer_preferences__reject_wrong_proposer(spec, state):
 
 @with_gloas_and_later
 @spec_state_test_with_matching_config
+@always_bls
 def test_gossip_proposer_preferences__reject_invalid_signature(spec, state):
     """Preferences with an invalid signature are rejected."""
     anchor_state = state.copy()

@@ -399,7 +399,7 @@ def run_deposit_processing(spec, state, deposit, validator_index, valid=True, ef
     # is a top-up
     if validator_index < pre_validator_count:
         is_top_up = True
-        pre_balance = get_balance(state, validator_index)
+        pre_balance = get_balance(spec, state, validator_index)
         pre_effective_balance = state.validators[validator_index].effective_balance
 
     if is_post_electra(spec):
@@ -421,7 +421,7 @@ def run_deposit_processing(spec, state, deposit, validator_index, valid=True, ef
         assert len(state.validators) == pre_validator_count
         assert len(state.balances) == pre_validator_count
         if is_top_up:
-            assert get_balance(state, validator_index) == pre_balance
+            assert get_balance(spec, state, validator_index) == pre_balance
         if is_post_electra(spec):
             assert len(state.pending_deposits) == pre_pending_deposits_count
     else:
@@ -441,10 +441,10 @@ def run_deposit_processing(spec, state, deposit, validator_index, valid=True, ef
                 effective_balance = min(spec.MAX_EFFECTIVE_BALANCE, deposit.data.amount)
                 effective_balance -= effective_balance % spec.EFFECTIVE_BALANCE_INCREMENT
                 assert state.validators[validator_index].effective_balance == effective_balance
-            assert get_balance(state, validator_index) == pre_balance + deposit.data.amount
+            assert get_balance(spec, state, validator_index) == pre_balance + deposit.data.amount
         else:
             # no balance or effective balance changes on deposit processing post electra
-            assert get_balance(state, validator_index) == pre_balance
+            assert get_balance(spec, state, validator_index) == pre_balance
             assert state.validators[validator_index].effective_balance == pre_effective_balance
             # new correct balance deposit queued up
             assert len(state.pending_deposits) == pre_pending_deposits_count + 1
@@ -509,7 +509,7 @@ def run_deposit_request_processing(spec, state, deposit_request, validator_index
     # is a top-up
     if validator_index < pre_validator_count:
         is_top_up = True
-        pre_balance = get_balance(state, validator_index)
+        pre_balance = get_balance(spec, state, validator_index)
         pre_effective_balance = state.validators[validator_index].effective_balance
 
     yield "pre", state
@@ -568,7 +568,7 @@ def run_pending_deposit_applying(spec, state, pending_deposit, validator_index, 
     # is a top-up
     if validator_index < pre_validator_count:
         is_top_up = True
-        pre_balance = get_balance(state, validator_index)
+        pre_balance = get_balance(spec, state, validator_index)
         pre_effective_balance = state.validators[validator_index].effective_balance
 
     run_process_slots_up_to_epoch_boundary(spec, state)
@@ -599,11 +599,11 @@ def run_pending_deposit_applying(spec, state, pending_deposit, validator_index, 
             effective_balance = min(max_effective_balace, pending_deposit.amount)
             effective_balance -= effective_balance % spec.EFFECTIVE_BALANCE_INCREMENT
             assert state.validators[validator_index].effective_balance == effective_balance
-        assert get_balance(state, validator_index) == pre_balance + pending_deposit.amount
+        assert get_balance(spec, state, validator_index) == pre_balance + pending_deposit.amount
     else:
         assert len(state.validators) == pre_validator_count
         assert len(state.balances) == pre_validator_count
         if is_top_up:
-            assert get_balance(state, validator_index) == pre_balance
+            assert get_balance(spec, state, validator_index) == pre_balance
 
     assert len(state.pending_deposits) == 0

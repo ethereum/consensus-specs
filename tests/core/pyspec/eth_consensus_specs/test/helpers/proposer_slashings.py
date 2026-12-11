@@ -123,21 +123,21 @@ def check_proposer_slashing_effect(
 
     if proposer_index != slashed_index:
         assert (
-            get_balance(state, slashed_index)
-            == get_balance(pre_state, slashed_index)
+            get_balance(spec, state, slashed_index)
+            == get_balance(spec, pre_state, slashed_index)
             - slash_penalty
             + sc_reward_for_slashed
             - sc_penalty_for_slashed
         )
-        assert get_balance(state, proposer_index) >= (
-            get_balance(pre_state, proposer_index)
+        assert get_balance(spec, state, proposer_index) >= (
+            get_balance(spec, pre_state, proposer_index)
             + whistleblower_reward
             + sc_reward_for_proposer
             - sc_penalty_for_proposer
         )
     else:
-        assert get_balance(state, slashed_index) >= (
-            get_balance(pre_state, slashed_index)
+        assert get_balance(spec, state, slashed_index) >= (
+            get_balance(spec, pre_state, slashed_index)
             - slash_penalty
             + whistleblower_reward
             + sc_reward_for_slashed

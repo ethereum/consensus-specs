@@ -1,9 +1,14 @@
-from eth_consensus_specs.test.context import spec_state_test, with_heze_and_later
+from eth_consensus_specs.test.context import (
+    spec_state_test,
+    with_all_phases_from_except,
+    with_heze_and_later,
+)
 from eth_consensus_specs.test.gloas.block_processing.test_process_builder_exit_request import (
     advance_past_finalization,
     prepare_builder_exit_request,
     run_builder_exit_request_processing,
 )
+from eth_consensus_specs.test.helpers.constants import HEZE, PQ
 from eth_consensus_specs.test.helpers.pq.fork import (
     skip_exit_keeps_registration,
     skip_pq_registrations_ignored,
@@ -32,7 +37,7 @@ def test_process_builder_exit_request__removes_pq_registration(spec, state):
     assert state.builder_pq_registrations[0].builder_pubkey == state.builders[1].pubkey
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_builder_exit_request__swaps_last_pq_registration(spec, state):
     advance_past_finalization(spec, state)

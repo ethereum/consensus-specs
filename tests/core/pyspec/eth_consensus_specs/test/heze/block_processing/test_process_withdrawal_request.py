@@ -1,7 +1,12 @@
-from eth_consensus_specs.test.context import spec_state_test, with_heze_and_later
+from eth_consensus_specs.test.context import (
+    spec_state_test,
+    with_all_phases_from_except,
+    with_heze_and_later,
+)
 from eth_consensus_specs.test.electra.block_processing.test_process_withdrawal_request import (
     run_withdrawal_request_processing,
 )
+from eth_consensus_specs.test.helpers.constants import HEZE, PQ
 from eth_consensus_specs.test.helpers.pq.fork import (
     skip_exit_keeps_registration,
 )
@@ -39,7 +44,7 @@ def test_process_withdrawal_request__full_exit_removes_pq_registration(spec, sta
     ]
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_withdrawal_request__full_exit_swaps_last_pq_registration(spec, state):
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
@@ -70,7 +75,7 @@ def test_process_withdrawal_request__full_exit_swaps_last_pq_registration(spec, 
     ]
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_withdrawal_request__full_exit_removes_last_pq_registration(spec, state):
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit

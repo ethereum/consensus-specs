@@ -27,7 +27,7 @@ from eth_consensus_specs.test.helpers.constants import (
 from eth_consensus_specs.test.helpers.forks import (
     is_post_pq,
 )
-from eth_consensus_specs.test.helpers.keys import privkeys, pubkeys
+from eth_consensus_specs.test.helpers.keys import get_vrf_root, privkeys, pubkeys, xmss_pubkeys
 from eth_consensus_specs.test.helpers.signatures import (
     XMSS_TEST_LEAF_INDEX,
 )
@@ -98,7 +98,16 @@ def test_check_if_validator_active(spec, state):
     assert spec.check_if_validator_active(state, active_validator_index)
     new_validator_index = len(state.validators)
     amount = spec.MAX_EFFECTIVE_BALANCE
-    spec.add_validator_to_registry(state, pubkeys[new_validator_index], b"\x00" * 32, amount)
+    if is_post_pq(spec):
+        spec.add_validator_to_registry(
+            state,
+            xmss_pubkeys[new_validator_index],
+            get_vrf_root(new_validator_index),
+            b"\x00" * 32,
+            amount,
+        )
+    else:
+        spec.add_validator_to_registry(state, pubkeys[new_validator_index], b"\x00" * 32, amount)
     assert not spec.check_if_validator_active(state, new_validator_index)
 
 
