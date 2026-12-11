@@ -135,7 +135,19 @@ jobs:
 
   generate:
     needs: config
-    runs-on: ubuntu-latest
+    # The slowest entries need more cores than a GitHub-hosted runner has.
+    # The rest finish quickly, so they are not worth a self-hosted runner's
+    # provisioning wait. Forks of this repository have no self-hosted runners.
+    runs-on: >-
+      ${{ fromJSON(
+        github.repository == 'ethereum/consensus-specs'
+        && contains(
+          fromJSON('["minimal-gloas", "minimal-heze", "mainnet-deneb", "mainnet-electra", "mainnet-fulu", "mainnet-gloas", "mainnet-heze"]'),
+          format('{0}-{1}', matrix.preset, matrix.fork)
+        )
+        && '["self-hosted-ghr", "size-gigachungus-x64"]'
+        || '["ubuntu-latest"]'
+      ) }}
     strategy:
       fail-fast: false
       matrix:
