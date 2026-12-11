@@ -69,8 +69,10 @@ def test_bls_to_execution_change_and_parent_payload_pq_registration(spec, state)
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
             spec.ValidatorPQRegistrationRequest(
                 source_address=address,
-                validator_pubkey=validator.pubkey,
+                source_pubkey=validator.pubkey,
+                target_pubkey=validator.pubkey,
                 pq_data=b"\x33" * 72,
+                sweep_threshold=32,
             )
         ),
     )
