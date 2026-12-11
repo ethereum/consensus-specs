@@ -2348,12 +2348,13 @@ def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> 
         assert requests == ExecutionRequests.empty()
         return
 
-    # [Modified in PQ]
+    # [Modified in PQ:EIP8530]
     if compute_epoch_at_slot(parent_bid.slot) < PQ_FORK_EPOCH:
         # Parent was FULL before the upgrade -- its bid commits to the Heze type
         # [New in PQ:EIP8205]
         assert len(requests.validator_preregistrations) == 0
         assert len(requests.builder_preregistrations) == 0
+        # [New in PQ:EIP8531]
         assert len(requests.voluntary_exits) == 0
         # [Modified in PQ:EIP8530]
         requests_root = compute_pre_fork_execution_requests_root(requests)
