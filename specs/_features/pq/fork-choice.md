@@ -30,7 +30,6 @@
   - [Modified `compute_committee_weight_between_slots`](#modified-compute_committee_weight_between_slots)
   - [Modified `get_equivocation_score`](#modified-get_equivocation_score)
   - [Modified `get_current_target_score`](#modified-get_current_target_score)
-  - [New `get_core_participants_till_now`](#new-get_core_participants_till_now)
   - [Modified `compute_honest_ffg_support_for_current_target`](#modified-compute_honest_ffg_support_for_current_target)
   - [Modified `will_no_conflicting_checkpoint_be_justified`](#modified-will_no_conflicting_checkpoint_be_justified)
   - [Modified `will_current_target_be_justified`](#modified-will_current_target_be_justified)
@@ -806,26 +805,6 @@ def get_current_target_score(store: Store) -> Gwei:
     )
 ```
 
-### New `get_core_participants_till_now`
-
-*[New in PQ]*
-
-```python
-def get_core_participants_till_now(
-    store: Store, balance_source: BeaconState
-) -> set[ValidatorIndex]:
-    """
-    Return the core validators of the committees of the current epoch up to,
-    but excluding, the current slot.
-    """
-    current_slot = get_current_slot(store)
-    current_epoch = compute_epoch_at_slot(current_slot)
-    participants: set[ValidatorIndex] = set()
-    for slot in range(compute_start_slot_at_epoch(current_epoch), current_slot):
-        participants.update(get_slot_committee(store, Slot(slot)))
-    return participants & set(get_attesting_set(balance_source, current_epoch).core)
-```
-
 ### Modified `compute_honest_ffg_support_for_current_target`
 
 *[Modified in PQ]*
@@ -835,37 +814,29 @@ def compute_honest_ffg_support_for_current_target(store: Store) -> Gwei:
     """
     Compute honest FFG support of the current epoch target.
     """
+    current_slot = get_current_slot(store)
+    current_epoch = compute_epoch_at_slot(current_slot)
     balance_source = get_pulled_up_head_state(store)
     # [Modified in PQ]
-    total_core_balance = get_total_core_balance(balance_source)
+    total_active_balance = get_total_core_balance(balance_source)
 
     # Compute FFG support for the target
     ffg_support_for_checkpoint = get_current_target_score(store)
 
-    # [Modified in PQ]
-    core_participants = get_core_participants_till_now(store, balance_source)
-
     # Compute the total FFG weight up to, but excluding, the current slot
-    ffg_weight_till_now = Gwei(
-        sum(balance_source.validators[index].effective_balance for index in core_participants)
+    ffg_weight_till_now = compute_committee_weight_between_slots(
+        store, balance_source, compute_start_slot_at_epoch(current_epoch), current_slot - 1
     )
 
     # Compute remaining honest FFG weight
-    remaining_ffg_weight = total_core_balance - ffg_weight_till_now
+    remaining_ffg_weight = total_active_balance - ffg_weight_till_now
     remaining_honest_ffg_weight = (
         remaining_ffg_weight // 100 * (100 - CONFIRMATION_BYZANTINE_THRESHOLD)
     )
 
-    # [Modified in PQ]
-    # Compute potential adversarial weight, discounting equivocating validators
-    equivocation_score = Gwei(
-        sum(
-            balance_source.validators[index].effective_balance
-            for index in core_participants & store.equivocating_indices
-        )
-    )
-    adversarial_weight = saturating_sub(
-        ffg_weight_till_now // 100 * CONFIRMATION_BYZANTINE_THRESHOLD, equivocation_score
+    # Compute potential adversarial weight
+    adversarial_weight = compute_adversarial_weight(
+        store, balance_source, compute_start_slot_at_epoch(current_epoch), current_slot - 1
     )
 
     # Compute min honest FFG support
