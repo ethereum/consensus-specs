@@ -322,7 +322,6 @@ def process_epoch(state: BeaconState) -> None:
     process_slashings(state)
     process_pending_deposits(state)
     process_pending_consolidations(state)
-    process_builder_pending_payments(state)
     process_effective_balance_updates(state)
     process_slashings_reset(state)
     process_randao_mixes_reset(state)
@@ -333,6 +332,7 @@ def process_epoch(state: BeaconState) -> None:
     process_ptc_window(state)
     # [New in EIP8205]
     process_preregistration_expiry(state)
+    process_builder_pending_payments(state)
 ```
 
 #### New `process_preregistration_expiry`
