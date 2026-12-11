@@ -62,6 +62,23 @@ def run_builder_preregistration_request_processing(spec, state, request, valid=T
     assert state == expected_state
 
 
+def fill_builder_preregistrations(spec, state, count):
+    """
+    Store ``count`` builder preregistrations as blocks can: each slot stores the
+    requests of one payload, and none expires before the last is stored. Their
+    keys are those after ``fresh_key(state)``, which is left free.
+    """
+    requests_per_payload = spec.MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD
+    for index in range(count):
+        if index % requests_per_payload == 0:
+            next_slot(spec, state)
+        spec.process_builder_preregistration_request(
+            state, prepare_builder_preregistration_request(spec, fresh_key(state, 1 + index))
+        )
+    assert len(state.builder_preregistrations) == count
+    next_slot(spec, state)
+
+
 @with_phases([PQ])
 @spec_state_test
 def test_builder_preregistration_stored(spec, state):
@@ -180,21 +197,56 @@ def test_builder_preregistration_full(spec, state):
     it: each slot stores the requests of one payload, and none expires before
     the list is full.
     """
-    requests_per_payload = spec.MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD
-    for payload in range(spec.PREREGISTRATIONS_LIMIT // requests_per_payload):
-        next_slot(spec, state)
-        for index in range(requests_per_payload):
-            pubkey = fresh_key(state, 1 + payload * requests_per_payload + index)
-            spec.process_builder_preregistration_request(
-                state, prepare_builder_preregistration_request(spec, pubkey)
-            )
-    assert len(state.builder_preregistrations) == spec.PREREGISTRATIONS_LIMIT
-    next_slot(spec, state)
+    fill_builder_preregistrations(spec, state, spec.PREREGISTRATIONS_LIMIT)
     request = prepare_builder_preregistration_request(spec, fresh_key(state))
 
     yield from run_builder_preregistration_request_processing(spec, state, request, valid=False)
 
     assert spec.get_builder_preregistration(state, request.pubkey) is None
+
+
+@with_phases([PQ])
+@with_presets([MINIMAL], reason="takes too many slots to fill the preregistrations")
+@spec_state_test
+def test_builder_preregistration_takes_last_place(spec, state):
+    """
+    A builder preregistration is stored while the state holds one fewer than
+    ``PREREGISTRATIONS_LIMIT`` of them, and takes the last place.
+    """
+    fill_builder_preregistrations(spec, state, spec.PREREGISTRATIONS_LIMIT - 1)
+    request = prepare_builder_preregistration_request(spec, fresh_key(state))
+
+    yield from run_builder_preregistration_request_processing(spec, state, request)
+
+    assert spec.get_builder_preregistration(state, request.pubkey) is not None
+    assert len(state.builder_preregistrations) == spec.PREREGISTRATIONS_LIMIT
+
+
+@with_phases([PQ])
+@with_presets([MINIMAL], reason="fills the validator preregistrations")
+@spec_state_test
+def test_builder_preregistration_validator_preregistrations_full(spec, state):
+    """
+    ``PREREGISTRATIONS_LIMIT`` bounds the builder preregistrations and the
+    validator preregistrations each on their own, so a builder preregistration
+    is stored while the validator preregistrations are full. One payload can
+    carry the requests that fill them.
+    """
+    assert spec.MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD >= spec.PREREGISTRATIONS_LIMIT
+    first_key_index = len(state.validators) + len(state.builders) + 1
+    for key_index in range(first_key_index, first_key_index + spec.PREREGISTRATIONS_LIMIT):
+        spec.process_validator_preregistration_request(
+            state, prepare_validator_preregistration_request(spec, key_index)
+        )
+    assert len(state.validator_preregistrations) == spec.PREREGISTRATIONS_LIMIT
+    pubkey = fresh_key(state)
+    assert spec.get_validator_preregistration(state, pubkey) is None
+    request = prepare_builder_preregistration_request(spec, pubkey)
+
+    yield from run_builder_preregistration_request_processing(spec, state, request)
+
+    assert spec.get_builder_preregistration(state, pubkey) is not None
+    assert len(state.validator_preregistrations) == spec.PREREGISTRATIONS_LIMIT
 
 
 @with_phases([PQ])
