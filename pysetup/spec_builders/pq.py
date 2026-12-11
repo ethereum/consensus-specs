@@ -67,6 +67,7 @@ get_attesting_indices = cache_this(
             "DOMAIN_SYNC_COMMITTEE",
             "DOMAIN_SYNC_COMMITTEE_SELECTION_PROOF",
             "DOMAIN_VOLUNTARY_EXIT",
+            "G2_POINT_AT_INFINITY",
             "MAX_REQUEST_LIGHT_CLIENT_UPDATES",
             "NEXT_SYNC_COMMITTEE_GINDEX_GLOAS",
             "SYNC_COMMITTEE_SUBNET_COUNT",

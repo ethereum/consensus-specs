@@ -9,6 +9,7 @@ from eth_consensus_specs.test.context import (
     with_presets,
 )
 from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.deposits import get_placeholder_deposit_signature
 from eth_consensus_specs.test.helpers.forks import is_post_eip8148, is_post_gloas
 from eth_consensus_specs.test.helpers.withdrawals import (
     set_compounding_withdrawal_credential,
@@ -1433,7 +1434,7 @@ def run_switch_to_compounding_processing(spec, state, consolidation, success=Tru
             assert pending_deposit.pubkey == source_validator.pubkey
             assert pending_deposit.withdrawal_credentials == post_withdrawal_credentials
             assert pending_deposit.amount == (pre_balance - spec.MIN_ACTIVATION_BALANCE)
-            assert pending_deposit.signature == spec.G2_POINT_AT_INFINITY
+            assert pending_deposit.signature == get_placeholder_deposit_signature(spec)
             assert pending_deposit.slot == spec.GENESIS_SLOT
         # Check no consolidation has been initiated
         assert state.validators[source_index].exit_epoch == spec.FAR_FUTURE_EPOCH
