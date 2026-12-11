@@ -15,11 +15,10 @@
   - [Modified `get_forkchoice_store`](#modified-get_forkchoice_store)
   - [New `upgrade_state_for_fork_choice`](#new-upgrade_state_for_fork_choice)
   - [New `upgrade_store_states`](#new-upgrade_store_states)
+  - [New `process_pre_upgrade_block`](#new-process_pre_upgrade_block)
   - [Modified `update_checkpoints`](#modified-update_checkpoints)
   - [Modified `store_target_checkpoint_state`](#modified-store_target_checkpoint_state)
   - [Modified `validate_on_attestation`](#modified-validate_on_attestation)
-  - [Modified `payload_timeliness`](#modified-payload_timeliness)
-  - [Modified `payload_data_availability`](#modified-payload_data_availability)
   - [New `has_payload_vote_margin`](#new-has_payload_vote_margin)
   - [Modified `should_extend_payload`](#modified-should_extend_payload)
   - [New `get_fork_choice_indices`](#new-get_fork_choice_indices)
@@ -31,6 +30,7 @@
   - [Modified `compute_committee_weight_between_slots`](#modified-compute_committee_weight_between_slots)
   - [Modified `get_equivocation_score`](#modified-get_equivocation_score)
   - [Modified `get_current_target_score`](#modified-get_current_target_score)
+  - [New `get_core_participants_till_now`](#new-get_core_participants_till_now)
   - [Modified `compute_honest_ffg_support_for_current_target`](#modified-compute_honest_ffg_support_for_current_target)
   - [Modified `will_no_conflicting_checkpoint_be_justified`](#modified-will_no_conflicting_checkpoint_be_justified)
   - [Modified `will_current_target_be_justified`](#modified-will_current_target_be_justified)
@@ -42,41 +42,9 @@
 This is the modification of the fork choice accompanying the PQ upgrade.
 
 Blocks no longer carry payload attestations, so the votes of the payload
-timeliness committee reach fork choice only from the wire. The committee has
-`PTC_SIZE_PQ` members, and its thresholds are taken from the number of votes a
-block can receive. A payload vote margin protects a proposer that builds on an
-empty payload from members that equivocate their votes. Fork choice and fast
-confirmation weigh the votes of the core only, as justification does: the orbit
-attests and is paid, but its votes carry no weight in fork choice.
-
-Fork choice and fast confirmation read states of the store: checkpoint states to
-weigh votes, and block states for committees and to verify attester slashings.
-Around the upgrade some of them are Heze states, which have no attesting set. So
-from the first slot of the upgrade epoch on, `on_tick_per_slot` replaces every
-state of the store from before the upgrade with its upgrade, see
-`upgrade_store_states`, and `validate_on_attestation` rejects an attestation
-whose target epoch is before `PQ_FORK_EPOCH`, since no block after the upgrade
-can include it. The store keeps the Heze state of each block from before the
-upgrade, so that a block from before the upgrade, or its payload envelope, that
-arrives later, such as when a node syncs across the upgrade, is still processed
-by Heze.
-
-A checkpoint state of an epoch before the upgrade is the state of its block
-processed to that epoch and upgraded in its own epoch, see
-`store_target_checkpoint_state`, so it forms its attesting sets from the
-registered validators of that epoch, and holds a non-empty attesting set for it.
-So until the justified checkpoint reaches the upgrade epoch, fork choice weighs
-the votes of the attesting set formed from the registrations up to the justified
-epoch, not from those up to the upgrade. The two sets differ by the validators
-that the registrations in between move into or out of the core, and by the
-validators tied at the core boundary, whose ties the justified state breaks with
-the seed of its own epoch instead of the upgrade epoch's, see `get_core_rank`.
-That can be all of them: the upgrade forms the core with no entry budget, and
-the registrations of one epoch, up to 1,024 a payload, can replace the whole
-attesting set. Votes of validators that join the core only at the upgrade then
-weigh nothing, and proposer boost alone can decide the head. An upgrade that
-activates only once an epoch shortly before it is finalized limits the
-difference to the registrations of those last epochs.
+timeliness committee reach fork choice only from the wire. Fork choice and fast
+confirmation count the votes of the core only. From the upgrade epoch on, the
+store upgrades its states from before the upgrade, see `upgrade_store_states`.
 
 ## Handlers
 
@@ -149,12 +117,7 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
 
     # [Modified in PQ]
     if block.slot < compute_start_slot_at_epoch(PQ_FORK_EPOCH):
-        # A block from before the upgrade is processed by Heze and stored upgraded
-        pre = store.pre_upgrade_block_states[block.parent_root].copy()
-        heze_block = heze.SignedBeaconBlock.decode_bytes(signed_block.encode_bytes())
-        heze.state_transition(pre, heze_block, validate_result=True)
-        store.pre_upgrade_block_states[block_root] = pre
-        state = upgrade_state_for_fork_choice(pre, PQ_FORK_EPOCH)
+        state = process_pre_upgrade_block(store, signed_block)
     else:
         # Make a copy of the state to avoid mutability issues
         state = store.block_states[block.parent_root].copy()
@@ -378,12 +341,9 @@ def upgrade_state_for_fork_choice(pre: heze.BeaconState, epoch: Epoch) -> Beacon
 
 *[New in PQ]*
 
-*Note*: The store holds a state from before the upgrade, a Heze state, as it is,
-so it is decoded as one. A checkpoint state of an epoch before the upgrade is
-upgraded in its own epoch. A block state from before the upgrade is kept in
-`pre_upgrade_block_states` and upgraded in the upgrade epoch, so a block built
-on it, its committees and the attester slashings verified against it use the
-attesting set of the upgrade.
+*Note*: A checkpoint state from before the upgrade is upgraded in its own epoch,
+and a block state in the upgrade epoch, with its Heze state kept in
+`pre_upgrade_block_states`.
 
 ```python
 def upgrade_store_states(store: Store) -> None:
@@ -401,6 +361,24 @@ def upgrade_store_states(store: Store) -> None:
             pre = heze.BeaconState.decode_bytes(state.encode_bytes())
             store.pre_upgrade_block_states[root] = pre
             store.block_states[root] = upgrade_state_for_fork_choice(pre, PQ_FORK_EPOCH)
+```
+
+### New `process_pre_upgrade_block`
+
+*[New in PQ]*
+
+```python
+def process_pre_upgrade_block(store: Store, signed_block: SignedBeaconBlock) -> BeaconState:
+    """
+    Process ``signed_block``, a block from before the upgrade, with Heze, store
+    its Heze post-state, and return that post-state upgraded.
+    """
+    block = signed_block.message
+    pre = store.pre_upgrade_block_states[block.parent_root].copy()
+    heze_block = heze.SignedBeaconBlock.decode_bytes(signed_block.encode_bytes())
+    heze.state_transition(pre, heze_block, validate_result=True)
+    store.pre_upgrade_block_states[hash_tree_root(block)] = pre
+    return upgrade_state_for_fork_choice(pre, PQ_FORK_EPOCH)
 ```
 
 ### Modified `update_checkpoints`
@@ -496,64 +474,6 @@ def validate_on_attestation(store: Store, attestation: Attestation, is_from_bloc
     assert get_current_slot(store) >= attestation.data.slot + 1
 ```
 
-### Modified `payload_timeliness`
-
-*[Modified in PQ]*
-
-*Note*: The threshold is taken from the number of votes the block can receive,
-which is the size of its payload timeliness committee, rather than `PTC_SIZE`. A
-block from before the upgrade thus keeps the threshold of its larger committee.
-
-```python
-def payload_timeliness(store: Store, root: Root, timely: bool) -> bool:
-    """
-    Return whether the execution payload for the beacon block with root ``root``
-    is considered ``timely`` (or not, when ``timely`` is ``False``), taking into
-    consideration local availability and PTC votes.
-    """
-    # The beacon block root must be known
-    assert root in store.payload_timeliness_vote
-
-    # If the payload is not locally available, the payload
-    # is not considered available regardless of the PTC vote
-    if not is_payload_verified(store, root):
-        return not timely
-
-    votes = [bool(vote) for vote in store.payload_timeliness_vote[root] if vote is not None]
-    # [Modified in PQ]
-    threshold = len(store.payload_timeliness_vote[root]) // PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR
-    return sum(vote == timely for vote in votes) > threshold
-```
-
-### Modified `payload_data_availability`
-
-*[Modified in PQ]*
-
-*Note*: The threshold is derived as in `payload_timeliness`.
-
-```python
-def payload_data_availability(store: Store, root: Root, available: bool) -> bool:
-    """
-    Return whether the blob data for the beacon block with root ``root`` is
-    considered ``available`` (or not, when ``available`` is ``False``), taking into
-    consideration local availability and PTC votes.
-    """
-    # The beacon block root must be known
-    assert root in store.payload_data_availability_vote
-
-    # If the payload is not locally available, the blob data
-    # is not considered available regardless of the PTC vote
-    if not is_payload_verified(store, root):
-        return not available
-
-    votes = [bool(vote) for vote in store.payload_data_availability_vote[root] if vote is not None]
-    # [Modified in PQ]
-    threshold = (
-        len(store.payload_data_availability_vote[root]) // DATA_AVAILABILITY_THRESHOLD_DENOMINATOR
-    )
-    return sum(vote == available for vote in votes) > threshold
-```
-
 ### New `has_payload_vote_margin`
 
 *[New in PQ]*
@@ -564,7 +484,14 @@ def has_payload_vote_margin(votes: Sequence[Boolean | None]) -> bool:
     Return whether the votes in favor exceed those against by more than
     ``PROPOSER_SCORE_BOOST`` percent of ``votes``.
     """
-    score = sum(1 if vote else -1 for vote in votes if vote is not None)
+    score = 0
+    for vote in votes:
+        if vote is None:
+            continue
+        if vote:
+            score += 1
+        else:
+            score -= 1
     return score > len(votes) * PROPOSER_SCORE_BOOST // 100
 ```
 
@@ -572,15 +499,9 @@ def has_payload_vote_margin(votes: Sequence[Boolean | None]) -> bool:
 
 *[Modified in PQ]*
 
-*Note*: Blocks no longer carry PTC votes, so a PTC member that sends "no" to the
-next proposer and "yes" to others can make attesters overrule an honest proposer
-that built on the empty payload. When the proposer boost block builds on the
-beacon block `root` and chooses *empty*, the PTC view therefore overrules it
-only if, on top of a majority, the votes in favor exceed those against by
-`PROPOSER_SCORE_BOOST` percent of the vote list. An attacker needs more than
-half that many equivocating members to overrule an honest proposer. In turn, a
-proposer with at least `(100 - PROPOSER_SCORE_BOOST) / 2` percent of the
-committee can orphan a timely payload, where it needed half before.
+*Note*: Blocks no longer carry PTC votes, so a PTC member can equivocate to
+overrule a proposer that built on the empty payload. The PTC view therefore
+overrules the proposer only with a margin, see `has_payload_vote_margin`.
 
 ```python
 def should_extend_payload(store: Store, root: Root) -> bool:
@@ -610,11 +531,7 @@ def should_extend_payload(store: Store, root: Root) -> bool:
 
 *[New in PQ]*
 
-*Note*: Fork choice counts the latest messages of the core of the epoch of
-`state` only. The orbit attests and is paid, but it is drawn anew each epoch, so
-its votes carry no weight in fork choice, as they carry none in justification.
-Committees, rewards and the payload timeliness committee still count the whole
-attesting set.
+*Note*: Fork choice counts the latest messages of the core only.
 
 ```python
 def get_fork_choice_indices(state: BeaconState) -> set[ValidatorIndex]:
@@ -656,9 +573,8 @@ def get_attestation_score(store: Store, node: ForkChoiceNode, state: BeaconState
 
 *[Modified in PQ]*
 
-*Note*: The proposer boost and the reorg thresholds are fractions of the stake
-of the core of the epoch of `state`, whose votes fork choice counts, so a slot's
-committee weight is its share of the core.
+*Note*: The fraction is of the stake of the core, whose votes fork choice
+counts.
 
 ```python
 def calculate_committee_fraction(state: BeaconState, committee_percent: Uint64) -> Gwei:
@@ -708,17 +624,9 @@ def is_head_weak(store: Store, head_root: Root) -> bool:
 
 *[Modified in PQ]*
 
-*Note*: A state holds the attesting sets of the previous, current and next
-epochs only, so no single state holds the committees of every slot fast
-confirmation reads, which can be several epochs old after empty slots. The
-committees of a slot are read from the state of its epoch on the head's chain:
-the state of the head's ancestor at the slot, processed to the start of the
-slot's epoch if it is from an earlier one. The attesting set of an epoch is the
-same in every state that holds it, so this gives the committees the head state
-would. The committees of a slot before the upgrade are read from an upgraded
-state, in which they are empty, so fast confirmation should not confirm a block
-across the upgrade until the justified checkpoint is at or after the upgrade
-epoch, see [the upgrade](./fork.md).
+*Note*: A state holds only three epochs of attesting sets, so the committees of
+a slot are read from the head's ancestor at that slot, processed to the slot's
+epoch if needed. Slots before the upgrade have empty committees.
 
 ```python
 def get_slot_committee(store: Store, slot: Slot) -> set[ValidatorIndex]:
@@ -743,9 +651,7 @@ def get_slot_committee(store: Store, slot: Slot) -> set[ValidatorIndex]:
 
 *[Modified in PQ]*
 
-*Note*: A participant is kept only if fork choice counts its vote, see
-`get_fork_choice_indices`, so that the support and the committee weight it is
-compared with count the same validators.
+*Note*: Only validators whose votes fork choice counts are included.
 
 ```python
 def get_node_support_between_slots(
@@ -791,9 +697,8 @@ def get_node_support_between_slots(
 
 *[Modified in PQ]*
 
-*Note*: The shortcut for a range that covers a whole epoch is removed: the total
-of an epoch's attesting set includes the orbit, whose votes fork choice does not
-count.
+*Note*: The shortcut for a whole epoch is removed, since the epoch's total
+includes the orbit.
 
 ```python
 def compute_committee_weight_between_slots(
@@ -865,12 +770,8 @@ def get_equivocation_score(
 
 *[Modified in PQ]*
 
-*Note*: Fast confirmation estimates whether the current target will be
-justified, and justification counts the target votes of the core only, so its
-FFG estimate counts the core only: here, in
-`compute_honest_ffg_support_for_current_target`, and in the stake that
-`will_no_conflicting_checkpoint_be_justified` and
-`will_current_target_be_justified` compare it with.
+*Note*: Justification counts the core only, so fast confirmation's FFG estimates
+count the core only.
 
 ```python
 def get_current_target_score(store: Store) -> Gwei:
@@ -903,20 +804,35 @@ def get_current_target_score(store: Store) -> Gwei:
     )
 ```
 
+### New `get_core_participants_till_now`
+
+*[New in PQ]*
+
+```python
+def get_core_participants_till_now(
+    store: Store, balance_source: BeaconState
+) -> set[ValidatorIndex]:
+    """
+    Return the core validators of the committees of the current epoch up to,
+    but excluding, the current slot.
+    """
+    current_slot = get_current_slot(store)
+    current_epoch = compute_epoch_at_slot(current_slot)
+    participants: set[ValidatorIndex] = set()
+    for slot in range(compute_start_slot_at_epoch(current_epoch), current_slot):
+        participants.update(get_slot_committee(store, Slot(slot)))
+    return participants & set(get_attesting_set(balance_source, current_epoch).core)
+```
+
 ### Modified `compute_honest_ffg_support_for_current_target`
 
 *[Modified in PQ]*
-
-*Note*: The weight of the committees so far, and the adversarial weight in them,
-count the core only, as the support and the total do.
 
 ```python
 def compute_honest_ffg_support_for_current_target(store: Store) -> Gwei:
     """
     Compute honest FFG support of the current epoch target.
     """
-    current_slot = get_current_slot(store)
-    current_epoch = compute_epoch_at_slot(current_slot)
     balance_source = get_pulled_up_head_state(store)
     # [Modified in PQ]
     total_core_balance = get_total_core_balance(balance_source)
@@ -925,11 +841,7 @@ def compute_honest_ffg_support_for_current_target(store: Store) -> Gwei:
     ffg_support_for_checkpoint = get_current_target_score(store)
 
     # [Modified in PQ]
-    # The core validators of the committees up to, but excluding, the current slot
-    participants: set[ValidatorIndex] = set()
-    for slot in range(compute_start_slot_at_epoch(current_epoch), current_slot):
-        participants.update(get_slot_committee(store, Slot(slot)))
-    core_participants = participants & set(get_attesting_set(balance_source, current_epoch).core)
+    core_participants = get_core_participants_till_now(store, balance_source)
 
     # Compute the total FFG weight up to, but excluding, the current slot
     ffg_weight_till_now = Gwei(
