@@ -215,8 +215,8 @@ as in prior upgrades, with the modified types and validations below.
 
 *[Modified in PQ:EIP8530]*
 
-*Note*: No SSZ type bounds the attestation signatures of a block, so
-`MAX_ATTESTATION_SIGNATURES_PER_BLOCK` is checked after decoding.
+*Note*: No SSZ type bounds the signatures of a block, so the topic checks them
+after decoding with `has_valid_signature_counts`, as block processing does.
 
 ```python
 def validate_beacon_block_gossip(
@@ -252,9 +252,9 @@ def validate_beacon_block_gossip(
         raise GossipIgnore("block is not from a slot greater than the latest finalized slot")
 
     # [New in PQ]
-    # [REJECT] The attestation signature count is within the limit
-    if get_attestation_signature_count(block.body) > MAX_ATTESTATION_SIGNATURES_PER_BLOCK:
-        raise GossipReject("too many attestation signatures")
+    # [REJECT] The block's signature counts are within the limits
+    if not has_valid_signature_counts(block.body):
+        raise GossipReject("too many signatures")
 
     # [IGNORE] The block's parent has been seen (via gossip or non-gossip sources)
     # (MAY be queued until parent is retrieved)
@@ -335,8 +335,8 @@ used.
 *[Modified in PQ:EIP8530]*
 
 *Note*: The topic rejects an attester slashing with more than
-`MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures, which no block could include,
-see [Attester slashings](./validator.md#attester-slashings).
+`MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures, which no block could
+include, see [Attester slashings](./validator.md#attester-slashings).
 
 ```python
 def validate_attester_slashing_gossip(
@@ -359,7 +359,7 @@ def validate_attester_slashing_gossip(
     # [REJECT] The attester slashing carries no more signatures than a block can
     if (
         len(attestation_1.attesting_indices) + len(attestation_2.attesting_indices)
-        > MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+        > MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK
     ):
         raise GossipReject("too many attester slashing signatures")
 

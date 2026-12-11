@@ -41,6 +41,7 @@
     - [`Attestation`](#attestation)
     - [`IndexedAttestation`](#indexedattestation)
     - [`SingleAttestation`](#singleattestation)
+    - [`AttesterSlashings`](#attesterslashings)
     - [`BeaconBlockBody`](#beaconblockbody)
     - [`ExecutionRequests`](#executionrequests)
     - [`BeaconState`](#beaconstate)
@@ -97,6 +98,8 @@
     - [New `get_core_entry_churn_limit`](#new-get_core_entry_churn_limit)
     - [New `get_core_rank`](#new-get_core_rank)
     - [New `get_attestation_signature_count`](#new-get_attestation_signature_count)
+    - [New `get_attester_slashing_signature_count`](#new-get_attester_slashing_signature_count)
+    - [New `has_valid_signature_counts`](#new-has_valid_signature_counts)
     - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
     - [New `get_attester_base_reward`](#new-get_attester_base_reward)
     - [New `get_validator_preregistration`](#new-get_validator_preregistration)
@@ -487,15 +490,18 @@ for how a validator sets its maximum effective balance.
 
 *[New in PQ:EIP8530]*
 
-| Name                                   | Value                     |
-| -------------------------------------- | ------------------------- |
-| `MAX_ATTESTATIONS_PQ`                  | `Uint64(2**4)` (= 16)     |
-| `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` | `Uint64(2**10)` (= 1,024) |
+| Name                                         | Value                     |
+| -------------------------------------------- | ------------------------- |
+| `MAX_ATTESTATIONS_PQ`                        | `Uint64(2**4)` (= 16)     |
+| `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`       | `Uint64(2**10)` (= 1,024) |
+| `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` | `Uint64(2**7)` (= 128)    |
+| `MAX_ATTESTER_SLASHINGS_PQ`                  | `Uint64(2**6)` (= 64)     |
 
 *Note*: `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` counts the signatures of
-attestations and attester slashings. It must be at least
-`2 * (CORE_SIZE + ORBIT_SIZE) // SLOTS_PER_EPOCH`, so that a block can include
-two slots of attestations.
+attestations and attester slashings, and attester slashings take at most
+`MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` of them. It must be at least
+`2 * (CORE_SIZE + ORBIT_SIZE) // SLOTS_PER_EPOCH` more than that, so that a
+block can include two slots of attestations beside its attester slashings.
 
 ### Execution
 
@@ -583,6 +589,20 @@ class SingleAttestation(Container):
     data: AttestationData
     # [Modified in PQ:EIP8530]
     signature: XMSSSignature
+```
+
+#### `AttesterSlashings`
+
+*[Modified in PQ]*
+
+```python
+class AttesterSlashings(ProgressiveList[AttesterSlashing]):
+    """
+    The attester slashings included in a beacon block.
+    """
+
+    # [Modified in PQ]
+    LIMIT = MAX_ATTESTER_SLASHINGS_PQ
 ```
 
 #### `BeaconBlockBody`
@@ -1487,11 +1507,46 @@ def get_attestation_signature_count(body: BeaconBlockBody) -> Uint64:
     """
     return Uint64(
         sum(get_set_bit_count(attestation.aggregation_bits) for attestation in body.attestations)
-        + sum(
+        + get_attester_slashing_signature_count(body)
+    )
+```
+
+#### New `get_attester_slashing_signature_count`
+
+*[New in PQ]*
+
+```python
+def get_attester_slashing_signature_count(body: BeaconBlockBody) -> Uint64:
+    """
+    Return the number of signatures that the attester slashings of ``body``
+    carry, in both indexed attestations of each.
+    """
+    return Uint64(
+        sum(
             len(attester_slashing.attestation_1.attesting_indices)
             + len(attester_slashing.attestation_2.attesting_indices)
             for attester_slashing in body.attester_slashings
         )
+    )
+```
+
+#### New `has_valid_signature_counts`
+
+*[New in PQ]*
+
+*Note*: Block processing and the `beacon_block` gossip topic both check a block
+with this function.
+
+```python
+def has_valid_signature_counts(body: BeaconBlockBody) -> bool:
+    """
+    Check that ``body`` carries no more attestation signatures, and no more
+    attester slashing signatures, than a block can.
+    """
+    return (
+        get_attestation_signature_count(body) <= MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+        and get_attester_slashing_signature_count(body)
+        <= MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK
     )
 ```
 
@@ -2342,7 +2397,7 @@ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: S
             fn(state, operation, *args)
 
     # [New in PQ]
-    assert get_attestation_signature_count(body) <= MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+    assert has_valid_signature_counts(body)
 
     for_ops(body.proposer_slashings, process_proposer_slashing)
     for_ops(body.attester_slashings, process_attester_slashing)

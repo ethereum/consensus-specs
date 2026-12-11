@@ -4,7 +4,7 @@ from eth_consensus_specs.test.context import spec_state_test, with_phases
 from eth_consensus_specs.test.helpers.attester_slashings import (
     get_valid_attester_slashing_by_indices,
 )
-from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
+from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot, sign_block
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.gossip import (
     get_seen,
@@ -20,15 +20,18 @@ MAX_SIGNATURES = 16
 @contextmanager
 def signature_limit(spec, max_signatures):
     """
-    Lower the per-block signature limit, which the gossip rule and block
+    Lower the per-block signature limits, which the gossip rule and block
     processing both read.
     """
-    saved = spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
-    spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK = max_signatures
+    names = ("MAX_ATTESTATION_SIGNATURES_PER_BLOCK", "MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK")
+    saved = {name: getattr(spec, name) for name in names}
+    for name in names:
+        setattr(spec, name, max_signatures)
     try:
         yield
     finally:
-        spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK = saved
+        for name, value in saved.items():
+            setattr(spec, name, value)
 
 
 def validate(spec, state, attester_slashing):
@@ -81,3 +84,43 @@ def test_trimmed_attester_slashing_accepted_and_included(spec, state):
 
     for index in indices:
         assert state.validators[index].slashed
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_block_over_slashing_signature_limit_rejected_on_gossip(spec, state):
+    """
+    The ``beacon_block`` topic applies block processing's signature limits: a
+    block whose attester slashings carry two signatures more than
+    ``MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK``, though within
+    ``MAX_ATTESTATION_SIGNATURES_PER_BLOCK``, is rejected on gossip and invalid.
+    """
+    count = int(spec.MAX_ATTESTER_SLASHINGS_PQ)
+    store, _ = get_store_from_state(spec, state)
+    block = build_empty_block_for_next_slot(spec, state)
+    for indices in [[i] for i in range(count - 1)] + [[count - 1, count]]:
+        block.body.attester_slashings.append(
+            get_valid_attester_slashing_by_indices(
+                spec, state, indices, signed_1=True, signed_2=True
+            )
+        )
+    signatures = spec.get_attester_slashing_signature_count(block.body)
+    assert signatures == spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK + 2
+    assert spec.get_attestation_signature_count(block.body) <= (
+        spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+    )
+    assert not spec.has_valid_signature_counts(block.body)
+    signed_block = sign_block(spec, state, block, proposer_index=block.proposer_index)
+
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, block.slot) + 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=get_seen(spec),
+        store=store,
+        signed_beacon_block=signed_block,
+        current_time_ms=current_time_ms,
+    )
+    assert result == "reject"
+    assert reason == "too many signatures"
+
+    state_transition_and_sign_block(spec, state.copy(), block, expect_fail=True)

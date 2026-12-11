@@ -451,10 +451,12 @@ Each attesting index of an attester slashing carries its own signature, so any
 subset of the indices that both attestations share is itself a valid attester
 slashing. A validator that builds or includes an attester slashing keeps only
 the shared indices, and splits them into attester slashings of at most
-`MAX_ATTESTATION_SIGNATURES_PER_BLOCK // 2` indices each.
+`MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK // 2` indices each.
 
-The proposer includes attester slashings first, and the attestations get the
-signatures left, see `compute_block_attestations`.
+The proposer includes attester slashings first, up to
+`MAX_ATTESTER_SLASHINGS_PQ` of them with at most
+`MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures in all, and the
+attestations get the signatures left, see `compute_block_attestations`.
 
 ##### Voluntary exits
 
