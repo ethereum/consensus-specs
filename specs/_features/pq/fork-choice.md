@@ -784,7 +784,7 @@ def get_current_target_score(store: Store) -> Gwei:
     unslashed_and_active_indices = [
         index
         # [Modified in PQ]
-        for index in get_attesting_set(state, get_current_epoch(state)).core
+        for index in get_fork_choice_indices(state)
         if not state.validators[index].slashed
     ]
     return Gwei(
