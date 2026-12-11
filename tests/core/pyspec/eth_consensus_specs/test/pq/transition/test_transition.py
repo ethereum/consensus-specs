@@ -1,10 +1,15 @@
 from eth_consensus_specs.test.context import (
+    always_bls,
     expect_assertion_error,
     ForkMeta,
     get_copy_of_spec,
     never_bls,
     spec_with_config_overrides,
     with_fork_metas,
+)
+from eth_consensus_specs.test.helpers.attestations import (
+    build_attestation_data,
+    get_attestation_signature,
 )
 from eth_consensus_specs.test.helpers.block import (
     build_empty_block,
@@ -14,7 +19,7 @@ from eth_consensus_specs.test.helpers.block import (
 from eth_consensus_specs.test.helpers.constants import HEZE, PQ
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
 from eth_consensus_specs.test.helpers.fork_transition import state_transition_across_slots
-from eth_consensus_specs.test.helpers.keys import get_vrf_root, pubkeys, xmss_pubkeys
+from eth_consensus_specs.test.helpers.keys import get_vrf_root, privkeys, pubkeys, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.attestations import next_epoch_with_attestations
 from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
@@ -357,3 +362,56 @@ def test_transition_merged_target_above_electra_cap_attests(
         assert state.balances[index] == 0
     yield "blocks", blocks
     yield "post", state
+
+
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=2)])
+@always_bls
+def test_transition_invalid_attestation_targeting_epoch_before_upgrade(
+    state, fork_epoch, spec, post_spec, pre_tag, post_tag
+):
+    """
+    The first block of the upgrade epoch cannot include an attestation whose
+    target is the epoch before the upgrade, even one validly signed by the
+    members of a committee that Heze drew for that epoch: the upgrade empties
+    that epoch's attesting set, so its committees are empty after it.
+    """
+    post_spec, _ = spec_with_config_overrides(
+        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
+    )
+    register_xmss_pubkeys(spec, state)
+    yield "pre", state
+
+    fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
+    blocks = [pre_tag(block) for block in state_transition_across_slots(spec, state, fork_slot - 1)]
+    slot = state.slot
+    data = build_attestation_data(spec, state, slot, 0)
+    assert data.target.epoch == fork_epoch - 1
+    committee = spec.get_beacon_committee(state, slot, spec.CommitteeIndex(0))
+    assert len(committee) > 0
+
+    spec.process_slots(state, fork_slot)
+    state = post_spec.upgrade_to_pq(state)
+    assert len(post_spec.get_beacon_committee(state, slot, post_spec.CommitteeIndex(0))) == 0
+
+    post_data = post_spec.AttestationData.decode_bytes(data.encode_bytes())
+    signature = b"".join(
+        bytes(get_attestation_signature(post_spec, state, post_data, privkeys[index]))
+        for index in sorted(committee)
+    )
+    attestation = post_spec.Attestation(
+        aggregation_bits=post_spec.AggregationBits(data=[True] * len(committee)),
+        data=post_data,
+        signature=post_spec.XMSSSignatures(data=signature),
+        committee_bits=post_spec.CommitteeBits(
+            data=[index == 0 for index in range(post_spec.MAX_COMMITTEES_PER_SLOT)]
+        ),
+    )
+    block = build_empty_block(post_spec, state, slot=state.slot)
+    # Without the attestation the block is valid
+    post_spec.process_block(state.copy(), block.copy())
+    block.body.attestations.append(attestation)
+    expect_assertion_error(lambda: post_spec.process_block(state, block))
+    blocks.append(post_tag(sign_block(post_spec, state, block)))
+
+    yield "blocks", blocks
+    yield "post", None

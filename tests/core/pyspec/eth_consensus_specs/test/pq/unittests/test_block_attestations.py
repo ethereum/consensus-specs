@@ -2,8 +2,13 @@ from contextlib import contextmanager
 
 from eth_consensus_specs.test.context import (
     always_bls,
+    default_activation_threshold,
     never_bls,
+    single_phase,
     spec_state_test,
+    spec_test,
+    with_custom_state,
+    with_matching_spec_config,
     with_phases,
     with_presets,
 )
@@ -11,10 +16,17 @@ from eth_consensus_specs.test.helpers.attestations import (
     build_attestation_data,
     process_attestation,
 )
+from eth_consensus_specs.test.helpers.attester_slashings import (
+    get_valid_attester_slashing_by_indices,
+)
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 from eth_consensus_specs.test.helpers.pq.attestations import get_single_attestations
-from eth_consensus_specs.test.helpers.state import next_slot, state_transition_and_sign_block
+from eth_consensus_specs.test.helpers.state import (
+    next_epoch,
+    next_slot,
+    state_transition_and_sign_block,
+)
 
 
 @contextmanager
@@ -30,6 +42,15 @@ def limits(spec, max_signatures, max_attestations):
         yield
     finally:
         spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK, spec.MAX_ATTESTATIONS_PQ = saved
+
+
+def one_signature_per_test_key_balances(spec):
+    """
+    1,024 validators, one for each test XMSS key, so that a full epoch makes
+    1,024 single attestations. The keys after the first 512 are the builders',
+    so these states have no builders.
+    """
+    return [spec.MAX_EFFECTIVE_BALANCE] * 1024
 
 
 def bits(bitlist):
@@ -101,7 +122,7 @@ def test_block_attestations_from_single_attestations(spec, state):
     # committee in reverse, then a repeat with another signature
     singles = committee_1[1:] + other + committee_0[::-1] + [repeat]
 
-    attestations = spec.compute_block_attestations(state, singles)
+    attestations = spec.compute_block_attestations(state, singles, [])
 
     assert [attestation.data for attestation in attestations] == [head, other_index]
     first, second = attestations
@@ -149,7 +170,7 @@ def test_block_attestations_stop_at_limits(spec, state):
 
     with limits(spec, max_signatures=3, max_attestations=1):
         attestations = spec.compute_block_attestations(
-            state, committee[:1] + other[:1] + [repeat] + committee[1:]
+            state, committee[:1] + other[:1] + [repeat] + committee[1:], []
         )
     assert len(attestations) == 1
     assert attestations[0].data == head
@@ -157,11 +178,11 @@ def test_block_attestations_stop_at_limits(spec, state):
     assert bytes(attestations[0].signature) == concat(committee[:3])
 
     with limits(spec, max_signatures=2, max_attestations=2):
-        attestations = spec.compute_block_attestations(state, committee[:2] + other[:1])
+        attestations = spec.compute_block_attestations(state, committee[:2] + other[:1], [])
     assert [attestation.data for attestation in attestations] == [head]
     assert bytes(attestations[0].signature) == concat(committee[:2])
 
-    assert spec.compute_block_attestations(state, []) == []
+    assert spec.compute_block_attestations(state, [], []) == []
 
 
 @with_phases([PQ])
@@ -195,7 +216,7 @@ def test_block_attestations_skip_attester_outside_committee(spec, state):
 
     with limits(spec, max_signatures=2, max_attestations=1):
         attestations = spec.compute_block_attestations(
-            state, [wrong_committee, out_of_range] + committee
+            state, [wrong_committee, out_of_range] + committee, []
         )
 
     assert len(attestations) == 1
@@ -226,7 +247,7 @@ def test_block_attestations_skip_signature_of_other_key(spec, state):
     other_key.signature = committee[2].signature
 
     with limits(spec, max_signatures=2, max_attestations=1):
-        attestations = spec.compute_block_attestations(state, [other_key] + committee[1:])
+        attestations = spec.compute_block_attestations(state, [other_key] + committee[1:], [])
 
     assert len(attestations) == 1
     attestation = attestations[0]
@@ -237,3 +258,55 @@ def test_block_attestations_skip_signature_of_other_key(spec, state):
     process_attestation(spec, state, attestation)
     for single in committee[1:3]:
         assert state.current_epoch_participation[single.attester_index] != 0
+
+
+@with_phases([PQ])
+@with_presets(
+    [MINIMAL],
+    reason="on mainnet, MAX_ATTESTATION_SIGNATURES_PER_BLOCK signatures in at most "
+    "MAX_ATTESTATIONS_PQ data need more validators than there are test keys",
+)
+@spec_test
+@with_custom_state(
+    balances_fn=one_signature_per_test_key_balances,
+    threshold_fn=default_activation_threshold,
+    builder_count=0,
+)
+@single_phase
+@with_matching_spec_config()
+@never_bls
+def test_block_attestations_leave_room_for_attester_slashing(spec, state):
+    """
+    With 1,024 includable single attestations, more than a block can carry, and
+    one attester slashing of one shared index, the attestations fill only the
+    signatures the slashing leaves, and the block is valid.
+    """
+    next_epoch(spec, state)
+    previous_epoch = spec.get_previous_epoch(state)
+    singles = []
+    for slot in range(
+        spec.compute_start_slot_at_epoch(previous_epoch),
+        spec.compute_start_slot_at_epoch(previous_epoch + 1),
+    ):
+        data = build_attestation_data(spec, state, slot, 0)
+        for committee_index in range(spec.get_committee_count_per_slot(state, previous_epoch)):
+            singles += get_fake_single_attestations(
+                spec, state, data, spec.CommitteeIndex(committee_index), tag_offset=len(singles)
+            )
+    assert len(singles) == 1024
+    attester_slashing = get_valid_attester_slashing_by_indices(
+        spec, state, [singles[0].attester_index], signed_1=True, signed_2=True
+    )
+
+    attestations = spec.compute_block_attestations(state, singles, [attester_slashing])
+
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.attester_slashings.append(attester_slashing)
+    block.body.attestations = spec.Attestations(data=attestations)
+    # The slashing's two signatures and the attestations' fill the block
+    assert spec.get_attestation_signature_count(block.body) == (
+        spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+    )
+    state_transition_and_sign_block(spec, state, block)
+
+    assert state.validators[singles[0].attester_index].slashed

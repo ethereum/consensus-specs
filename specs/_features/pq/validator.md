@@ -117,8 +117,9 @@ def get_next_xmss_leaf_index(counter: XMSSLeafCounter) -> Uint64:
 
 A validator's VRF seed, `vrf_seed`, is a secret 32-byte value from which its VRF
 tree is derived. It must be securely generated and kept secret, since anyone who
-learns it can compute the validator's future RANDAO reveals. The validator must
-keep it for as long as it validates, since its VRF root cannot be changed.
+learns it can compute the validator's future RANDAO reveals. It is generated
+independently of the validator's XMSS private key. The validator must keep it
+for as long as it validates, since its VRF root cannot be changed.
 
 The VRF tree is a Merkle tree of depth `VRF_TREE_DEPTH`, hashed with `shake256`,
 with one leaf for each slot, committing to the validator's secret for that slot.
@@ -204,10 +205,22 @@ of the next epoch is in the state from the start of the current one. A validator
 outside the attesting set still proposes in the slots that
 `state.proposer_lookahead` gives it.
 
-The upgrade changes the attesting sets and proposers of the upgrade epoch and
-the next. A client computes duties for these epochs from the upgraded state, see
-`upgrade_to_pq`, and drops any shufflings, committees or proposer lookahead it
-computed for them before the upgrade.
+The upgrade empties the attesting set of the epoch before it, and changes the
+attesting sets and proposers of the upgrade epoch and the next after their seeds
+are fixed. A client computes the shufflings, committees and stake totals of
+these three epochs, and the proposer lookahead, from the upgraded state, see
+`upgrade_to_pq`, and reads their payload timeliness committees from its
+`ptc_window`, which the upgrade carries over cut to `PTC_SIZE_PQ` members. It
+never reuses any of these computed from a state before the upgrade, including
+caches keyed only by the seed and caches carried through the upgrade. After the
+upgrade, no attestation whose target is before the upgrade epoch is included in
+a block.
+
+The upgrade draws the proposers of the upgrade epoch again, so a validator
+learns whether it proposes in that epoch only near the end of the epoch before,
+by processing its head state through `upgrade_to_pq`, and checks again if that
+head changes. A registered validator outside the core keeps its client running,
+since it is drawn into the orbit and gets proposer slots without acting.
 
 ## Depositing after the upgrade
 
@@ -225,7 +238,18 @@ credentials and VRF root. It signs the binding at a new leaf and submits it to
 the system contract, which emits a `ValidatorPreregistrationRequest`. Once the
 binding is in `state.validator_preregistrations`, the validator submits its
 deposit before the binding's `expiry_epoch`. If the binding is not stored, the
-validator generates a new key and preregisters that one instead.
+validator generates a new key and preregisters that one instead. A validator
+that does not preregister should at least send its deposit privately, so that it
+is not copied first.
+
+To renew an expired binding, the validator resubmits the same request after the
+binding's `expiry_epoch`. To change its binding, it generates a new key, since
+anyone can resubmit the old binding once it expires.
+
+The validator takes its VRF seed, and its current XMSS key with its leaf
+counter, along when it moves to another client. A VRF tree derived from any
+other seed has a different root, so its proofs fail verification and the
+validator's blocks are invalid.
 
 ## Beacon chain responsibilities
 
@@ -290,9 +314,11 @@ proposer's VRF proof for `block.slot`.
 
 Attestations are not aggregated on the network. The proposer builds the block's
 attestations with `compute_block_attestations`, from the `SingleAttestation`s it
-received that are valid for inclusion in the block, in order of priority. A node
-that already verified a signature for the same public key and signing root need
-not verify it again.
+received that are valid for inclusion in the block, in order of priority, within
+the signatures the block's attester slashings leave. A node that already
+verified the same signature bytes for the same public key and signing root need
+not verify them again. XMSS signatures are not unique, so the bytes must match,
+not only the key and the message.
 
 ```python
 def is_valid_single_attestation_for_block(
@@ -322,17 +348,19 @@ def is_valid_single_attestation_for_block(
 def group_single_attestations(
     state: BeaconState,
     single_attestations: Sequence[SingleAttestation],
+    signature_budget: Uint64,
 ) -> Sequence[Sequence[SingleAttestation]]:
     """
     Return the valid ``single_attestations`` grouped by data, in order of the
     first single attestation with each data, keeping the first single
-    attestation of each attester for each data, within the per-block limits.
+    attestation of each attester for each data, within ``signature_budget``
+    signatures and ``MAX_ATTESTATIONS_PQ`` attestations.
     """
     data_roots: list[Root] = []
     groups: list[list[SingleAttestation]] = []
     signature_count = 0
     for single_attestation in single_attestations:
-        if signature_count == MAX_ATTESTATION_SIGNATURES_PER_BLOCK:
+        if signature_count == signature_budget:
             break
         if not is_valid_single_attestation_for_block(state, single_attestation):
             continue
@@ -385,21 +413,30 @@ def compute_attestation_from_group(
 def compute_block_attestations(
     state: BeaconState,
     single_attestations: Sequence[SingleAttestation],
+    attester_slashings: Sequence[AttesterSlashing],
 ) -> Sequence[Attestation]:
     """
     Return the attestations that ``single_attestations`` make up, in order of
-    the first single attestation with each data.
+    the first single attestation with each data, within the signatures that
+    ``attester_slashings``, the block's attester slashings, leave.
     """
+    slashing_signature_count = sum(
+        len(attester_slashing.attestation_1.attesting_indices)
+        + len(attester_slashing.attestation_2.attesting_indices)
+        for attester_slashing in attester_slashings
+    )
+    signature_budget = MAX_ATTESTATION_SIGNATURES_PER_BLOCK - slashing_signature_count
     attestations = []
-    for group in group_single_attestations(state, single_attestations):
+    for group in group_single_attestations(state, single_attestations, signature_budget):
         attestations.append(compute_attestation_from_group(state, group))
     return attestations
 ```
 
 A block holds at most `MAX_ATTESTATIONS_PQ` attestations, one per data, and
-`MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures. After missed slots, the
-single attestations of several slots wait for one block and can exceed these
-limits, so the proposer orders the single attestations by the reward they bring:
+`MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures, counting those of its
+attester slashings. After missed slots, the single attestations of several slots
+wait for one block and can exceed these limits, so the proposer orders the
+single attestations by the reward they bring:
 
 1. Only those that would earn their attester a flag it does not yet have for the
    data's target epoch are included.
@@ -416,6 +453,9 @@ subset of the indices that both attestations share is itself a valid attester
 slashing. A validator that builds or includes an attester slashing keeps only
 the shared indices, and splits them into attester slashings of at most
 `MAX_ATTESTATION_SIGNATURES_PER_BLOCK // 2` indices each.
+
+The proposer includes attester slashings first, and the attestations get the
+signatures left, see `compute_block_attestations`.
 
 ##### Voluntary exits
 
