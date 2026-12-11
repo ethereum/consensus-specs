@@ -154,9 +154,9 @@ MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS: 256000000000
 # PQ
 # 2**14 (= 16,384) epochs
 UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY: 16384
-# 6,144 validators in the core
+# 6 * 2**10 (= 6,144) validators in the core
 CORE_SIZE: 6144
-# 2**11 (= 2,048) validators in the orbit
+# 2 * 2**10 (= 2,048) validators in the orbit
 ORBIT_SIZE: 2048
 
 # Fork choice

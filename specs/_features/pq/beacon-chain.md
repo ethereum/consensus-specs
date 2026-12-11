@@ -532,10 +532,10 @@ validator each, which carry two signatures.
 
 *[New in PQ:EIP8558]*
 
-| Name         | Value                     |
-| ------------ | ------------------------- |
-| `CORE_SIZE`  | `Uint64(6144)`            |
-| `ORBIT_SIZE` | `Uint64(2**11)` (= 2,048) |
+| Name         | Value                         |
+| ------------ | ----------------------------- |
+| `CORE_SIZE`  | `Uint64(6 * 2**10)` (= 6,144) |
+| `ORBIT_SIZE` | `Uint64(2 * 2**10)` (= 2,048) |
 
 ## Containers
 
