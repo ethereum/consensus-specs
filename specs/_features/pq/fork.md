@@ -8,6 +8,10 @@
 - [Configs](#configs)
 - [Helpers](#helpers)
   - [New `set_max_effective_balance`](#new-set_max_effective_balance)
+  - [New `get_consolidation_targets`](#new-get_consolidation_targets)
+  - [New `apply_upgrade_consolidation`](#new-apply_upgrade_consolidation)
+  - [New `settle_consolidation_target`](#new-settle_consolidation_target)
+  - [New `retarget_pending_operations`](#new-retarget_pending_operations)
   - [New `merge_consolidation_registrations`](#new-merge_consolidation_registrations)
   - [New `get_validator_pq_registrations`](#new-get_validator_pq_registrations)
   - [New `get_builder_pq_registrations`](#new-get_builder_pq_registrations)
@@ -73,54 +77,34 @@ def set_max_effective_balance(validator: heze.Validator, max_effective_balance: 
     )
 ```
 
-### New `merge_consolidation_registrations`
+### New `get_consolidation_targets`
 
 *[New in PQ]*
 
-*Note*: Heze lets a validator register, in place of a key, PQ data that starts
-with `PQ_CONSOLIDATION_PREFIX` and names a target by its BLS public key. The
-upgrade consolidates it into that target, with no churn, if the target holds a
-key registration, has compounding withdrawal credentials and the same withdrawal
-address. An entry whose target does not qualify, for example one that exited or
-replaced its own key with such an entry, is dropped, so only one hop is
-followed. The target takes the source's balance, and its effective balance is
-set from its new balance at once, up to `MAX_EFFECTIVE_BALANCE_PQ`, which it
-takes as its maximum effective balance if the consolidation takes it above
-`MAX_EFFECTIVE_BALANCE_ELECTRA`, so the attesting set and the proposers are
-drawn by the consolidated stake. The sweep withdraws any balance above its
-effective balance. The source is exited at the upgrade with no balance and no
-churn. Consolidations into a source and partial withdrawals from it move to the
-target, and a deposit for a source is applied to it and returned by the sweep.
-Every entry is then removed, so each registration left holds a key. A
-consolidation entry holds no VRF root, so the target keeps the VRF root of its
-own registration.
-
 ```python
-def merge_consolidation_registrations(pre: heze.BeaconState) -> None:
+def get_consolidation_targets(
+    pre: heze.BeaconState,
+    key_holders: set[ValidatorIndex],
+    consolidation_entries: Sequence[heze.ValidatorPQRegistration],
+) -> dict[ValidatorIndex, ValidatorIndex]:
     """
-    Consolidate each validator that registered a consolidation entry into its
-    target, and remove every consolidation entry.
+    Return the qualifying target of each consolidation entry in
+    ``consolidation_entries``.
     """
-    epoch = heze.get_current_epoch(pre)
-    validator_pubkeys = [validator.pubkey for validator in pre.validators]
-    key_holders = [
-        registration.validator_index
-        for registration in pre.validator_pq_registrations
-        if registration.pq_data[:24] != PQ_CONSOLIDATION_PREFIX
-    ]
+    validator_indices = {
+        validator.pubkey: ValidatorIndex(index) for index, validator in enumerate(pre.validators)
+    }
     target_of: dict[ValidatorIndex, ValidatorIndex] = {}
-    for registration in pre.validator_pq_registrations:
-        if registration.pq_data[:24] != PQ_CONSOLIDATION_PREFIX:
+    for entry in consolidation_entries:
+        target_pubkey = BLSPubkey(entry.pq_data[24:])
+        if target_pubkey not in validator_indices:
             continue
-        target_pubkey = BLSPubkey(registration.pq_data[24:])
-        if target_pubkey not in validator_pubkeys:
-            continue
-        target = ValidatorIndex(validator_pubkeys.index(target_pubkey))
-        source = registration.validator_index
-        target_validator = pre.validators[target]
-        source_validator = pre.validators[source]
+        target = validator_indices[target_pubkey]
         if target not in key_holders:
             continue
+        source = entry.validator_index
+        target_validator = pre.validators[target]
+        source_validator = pre.validators[source]
         if not heze.has_compounding_withdrawal_credential(target_validator):
             continue
         if (
@@ -128,36 +112,105 @@ def merge_consolidation_registrations(pre: heze.BeaconState) -> None:
             != source_validator.withdrawal_credentials[12:]
         ):
             continue
-        heze.increase_balance(pre, target, pre.balances[source])
-        pre.balances[source] = Gwei(0)
-        source_validator.effective_balance = Gwei(0)
-        source_validator.exit_epoch = epoch
-        source_validator.withdrawable_epoch = epoch
         target_of[source] = target
+    return target_of
+```
 
-    for target in set(target_of.values()):
-        balance = pre.balances[target]
-        target_validator = pre.validators[target]
-        target_validator.effective_balance = min(
-            balance - balance % EFFECTIVE_BALANCE_INCREMENT, MAX_EFFECTIVE_BALANCE_PQ
-        )
-        # A target consolidated above the default cap keeps its effective balance
-        if target_validator.effective_balance > MAX_EFFECTIVE_BALANCE_ELECTRA:
-            set_max_effective_balance(target_validator, MAX_EFFECTIVE_BALANCE_PQ)
+### New `apply_upgrade_consolidation`
 
-    pre.validator_pq_registrations = heze.ValidatorPQRegistrations(
-        data=[
-            registration
-            for registration in pre.validator_pq_registrations
-            if registration.pq_data[:24] != PQ_CONSOLIDATION_PREFIX
-        ]
+*[New in PQ]*
+
+```python
+def apply_upgrade_consolidation(
+    pre: heze.BeaconState, source: ValidatorIndex, target: ValidatorIndex
+) -> None:
+    """
+    Move ``source``'s balance into ``target`` and exit ``source`` at the
+    upgrade epoch.
+    """
+    epoch = heze.get_current_epoch(pre)
+    heze.increase_balance(pre, target, pre.balances[source])
+    pre.balances[source] = Gwei(0)
+    source_validator = pre.validators[source]
+    source_validator.effective_balance = Gwei(0)
+    source_validator.exit_epoch = epoch
+    source_validator.withdrawable_epoch = epoch
+```
+
+### New `settle_consolidation_target`
+
+*[New in PQ]*
+
+```python
+def settle_consolidation_target(pre: heze.BeaconState, target: ValidatorIndex) -> None:
+    """
+    Set ``target``'s effective balance from its balance, raising its stored cap
+    to ``MAX_EFFECTIVE_BALANCE_PQ`` when above ``MAX_EFFECTIVE_BALANCE_ELECTRA``.
+    """
+    balance = pre.balances[target]
+    target_validator = pre.validators[target]
+    target_validator.effective_balance = min(
+        balance - balance % EFFECTIVE_BALANCE_INCREMENT, MAX_EFFECTIVE_BALANCE_PQ
     )
+    if target_validator.effective_balance > MAX_EFFECTIVE_BALANCE_ELECTRA:
+        set_max_effective_balance(target_validator, MAX_EFFECTIVE_BALANCE_PQ)
+```
+
+### New `retarget_pending_operations`
+
+*[New in PQ]*
+
+```python
+def retarget_pending_operations(
+    pre: heze.BeaconState, target_of: dict[ValidatorIndex, ValidatorIndex]
+) -> None:
+    """
+    Move pending consolidations into a merged source and pending partial
+    withdrawals from a merged source to its target.
+    """
     for consolidation in pre.pending_consolidations:
         if consolidation.target_index in target_of:
             consolidation.target_index = target_of[consolidation.target_index]
     for withdrawal in pre.pending_partial_withdrawals:
         if withdrawal.validator_index in target_of:
             withdrawal.validator_index = target_of[withdrawal.validator_index]
+```
+
+### New `merge_consolidation_registrations`
+
+*[New in PQ]*
+
+*Note*: Only one hop is followed, without consuming churn, and any entry whose
+target does not qualify is dropped. A pending deposit for a merged source stays
+on the source to be withdrawn by the sweep, and the target keeps its own VRF
+root.
+
+```python
+def merge_consolidation_registrations(pre: heze.BeaconState) -> None:
+    """
+    Consolidate each validator that registered a consolidation entry into its
+    target, and remove every consolidation entry.
+    """
+    key_registrations: list[heze.ValidatorPQRegistration] = []
+    key_holders: set[ValidatorIndex] = set()
+    consolidation_entries: list[heze.ValidatorPQRegistration] = []
+    for registration in pre.validator_pq_registrations:
+        if registration.pq_data[:24] == PQ_CONSOLIDATION_PREFIX:
+            consolidation_entries.append(registration)
+        else:
+            key_registrations.append(registration)
+            key_holders.add(registration.validator_index)
+
+    target_of = get_consolidation_targets(pre, key_holders, consolidation_entries)
+    targets: set[ValidatorIndex] = set()
+    for source, target in target_of.items():
+        apply_upgrade_consolidation(pre, source, target)
+        targets.add(target)
+    for target in targets:
+        settle_consolidation_target(pre, target)
+
+    pre.validator_pq_registrations = heze.ValidatorPQRegistrations(data=key_registrations)
+    retarget_pending_operations(pre, target_of)
 ```
 
 ### New `get_validator_pq_registrations`
