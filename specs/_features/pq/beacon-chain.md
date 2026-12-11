@@ -405,14 +405,14 @@ class PayloadTimelinessCommittee(Vector[ValidatorIndex]):
 | Name                   | Value        |
 | ---------------------- | ------------ |
 | `TIMELY_SOURCE_WEIGHT` | `Uint64(15)` |
-| `TIMELY_TARGET_WEIGHT` | `Uint64(27)` |
-| `TIMELY_HEAD_WEIGHT`   | `Uint64(14)` |
+| `TIMELY_TARGET_WEIGHT` | `Uint64(26)` |
+| `TIMELY_HEAD_WEIGHT`   | `Uint64(15)` |
 | `SYNC_REWARD_WEIGHT`   | `Uint64(0)`  |
 | `PROPOSER_WEIGHT`      | `Uint64(8)`  |
 | `WEIGHT_DENOMINATOR`   | `Uint64(64)` |
 
 *Note*: Sync committees are removed, so their weight moves to the source and
-target flags. The weights still sum to `WEIGHT_DENOMINATOR`.
+head flags. The weights still sum to `WEIGHT_DENOMINATOR`.
 
 ### VRF
 

@@ -5,7 +5,7 @@ from eth_consensus_specs.test.helpers.pq.attesting_set import set_previous_parti
 from eth_consensus_specs.test.helpers.state import next_epoch
 
 # The flag weights of PQ, which take the sync committee's 2 of 64
-FLAG_WEIGHTS = (15, 27, 14)
+FLAG_WEIGHTS = (15, 26, 15)
 
 
 @with_phases([PQ])
