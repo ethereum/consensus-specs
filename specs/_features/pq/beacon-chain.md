@@ -2166,11 +2166,8 @@ def apply_parent_execution_payload(
 *[Modified in PQ:EIP8205:EIP8530:EIP8531]*
 
 *Note*: The bid of a full parent from before the upgrade commits to the Heze
-`ExecutionRequests`, so its requests include no voluntary exit or
-preregistration requests. The upgrade assumes `HEZE_FORK_EPOCH < PQ_FORK_EPOCH`
-and that the chain has a block after the Heze upgrade, so the bid of a full
-parent is never a Gloas bid; otherwise a block after the upgrade can build on
-such a parent only as empty.
+`ExecutionRequests`, so it carries no voluntary exit or preregistration
+requests. The upgrade assumes `HEZE_FORK_EPOCH < PQ_FORK_EPOCH`.
 
 ```python
 def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> None:

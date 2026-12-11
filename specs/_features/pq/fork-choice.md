@@ -43,18 +43,7 @@ This is the modification of the fork choice accompanying the PQ upgrade.
 Blocks no longer carry payload attestations, so the votes of the payload
 timeliness committee reach fork choice only from the wire. Fork choice and fast
 confirmation count the votes of the core only. From the upgrade epoch on, the
-store upgrades its states from before the upgrade, see `upgrade_store_states`,
-and keeps the Heze state of each block from before the upgrade, so that such a
-block or its payload envelope that arrives later, as when a node syncs across
-the upgrade, is still processed by Heze.
-
-Until the justified checkpoint reaches the upgrade epoch, fork choice weighs
-votes by the core that the justified checkpoint state forms from the
-registrations up to its own epoch, not up to the upgrade, and the two cores can
-differ in every validator, so votes of validators that join the core only at the
-upgrade can weigh nothing and proposer boost alone can decide the head. An
-upgrade that activates only once an epoch shortly before it is finalized limits
-the difference to the registrations of those last epochs.
+store upgrades its states from before the upgrade, see `upgrade_store_states`.
 
 ## Handlers
 
@@ -641,11 +630,9 @@ def is_head_weak(store: Store, head_root: Root) -> bool:
 
 *Note*: A state holds only three epochs of attesting sets, so the committees of
 a slot are read from the head's ancestor at that slot, processed to the slot's
-epoch if needed. The attesting set of an epoch is the same in every state that
-holds it, so these are the committees the head state would give. Slots before
-the upgrade read as empty from upgraded states, so a client should not
-fast-confirm a block across the upgrade until the justified checkpoint reaches
-the upgrade epoch.
+epoch if needed. Slots before the upgrade read as empty from upgraded states, so
+a client should not fast-confirm a block across the upgrade until the justified
+checkpoint reaches the upgrade epoch.
 
 ```python
 def get_slot_committee(store: Store, slot: Slot) -> set[ValidatorIndex]:

@@ -35,35 +35,17 @@ As in EIP-8530, the upgrade puts each XMSS public key registered in Heze in
 place of the BLS public key of its validator or builder, with a validator's VRF
 root, and removes the registrations from the state. A validator or builder that
 did not register gets a key derived from its BLS public key, which no one can
-sign with, and is exited at the upgrade without consuming churn. A validator
-with `0x00` withdrawal credentials has no withdrawal address, so its balance
-stays locked until a later upgrade adds a quantum-safe way to set one.
-Validators that registered a consolidation entry are first consolidated into
-their targets, see
+sign with, and is exited at the upgrade without consuming churn. Validators that
+registered a consolidation entry are first consolidated into their targets, see
 [`merge_consolidation_registrations`](#new-merge_consolidation_registrations).
 
 Attesting sets have `MIN_SEED_LOOKAHEAD` epochs of lookahead, so the upgrade
 computes those of the upgrade epoch and the next, and recomputes the proposer
 lookahead, from the upgraded state. The upgrade needs at least one registered
-validator. The epoch before the upgrade gets an empty attesting set, so its BLS
-votes count in justification only through its processing before the upgrade, and
-no validator is rewarded for it, and only a slashed validator is penalized,
-since its participation flags are not counted. No attestation whose target is
-before the upgrade epoch can be included in a block after the upgrade.
-Committees and stake totals of the epoch before the upgrade, the upgrade epoch
-and the next must be computed from the upgraded state, see the
-[honest validator guide](./validator.md#validator-assignments).
+validator. The epoch before the upgrade gets an empty attesting set.
 
 The PTC window keeps the first `PTC_SIZE_PQ` members of each committee, which
-assumes `PTC_SIZE_PQ <= PTC_SIZE`. Its votes assigned to unregistered validators
-are missed.
-
-The registrations are taken from the state the upgrade starts from, with no
-finality check, so a registration rewritten after the last finalized checkpoint
-before the upgrade can name different keys on two branches, and a conflict whose
-last shared finalized checkpoint is before the upgrade does not hold those
-validators' stake accountable. This is accepted; an upgrade that activates only
-on a finalized epoch closes it.
+assumes `PTC_SIZE_PQ <= PTC_SIZE`.
 
 ## Configs
 
