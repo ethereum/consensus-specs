@@ -95,6 +95,36 @@ def test_validate_merge_block_fail_parent_block_lookup(spec, state):
 
 @with_bellatrix_only
 @spec_state_test
+def test_validate_merge_block_success_genesis_pow_block(spec, state):
+    pow_chain = prepare_random_pow_chain(spec, 1)
+    pow_chain.head().total_difficulty = spec.config.TERMINAL_TOTAL_DIFFICULTY
+    pow_chain.head().parent_hash = spec.Hash32()
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.execution_payload.parent_hash = pow_chain.head().block_hash
+    block.body.execution_payload.block_hash = compute_el_block_hash(
+        spec, block.body.execution_payload, state
+    )
+
+    run_validate_merge_block(spec, pow_chain, block)
+
+
+@with_bellatrix_only
+@spec_state_test
+def test_validate_merge_block_fail_genesis_pow_block_before_ttd(spec, state):
+    pow_chain = prepare_random_pow_chain(spec, 1)
+    pow_chain.head().total_difficulty = spec.config.TERMINAL_TOTAL_DIFFICULTY - Uint256(1)
+    pow_chain.head().parent_hash = spec.Hash32()
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.execution_payload.parent_hash = pow_chain.head().block_hash
+    block.body.execution_payload.block_hash = compute_el_block_hash(
+        spec, block.body.execution_payload, state
+    )
+
+    run_validate_merge_block(spec, pow_chain, block, valid=False)
+
+
+@with_bellatrix_only
+@spec_state_test
 def test_validate_merge_block_fail_after_terminal(spec, state):
     pow_chain = prepare_random_pow_chain(spec, 2)
     pow_chain.head(-1).total_difficulty = spec.config.TERMINAL_TOTAL_DIFFICULTY
