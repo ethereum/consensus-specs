@@ -1,5 +1,5 @@
-from eth_consensus_specs.test.context import spec_configured_state_test, with_phases
-from eth_consensus_specs.test.helpers.constants import PQ
+from eth_consensus_specs.test.context import spec_configured_state_test, with_phases, with_presets
+from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 
 # Mainnet's churn quotients, so that the churn is small next to the stake
 MAINNET_CHURN = {"CHURN_LIMIT_QUOTIENT_GLOAS": 32768, "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 65536}
@@ -41,6 +41,7 @@ def test_weak_subjectivity_period_counts_core_stake(spec, state):
 
 
 @with_phases([PQ])
+@with_presets([MINIMAL], reason="churn terms computed for the minimal preset's limits")
 @spec_configured_state_test(
     {"CHURN_LIMIT_QUOTIENT_GLOAS": 32768, "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 512}
 )

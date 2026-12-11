@@ -4,8 +4,9 @@ from eth_consensus_specs.test.context import (
     expect_assertion_error,
     spec_configured_state_test,
     with_phases,
+    with_presets,
 )
-from eth_consensus_specs.test.helpers.constants import PQ
+from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
     get_core,
@@ -135,6 +136,7 @@ def test_tie_rotates_by_seed_within_budget(spec, state):
 
 
 @with_phases([PQ])
+@with_presets([MINIMAL], reason="sized to the minimal preset's validator count and churn")
 @spec_configured_state_test({**NO_ORBIT, "CORE_SIZE": CAP})
 def test_entry_budget_accumulates_while_entrant_waits(spec, state):
     """
@@ -202,6 +204,7 @@ def test_orbit_drawn_uniformly_from_candidates_outside_core(spec, state):
 
 
 @with_phases([PQ])
+@with_presets([MINIMAL], reason="sized to the minimal preset's validator count")
 @spec_configured_state_test({**CHURN, "CORE_SIZE": CAP, "ORBIT_SIZE": 2})
 def test_orbit_draw_ignores_effective_balance(spec, state):
     """
@@ -447,6 +450,7 @@ def test_exiting_candidate_does_not_enter_core(spec, state):
 
 
 @with_phases([PQ])
+@with_presets([MINIMAL], reason="sized to the minimal preset's validator count")
 @spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
 def test_freed_seat_goes_to_any_tied_candidate(spec, state):
     """

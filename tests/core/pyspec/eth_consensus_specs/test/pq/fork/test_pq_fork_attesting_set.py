@@ -2,9 +2,10 @@ from eth_consensus_specs.test.context import (
     _with_config_overrides_emit,
     spec_test,
     with_phases,
+    with_presets,
     with_state,
 )
-from eth_consensus_specs.test.helpers.constants import HEZE, PQ
+from eth_consensus_specs.test.helpers.constants import HEZE, MINIMAL, PQ
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
     get_core,
     get_outside_core,
@@ -229,6 +230,7 @@ def test_fork_epoch_before_not_rewarded_for_attesting(spec, phases, state):
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
+@with_presets([MINIMAL], reason="sized to the minimal preset's churn")
 @spec_test
 @_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
 @with_state
@@ -264,6 +266,7 @@ def test_fork_restarts_exit_queue_carries_consolidation_queue(spec, phases, stat
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
+@with_presets([MINIMAL], reason="sized to the minimal preset's churn")
 @spec_test
 @_with_config_overrides_emit(
     {"CORE_SIZE": CAP, "SHARD_COMMITTEE_PERIOD": 0, "MIN_VALIDATOR_WITHDRAWABILITY_DELAY": 2},

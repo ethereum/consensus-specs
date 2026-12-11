@@ -1,8 +1,9 @@
 from eth_consensus_specs.test.context import (
     spec_state_test,
     with_phases,
+    with_presets,
 )
-from eth_consensus_specs.test.helpers.constants import PQ
+from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 from eth_consensus_specs.test.helpers.fork_choice import get_genesis_forkchoice_store
 
 # The attesting sets the state holds for its epoch J = 0 and for J + 1
@@ -172,6 +173,7 @@ def balance(state, indices):
 
 
 @with_phases([PQ])
+@with_presets([MINIMAL], reason="needs orbit members in the first slot's committees")
 @spec_state_test
 def test_head_weakness_ignores_orbit_equivocators(spec, state):
     """
