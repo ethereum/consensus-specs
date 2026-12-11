@@ -28,6 +28,7 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_bellatrix,
     is_post_electra,
     is_post_gloas,
+    is_post_pq,
 )
 from eth_consensus_specs.test.helpers.genesis import (
     GENESIS_ETH1_BLOCK_HASH,
@@ -193,7 +194,9 @@ class FCRTest:
         self.recent_attestations = []
 
     def max_attestations(self):
-        if is_post_electra(self.spec):
+        if is_post_pq(self.spec):
+            return self.spec.MAX_ATTESTATIONS_PQ
+        elif is_post_electra(self.spec):
             return self.spec.MAX_ATTESTATIONS_ELECTRA
         else:
             return self.spec.MAX_ATTESTATIONS

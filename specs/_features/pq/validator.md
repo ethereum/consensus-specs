@@ -328,7 +328,7 @@ def compute_block_attestations(
             continue
         data_root = hash_tree_root(data)
         if data_root not in groups:
-            if len(groups) == MAX_ATTESTATIONS_ELECTRA:
+            if len(groups) == MAX_ATTESTATIONS_PQ:
                 continue
             groups[data_root] = {}
         group = groups[data_root]
@@ -359,7 +359,7 @@ def compute_block_attestations(
     return attestations
 ```
 
-A block holds at most `MAX_ATTESTATIONS_ELECTRA` attestations, one per data, and
+A block holds at most `MAX_ATTESTATIONS_PQ` attestations, one per data, and
 `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures. After missed slots, the
 single attestations of several slots wait for one block and can exceed these
 limits. A signature costs the same block space whatever it earns, so the

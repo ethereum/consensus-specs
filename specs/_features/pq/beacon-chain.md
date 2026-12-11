@@ -6,6 +6,7 @@
 
 - [Introduction](#introduction)
 - [Types](#types)
+  - [Modified `Attestations`](#modified-attestations)
   - [New `XMSSPubkey`](#new-xmsspubkey)
   - [New `XMSSSignature`](#new-xmsssignature)
   - [New `XMSSSignatures`](#new-xmsssignatures)
@@ -274,6 +275,20 @@ before.
 *Note*: This specification is built upon [Heze](../../heze/beacon-chain.md).
 
 ## Types
+
+### Modified `Attestations`
+
+*[Modified in PQ:EIP8530]*
+
+```python
+class Attestations(ProgressiveList[Attestation]):
+    """
+    The attestations included in a beacon block.
+    """
+
+    # [Modified in PQ:EIP8530]
+    LIMIT = MAX_ATTESTATIONS_PQ
+```
 
 ### New `XMSSPubkey`
 
@@ -571,13 +586,14 @@ one keeps `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
 | Name                                   | Value                     |
 | -------------------------------------- | ------------------------- |
+| `MAX_ATTESTATIONS_PQ`                  | `Uint64(2**4)` (= 16)     |
 | `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` | `Uint64(2**10)` (= 1,024) |
 
 *Note*: `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` is at least two slots of a full
 attesting set, `2 * (CORE_SIZE + ORBIT_SIZE) // SLOTS_PER_EPOCH` on mainnet, so
 a block after a missed slot carries both slots' attestations. It bounds the
 attestation signatures of a block, those of attester slashings included, to
-about 1.85 MiB, however votes split across heads. `MAX_ATTESTATIONS_ELECTRA`
+about 1.85 MiB, however votes split across heads. `MAX_ATTESTATIONS_PQ`
 attestations leave room for several distinct votes per slot in such a block.
 
 ### Execution

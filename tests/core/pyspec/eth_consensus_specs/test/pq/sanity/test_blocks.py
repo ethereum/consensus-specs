@@ -70,8 +70,8 @@ def test_outside_attesting_set_proposes_blocks(spec, state):
 
 # Attestations with set aggregation bits across committees and slots
 #
-# The minimal preset's 64 validators fill at most ``MAX_ATTESTATIONS_ELECTRA``
-# attestations of 8 attesters each, fewer than ``MAX_ATTESTATION_SIGNATURES_PER_BLOCK``,
+# The minimal preset's 64 validators fill at most ``MAX_ATTESTATIONS_PQ``
+# attestations of 8 attesters each, no more than ``MAX_ATTESTATION_SIGNATURES_PER_BLOCK``,
 # so these tests use a larger validator set, whose slots have 4 committees of 8.
 
 
@@ -121,7 +121,7 @@ def run_block_with_attestation_bits(spec, state, set_bits_per_slot, valid=True):
         )
     total_bits = sum(len(attestation.aggregation_bits) for attestation in block.body.attestations)
     set_bits = sum(set_bits_per_slot)
-    assert len(block.body.attestations) <= spec.MAX_ATTESTATIONS_ELECTRA
+    assert len(block.body.attestations) <= spec.MAX_ATTESTATIONS_PQ
     assert total_bits > spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
 
     yield "pre", state

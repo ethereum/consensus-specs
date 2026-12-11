@@ -23,13 +23,13 @@ def limits(spec, max_signatures, max_attestations):
     Lower the per-block limits that ``compute_block_attestations`` reads, so
     that the minimal preset's few validators can reach them.
     """
-    saved = spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK, spec.MAX_ATTESTATIONS_ELECTRA
+    saved = spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK, spec.MAX_ATTESTATIONS_PQ
     spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK = max_signatures
-    spec.MAX_ATTESTATIONS_ELECTRA = max_attestations
+    spec.MAX_ATTESTATIONS_PQ = max_attestations
     try:
         yield
     finally:
-        spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK, spec.MAX_ATTESTATIONS_ELECTRA = saved
+        spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK, spec.MAX_ATTESTATIONS_PQ = saved
 
 
 def bits(bitlist):
