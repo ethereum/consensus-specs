@@ -12,7 +12,6 @@
   - [New `BuilderPQRegistrations`](#new-builderpqregistrations)
 - [Constants](#constants)
   - [Execution-layer triggered requests](#execution-layer-triggered-requests)
-  - [Misc](#misc)
 - [Presets](#presets)
   - [Execution](#execution)
 - [Containers](#containers)
@@ -44,6 +43,8 @@
     - [Execution payload](#execution-payload)
       - [Modified `get_execution_requests_list`](#modified-get_execution_requests_list)
     - [Operations](#operations)
+      - [Execution-layer consolidation requests](#execution-layer-consolidation-requests)
+        - [Modified `process_consolidation_request`](#modified-process_consolidation_request)
       - [Validator PQ registration requests](#validator-pq-registration-requests)
         - [New `process_validator_pq_registration_request`](#new-process_validator_pq_registration_request)
       - [Builder PQ registration requests](#builder-pq-registration-requests)
@@ -121,12 +122,6 @@ class BuilderPQRegistrations(ProgressiveList[BuilderPQRegistration]):
 | `VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE` | `Bytes1("0x05")` |
 | `BUILDER_PQ_REGISTRATION_REQUEST_TYPE`   | `Bytes1("0x06")` |
 
-### Misc
-
-| Name                      | Value       |
-| ------------------------- | ----------- |
-| `PQ_CONSOLIDATION_PREFIX` | `Bytes24()` |
-
 ## Presets
 
 ### Execution
@@ -143,23 +138,34 @@ class BuilderPQRegistrations(ProgressiveList[BuilderPQRegistration]):
 #### `ValidatorPQRegistrationRequest`
 
 *Note*: The SSZ serialization of `ValidatorPQRegistrationRequest` is the
-140-byte record returned by the validator predeploy contract. A validator
+190-byte record returned by the validator predeploy contract. A validator
 registers 72 bytes of post-quantum (PQ) material, enough for a new public key
-and a RANDAO commitment.
+and a RANDAO commitment. When `target_pubkey` differs from `source_pubkey`, the
+source registers to be consolidated into the target when migrating to
+post-quantum signatures, and `pq_data` is the PQ material of the target. The
+`sweep_threshold` is a custom sweep threshold, which this specification stores
+without validating.
 
 ```python
 class ValidatorPQRegistrationRequest(Container):
     source_address: ExecutionAddress
-    validator_pubkey: BLSPubkey
+    source_pubkey: BLSPubkey
+    target_pubkey: BLSPubkey
     pq_data: Bytes72
+    sweep_threshold: Uint16
 ```
 
 #### `ValidatorPQRegistration`
 
+*Note*: A registration whose `target_index` differs from its `validator_index`
+is a consolidation into that target.
+
 ```python
 class ValidatorPQRegistration(Container):
     validator_index: ValidatorIndex
+    target_index: ValidatorIndex
     pq_data: Bytes72
+    sweep_threshold: Uint16
 ```
 
 #### `BuilderPQRegistrationRequest`
@@ -216,10 +222,11 @@ class BeaconBlockBody(ProgressiveContainer):
 
 *Note*: This specification gives the PQ material in `validator_pq_registrations`
 and `builder_pq_registrations` no meaning beyond requiring its first 36 bytes to
-be unique, except for validator PQ data that starts with
-`PQ_CONSOLIDATION_PREFIX`. A later fork that migrates to post-quantum signatures
-will define how it is used. These fields are temporary and will be removed after
-that migration.
+be unique, except in validator registrations that are consolidations, which
+repeat the PQ material of their target. A later fork that migrates to
+post-quantum signatures will define how the PQ material, the consolidations and
+the sweep thresholds are used. These fields are temporary and will be removed
+after that migration.
 
 ```python
 class BeaconState(ProgressiveContainer):
@@ -595,6 +602,90 @@ def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequen
 
 #### Operations
 
+##### Execution-layer consolidation requests
+
+###### Modified `process_consolidation_request`
+
+*Note*: A consolidation request is ignored if its target has registered to be
+consolidated into another validator when migrating to post-quantum signatures.
+Otherwise, the target could be consolidated away before the balance of the
+source is moved to it.
+
+```python
+def process_consolidation_request(
+    state: BeaconState, consolidation_request: ConsolidationRequest
+) -> None:
+    if is_valid_switch_to_compounding_request(state, consolidation_request):
+        validator_pubkeys = [validator.pubkey for validator in state.validators]
+        request_source_pubkey = consolidation_request.source_pubkey
+        source_index = ValidatorIndex(validator_pubkeys.index(request_source_pubkey))
+        switch_to_compounding_validator(state, source_index)
+        return
+
+    # Verify that source != target, so a consolidation cannot be used as an exit
+    if consolidation_request.source_pubkey == consolidation_request.target_pubkey:
+        return
+    # If the pending consolidations queue is full, consolidation requests are ignored
+    if len(state.pending_consolidations) == PENDING_CONSOLIDATIONS_LIMIT:
+        return
+    # If there is too little available consolidation churn limit, consolidation requests are ignored
+    if get_consolidation_churn_limit(state) <= MIN_ACTIVATION_BALANCE:
+        return
+
+    validator_pubkeys = [validator.pubkey for validator in state.validators]
+    # Verify pubkeys exists
+    request_source_pubkey = consolidation_request.source_pubkey
+    request_target_pubkey = consolidation_request.target_pubkey
+    if request_source_pubkey not in validator_pubkeys:
+        return
+    if request_target_pubkey not in validator_pubkeys:
+        return
+    source_index = ValidatorIndex(validator_pubkeys.index(request_source_pubkey))
+    target_index = ValidatorIndex(validator_pubkeys.index(request_target_pubkey))
+    source_validator = state.validators[source_index]
+    target_validator = state.validators[target_index]
+
+    # Verify source withdrawal credentials
+    has_correct_credential = has_execution_withdrawal_credential(source_validator)
+    is_correct_source_address = (
+        source_validator.withdrawal_credentials[12:] == consolidation_request.source_address
+    )
+    if not (has_correct_credential and is_correct_source_address):
+        return
+
+    # Verify that target has compounding withdrawal credentials
+    if not has_compounding_withdrawal_credential(target_validator):
+        return
+
+    # Verify the source and the target are active
+    current_epoch = get_current_epoch(state)
+    if not is_active_validator(source_validator, current_epoch):
+        return
+    if not is_active_validator(target_validator, current_epoch):
+        return
+    # Verify exits for source and target have not been initiated
+    if source_validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return
+    if target_validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return
+    # Verify the source has been active long enough
+    if current_epoch < source_validator.activation_epoch + SHARD_COMMITTEE_PERIOD:
+        return
+    # Verify the source has no pending withdrawals in the queue
+    if get_pending_balance_to_withdraw(state, source_index) > 0:
+        return
+    # [New in Heze:EIP8483]
+    # Verify the target has not registered to consolidate into another validator
+    for registration in state.validator_pq_registrations:
+        if (
+            registration.validator_index == target_index
+            and registration.target_index != target_index
+        ):
+            return
+
+    initiate_validator_consolidation(state, source_index, target_index)
+```
+
 ##### Validator PQ registration requests
 
 ###### New `process_validator_pq_registration_request`
@@ -612,62 +703,86 @@ over them. Because these bytes must be unique, this prevents someone from
 front-running a request by registering the same public key first, which would
 prevent that request from being accepted.
 
-*Note*: When PQ data starts with `PQ_CONSOLIDATION_PREFIX`, its remaining 48
-bytes are treated as the BLS public key of a validator to consolidate into when
-migrating to post-quantum signatures. That validator must have already
-registered a PQ public key. Since many validators can consolidate into the same
-validator, this PQ data does not need to be unique, and the predeploy contract
-does not check a proof of possession for it.
+*Note*: A consolidation is ignored unless its target has already registered the
+same PQ data and sweep threshold for itself, so the registration of the target
+must be processed first. Because a validator that has registered a consolidation
+cannot be a target, consolidations cannot form a loop. A consolidation is also
+ignored if its source is the target of a pending consolidation. A later request
+replaces the registration of its source, whether or not either is a
+consolidation.
+
+*Note*: A request only changes the registration of its source. If a validator
+changes its PQ data or sweep threshold, registers a consolidation, or initiates
+an exit, the consolidations into it are kept, and this specification does not
+act on them. The fork that migrates to post-quantum signatures is expected to
+apply a consolidation only if its target still has a matching registration for
+itself, and to treat its source as unregistered otherwise.
 
 ```python
 def process_validator_pq_registration_request(
     state: BeaconState, request: ValidatorPQRegistrationRequest
 ) -> None:
     validator_pubkeys = [validator.pubkey for validator in state.validators]
-    if request.validator_pubkey not in validator_pubkeys:
+    if request.source_pubkey not in validator_pubkeys:
         return
-    validator_index = ValidatorIndex(validator_pubkeys.index(request.validator_pubkey))
-    validator = state.validators[validator_index]
-
-    # Verify the validator has not initiated an exit
-    if validator.exit_epoch != FAR_FUTURE_EPOCH:
+    if request.target_pubkey not in validator_pubkeys:
         return
+    source_index = ValidatorIndex(validator_pubkeys.index(request.source_pubkey))
+    target_index = ValidatorIndex(validator_pubkeys.index(request.target_pubkey))
+    source_validator = state.validators[source_index]
 
-    # Verify the validator has execution withdrawal credentials
-    if not has_execution_withdrawal_credential(validator):
-        return
-
-    # Verify the request comes from the validator's withdrawal address
-    if validator.withdrawal_credentials[12:] != request.source_address:
+    # Verify the source has not initiated an exit
+    if source_validator.exit_epoch != FAR_FUTURE_EPOCH:
         return
 
-    if request.pq_data[:24] == PQ_CONSOLIDATION_PREFIX:
-        # Verify the validator to consolidate into has registered
-        registered_pubkeys = [
-            state.validators[registration.validator_index].pubkey
-            for registration in state.validator_pq_registrations
-            if registration.pq_data[:24] != PQ_CONSOLIDATION_PREFIX
-        ]
-        if BLSPubkey(request.pq_data[24:]) not in registered_pubkeys:
-            return
-    else:
+    # Verify the source has execution withdrawal credentials
+    if not has_execution_withdrawal_credential(source_validator):
+        return
+
+    # Verify the request comes from the source's withdrawal address
+    if source_validator.withdrawal_credentials[12:] != request.source_address:
+        return
+
+    if source_index == target_index:
         # Verify the first 36 bytes of the PQ data are not already registered
         for registration in state.validator_pq_registrations:
-            if registration.validator_index == validator_index:
+            if registration.validator_index == source_index:
+                continue
+            # Consolidations repeat the PQ data of their target
+            if registration.target_index != registration.validator_index:
                 continue
             if registration.pq_data[:36] == request.pq_data[:36]:
                 return
+    else:
+        # Verify the source is not the target of a pending consolidation
+        for pending_consolidation in state.pending_consolidations:
+            if pending_consolidation.target_index == source_index:
+                return
 
-    # Overwrite an existing registration for this validator
+        # Verify the target has registered the same PQ data and sweep threshold
+        target_registration = ValidatorPQRegistration(
+            validator_index=target_index,
+            target_index=target_index,
+            pq_data=request.pq_data,
+            sweep_threshold=request.sweep_threshold,
+        )
+        if target_registration not in state.validator_pq_registrations:
+            return
+
+    # Overwrite an existing registration for the source
     for registration in state.validator_pq_registrations:
-        if registration.validator_index == validator_index:
+        if registration.validator_index == source_index:
+            registration.target_index = target_index
             registration.pq_data = request.pq_data
+            registration.sweep_threshold = request.sweep_threshold
             return
 
     state.validator_pq_registrations.append(
         ValidatorPQRegistration(
-            validator_index=validator_index,
+            validator_index=source_index,
+            target_index=target_index,
             pq_data=request.pq_data,
+            sweep_threshold=request.sweep_threshold,
         )
     )
 ```
