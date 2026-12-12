@@ -302,10 +302,10 @@ def test_registration_in_block_after_finalized_slot_on_any_preset(spec, phases, 
     """
     1 registers in the first block, at slot 1, whose parent is the genesis
     block, and the chain upgrades at epoch 1 (``PQ_FORK_EPOCH``, every earlier
-    fork at genesis) with only genesis finalized. The
-    registration is stamped with its own block's slot, not its parent's or
-    genesis's, so it is not finalized and 1 gets the legacy key; the others,
-    registered at genesis, keep theirs.
+    fork at genesis) with only genesis finalized. The registration is stamped
+    with its own block's slot, not its parent's or genesis's, so it is not
+    finalized and 1 gets the legacy key; the others, registered at genesis,
+    keep theirs.
     """
     post_spec = phases[PQ]
     count = len(state.validators)
