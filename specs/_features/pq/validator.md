@@ -210,11 +210,12 @@ attesting sets and proposers of the upgrade epoch and the next after their seeds
 are fixed. A client computes the shufflings, committees and stake totals of
 these three epochs, and the proposer lookahead, from the upgraded state, see
 `upgrade_to_pq`, and reads their payload timeliness committees from its
-`ptc_window`, which the upgrade carries over cut to `PTC_SIZE_PQ` members. It
-never reuses any of these computed from a state before the upgrade, including
-caches keyed only by the seed and caches carried through the upgrade. After the
-upgrade, no attestation whose target is before the upgrade epoch is included in
-a block.
+`ptc_window`. The upgrade keeps the entries of the epoch before cut to
+`PTC_SIZE_PQ` members, and draws those of the upgrade epoch and the next again
+from the upgraded state. A client never reuses any of these computed from a
+state before the upgrade, including caches keyed only by the seed and caches
+carried through the upgrade. After the upgrade, no attestation whose target is
+before the upgrade epoch is included in a block.
 
 The upgrade draws the proposers of the upgrade epoch again, so a validator
 learns whether it proposes in that epoch only near the end of the epoch before,
