@@ -124,8 +124,8 @@ def sign_block_over_limit(spec, state, block, limit_name, raised_limit):
     state root.
     """
     limit = getattr(spec, limit_name)
-    setattr(spec, limit_name, raised_limit)
     post = state.copy()
+    setattr(spec, limit_name, raised_limit)
     try:
         transition_unsigned_block(spec, post, block)
     finally:
