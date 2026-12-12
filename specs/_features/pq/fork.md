@@ -45,12 +45,15 @@ their targets, see
 
 Attesting sets have `MIN_SEED_LOOKAHEAD` epochs of lookahead, so the upgrade
 computes those of the upgrade epoch and the next, and recomputes the proposer
-lookahead, from the upgraded state. The upgrade needs at least one validator
-whose registration is finalized. The epoch before the upgrade gets an empty
-attesting set.
+lookahead, from the upgraded state. The upgrade needs at least `SLOTS_PER_EPOCH`
+active, unslashed validators whose registrations are finalized, in the upgrade
+epoch and in the next, so that each slot's committees can draw a PTC. The epoch
+before the upgrade gets an empty attesting set.
 
-The PTC window keeps the first `PTC_SIZE_PQ` members of each committee, which
-assumes `PTC_SIZE_PQ <= PTC_SIZE`.
+The PTC window keeps the first `PTC_SIZE_PQ` members of each committee of the
+epoch before the upgrade, which assumes `PTC_SIZE_PQ <= PTC_SIZE`, and redraws
+those of the upgrade epoch and the next from the upgraded state, like the
+proposers.
 
 ## Configs
 
@@ -615,6 +618,11 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
     for i in range(MIN_SEED_LOOKAHEAD + 1):
         lookahead.extend(get_beacon_proposer_indices(post, Epoch(epoch + i)))
     post.proposer_lookahead = ProposerLookahead(data=lookahead)
+
+    # Redraw the PTC of the upgrade epoch and the next from the upgraded state
+    for offset in range(SLOTS_PER_EPOCH, len(post.ptc_window)):
+        slot = Slot(compute_start_slot_at_epoch(epoch) + offset - SLOTS_PER_EPOCH)
+        post.ptc_window[offset] = compute_ptc(post, slot)
 
     return post
 ```
