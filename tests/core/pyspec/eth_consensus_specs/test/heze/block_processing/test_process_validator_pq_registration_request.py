@@ -74,6 +74,50 @@ def test_process_validator_pq_registration_request__overwrites_registration(spec
 
 @with_heze_and_later
 @spec_state_test
+def test_process_validator_pq_registration_request__records_slot(spec, state):
+    state.slot += 3
+    set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
+    request = prepare_validator_pq_registration_request(spec, state, 0, b"\x22" * 72)
+
+    yield from run_validator_pq_registration_request_processing(spec, state, request)
+
+    assert state.validator_pq_registrations[0].slot == state.slot
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_validator_pq_registration_request__overwrite_updates_slot(spec, state):
+    set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x22" * 72)
+    )
+    state.slot += 3
+    request = prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 72)
+
+    yield from run_validator_pq_registration_request_processing(spec, state, request)
+
+    assert state.validator_pq_registrations[0].pq_data == b"\x33" * 72
+    assert state.validator_pq_registrations[0].slot == state.slot
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_validator_pq_registration_request__resubmission_updates_slot(spec, state):
+    set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x22" * 72)
+    )
+    state.slot += 3
+    request = prepare_validator_pq_registration_request(spec, state, 0, b"\x22" * 72)
+
+    yield from run_validator_pq_registration_request_processing(spec, state, request)
+
+    assert state.validator_pq_registrations[0].pq_data == b"\x22" * 72
+    assert state.validator_pq_registrations[0].slot == state.slot
+
+
+@with_heze_and_later
+@spec_state_test
 def test_process_validator_pq_registration_request__registrations_for_two_validators(spec, state):
     set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
     set_compounding_withdrawal_address(spec, state, 1, b"\x11" * 20)
