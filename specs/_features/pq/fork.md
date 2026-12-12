@@ -45,12 +45,15 @@ their targets, see
 
 Attesting sets have `MIN_SEED_LOOKAHEAD` epochs of lookahead, so the upgrade
 computes those of the upgrade epoch and the next, and recomputes the proposer
-lookahead, from the upgraded state. The upgrade needs at least one validator
-whose registration is finalized. The epoch before the upgrade gets an empty
-attesting set.
+lookahead, from the upgraded state. The upgrade needs at least `SLOTS_PER_EPOCH`
+active, unslashed validators whose registrations are finalized, in the upgrade
+epoch and in the next, so that each slot's committees can draw a PTC. The epoch
+before the upgrade gets an empty attesting set.
 
-The PTC window keeps the first `PTC_SIZE_PQ` members of each committee, which
-assumes `PTC_SIZE_PQ <= PTC_SIZE`.
+The PTC window keeps the first `PTC_SIZE_PQ` members of each committee of the
+epoch before the upgrade, which assumes `PTC_SIZE_PQ <= PTC_SIZE`, and redraws
+those of the upgrade epoch and the next from the upgraded state, like the
+proposers.
 
 ## Configs
 
@@ -65,7 +68,7 @@ Warning: this configuration is not definitive.
 
 ### New `set_max_effective_balance`
 
-*[New in PQ]*
+*[New in PQ:EIP8558]*
 
 ```python
 def set_max_effective_balance(validator: heze.Validator, max_effective_balance: Gwei) -> None:
@@ -82,7 +85,7 @@ def set_max_effective_balance(validator: heze.Validator, max_effective_balance: 
 
 ### New `get_consolidation_targets`
 
-*[New in PQ]*
+*[New in PQ:EIP8558]*
 
 ```python
 def get_consolidation_targets(
@@ -121,7 +124,7 @@ def get_consolidation_targets(
 
 ### New `apply_upgrade_consolidation`
 
-*[New in PQ]*
+*[New in PQ:EIP8558]*
 
 ```python
 def apply_upgrade_consolidation(
@@ -142,7 +145,7 @@ def apply_upgrade_consolidation(
 
 ### New `settle_consolidation_target`
 
-*[New in PQ]*
+*[New in PQ:EIP8558]*
 
 ```python
 def settle_consolidation_target(pre: heze.BeaconState, target: ValidatorIndex) -> None:
@@ -161,7 +164,7 @@ def settle_consolidation_target(pre: heze.BeaconState, target: ValidatorIndex) -
 
 ### New `retarget_pending_operations`
 
-*[New in PQ]*
+*[New in PQ:EIP8558]*
 
 ```python
 def retarget_pending_operations(
@@ -181,7 +184,7 @@ def retarget_pending_operations(
 
 ### New `remove_unfinalized_registrations`
 
-*[New in PQ]*
+*[New in PQ:EIP8558]*
 
 *Note*: A registration counts only once finalized, as a pending deposit is
 processed only once finalized. Branches that agree on finality then give each
@@ -208,7 +211,7 @@ def remove_unfinalized_registrations(pre: heze.BeaconState) -> None:
 
 ### New `merge_consolidation_registrations`
 
-*[New in PQ]*
+*[New in PQ:EIP8558]*
 
 *Note*: Only one hop is followed, without consuming churn, and any entry whose
 target does not qualify is dropped. A pending deposit for a merged source stays
@@ -468,7 +471,7 @@ def compute_builder_pending_payments(pre: heze.BeaconState) -> BuilderPendingPay
 
 ### New `initialize_attesting_sets`
 
-*[New in PQ]*
+*[New in PQ:EIP8558]*
 
 *Note*: The core of the upgrade epoch is its largest non-exiting candidates,
 with no entry budget. The next epoch keeps that core.
@@ -527,9 +530,9 @@ is made to upgrade to PQ.
 ```python
 def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
     epoch = heze.get_current_epoch(pre)
-    # [New in PQ]
+    # [New in PQ:EIP8558]
     remove_unfinalized_registrations(pre)
-    # [New in PQ]
+    # [New in PQ:EIP8558]
     merge_consolidation_registrations(pre)
     # [Modified in PQ:EIP8530]
     validators = compute_validators(pre)
@@ -577,7 +580,7 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         pending_deposits=compute_pending_deposits(pre, validators),
         pending_partial_withdrawals=pre.pending_partial_withdrawals,
         pending_consolidations=pre.pending_consolidations,
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8558]
         proposer_lookahead=ProposerLookahead(),
         # [Modified in PQ:EIP8530]
         builders=compute_builders(pre),
@@ -601,20 +604,25 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         validator_preregistrations=ValidatorPreregistrations(),
         # [New in PQ:EIP8205]
         builder_preregistrations=BuilderPreregistrations(),
-        # [New in PQ]
+        # [New in PQ:EIP8558]
         attesting_sets=AttestingSets(),
-        # [New in PQ]
+        # [New in PQ:EIP8558]
         core_entry_balance=Gwei(0),
     )
 
-    # [New in PQ]
+    # [New in PQ:EIP8558]
     initialize_attesting_sets(post)
 
-    # [New in PQ]
+    # [New in PQ:EIP8558]
     lookahead: list[ValidatorIndex] = []
     for i in range(MIN_SEED_LOOKAHEAD + 1):
         lookahead.extend(get_beacon_proposer_indices(post, Epoch(epoch + i)))
     post.proposer_lookahead = ProposerLookahead(data=lookahead)
+
+    # Redraw the PTC of the upgrade epoch and the next from the upgraded state
+    for offset in range(SLOTS_PER_EPOCH, len(post.ptc_window)):
+        slot = Slot(compute_start_slot_at_epoch(epoch) + offset - SLOTS_PER_EPOCH)
+        post.ptc_window[offset] = compute_ptc(post, slot)
 
     return post
 ```

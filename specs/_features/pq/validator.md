@@ -40,7 +40,7 @@
   - [Attesting](#attesting)
     - [Construct attestation](#construct-attestation)
       - [Signature](#signature-1)
-    - [Attestation subnet](#attestation-subnet)
+    - [Broadcast attestation](#broadcast-attestation)
       - [Modified `compute_subnet_for_attestation`](#modified-compute_subnet_for_attestation)
   - [Attestation aggregation](#attestation-aggregation)
   - [Sync committees](#sync-committees)
@@ -210,11 +210,12 @@ attesting sets and proposers of the upgrade epoch and the next after their seeds
 are fixed. A client computes the shufflings, committees and stake totals of
 these three epochs, and the proposer lookahead, from the upgraded state, see
 `upgrade_to_pq`, and reads their payload timeliness committees from its
-`ptc_window`, which the upgrade carries over cut to `PTC_SIZE_PQ` members. It
-never reuses any of these computed from a state before the upgrade, including
-caches keyed only by the seed and caches carried through the upgrade. After the
-upgrade, no attestation whose target is before the upgrade epoch is included in
-a block.
+`ptc_window`. The upgrade keeps the entries of the epoch before cut to
+`PTC_SIZE_PQ` members, and draws those of the upgrade epoch and the next again
+from the upgraded state. A client never reuses any of these computed from a
+state before the upgrade, including caches keyed only by the seed and caches
+carried through the upgrade. After the upgrade, no attestation whose target is
+before the upgrade epoch is included in a block.
 
 The upgrade draws the proposers of the upgrade epoch again, so a validator
 learns whether it proposes in that epoch only near the end of the epoch before,
@@ -309,7 +310,7 @@ proposer's VRF proof for `block.slot`.
 
 ##### Attestations
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8558]*
 
 Attestations are not aggregated on the network. The proposer builds the block's
 attestations with `compute_block_attestations`, from the `SingleAttestation`s it
@@ -445,7 +446,7 @@ single attestations by the reward they bring:
 
 ##### Attester slashings
 
-*[New in PQ]*
+*[New in PQ:EIP8558]*
 
 Each attesting index of an attester slashing carries its own signature, so any
 subset of the indices that both attestations share is itself a valid attester
@@ -666,11 +667,11 @@ def get_attestation_signature(
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
 
-#### Attestation subnet
+#### Broadcast attestation
 
 ##### Modified `compute_subnet_for_attestation`
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8558]*
 
 *Note*: With one subnet, every attestation goes to subnet 0.
 
@@ -686,13 +687,13 @@ def compute_subnet_for_attestation(
     slots_since_epoch_start = Uint64(slot % SLOTS_PER_EPOCH)
     committees_since_epoch_start = committees_per_slot * slots_since_epoch_start
 
-    # [Modified in PQ:EIP8530]
+    # [Modified in PQ:EIP8558]
     return SubnetID((committees_since_epoch_start + committee_index) % ATTESTATION_SUBNET_COUNT_PQ)
 ```
 
 ### Attestation aggregation
 
-*[Modified in PQ]*
+*[Modified in PQ:EIP8558]*
 
 Attestations are not aggregated. A validator is never an aggregator, and sends
 no `SignedAggregateAndProof`.

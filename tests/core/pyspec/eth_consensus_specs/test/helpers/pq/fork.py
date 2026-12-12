@@ -320,10 +320,18 @@ def run_fork_test(post_spec, pre_state):
         assert set(attesting_set.orbit) <= others
         assert len(attesting_set.orbit) == min(len(others), post_spec.config.ORBIT_SIZE)
 
-    # Each committee in the PTC window keeps its first members
+    # The epoch before the upgrade keeps the first members of each committee;
+    # the upgrade epoch and the next are drawn from the upgraded state
     assert len(post_state.ptc_window) == len(pre_state.ptc_window)
-    for pre_ptc, post_ptc in zip(pre_state.ptc_window, post_state.ptc_window, strict=True):
+    slots_per_epoch = int(post_spec.SLOTS_PER_EPOCH)
+    for pre_ptc, post_ptc in zip(
+        pre_state.ptc_window[:slots_per_epoch], post_state.ptc_window[:slots_per_epoch], strict=True
+    ):
         assert list(post_ptc) == list(pre_ptc)[: post_spec.PTC_SIZE_PQ]
+    start_slot = post_spec.compute_start_slot_at_epoch(fork_epoch)
+    for offset in range(slots_per_epoch, len(post_state.ptc_window)):
+        slot = start_slot + offset - slots_per_epoch
+        assert post_state.ptc_window[offset] == post_spec.compute_ptc(post_state, slot)
 
     assert pre_state.fork.current_version == post_state.fork.previous_version
     assert post_state.fork.current_version == post_spec.config.PQ_FORK_VERSION
