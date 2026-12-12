@@ -17,11 +17,12 @@ output: bool  -- VALID or INVALID
 All byte(s) fields are encoded as strings, hexadecimal encoding, prefixed with
 `0x`.
 
-A valid signature is 1894 bytes, and every input decodes to the spec's
-`XMSSSignature`, a byte vector of exactly that length. There is no wrong-length
-case: a signature of another length fails to decode before it can verify, so the
-spec's typed `xmss_verify` does not define an output for one. A client can still
-check on its own that its decoder rejects other lengths.
+A valid signature is 1894 bytes, the length of the spec's `XMSSSignature`. The
+signature field is a raw byte string, not a typed `XMSSSignature`: the
+wrong-length case supplies 1893 bytes, which a typed client cannot decode. A
+typed client maps that decode rejection to `false` before verification, so the
+case keeps its check without claiming the spec's typed `xmss_verify` accepts its
+input.
 
 ## Notes
 

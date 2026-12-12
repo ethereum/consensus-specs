@@ -97,3 +97,13 @@ def test_xmss_verify_invalid_leaf_beyond_key(spec):
     # A valid signature whose leaf bytes name a leaf beyond the key's range.
     signature[:4] = BEYOND_KEY_LEAF.to_bytes(4, "little")
     yield from _run_verify(spec, xmss.SkToPk(KEY), MESSAGE, bytes(signature), expected_result=False)
+
+
+@manifest(preset_name="general", suite_name="xmss")
+@with_phases([PQ])
+@spec_test
+@single_phase
+def test_xmss_verify_invalid_wrong_length(spec):
+    signature = spec.xmss_sign(KEY, MIDDLE_LEAF, MESSAGE)[:-1]
+    # A raw-byte input: the typed XMSSSignature cannot decode a shorter one.
+    yield from _run_verify(spec, xmss.SkToPk(KEY), MESSAGE, signature, expected_result=False)
