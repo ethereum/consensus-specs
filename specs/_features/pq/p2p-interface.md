@@ -152,7 +152,7 @@ def compute_subscribed_subnets(node_id: NodeID, epoch: Epoch) -> Sequence[Subnet
 
 ## MetaData
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8390]*
 
 The `MetaData` stored locally by clients is updated to remove the `syncnets`
 field, because sync committees are removed.
@@ -169,7 +169,7 @@ field, because sync committees are removed.
 
 ### Topics and messages
 
-*[Modified in PQ:EIP8530:EIP8531]*
+*[Modified in PQ:EIP8390:EIP8530:EIP8531]*
 
 Topics follow the same specification as in prior upgrades. Every topic whose
 message holds a validator or builder signature is updated to the modified type,
@@ -948,7 +948,7 @@ def validate_beacon_attestation_gossip(
 
 #### Sync committee subnets
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8390]*
 
 Sync committees are removed in PQ, so the `sync_committee_{subnet_id}` topics
 are no longer used.
@@ -998,7 +998,7 @@ def verify_backfilled_execution_payload_envelope_signature(
 
 #### GetMetaData v4
 
-*[New in PQ:EIP8530]*
+*[New in PQ:EIP8390]*
 
 **Protocol ID:** `/eth2/beacon_chain/req/metadata/4/`
 
@@ -1022,7 +1022,7 @@ unchanged from the Altair p2p networking document.
 
 #### Sync committee bitfield
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8390]*
 
 Sync committees are removed in PQ, so nodes no longer include the `syncnets`
 field in their ENR after `PQ_FORK_EPOCH`.

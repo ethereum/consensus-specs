@@ -442,7 +442,7 @@ Anyone can submit a signed exit, not only the validator's withdrawal address.
 
 ##### Sync committee
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8390]*
 
 Sync committees are removed in PQ, so the block body no longer has a
 `sync_aggregate`.
@@ -817,7 +817,7 @@ def get_aggregate_and_proof_signature(
 
 ### Sync committees
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8390]*
 
 Sync committees are removed in PQ, so validators have no sync committee duties.
 

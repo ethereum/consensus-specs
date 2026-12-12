@@ -293,7 +293,7 @@ The fork is triggered at epoch `PQ_FORK_EPOCH`.
 
 ### Upgrading the state
 
-*[New in PQ:EIP8205:EIP8530]*
+*[New in PQ:EIP8205:EIP8390:EIP8530]*
 
 If `state.slot % SLOTS_PER_EPOCH == 0` and
 `compute_epoch_at_slot(state.slot) == PQ_FORK_EPOCH`, an irregular state change
@@ -342,9 +342,9 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         current_justified_checkpoint=pre.current_justified_checkpoint,
         finalized_checkpoint=pre.finalized_checkpoint,
         inactivity_scores=pre.inactivity_scores,
-        # [Modified in PQ:EIP8530]
+        # [Modified in PQ:EIP8390]
         # Removed `current_sync_committee`
-        # [Modified in PQ:EIP8530]
+        # [Modified in PQ:EIP8390]
         # Removed `next_sync_committee`
         latest_block_hash=pre.latest_block_hash,
         next_withdrawal_index=pre.next_withdrawal_index,

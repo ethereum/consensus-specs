@@ -168,6 +168,8 @@ PQ is a consensus-layer upgrade containing a number of features. Including:
 
 - [EIP-8205](https://github.com/ethereum/EIPs/blob/26eb9245919439fad389fc6802a34f9589aa1929/EIPS/eip-8205.md):
   Withdrawal credentials preregistration
+- [EIP-8390](https://github.com/ethereum/EIPs/blob/432053151fc6498519e0f118b38bac4f07b6b5ae/EIPS/eip-8390.md):
+  Remove the Sync Committee
 - [EIP-8530](https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md):
   Post-Quantum Consensus Signatures
 - [EIP-8531](https://github.com/frisitano/EIPs/blob/2bf5d81f7350f936619cea70e623af2d41388630/EIPS/eip-8531.md):
@@ -690,7 +692,7 @@ class Attestation(ProgressiveContainer):
 
 #### `BeaconBlockBody`
 
-*[Modified in PQ:EIP8530:EIP8531]*
+*[Modified in PQ:EIP8390:EIP8530:EIP8531]*
 
 ```python
 class BeaconBlockBody(ProgressiveContainer):
@@ -704,7 +706,7 @@ class BeaconBlockBody(ProgressiveContainer):
     attestations: Attestations
     # [Modified in PQ:EIP8531]
     # Removed `voluntary_exits`
-    # [Modified in PQ:EIP8530]
+    # [Modified in PQ:EIP8390]
     # Removed `sync_aggregate`
     # [Modified in PQ:EIP8530]
     # Removed `bls_to_execution_changes`
@@ -718,7 +720,7 @@ class BeaconBlockBody(ProgressiveContainer):
 
 #### `BeaconState`
 
-*[Modified in PQ:EIP8205:EIP8530]*
+*[Modified in PQ:EIP8205:EIP8390:EIP8530]*
 
 ```python
 class BeaconState(ProgressiveContainer):
@@ -743,9 +745,9 @@ class BeaconState(ProgressiveContainer):
     current_justified_checkpoint: Checkpoint
     finalized_checkpoint: Checkpoint
     inactivity_scores: InactivityScores
-    # [Modified in PQ:EIP8530]
+    # [Modified in PQ:EIP8390]
     # Removed `current_sync_committee`
-    # [Modified in PQ:EIP8530]
+    # [Modified in PQ:EIP8390]
     # Removed `next_sync_committee`
     latest_block_hash: Hash32
     next_withdrawal_index: WithdrawalIndex
@@ -1878,7 +1880,7 @@ def verify_block_signature(state: BeaconState, signed_block: SignedBeaconBlock) 
 
 #### Modified `process_epoch`
 
-*[Modified in PQ:EIP8205:EIP8530]*
+*[Modified in PQ:EIP8205:EIP8390:EIP8530]*
 
 ```python
 def process_epoch(state: BeaconState) -> None:
@@ -1895,7 +1897,7 @@ def process_epoch(state: BeaconState) -> None:
     process_randao_mixes_reset(state)
     process_historical_summaries_update(state)
     process_participation_flag_updates(state)
-    # [Modified in PQ:EIP8530]
+    # [Modified in PQ:EIP8390]
     # Removed `process_sync_committee_updates`
     process_proposer_lookahead(state)
     process_ptc_window(state)
@@ -2061,7 +2063,7 @@ def process_pending_deposits(state: BeaconState) -> None:
 
 #### Modified `process_block`
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8390]*
 
 ```python
 def process_block(state: BeaconState, block: BeaconBlock) -> None:
@@ -2072,7 +2074,7 @@ def process_block(state: BeaconState, block: BeaconBlock) -> None:
     process_execution_payload_bid(state, block.body.signed_execution_payload_bid)
     process_randao(state, block.body)
     process_operations(state, block.body, parent_slot)
-    # [Modified in PQ:EIP8530]
+    # [Modified in PQ:EIP8390]
     # Removed `process_sync_aggregate`
 ```
 
