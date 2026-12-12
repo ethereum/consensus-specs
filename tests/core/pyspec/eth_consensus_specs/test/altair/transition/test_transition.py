@@ -65,6 +65,11 @@ def test_normal_transition(state, fork_epoch, spec, post_spec, pre_tag, post_tag
     Transition from the initial ``state`` to the epoch after the ``fork_epoch``,
     producing blocks for every slot along the way.
     """
+    if post_spec.fork == PQ:
+        assert spec.compute_fork_version(0) == spec.config.HEZE_FORK_VERSION
+        assert post_spec.compute_fork_version(fork_epoch - 1) == post_spec.config.HEZE_FORK_VERSION
+        assert post_spec.compute_fork_version(fork_epoch) == post_spec.config.PQ_FORK_VERSION
+
     yield "pre", state
 
     assert spec.get_current_epoch(state) < fork_epoch

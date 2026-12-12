@@ -980,6 +980,18 @@ def yield_fork_meta(fork_metas: Sequence[ForkMeta]):
                 # The PQ helper imports this module's skip/config decorators.
                 from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys  # noqa: PLC0415
 
+                # Use the advertised transition schedule in both module copies.
+                # Other fork pairs and single-pair PQ fixtures keep their configs.
+                overrides = {
+                    f"{fork.upper()}_FORK_EPOCH": 0
+                    for fork in ALL_PHASES
+                    if fork != PHASE0 and is_post_fork(HEZE, fork)
+                }
+                overrides["PQ_FORK_EPOCH"] = fork_meta.fork_epoch
+                spec, _ = spec_with_config_overrides(get_copy_of_spec(spec), overrides)
+                post_spec, _ = spec_with_config_overrides(get_copy_of_spec(post_spec), overrides)
+                kw["spec"] = spec
+
                 # Registration must be in the emitted pre-state, not inserted
                 # by do_fork after replay has already started.
                 # Single-pair PQ tests prepare their own registration scenarios.
