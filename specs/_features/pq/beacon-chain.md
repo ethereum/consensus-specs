@@ -2457,7 +2457,9 @@ def process_proposer_slashing(state: BeaconState, proposer_slashing: ProposerSla
 
 *Note*: The proposer reward counts each attester's base reward through
 `get_attester_base_reward`. The target epoch is the current or the previous one,
-whose attesting sets the state holds.
+whose attesting sets the state holds. An attestation included after the minimum
+inclusion delay carries only validators of the core, so a block that follows
+missed slots catches up on the votes that count toward justification.
 
 ```python
 def process_attestation(
@@ -2488,6 +2490,12 @@ def process_attestation(
 
     # Bitfield length matches total number of participants
     assert len(attestation.aggregation_bits) == committee_offset
+
+    # [New in PQ:EIP8558]
+    # After the minimum inclusion delay, only the core is included
+    if data.slot + MIN_ATTESTATION_INCLUSION_DELAY < state.slot:
+        core = set(get_attesting_set(state, data.target.epoch).core)
+        assert get_attesting_indices(state, attestation).issubset(core)
 
     # Participation flag indices
     # [Modified in Gloas:EIP7732]
