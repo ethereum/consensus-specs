@@ -67,7 +67,7 @@ def set_seed(spec, state, epoch, seed):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test({**NO_ORBIT, **CHURN, "CORE_SIZE": CAP}, activate_at_genesis=True)
 def test_larger_candidate_replaces_smallest_core_validator(spec, state):
     """
     A candidate outside a full core that holds more than its smallest validator
@@ -94,7 +94,7 @@ def test_larger_candidate_replaces_smallest_core_validator(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP}, activate_at_genesis=True)
 def test_tie_without_budget_keeps_core(spec, state):
     """
     With no entry budget, candidates outside a full core that hold as much as
@@ -112,7 +112,7 @@ def test_tie_without_budget_keeps_core(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test({**NO_ORBIT, **CHURN, "CORE_SIZE": CAP}, activate_at_genesis=True)
 def test_tie_rotates_by_seed_within_budget(spec, state):
     """
     Every validator holds 32 ETH. Within the entry budget, each entrant with a
@@ -142,7 +142,7 @@ def test_tie_rotates_by_seed_within_budget(spec, state):
 
 @with_phases([PQ])
 @with_presets([MINIMAL], reason="sized to the minimal preset's validator count and churn")
-@spec_configured_state_test({**NO_ORBIT, "CORE_SIZE": CAP})
+@spec_configured_state_test({**NO_ORBIT, "CORE_SIZE": CAP}, activate_at_genesis=True)
 def test_entry_budget_accumulates_while_entrant_waits(spec, state):
     """
     An entrant larger than one epoch's entry churn waits while the budget
@@ -184,7 +184,7 @@ def test_entry_budget_accumulates_while_entrant_waits(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**CHURN, "CORE_SIZE": CAP, "ORBIT_SIZE": 4})
+@spec_configured_state_test({**CHURN, "CORE_SIZE": CAP, "ORBIT_SIZE": 4}, activate_at_genesis=True)
 def test_orbit_drawn_uniformly_from_candidates_outside_core(spec, state):
     """
     The orbit is ``ORBIT_SIZE`` candidates outside the core, whatever their
@@ -331,7 +331,7 @@ def test_read_outside_held_epochs_fails(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test({**NO_ORBIT, **CHURN, "CORE_SIZE": CAP}, activate_at_genesis=True)
 def test_no_core_entry_during_inactivity_leak(spec, state):
     """
     During an inactivity leak no candidate enters the core, however large, and
@@ -359,7 +359,7 @@ def test_no_core_entry_during_inactivity_leak(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test({**NO_CHURN, "CORE_SIZE": CAP}, activate_at_genesis=True)
 def test_leak_refills_emptied_core(spec, state):
     """
     A core that its last validator leaves during an inactivity leak takes
@@ -424,7 +424,7 @@ def test_seat_freed_during_leak_refills_after_it(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP}, activate_at_genesis=True)
 def test_seat_freed_by_exit_refills_with_equal_balance(spec, state):
     """
     With no churn, a seat freed by an exit is filled in the next update by a
@@ -453,7 +453,7 @@ def test_seat_freed_by_exit_refills_with_equal_balance(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP}, activate_at_genesis=True)
 def test_exiting_candidate_does_not_enter_core(spec, state):
     """
     A candidate outside the core that is exiting does not enter it, even when
@@ -507,7 +507,7 @@ def test_freed_seat_goes_to_any_tied_candidate(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP}, activate_at_genesis=True)
 def test_larger_entrant_waits_for_excess_over_freed_seat(spec, state):
     """
     When a 32 ETH core validator exits and the largest waiting candidate holds

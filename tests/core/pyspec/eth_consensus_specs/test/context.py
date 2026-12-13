@@ -891,6 +891,35 @@ def _with_config_overrides_emit(config_overrides, emitted_fork=None):
     return decorator
 
 
+def with_fork_config_emit(config_overrides, post_fork, fork_epoch=0):
+    """
+    WARNING: the spec_test decorator must wrap this, as it wraps ``_with_config_overrides_emit``.
+
+    For a fork test, which runs on the fork before ``post_fork``: apply ``config_overrides``
+    with every fork before ``post_fork`` at epoch 0 and ``post_fork`` at ``fork_epoch``, and emit
+    the ``post_fork`` config, so that the emitted ``config.cfg`` schedules the upgrade the case
+    makes. The ``pre`` state the test yields must be at ``fork_epoch``.
+    """
+    fork_epochs = {
+        f"{fork.upper()}_FORK_EPOCH": 0
+        for fork in ALL_PHASES
+        if fork != PHASE0 and is_post_fork(post_fork, fork)
+    }
+    fork_epochs[f"{post_fork.upper()}_FORK_EPOCH"] = fork_epoch
+    emit = _with_config_overrides_emit({**config_overrides, **fork_epochs}, emitted_fork=post_fork)
+
+    def decorator(fn):
+        def wrapper(*args, spec: Spec, **kw):
+            for part in fn(*args, spec=spec, **kw):
+                if part[0] == "pre":
+                    assert spec.get_current_epoch(part[-1]) == fork_epoch
+                yield part
+
+        return emit(wrapper)
+
+    return decorator
+
+
 def only_generator(reason):
     def _decorator(inner):
         def _wrapper(*args, **kwargs):

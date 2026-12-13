@@ -1,6 +1,6 @@
 from eth_consensus_specs.test.context import (
-    _with_config_overrides_emit,
     spec_test,
+    with_fork_config_emit,
     with_phases,
     with_state,
 )
@@ -51,7 +51,7 @@ def run_upgrade(post_spec, state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
+@with_fork_config_emit({"CORE_SIZE": CAP}, PQ)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_merges_validators_sharing_a_key(spec, phases, state):
