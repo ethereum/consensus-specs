@@ -89,9 +89,9 @@ class XMSSLeafCounter:
 
 *Note*: This function is a minimal example of leaf management. Validator clients
 must make sure a leaf is never used twice, even across restarts, crashes,
-concurrent signing requests, and migrations between clients. Leaf 0 signs the
-proof of possession of the key's EIP-8483 registration, so a counter for a
-registered key starts at leaf 1.
+concurrent signing requests, and migrations between clients. EIP-8483 accepts a
+registration proof of possession at any leaf, so a counter for a registered key
+must start past any leaf used for registration.
 
 *Note*: Once all `XMSS_KEY_LEAVES` leaves are used, the validator must rotate
 its key.
@@ -734,7 +734,8 @@ SHOULD therefore sign each message at a new leaf, for example one from
 `get_next_xmss_leaf_index`, and record that the leaf is used before releasing
 the signature. Like the slashing protection database, this record must survive
 restarts and move with the key. It covers every message the key signs, including
-its preregistration, which is signed before the validator exists.
+its preregistration, which is signed before the validator exists, and any
+EIP-8483 registration proof of possession signed before the upgrade.
 
 A key MUST NOT be used both as a validator's and as a builder's. Their signers
 keep separate leaf records, so they would sign at the same leaves. As in
