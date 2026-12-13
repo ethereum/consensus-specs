@@ -5,7 +5,18 @@ from eth_consensus_specs.test.context import (
     with_phases,
     with_presets,
 )
-from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
+from eth_consensus_specs.test.helpers.constants import (
+    ALTAIR,
+    BELLATRIX,
+    CAPELLA,
+    DENEB,
+    ELECTRA,
+    FULU,
+    GLOAS,
+    HEZE,
+    MINIMAL,
+    PQ,
+)
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
     get_core,
@@ -20,6 +31,13 @@ CAP = 48
 CHURN = {"CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 16}
 # No churn: no entrant can displace a core validator
 NO_CHURN = {"CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 2**40}
+# Every fork up to and including PQ at epoch 0, so the emitted config describes
+# the PQ genesis state; passed with the other overrides, which apply before the
+# state is built
+FORK_EPOCHS_AT_GENESIS = {
+    f"{fork.upper()}_FORK_EPOCH": 0
+    for fork in (ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU, GLOAS, HEZE, PQ)
+}
 
 
 def run_attesting_set_update(spec, state):
@@ -261,7 +279,7 @@ def test_leak_refills_emptied_core(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP}, activate_at_genesis=True)
+@spec_configured_state_test({**FORK_EPOCHS_AT_GENESIS, **NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
 def test_seat_freed_during_leak_refills_after_it(spec, state):
     """
     A seat freed during an inactivity leak stays empty while it lasts, and
@@ -394,7 +412,7 @@ def set_max_balance(spec, state, index):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP}, activate_at_genesis=True)
+@spec_configured_state_test({**FORK_EPOCHS_AT_GENESIS, **NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
 def test_leak_banks_at_most_max_effective_balance(spec, state):
     """
     Two core validators of ``MAX_EFFECTIVE_BALANCE_PQ`` leave during a leak,
