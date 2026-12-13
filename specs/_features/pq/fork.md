@@ -620,6 +620,7 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         lookahead.extend(get_beacon_proposer_indices(post, Epoch(epoch + i)))
     post.proposer_lookahead = ProposerLookahead(data=lookahead)
 
+    # [New in PQ:EIP8558]
     # Redraw the PTC of the upgrade epoch and the next from the upgraded state
     for offset in range(SLOTS_PER_EPOCH, len(post.ptc_window)):
         slot = Slot(compute_start_slot_at_epoch(epoch) + offset - SLOTS_PER_EPOCH)
