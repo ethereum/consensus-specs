@@ -19,6 +19,8 @@
   - [New `compute_validators`](#new-compute_validators)
   - [New `compute_builders`](#new-compute_builders)
   - [New `compute_pending_deposits`](#new-compute_pending_deposits)
+  - [New `compute_legacy_refund_pubkey`](#new-compute_legacy_refund_pubkey)
+  - [New `refund_legacy_pending_deposits`](#new-refund_legacy_pending_deposits)
   - [New `compute_builder_pending_withdrawals`](#new-compute_builder_pending_withdrawals)
   - [New `compute_builder_pending_payments`](#new-compute_builder_pending_payments)
   - [New `initialize_attesting_sets`](#new-initialize_attesting_sets)
@@ -42,6 +44,10 @@ registrations count, see
 Validators that registered a consolidation entry are first consolidated into
 their targets, see
 [`merge_consolidation_registrations`](#new-merge_consolidation_registrations).
+
+A deposit still pending at the upgrade for a validator that does not exist is
+refunded at the upgrade, see
+[`refund_legacy_pending_deposits`](#new-refund_legacy_pending_deposits).
 
 Attesting sets have `MIN_SEED_LOOKAHEAD` epochs of lookahead, so the upgrade
 computes those of the upgrade epoch and the next, and recomputes the proposer
@@ -389,8 +395,8 @@ def compute_builders(pre: heze.BeaconState) -> Builders:
 *[New in PQ:EIP8530]*
 
 *Note*: A pending deposit for a validator that does not exist yet keeps its BLS
-public key. The validator it creates after the upgrade is exited at once, so the
-deposit is refunded.
+public key, and is refunded by
+[`refund_legacy_pending_deposits`](#new-refund_legacy_pending_deposits).
 
 ```python
 def compute_pending_deposits(pre: heze.BeaconState, validators: Validators) -> PendingDeposits:
@@ -416,6 +422,67 @@ def compute_pending_deposits(pre: heze.BeaconState, validators: Validators) -> P
             )
         )
     return pending_deposits
+```
+
+### New `compute_legacy_refund_pubkey`
+
+*[New in PQ:EIP8530]*
+
+```python
+def compute_legacy_refund_pubkey(deposit: PendingDeposit) -> XMSSPubkey:
+    """
+    Return the XMSS public key of the validator that refunds ``deposit``,
+    derived from its BLS public key and its withdrawal credentials.
+    """
+    return XMSSPubkey(
+        shake256(deposit.pubkey + deposit.withdrawal_credentials + LEGACY_REFUND_PUBKEY_DOMAIN)
+    )
+```
+
+### New `refund_legacy_pending_deposits`
+
+*[New in PQ:EIP8530]*
+
+*Note*: A key derived from the BLS public key alone can be taken by an earlier
+deposit with other withdrawal credentials, which the deposit would then top up.
+The key of the refund validator is bound to the withdrawal credentials of the
+deposit, and the validator is created here, before any other deposit is
+processed. No one can sign with that key, so branches that agree on finality
+still never give a validator index two keys anyone can sign with.
+
+```python
+def refund_legacy_pending_deposits(state: BeaconState) -> None:
+    """
+    Move each pending deposit that names a BLS public key to an exited
+    validator with the withdrawal credentials of the deposit.
+    """
+    epoch = get_current_epoch(state)
+    refund_indices: dict[XMSSPubkey, ValidatorIndex] = {}
+    pending_deposits = PendingDeposits()
+    for deposit in state.pending_deposits:
+        if not is_legacy_pubkey(deposit.pubkey):
+            pending_deposits.append(deposit)
+            continue
+        # Do not create validators with BLS withdrawal credentials
+        if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
+            continue
+        pubkey = compute_legacy_refund_pubkey(deposit)
+        if pubkey in refund_indices:
+            increase_balance(state, refund_indices[pubkey], deposit.amount)
+            continue
+        index = get_index_for_new_validator(state)
+        add_validator_to_registry(
+            state,
+            pubkey,
+            compute_legacy_vrf_root(deposit.pubkey),
+            deposit.withdrawal_credentials,
+            deposit.amount,
+        )
+        validator = state.validators[index]
+        validator.exit_epoch = epoch
+        validator.withdrawable_epoch = epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+        refund_indices[pubkey] = index
+    state.pending_deposits = pending_deposits
 ```
 
 ### New `compute_builder_pending_withdrawals`
@@ -610,6 +677,9 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         # [New in PQ:EIP8558]
         core_entry_balance=Gwei(0),
     )
+
+    # [New in PQ:EIP8530]
+    refund_legacy_pending_deposits(post)
 
     # [New in PQ:EIP8558]
     initialize_attesting_sets(post)
