@@ -283,9 +283,8 @@ def test_seat_freed_during_leak_refills_after_it(spec, state):
 
     # Finality resumes before the next epoch's update
     state.finalized_checkpoint.epoch = spec.get_previous_epoch(state)
-    assert not spec.is_in_inactivity_leak(state)
-
     yield from run_attesting_set_update(spec, state)
+    assert not spec.is_in_inactivity_leak(state)
 
     core = get_core(spec, state, epoch + 1)
     best = min(outside, key=lambda index: tie_rank(spec, state, epoch + 1, index))
@@ -441,9 +440,7 @@ def test_leak_banks_at_most_max_effective_balance(spec, state):
     state.finalized_checkpoint.epoch = spec.get_previous_epoch(state)
     epoch = target_epoch(spec, state)
     state.validators[later].exit_epoch = epoch
-
     yield from run_attesting_set_update(spec, state)
-
     core = get_core(spec, state, epoch)
     assert later not in core
     assert second_in in core
