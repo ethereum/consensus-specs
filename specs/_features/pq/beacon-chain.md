@@ -433,10 +433,11 @@ set, so no BLS public key starts with `XMSS_DEPOSIT_PREFIX`.
 
 *[New in PQ:EIP8530]*
 
-| Name                        | Value            |
-| --------------------------- | ---------------- |
-| `LEGACY_XMSS_PUBKEY_DOMAIN` | `Bytes1("0x00")` |
-| `LEGACY_VRF_ROOT_DOMAIN`    | `Bytes1("0x01")` |
+| Name                          | Value            |
+| ----------------------------- | ---------------- |
+| `LEGACY_XMSS_PUBKEY_DOMAIN`   | `Bytes1("0x00")` |
+| `LEGACY_VRF_ROOT_DOMAIN`      | `Bytes1("0x01")` |
+| `LEGACY_REFUND_PUBKEY_DOMAIN` | `Bytes1("0x02")` |
 
 ### Execution-layer triggered requests
 
