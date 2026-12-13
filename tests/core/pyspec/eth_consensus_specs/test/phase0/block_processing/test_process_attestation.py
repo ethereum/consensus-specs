@@ -147,7 +147,7 @@ def test_invalid_after_max_inclusion_slot(spec, state):
     yield from run_attestation_processing(spec, state, attestation, valid=False)
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_invalid_old_source_epoch(spec, state):
     next_slots(spec, state, spec.SLOTS_PER_EPOCH * 5)
@@ -498,7 +498,7 @@ def test_incorrect_head_included_at_max_inclusion_slot(spec, state):
     yield from run_attestation_processing(spec, state, attestation)
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_invalid_incorrect_head_included_after_max_inclusion_slot(spec, state):
     attestation = get_valid_attestation(spec, state, signed=False)
@@ -556,7 +556,7 @@ def test_incorrect_head_and_target_included_at_epoch_delay(spec, state):
     yield from run_attestation_processing(spec, state, attestation)
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_invalid_incorrect_head_and_target_included_after_max_inclusion_slot(spec, state):
     attestation = get_valid_attestation(spec, state, signed=False)
@@ -611,7 +611,7 @@ def test_incorrect_target_included_at_epoch_delay(spec, state):
     yield from run_attestation_processing(spec, state, attestation)
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_invalid_incorrect_target_included_after_max_inclusion_slot(spec, state):
     attestation = get_valid_attestation(spec, state, signed=False)

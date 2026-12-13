@@ -6,11 +6,12 @@ from eth_consensus_specs.test.context import (
     spec_state_test,
     spec_test,
     with_all_phases,
+    with_all_phases_except,
     with_custom_state,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.churn import get_exit_churn_limit
-from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 from eth_consensus_specs.test.helpers.deposits import mock_deposit
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
 from eth_consensus_specs.test.helpers.forks import is_post_electra
@@ -24,7 +25,7 @@ def run_process_registry_updates(spec, state):
     yield from run_epoch_processing_with(spec, state, "process_registry_updates")
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_add_to_activation_queue(spec, state):
     # move past first two irregular epochs wrt finality

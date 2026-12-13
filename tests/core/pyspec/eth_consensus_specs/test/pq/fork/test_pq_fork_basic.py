@@ -136,16 +136,16 @@ def test_fork_builder_shares_validator_pubkey(spec, phases, state):
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_no_registrations(spec, phases, state):
-    # Only the last validator registers, so the upgrade has a proposer
-    signer = len(state.validators) - 1
-    register_xmss_pubkeys(spec, state, [signer])
+    # Only the last validators register, one for each slot's PTC
+    signers = range(len(state.validators) - spec.SLOTS_PER_EPOCH, len(state.validators))
+    register_xmss_pubkeys(spec, state, signers)
 
     post_state = yield from run_fork_test(phases[PQ], state)
 
     post_spec = phases[PQ]
     epoch = post_spec.get_current_epoch(post_state)
     for index, validator in enumerate(post_state.validators):
-        if index == signer:
+        if index in signers:
             continue
         assert index not in post_spec.get_active_validator_indices(post_state, epoch)
         assert validator.exit_epoch == epoch
@@ -320,11 +320,13 @@ def test_fork_ptc_window_matches_smaller_selection(spec, phases, state):
     ``PTC_SIZE_PQ`` members.
     """
     register_xmss_pubkeys(spec, state)
+    next_epoch(spec, state)
     post_spec = phases[PQ]
     assert post_spec.PTC_SIZE_PQ < spec.PTC_SIZE
     post_state = yield from run_fork_test(post_spec, state)
 
-    epoch = spec.get_current_epoch(state)
+    # The entries of the epoch before the upgrade are cut from Heze's draw
+    epoch = spec.get_current_epoch(state) - 1
     start_slot = spec.compute_start_slot_at_epoch(epoch)
     for offset in range(spec.SLOTS_PER_EPOCH):
         slot = spec.Slot(start_slot + offset)
@@ -337,4 +339,4 @@ def test_fork_ptc_window_matches_smaller_selection(spec, phases, state):
         expected = spec.compute_balance_weighted_selection(
             state, indices, seed, size=post_spec.PTC_SIZE_PQ, shuffle_indices=False
         )
-        assert list(post_state.ptc_window[spec.SLOTS_PER_EPOCH + offset]) == list(expected)
+        assert list(post_state.ptc_window[offset]) == list(expected)

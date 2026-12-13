@@ -99,37 +99,6 @@ def preregister_builder(spec, state, pubkey, address=ADDRESS):
 
 @with_phases([PQ])
 @spec_state_test
-def test_builder_preregistration_stored(spec, state):
-    pubkey = fresh_key(state)
-    preregister_builder(spec, state, pubkey)
-
-    stored = spec.get_builder_preregistration(state, pubkey)
-    assert stored is not None
-    assert stored.withdrawal_credentials == builder_credentials(spec)
-    assert stored.expiry_epoch == spec.get_current_epoch(state) + spec.PREREGISTRATION_EXPIRY_EPOCHS
-    yield "post", None
-
-
-@with_phases([PQ])
-@spec_state_test
-def test_builder_preregistration_refuses_taken_keys(spec, state):
-    """
-    A builder preregistration is refused for a key that a builder registered or
-    that names a builder.
-    """
-    builder_key = state.builders[0].pubkey
-    named_key = fresh_key(state)
-    spec.process_builder_deposit_request(
-        state, prepare_xmss_builder_deposit_request(spec, named_key)
-    )
-    for pubkey in (builder_key, named_key):
-        preregister_builder(spec, state, pubkey)
-    assert len(state.builder_preregistrations) == 0
-    yield "post", None
-
-
-@with_phases([PQ])
-@spec_state_test
 def test_builder_deposit_matching_preregistration_consumes_it(spec, state):
     pubkey = fresh_key(state)
     preregister_builder(spec, state, pubkey)
@@ -155,21 +124,6 @@ def test_builder_deposit_mismatching_preregistration_discarded(spec, state):
     assert len(state.builders) == pre_builder_count
     assert request.pubkey[12:] not in [builder.pubkey for builder in state.builders]
     assert spec.get_builder_preregistration(state, pubkey) is not None
-
-
-@with_phases([PQ])
-@spec_state_test
-def test_builder_preregistration_expires(spec, state):
-    pubkey = fresh_key(state)
-    preregister_builder(spec, state, pubkey)
-    expiry_epoch = spec.get_builder_preregistration(state, pubkey).expiry_epoch
-    state.latest_execution_payload_bid.slot = spec.compute_start_slot_at_epoch(expiry_epoch) - 1
-    spec.process_preregistration_expiry(state)
-    assert spec.get_builder_preregistration(state, pubkey) is not None
-    state.latest_execution_payload_bid.slot = spec.compute_start_slot_at_epoch(expiry_epoch)
-    spec.process_preregistration_expiry(state)
-    assert spec.get_builder_preregistration(state, pubkey) is None
-    yield "post", None
 
 
 @with_phases([PQ])

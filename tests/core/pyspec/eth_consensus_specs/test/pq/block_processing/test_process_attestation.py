@@ -48,7 +48,7 @@ def build_attestation(spec, state, slot, attesters):
     attestation = spec.Attestation(
         aggregation_bits=spec.AggregationBits(data=bits),
         data=data,
-        signature=spec.XMSSSignatures(data=b"".join(bytes(s) for s in signatures)),
+        signature=spec.XMSSSignatures(data=signatures),
         committee_bits=spec.CommitteeBits(
             data=[index in committee_indices for index in range(spec.MAX_COMMITTEES_PER_SLOT)]
         ),
@@ -117,12 +117,10 @@ def test_signatures_in_index_order_across_committees(spec, state):
     attestation, attesters, signatures = prepare_attestation_across_committees(spec, state)
     higher, lower = attesters
     assert higher > lower
-    assert bytes(attestation.signature) == bytes(signatures[lower]) + bytes(signatures[higher])
+    assert list(attestation.signature) == [signatures[lower], signatures[higher]]
     indexed_attestation = spec.get_indexed_attestation(state, attestation)
     assert list(indexed_attestation.attesting_indices) == [lower, higher]
-    assert bytes(indexed_attestation.signature) == (
-        bytes(signatures[lower]) + bytes(signatures[higher])
-    )
+    assert list(indexed_attestation.signature) == [signatures[lower], signatures[higher]]
 
     yield from run_attestation_processing(spec, state, attestation)
 
@@ -142,7 +140,7 @@ def test_signatures_in_index_order_within_committee(spec, state):
     next_slot(spec, state)
     first, second = attesters
     assert first > second
-    assert bytes(attestation.signature) == bytes(signatures[second]) + bytes(signatures[first])
+    assert list(attestation.signature) == [signatures[second], signatures[first]]
 
     yield from run_attestation_processing(spec, state, attestation)
 
@@ -153,14 +151,12 @@ def test_signatures_in_index_order_within_committee(spec, state):
 @always_bls
 def test_invalid_signatures_in_committee_order(spec, state):
     """
-    Signatures concatenated in the order of the aggregation bits, rather than
+    Signatures listed in the order of the aggregation bits, rather than
     of the attesting indices, are invalid when the orders differ.
     """
     attestation, attesters, signatures = prepare_attestation_across_committees(spec, state)
     higher, lower = attesters
-    attestation.signature = spec.XMSSSignatures(
-        data=bytes(signatures[higher]) + bytes(signatures[lower])
-    )
+    attestation.signature = spec.XMSSSignatures(data=[signatures[higher], signatures[lower]])
 
     yield from run_attestation_processing(spec, state, attestation, valid=False)
 
@@ -169,9 +165,9 @@ def test_invalid_signatures_in_committee_order(spec, state):
 @with_presets([MINIMAL], reason="needs two committees per slot")
 @spec_state_test
 @always_bls
-def test_invalid_signatures_one_byte_short(spec, state):
+def test_invalid_signatures_one_short(spec, state):
     attestation, _, _ = prepare_attestation_across_committees(spec, state)
-    attestation.signature = spec.XMSSSignatures(data=bytes(attestation.signature)[:-1])
+    attestation.signature = spec.XMSSSignatures(data=list(attestation.signature)[:-1])
 
     yield from run_attestation_processing(spec, state, attestation, valid=False)
 
@@ -180,13 +176,14 @@ def test_invalid_signatures_one_byte_short(spec, state):
 @with_presets([MINIMAL], reason="needs two committees per slot")
 @spec_state_test
 @always_bls
-def test_invalid_signatures_one_byte_long(spec, state):
+def test_invalid_signatures_one_extra(spec, state):
     """
-    A byte after the signatures of the attesters is rejected, even though each
+    A signature after those of the attesters is rejected, even though each
     signature verifies.
     """
     attestation, _, _ = prepare_attestation_across_committees(spec, state)
-    attestation.signature = spec.XMSSSignatures(data=bytes(attestation.signature) + b"\x00")
+    signatures = list(attestation.signature)
+    attestation.signature = spec.XMSSSignatures(data=signatures + signatures[-1:])
 
     yield from run_attestation_processing(spec, state, attestation, valid=False)
 

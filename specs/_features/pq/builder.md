@@ -53,8 +53,8 @@ anyone can resubmit the old binding once it expires.
 
 *[Modified in PQ:EIP8530]*
 
-After the upgrade, a new builder's deposit names `XMSS_DEPOSIT_PREFIX`, 12 zero
-bytes, followed by the builder's XMSS public key, and its `signature` is
+After the upgrade, a new builder's deposit names `XMSS_DEPOSIT_PREFIX`, which is
+12 zero bytes, followed by the builder's XMSS public key, and its `signature` is
 ignored. A deposit whose key a builder already holds tops up that builder; any
 other creates a builder with that key. A builder deposit whose `pubkey` does not
 start with `XMSS_DEPOSIT_PREFIX` is treated as a legacy deposit, so the builder

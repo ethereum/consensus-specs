@@ -12,6 +12,7 @@
       - [Deposits](#deposits)
       - [Parent execution requests](#parent-execution-requests)
       - [Execution requests](#execution-requests)
+  - [PQ registration](#pq-registration)
 
 <!-- mdformat-toc end -->
 
@@ -122,3 +123,15 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         builder_pq_registrations=builder_pq_registrations,
     )
 ```
+
+### PQ registration
+
+*Note*: The PQ upgrade applies a validator's PQ registration only if the block
+that last wrote it is the finalized checkpoint's block or an ancestor of it, in
+the state being upgraded, see `remove_unfinalized_registrations` in the PQ
+[fork document](../_features/pq/fork.md). A request is processed in the block
+after the payload that carries it. So a validator's registration has to be
+written by the first slot of epoch `PQ_FORK_EPOCH - 2` at the latest, and
+earlier if finality lags. Sending a request again writes the registration again,
+which resets this deadline; a validator whose last write is not finalized is
+exited at the upgrade.

@@ -12,6 +12,9 @@ from eth_consensus_specs.test.context import (
     with_presets,
 )
 from eth_consensus_specs.test.helpers.attestations import build_attestation_data
+from eth_consensus_specs.test.helpers.attester_slashings import (
+    get_valid_attester_slashing_by_indices,
+)
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 from eth_consensus_specs.test.helpers.pq.attestations import (
@@ -100,7 +103,7 @@ def build_unsigned_attestation(spec, state, slot, set_bits):
     return spec.Attestation(
         aggregation_bits=spec.AggregationBits(data=bits),
         data=data,
-        signature=spec.XMSSSignatures(data=b"\x00" * spec.XMSS_SIGNATURE_SIZE * set_bits),
+        signature=spec.XMSSSignatures(data=[spec.XMSSSignature()] * set_bits),
         committee_bits=spec.CommitteeBits(
             data=[index < committee_count for index in range(spec.MAX_COMMITTEES_PER_SLOT)]
         ),
@@ -197,3 +200,88 @@ def test_xmss_named_deposit_then_blocks(spec, state):
     assert state.validators[index].pubkey == deposit.pubkey[12:]
     assert state.validators[index].exit_epoch == spec.FAR_FUTURE_EPOCH
     assert state.balances[index] == deposit.amount
+
+
+def run_block_with_attester_slashings(spec, state, indices_per_slashing, valid=True):
+    """
+    Apply a block with one attester slashing for each list of indices in
+    ``indices_per_slashing``, each slashing those validators.
+    """
+    block = build_empty_block_for_next_slot(spec, state)
+    for indices in indices_per_slashing:
+        block.body.attester_slashings.append(
+            get_valid_attester_slashing_by_indices(
+                spec, state, indices, signed_1=True, signed_2=True
+            )
+        )
+    yield "pre", state
+    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=not valid)
+    yield "blocks", [signed_block]
+    yield "post", state if valid else None
+
+
+@with_phases([PQ])
+@spec_state_test
+@never_bls
+def test_attester_slashings_of_one_validator_at_count_limit(spec, state):
+    """
+    ``MAX_ATTESTER_SLASHINGS_PQ`` attester slashings of one validator each, as
+    validators that signed different data give, share one block, with
+    ``MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`` signatures in all.
+    """
+    count = int(spec.MAX_ATTESTER_SLASHINGS_PQ)
+    assert 2 * count == spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK
+    yield from run_block_with_attester_slashings(spec, state, [[i] for i in range(count)])
+    for index in range(count):
+        assert state.validators[index].slashed
+
+
+@with_phases([PQ])
+@spec_state_test
+@never_bls
+def test_invalid_attester_slashing_signatures_over_limit(spec, state):
+    """
+    Attester slashings with two signatures more than
+    ``MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`` in all make the block
+    invalid, though the block is within ``MAX_ATTESTATION_SIGNATURES_PER_BLOCK``.
+    """
+    count = int(spec.MAX_ATTESTER_SLASHINGS_PQ)
+    indices = [[i] for i in range(count - 1)] + [[count - 1, count]]
+    signatures = sum(2 * len(group) for group in indices)
+    assert signatures == spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK + 2
+    assert signatures <= spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+    yield from run_block_with_attester_slashings(spec, state, indices, valid=False)
+
+
+@with_phases([PQ])
+@spec_state_test
+@never_bls
+def test_invalid_attester_slashing_signatures_one_over_limit(spec, state):
+    """
+    Attester slashings with one signature more than
+    ``MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`` make the block invalid. The
+    last slashing has one index in its first attestation and two in its
+    second, so the total is odd.
+    """
+    limit = int(spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK)
+    count = limit // 2 - 1
+    block = build_empty_block_for_next_slot(spec, state)
+    for index in range(count):
+        block.body.attester_slashings.append(
+            get_valid_attester_slashing_by_indices(
+                spec, state, [index], signed_1=True, signed_2=True
+            )
+        )
+    block.body.attester_slashings.append(
+        get_valid_attester_slashing_by_indices(
+            spec, state, [count], [count, count + 1], signed_1=True, signed_2=True
+        )
+    )
+    assert spec.get_attester_slashing_signature_count(block.body) == limit + 1
+    assert spec.get_attestation_signature_count(block.body) <= (
+        spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+    )
+    yield "pre", state
+    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=True)
+    yield "blocks", [signed_block]
+    yield "post", None

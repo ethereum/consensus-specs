@@ -35,7 +35,7 @@ def get_block_attestations_at_slot(spec, state, slot):
     committee_count = spec.get_committee_count_per_slot(state, spec.compute_epoch_at_slot(slot))
     for committee_index in range(committee_count):
         singles += get_single_attestations(spec, state, data, spec.CommitteeIndex(committee_index))
-    return spec.compute_block_attestations(state, singles)
+    return spec.compute_block_attestations(state, singles, [])
 
 
 def state_transition_with_attestations(spec, state, fill_cur_epoch, fill_prev_epoch, block=None):

@@ -156,10 +156,14 @@ class ValidatorPQRegistrationRequest(Container):
 
 #### `ValidatorPQRegistration`
 
+*Note*: `slot` is the slot in which the registration was last written, so that a
+later fork can apply only finalized registrations, as pending deposits do.
+
 ```python
 class ValidatorPQRegistration(Container):
     validator_index: ValidatorIndex
     pq_data: Bytes72
+    slot: Slot
 ```
 
 #### `BuilderPQRegistrationRequest`
@@ -662,12 +666,14 @@ def process_validator_pq_registration_request(
     for registration in state.validator_pq_registrations:
         if registration.validator_index == validator_index:
             registration.pq_data = request.pq_data
+            registration.slot = state.slot
             return
 
     state.validator_pq_registrations.append(
         ValidatorPQRegistration(
             validator_index=validator_index,
             pq_data=request.pq_data,
+            slot=state.slot,
         )
     )
 ```

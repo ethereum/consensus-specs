@@ -1,29 +1,11 @@
 from eth_consensus_specs.test.helpers.keys import get_vrf_root, pubkeys, xmss_pubkeys
+from eth_consensus_specs.test.helpers.state import advance_past_shard_committee_period  # noqa: F401
 
 ADDRESS = b"\x22" * 20
 
 
 # Tests of the core that assume no registered validator outside it attests
 NO_ORBIT = {"ORBIT_SIZE": 0}
-
-
-def advance_past_shard_committee_period(spec, state):
-    """
-    Move ``state`` ``SHARD_COMMITTEE_PERIOD`` epochs ahead without epoch
-    processing, as tests of exits do, and keep its attesting set: the state
-    holds the set it held for its epoch for the previous, current and next
-    epochs of the new one.
-    """
-    attesting_set = spec.get_attesting_set(state, spec.get_current_epoch(state))
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
-    epoch = spec.get_current_epoch(state)
-    for held_epoch in (epoch - 1, epoch, epoch + 1):
-        state.attesting_sets[held_epoch % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
-            epoch=held_epoch,
-            core=attesting_set.core,
-            orbit=attesting_set.orbit,
-            orbit_candidate_count=attesting_set.orbit_candidate_count,
-        )
 
 
 def get_core(spec, state, epoch):

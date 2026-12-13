@@ -15,6 +15,39 @@ from eth_consensus_specs.utils import bls
 from eth_consensus_specs.utils.ssz.bytes import Bytes32
 
 
+def set_slot_without_processing(spec, state, slot):
+    """
+    Move ``state`` to ``slot`` without slot or epoch processing. From PQ
+    onwards it keeps the attesting set: the state holds the set it held for
+    its epoch for the previous, current and next epochs of the new one.
+    """
+    if not is_post_pq(spec):
+        state.slot = slot
+        return
+    attesting_set = spec.get_attesting_set(state, spec.get_current_epoch(state))
+    state.slot = slot
+    epoch = spec.get_current_epoch(state)
+    for held_epoch in (epoch - 1, epoch, epoch + 1):
+        state.attesting_sets[held_epoch % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
+            epoch=held_epoch,
+            core=attesting_set.core,
+            orbit=attesting_set.orbit,
+            orbit_candidate_count=attesting_set.orbit_candidate_count,
+        )
+
+
+def advance_past_shard_committee_period(spec, state):
+    """
+    Move ``state`` ``SHARD_COMMITTEE_PERIOD`` epochs ahead without epoch
+    processing, as tests of exits do.
+    """
+    set_slot_without_processing(
+        spec,
+        state,
+        state.slot + spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH,
+    )
+
+
 def get_balance(spec, state, index):
     return state.balances[index]
 

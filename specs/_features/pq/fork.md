@@ -12,6 +12,7 @@
   - [New `apply_upgrade_consolidation`](#new-apply_upgrade_consolidation)
   - [New `settle_consolidation_target`](#new-settle_consolidation_target)
   - [New `retarget_pending_operations`](#new-retarget_pending_operations)
+  - [New `remove_unfinalized_registrations`](#new-remove_unfinalized_registrations)
   - [New `merge_consolidation_registrations`](#new-merge_consolidation_registrations)
   - [New `get_validator_pq_registrations`](#new-get_validator_pq_registrations)
   - [New `get_builder_pq_registrations`](#new-get_builder_pq_registrations)
@@ -20,7 +21,6 @@
   - [New `compute_pending_deposits`](#new-compute_pending_deposits)
   - [New `compute_builder_pending_withdrawals`](#new-compute_builder_pending_withdrawals)
   - [New `compute_builder_pending_payments`](#new-compute_builder_pending_payments)
-  - [New `compute_upgrade_attesting_set`](#new-compute_upgrade_attesting_set)
   - [New `initialize_attesting_sets`](#new-initialize_attesting_sets)
 - [Fork to PQ](#fork-to-pq)
   - [Fork trigger](#fork-trigger)
@@ -36,17 +36,24 @@ As in EIP-8530, the upgrade puts each XMSS public key registered in Heze in
 place of the BLS public key of its validator or builder, with a validator's VRF
 root, and removes the registrations from the state. A validator or builder that
 did not register gets a key derived from its BLS public key, which no one can
-sign with, and is exited at the upgrade without consuming churn. Validators that
-registered a consolidation entry are first consolidated into their targets, see
+sign with, and is exited at the upgrade without consuming churn. Only finalized
+registrations count, see
+[`remove_unfinalized_registrations`](#new-remove_unfinalized_registrations).
+Validators that registered a consolidation entry are first consolidated into
+their targets, see
 [`merge_consolidation_registrations`](#new-merge_consolidation_registrations).
 
 Attesting sets have `MIN_SEED_LOOKAHEAD` epochs of lookahead, so the upgrade
 computes those of the upgrade epoch and the next, and recomputes the proposer
-lookahead, from the upgraded state. The epoch before the upgrade gets an empty
-attesting set.
+lookahead, from the upgraded state. The upgrade needs at least `SLOTS_PER_EPOCH`
+active, unslashed validators whose registrations are finalized, in the upgrade
+epoch and in the next, so that each slot's committees can draw a PTC. The epoch
+before the upgrade gets an empty attesting set.
 
-The PTC window keeps the first `PTC_SIZE_PQ` members of each committee, which
-assumes `PTC_SIZE_PQ <= PTC_SIZE`.
+The PTC window keeps the first `PTC_SIZE_PQ` members of each committee of the
+epoch before the upgrade, which assumes `PTC_SIZE_PQ <= PTC_SIZE`, and redraws
+those of the upgrade epoch and the next from the upgraded state, like the
+proposers.
 
 ## Configs
 
@@ -61,7 +68,7 @@ Warning: this configuration is not definitive.
 
 ### New `set_max_effective_balance`
 
-*[New in PQ]*
+*[New in PQ:EIP8558]*
 
 ```python
 def set_max_effective_balance(validator: heze.Validator, max_effective_balance: Gwei) -> None:
@@ -78,7 +85,7 @@ def set_max_effective_balance(validator: heze.Validator, max_effective_balance: 
 
 ### New `get_consolidation_targets`
 
-*[New in PQ]*
+*[New in PQ:EIP8558]*
 
 ```python
 def get_consolidation_targets(
@@ -117,7 +124,7 @@ def get_consolidation_targets(
 
 ### New `apply_upgrade_consolidation`
 
-*[New in PQ]*
+*[New in PQ:EIP8558]*
 
 ```python
 def apply_upgrade_consolidation(
@@ -140,7 +147,7 @@ def apply_upgrade_consolidation(
 
 ### New `settle_consolidation_target`
 
-*[New in PQ]*
+*[New in PQ:EIP8558]*
 
 ```python
 def settle_consolidation_target(pre: heze.BeaconState, target: ValidatorIndex) -> None:
@@ -159,7 +166,7 @@ def settle_consolidation_target(pre: heze.BeaconState, target: ValidatorIndex) -
 
 ### New `retarget_pending_operations`
 
-*[New in PQ]*
+*[New in PQ:EIP8558]*
 
 ```python
 def retarget_pending_operations(
@@ -178,9 +185,36 @@ def retarget_pending_operations(
             withdrawal.validator_index = target_of[withdrawal.validator_index]
 ```
 
+### New `remove_unfinalized_registrations`
+
+*[New in PQ:EIP8558]*
+
+*Note*: A registration counts only once finalized, as a pending deposit is
+processed only once finalized. Branches that agree on finality then give each
+validator index the same key, or the derived key on one of them, never two keys
+anyone can sign with. A validator whose registration was last written after the
+finalized slot counts as unregistered, even if an earlier version of it was
+finalized.
+
+```python
+def remove_unfinalized_registrations(pre: heze.BeaconState) -> None:
+    """
+    Remove every validator registration last written after the finalized slot
+    of ``pre``.
+    """
+    finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
+    pre.validator_pq_registrations = heze.ValidatorPQRegistrations(
+        data=[
+            registration
+            for registration in pre.validator_pq_registrations
+            if registration.slot <= finalized_slot
+        ]
+    )
+```
+
 ### New `merge_consolidation_registrations`
 
-*[New in PQ]*
+*[New in PQ:EIP8558]*
 
 *Note*: Only one hop is followed, without consuming churn, and any entry whose
 target does not qualify is dropped. A pending deposit for a merged source stays
@@ -357,7 +391,7 @@ def compute_builders(pre: heze.BeaconState) -> Builders:
 *[New in PQ:EIP8530]*
 
 *Note*: A pending deposit for a validator that does not exist yet keeps its BLS
-public key. The validator it creates after the fork is exited at once, so the
+public key. The validator it creates after the upgrade is exited at once, so the
 deposit is refunded.
 
 ```python
@@ -438,32 +472,12 @@ def compute_builder_pending_payments(pre: heze.BeaconState) -> BuilderPendingPay
     return BuilderPendingPayments(data=payments)
 ```
 
-### New `compute_upgrade_attesting_set`
-
-*[New in PQ]*
-
-*Note*: The next epoch keeps the core of the upgrade epoch, less any validator
-that is no longer a candidate, since the upgrade has no entry budget.
-
-```python
-def compute_upgrade_attesting_set(post: BeaconState, epoch: Epoch) -> AttestingSet:
-    """
-    Return the attesting set of ``epoch`` at the upgrade: the largest candidates
-    of the upgrade epoch as the core, with no entry budget, and an orbit drawn
-    from the other candidates of ``epoch``.
-    """
-    upgrade_epoch = get_current_epoch(post)
-    upgrade_candidates = get_attesting_candidates(post, upgrade_epoch)
-    upgrade_core = get_core_entrants(post, upgrade_epoch, set(), upgrade_candidates)[:CORE_SIZE]
-    # The next epoch keeps the upgrade epoch's core
-    candidates = get_attesting_candidates(post, epoch)
-    core = [index for index in upgrade_core if index in candidates]
-    return compute_attesting_set(post, epoch, sorted(core), candidates)
-```
-
 ### New `initialize_attesting_sets`
 
-*[New in PQ]*
+*[New in PQ:EIP8558]*
+
+*Note*: The core of the upgrade epoch is its largest non-exiting candidates,
+with no entry budget. The next epoch keeps that core.
 
 ```python
 def initialize_attesting_sets(state: BeaconState) -> None:
@@ -480,9 +494,28 @@ def initialize_attesting_sets(state: BeaconState) -> None:
             orbit=AttestingSetIndices(),
             orbit_candidate_count=Uint64(0),
         )
-    for next_epoch in (epoch, epoch + 1):
-        attesting_set = compute_upgrade_attesting_set(state, Epoch(next_epoch))
-        state.attesting_sets[next_epoch % ATTESTING_SET_EPOCHS] = attesting_set
+    eligible = {
+        index
+        for index in get_attesting_candidates(state, epoch)
+        if state.validators[index].exit_epoch == FAR_FUTURE_EPOCH
+    }
+    ranked = sorted(eligible, key=lambda index: get_core_rank(state, epoch, index))
+    upgrade_core = ranked[:CORE_SIZE]
+    core_indices = set(upgrade_core)
+    for next_epoch in (epoch, Epoch(epoch + 1)):
+        orbit_candidates = [
+            index
+            for index in get_attesting_candidates(state, next_epoch)
+            if index not in core_indices
+        ]
+        state.attesting_sets[next_epoch % ATTESTING_SET_EPOCHS] = AttestingSet(
+            epoch=next_epoch,
+            core=AttestingSetIndices(data=upgrade_core),
+            orbit=AttestingSetIndices(
+                data=compute_orbit_indices(state, next_epoch, orbit_candidates)
+            ),
+            orbit_candidate_count=Uint64(len(orbit_candidates)),
+        )
 ```
 
 ## Fork to PQ
@@ -493,7 +526,7 @@ The fork is triggered at epoch `PQ_FORK_EPOCH`.
 
 ### Upgrading the state
 
-*[New in PQ:EIP8205:EIP8530]*
+*[New in PQ:EIP8205:EIP8530:EIP8558]*
 
 If `state.slot % SLOTS_PER_EPOCH == 0` and
 `compute_epoch_at_slot(state.slot) == PQ_FORK_EPOCH`, an irregular state change
@@ -502,7 +535,9 @@ is made to upgrade to PQ.
 ```python
 def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
     epoch = heze.get_current_epoch(pre)
-    # [New in PQ]
+    # [New in PQ:EIP8558]
+    remove_unfinalized_registrations(pre)
+    # [New in PQ:EIP8558]
     merge_consolidation_registrations(pre)
     # [Modified in PQ:EIP8530]
     validators = compute_validators(pre)
@@ -550,7 +585,7 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         pending_deposits=compute_pending_deposits(pre, validators),
         pending_partial_withdrawals=pre.pending_partial_withdrawals,
         pending_consolidations=pre.pending_consolidations,
-        # [Modified in PQ]
+        # [Modified in PQ:EIP8558]
         proposer_lookahead=ProposerLookahead(),
         # [Modified in PQ:EIP8530]
         builders=compute_builders(pre),
@@ -574,20 +609,25 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         validator_preregistrations=ValidatorPreregistrations(),
         # [New in PQ:EIP8205]
         builder_preregistrations=BuilderPreregistrations(),
-        # [New in PQ]
+        # [New in PQ:EIP8558]
         attesting_sets=AttestingSets(),
-        # [New in PQ]
+        # [New in PQ:EIP8558]
         core_entry_balance=Gwei(0),
     )
 
-    # [New in PQ]
+    # [New in PQ:EIP8558]
     initialize_attesting_sets(post)
 
-    # [New in PQ]
+    # [New in PQ:EIP8558]
     lookahead: list[ValidatorIndex] = []
     for i in range(MIN_SEED_LOOKAHEAD + 1):
         lookahead.extend(get_beacon_proposer_indices(post, Epoch(epoch + i)))
     post.proposer_lookahead = ProposerLookahead(data=lookahead)
+
+    # Redraw the PTC of the upgrade epoch and the next from the upgraded state
+    for offset in range(SLOTS_PER_EPOCH, len(post.ptc_window)):
+        slot = Slot(compute_start_slot_at_epoch(epoch) + offset - SLOTS_PER_EPOCH)
+        post.ptc_window[offset] = compute_ptc(post, slot)
 
     return post
 ```

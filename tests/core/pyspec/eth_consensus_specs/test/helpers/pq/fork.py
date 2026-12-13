@@ -223,10 +223,13 @@ def run_fork_test(post_spec, pre_state):
     # Registered validators that are active form the core up to the cap, by
     # effective balance, largest first, ties by the epoch's tie-break (see
     # ``core_tie_rank``), and the orbit is
-    # drawn from the others. Every validator that did not register is exited.
+    # drawn from the others. Every validator without a finalized registration
+    # is exited.
+    finalized_slot = post_spec.compute_start_slot_at_epoch(pre_state.finalized_checkpoint.epoch)
     registered = {
         int(registration.validator_index): registration.pq_data
         for registration in pre_state.validator_pq_registrations
+        if registration.slot <= finalized_slot
     }
     fork_epoch = post_state.fork.epoch
 
@@ -246,9 +249,10 @@ def run_fork_test(post_spec, pre_state):
                 index,
             ),
         )
-        return set(ranked[: int(post_spec.config.CORE_SIZE)])
+        return ranked[: int(post_spec.config.CORE_SIZE)]
 
-    signers = get_signers(fork_epoch)
+    ranked_signers = get_signers(fork_epoch)
+    signers = set(ranked_signers)
     assert len(post_state.validators) == len(pre_state.validators)
     for index, (pre_validator, post_validator) in enumerate(
         zip(pre_state.validators, post_state.validators, strict=True)
@@ -297,12 +301,15 @@ def run_fork_test(post_spec, pre_state):
                 )
 
     # The cores of the fork epoch and the next are the signers still candidates
-    # then, in index order (the next epoch keeps the fork epoch's core), and
-    # their orbits are drawn from the other active registered validators
+    # then, in the fork epoch's rank order (the next epoch keeps the fork
+    # epoch's core), and their orbits are drawn from the other active
+    # registered validators
     for epoch in (fork_epoch, fork_epoch + 1):
         attesting_set = post_spec.get_attesting_set(post_state, epoch)
         epoch_signers = signers & set(post_spec.get_attesting_candidates(post_state, epoch))
-        assert [int(index) for index in attesting_set.core] == sorted(epoch_signers)
+        assert [int(index) for index in attesting_set.core] == [
+            index for index in ranked_signers if index in epoch_signers
+        ]
         others = {
             index
             for index in registered
@@ -313,10 +320,18 @@ def run_fork_test(post_spec, pre_state):
         assert set(attesting_set.orbit) <= others
         assert len(attesting_set.orbit) == min(len(others), post_spec.config.ORBIT_SIZE)
 
-    # Each committee in the PTC window keeps its first members
+    # The epoch before the upgrade keeps the first members of each committee;
+    # the upgrade epoch and the next are drawn from the upgraded state
     assert len(post_state.ptc_window) == len(pre_state.ptc_window)
-    for pre_ptc, post_ptc in zip(pre_state.ptc_window, post_state.ptc_window, strict=True):
+    slots_per_epoch = int(post_spec.SLOTS_PER_EPOCH)
+    for pre_ptc, post_ptc in zip(
+        pre_state.ptc_window[:slots_per_epoch], post_state.ptc_window[:slots_per_epoch], strict=True
+    ):
         assert list(post_ptc) == list(pre_ptc)[: post_spec.PTC_SIZE_PQ]
+    start_slot = post_spec.compute_start_slot_at_epoch(fork_epoch)
+    for offset in range(slots_per_epoch, len(post_state.ptc_window)):
+        slot = start_slot + offset - slots_per_epoch
+        assert post_state.ptc_window[offset] == post_spec.compute_ptc(post_state, slot)
 
     assert pre_state.fork.current_version == post_state.fork.previous_version
     assert post_state.fork.current_version == post_spec.config.PQ_FORK_VERSION
@@ -336,3 +351,76 @@ def core_tie_rank(spec, state, epoch, index):
     seed = bytes(spec.get_seed(state, epoch, spec.DOMAIN_ORBIT))
     digest = hashlib.sha256(seed + int(index).to_bytes(8, "little")).digest()
     return int.from_bytes(digest[:8], "little")
+
+
+def enable_cross_fork_dispatch(pre_spec, post_spec):
+    """
+    Give a copy of ``post_spec`` polymorphic dispatch across the Heze -> PQ
+    boundary for state-transition and committee helpers, matching how clients
+    dispatch by fork.
+    """
+    fork_slot = post_spec.compute_start_slot_at_epoch(post_spec.config.PQ_FORK_EPOCH)
+    post_process_slots = post_spec.process_slots
+    post_state_transition = post_spec.state_transition
+    post_process_justification = post_spec.process_justification_and_finalization
+    post_verify_envelope = post_spec.verify_execution_payload_envelope
+    post_committee_count = post_spec.get_committee_count_per_slot
+    post_beacon_committee = post_spec.get_beacon_committee
+
+    def process_slots(state, slot):
+        if isinstance(state, pre_spec.BeaconState):
+            if slot < fork_slot:
+                pre_spec.process_slots(state, slot)
+                return
+            if state.slot < fork_slot:
+                pre_spec.process_slots(state, fork_slot)
+            upgraded = post_spec.upgrade_to_pq(state)
+            state.__class__ = type(upgraded)
+            state.__dict__.clear()
+            state.__dict__.update(upgraded.__dict__)
+            object.__setattr__(
+                state, "__pydantic_fields_set__", set(upgraded.__pydantic_fields_set__)
+            )
+            object.__setattr__(state, "_root_memo", None)
+            object.__setattr__(state, "_version", 0)
+            if state.slot < slot:
+                post_process_slots(state, slot)
+            return
+        post_process_slots(state, slot)
+
+    def state_transition(state, signed_block, validate_result=True):
+        if signed_block.message.slot < fork_slot:
+            pre_spec.state_transition(state, signed_block, validate_result=validate_result)
+            return
+        post_state_transition(state, signed_block, validate_result=validate_result)
+
+    def process_justification_and_finalization(state):
+        if isinstance(state, pre_spec.BeaconState):
+            pre_spec.process_justification_and_finalization(state)
+            return
+        post_process_justification(state)
+
+    def verify_execution_payload_envelope(state, signed_envelope, execution_engine):
+        if isinstance(state, pre_spec.BeaconState):
+            pre_spec.verify_execution_payload_envelope(
+                state, signed_envelope, pre_spec.EXECUTION_ENGINE
+            )
+            return
+        post_verify_envelope(state, signed_envelope, execution_engine)
+
+    def get_committee_count_per_slot(state, epoch):
+        if isinstance(state, pre_spec.BeaconState):
+            return pre_spec.get_committee_count_per_slot(state, epoch)
+        return post_committee_count(state, epoch)
+
+    def get_beacon_committee(state, slot, index):
+        if isinstance(state, pre_spec.BeaconState):
+            return pre_spec.get_beacon_committee(state, slot, index)
+        return post_beacon_committee(state, slot, index)
+
+    post_spec.process_slots = process_slots
+    post_spec.state_transition = state_transition
+    post_spec.process_justification_and_finalization = process_justification_and_finalization
+    post_spec.verify_execution_payload_envelope = verify_execution_payload_envelope
+    post_spec.get_committee_count_per_slot = get_committee_count_per_slot
+    post_spec.get_beacon_committee = get_beacon_committee

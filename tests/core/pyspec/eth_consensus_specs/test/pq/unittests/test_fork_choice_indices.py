@@ -132,7 +132,8 @@ def test_ffg_justification_checks_count_core_only(spec, state):
             orbit=spec.AttestingSetIndices(data=orbit),
             orbit_candidate_count=spec.Uint64(len(orbit)),
         )
-    store = store_at_slot(spec, state, 0)
+    # The first slot of an epoch, so that no committee of the epoch has voted
+    store = store_at_slot(spec, state, spec.SLOTS_PER_EPOCH)
     # The current target is not yet justified
     store.unrealized_justified_checkpoint = spec.Checkpoint()
     support = int(spec.compute_honest_ffg_support_for_current_target(store))

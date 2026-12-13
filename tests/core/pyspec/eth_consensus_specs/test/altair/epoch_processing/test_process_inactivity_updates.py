@@ -1,6 +1,11 @@
 from random import Random
 
-from eth_consensus_specs.test.context import spec_state_test, with_altair_and_later
+from eth_consensus_specs.test.context import (
+    spec_state_test,
+    with_all_phases_from_except,
+    with_altair_and_later,
+)
+from eth_consensus_specs.test.helpers.constants import ALTAIR, PQ
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
 from eth_consensus_specs.test.helpers.inactivity_scores import (
     randomize_inactivity_scores,
@@ -426,7 +431,7 @@ def test_randomized_state(spec, state):
     yield from _run_randomized_state_test_for_inactivity_updates(spec, state, rng=rng)
 
 
-@with_altair_and_later
+@with_all_phases_from_except(ALTAIR, [PQ])
 @spec_state_test
 @leaking()
 def test_randomized_state_leaking(spec, state):

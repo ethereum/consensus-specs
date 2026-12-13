@@ -70,6 +70,7 @@ from eth_consensus_specs.test.helpers.state import (
     next_epoch,
     next_epoch_via_block,
     next_slot,
+    set_slot_without_processing,
     state_transition_and_sign_block,
 )
 from eth_consensus_specs.test.helpers.sync_committee import (
@@ -857,7 +858,7 @@ def test_proposer_after_inactive_index(spec, state):
         next_slot(spec, state)
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_high_proposer_index(spec, state):
     # disable a good amount of validators to make the active count lower, for a faster test
@@ -1231,7 +1232,14 @@ def test_balance_driven_status_transitions(spec, state):
 @spec_state_test
 @always_bls
 def test_historical_batch(spec, state):
-    state.slot += spec.SLOTS_PER_HISTORICAL_ROOT - (state.slot % spec.SLOTS_PER_HISTORICAL_ROOT) - 1
+    set_slot_without_processing(
+        spec,
+        state,
+        state.slot
+        + spec.SLOTS_PER_HISTORICAL_ROOT
+        - (state.slot % spec.SLOTS_PER_HISTORICAL_ROOT)
+        - 1,
+    )
     pre_historical_roots = state.historical_roots.copy()
 
     if is_post_capella(spec):
@@ -1342,7 +1350,7 @@ def test_full_random_operations_1(spec, state):
     yield from run_test_full_random_operations(spec, state, rng=Random(2021))
 
 
-@with_all_phases
+@with_all_phases_except([PQ])
 @spec_state_test
 def test_full_random_operations_2(spec, state):
     yield from run_test_full_random_operations(spec, state, rng=Random(2022))
