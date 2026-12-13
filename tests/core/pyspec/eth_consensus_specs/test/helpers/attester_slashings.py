@@ -1,9 +1,10 @@
 from eth_consensus_specs.test.helpers.attestations import (
+    build_attestation_data,
     get_valid_attestation,
     sign_attestation,
     sign_indexed_attestation,
 )
-from eth_consensus_specs.test.helpers.forks import is_post_electra, is_post_gloas
+from eth_consensus_specs.test.helpers.forks import is_post_electra, is_post_gloas, is_post_pq
 
 
 def get_valid_attester_slashing(
@@ -34,7 +35,23 @@ def get_valid_attester_slashing_by_indices(
     assert indices_1 == sorted(indices_1)
     assert indices_2 == sorted(indices_2)
 
-    attester_slashing = get_valid_attester_slashing(spec, state, slot=slot)
+    if (
+        is_post_pq(spec)
+        and slot is not None
+        and spec.compute_epoch_at_slot(slot) < spec.get_previous_epoch(state)
+    ):
+        # From PQ a slashing reads no committee, and the state holds no
+        # attesting set to draw one from before the previous epoch, so the
+        # attestations are built from their data alone
+        data_1 = build_attestation_data(spec, state, slot, 0)
+        data_2 = data_1.copy()
+        data_2.target.root = b"\x01" * 32
+        attester_slashing = spec.AttesterSlashing(
+            attestation_1=spec.IndexedAttestation(data=data_1),
+            attestation_2=spec.IndexedAttestation(data=data_2),
+        )
+    else:
+        attester_slashing = get_valid_attester_slashing(spec, state, slot=slot)
 
     attester_slashing.attestation_1.attesting_indices = spec.AttestingIndices(data=indices_1)
     attester_slashing.attestation_2.attesting_indices = spec.AttestingIndices(data=indices_2)
