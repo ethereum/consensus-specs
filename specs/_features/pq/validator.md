@@ -435,13 +435,17 @@ A block holds at most `MAX_ATTESTATIONS_PQ` attestations, one per data, and
 `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures, counting those of its
 attester slashings. After missed slots, the single attestations of several slots
 wait for one block and can exceed these limits, so the proposer orders the
-single attestations by the reward they bring:
+single attestations by the reward they bring, after the votes that count toward
+justification:
 
 1. Only those that would earn their attester a flag it does not yet have for the
    data's target epoch are included.
-2. Among those, the previous slot's come first, then those still timely for the
-   source flag, then the rest, those with a target in the previous epoch first.
-3. Within a slot, data with more attesters comes first.
+2. Among those, the previous slot's come first. Of those of earlier slots, the
+   core's that would earn the target flag come before the rest, as only these
+   count toward justification.
+3. Within each of these, those still timely for the source flag come first, then
+   the rest, those with a target in the previous epoch first.
+4. Within a slot, data with more attesters comes first.
 
 ##### Attester slashings
 
