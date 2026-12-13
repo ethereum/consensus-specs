@@ -317,7 +317,10 @@ received that are valid for inclusion in the block, in order of priority, within
 the signatures the block's attester slashings leave. A node that already
 verified the same signature bytes for the same public key and signing root need
 not verify them again. XMSS signatures are not unique, so the bytes must match,
-not only the key and the message.
+not only the key and the message. The single attestation of a validator of the
+orbit is valid for inclusion only in the block at
+`data.slot + MIN_ATTESTATION_INCLUSION_DELAY`. In a later block, only those of
+the core are.
 
 ```python
 def is_valid_single_attestation_for_block(

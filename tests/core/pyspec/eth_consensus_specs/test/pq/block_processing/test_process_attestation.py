@@ -277,3 +277,56 @@ def test_proposer_reward_is_eighth_of_attesters_base_reward(spec, state):
 
     assert int(state.balances[proposer]) - pre_balance == base_total * 56 // (56 * 64 // 8)
     assert base_total * 56 // (56 * 64 // 8) == base_total // 8
+
+
+def prepare_core_and_orbit_attesters(spec, state):
+    """
+    A slot and two attesters of its committee 0, the second of which is moved
+    from the core to the orbit, which leaves the committees as they are.
+    """
+    next_slot(spec, state)
+    slot = state.slot
+    epoch = spec.get_current_epoch(state)
+    committee = spec.get_beacon_committee(state, slot, spec.CommitteeIndex(0))
+    core_attester, orbit_attester = committee[0], committee[1]
+    attesting_set = spec.get_attesting_set(state, epoch)
+    state.attesting_sets[epoch % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
+        epoch=epoch,
+        core=spec.AttestingSetIndices(
+            data=[index for index in attesting_set.core if index != orbit_attester]
+        ),
+        orbit=spec.AttestingSetIndices(data=[orbit_attester]),
+        orbit_candidate_count=spec.Uint64(7),
+    )
+    assert spec.get_beacon_committee(state, slot, spec.CommitteeIndex(0)) == committee
+    return slot, core_attester, orbit_attester
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_invalid_orbit_attester_after_min_inclusion_delay(spec, state):
+    """
+    An attestation included one slot after the minimum inclusion delay is
+    invalid if it carries an orbit attester.
+    """
+    slot, core_attester, orbit_attester = prepare_core_and_orbit_attesters(spec, state)
+    attestation, _ = build_attestation(spec, state, slot, [core_attester, orbit_attester])
+    next_slots(spec, state, spec.MIN_ATTESTATION_INCLUSION_DELAY + 1)
+
+    yield from run_attestation_processing(spec, state, attestation, valid=False)
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_core_attester_after_min_inclusion_delay(spec, state):
+    """
+    An attestation included one slot after the minimum inclusion delay is
+    valid if it carries only core attesters.
+    """
+    slot, core_attester, _ = prepare_core_and_orbit_attesters(spec, state)
+    attestation, _ = build_attestation(spec, state, slot, [core_attester])
+    next_slots(spec, state, spec.MIN_ATTESTATION_INCLUSION_DELAY + 1)
+
+    yield from run_attestation_processing(spec, state, attestation)
+
+    assert state.current_epoch_participation[core_attester] != 0
