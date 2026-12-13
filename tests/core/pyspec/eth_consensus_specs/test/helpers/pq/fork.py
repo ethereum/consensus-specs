@@ -125,12 +125,16 @@ def run_fork_test(post_spec, pre_state):
         "block_roots",
         "state_roots",
         "historical_roots",
+        "balances",
         "randao_mixes",
         "slashings",
+        "previous_epoch_participation",
+        "current_epoch_participation",
         "justification_bits",
         "previous_justified_checkpoint",
         "current_justified_checkpoint",
         "finalized_checkpoint",
+        "inactivity_scores",
         "latest_block_hash",
         "next_withdrawal_index",
         "next_withdrawal_validator_index",
@@ -145,19 +149,6 @@ def run_fork_test(post_spec, pre_state):
     ]
     for field in stable_fields:
         assert getattr(pre_state, field) == getattr(post_state, field), field
-    # The validators of the pre-state keep their entries, and the refund
-    # validators follow them
-    validator_count = len(pre_state.validators)
-    validator_fields = [
-        "balances",
-        "previous_epoch_participation",
-        "current_epoch_participation",
-        "inactivity_scores",
-    ]
-    for field in validator_fields:
-        assert (
-            list(getattr(pre_state, field)) == (list(getattr(post_state, field))[:validator_count])
-        ), field
     # An unregistered builder is exited, its payments that reached the quorum
     # are paid and its other pending payments cleared
     epoch = post_spec.get_current_epoch(post_state)
@@ -198,20 +189,14 @@ def run_fork_test(post_spec, pre_state):
     assert post_state.consolidation_balance_to_consume == (
         pre_state.consolidation_balance_to_consume
     )
-    # Pending deposits for existing validators are renamed to their XMSS keys.
-    # One that names a BLS public key of no validator leaves the queue, and
-    # unless it has BLS withdrawal credentials it is refunded
+    # Pending deposits for existing validators are renamed to their XMSS keys,
+    # and the others that name an XMSS key are removed
     pre_pubkeys = [validator.pubkey for validator in pre_state.validators]
-    kept_deposits = []
-    refunds = {}
-    for pre_deposit in pre_state.pending_deposits:
-        if pre_deposit.pubkey in pre_pubkeys or not post_spec.is_legacy_pubkey(pre_deposit.pubkey):
-            kept_deposits.append(pre_deposit)
-        elif pre_deposit.withdrawal_credentials[:1] != post_spec.BLS_WITHDRAWAL_PREFIX:
-            refund_pubkey = post_spec.compute_legacy_refund_pubkey(pre_deposit)
-            refund = refunds.setdefault(refund_pubkey, [pre_deposit, 0])
-            refund[1] += int(pre_deposit.amount)
-    assert len(post_state.pending_deposits) == len(kept_deposits)
+    kept_deposits = [
+        deposit
+        for deposit in pre_state.pending_deposits
+        if deposit.pubkey in pre_pubkeys or post_spec.is_legacy_pubkey(deposit.pubkey)
+    ]
     for pre_deposit, post_deposit in zip(kept_deposits, post_state.pending_deposits, strict=True):
         if pre_deposit.pubkey in pre_pubkeys:
             index = pre_pubkeys.index(pre_deposit.pubkey)
@@ -221,21 +206,6 @@ def run_fork_test(post_spec, pre_state):
         else:
             assert post_deposit.pubkey == pre_deposit.pubkey
         assert post_deposit.amount == pre_deposit.amount
-    # Each refund validator has a key bound to the withdrawal credentials of
-    # its deposits, holds their amounts and is exited at the fork
-    assert len(post_state.validators) == validator_count + len(refunds)
-    for offset, (refund_pubkey, (pre_deposit, amount)) in enumerate(refunds.items()):
-        index = validator_count + offset
-        refund_validator = post_state.validators[index]
-        assert refund_validator.pubkey == refund_pubkey
-        assert refund_validator.vrf_root == post_spec.compute_legacy_vrf_root(pre_deposit.pubkey)
-        assert refund_validator.withdrawal_credentials == pre_deposit.withdrawal_credentials
-        assert refund_validator.exit_epoch == epoch
-        assert refund_validator.withdrawable_epoch == (
-            epoch + post_spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-        )
-        assert post_state.balances[index] == amount
-        assert post_state.inactivity_scores[index] == 0
     assert not hasattr(post_state, "validator_pq_registrations")
     assert not hasattr(post_state, "builder_pq_registrations")
     # Every proposer of the upgrade epoch and the next is registered and active
@@ -286,8 +256,9 @@ def run_fork_test(post_spec, pre_state):
 
     ranked_signers = get_signers(fork_epoch)
     signers = set(ranked_signers)
+    assert len(post_state.validators) == len(pre_state.validators)
     for index, (pre_validator, post_validator) in enumerate(
-        zip(pre_state.validators, list(post_state.validators)[:validator_count], strict=True)
+        zip(pre_state.validators, post_state.validators, strict=True)
     ):
         assert post_validator.withdrawal_credentials == pre_validator.withdrawal_credentials
         assert post_validator.effective_balance == pre_validator.effective_balance
