@@ -8,7 +8,7 @@ from ssz.uint import Uint64
 from eth_consensus_specs.test.helpers.attestations import (
     cached_prepare_state_with_attestations,
 )
-from eth_consensus_specs.test.helpers.forks import is_post_altair, is_post_bellatrix
+from eth_consensus_specs.test.helpers.forks import is_post_altair, is_post_bellatrix, is_post_pq
 from eth_consensus_specs.test.helpers.random import (
     exit_random_validators,
     randomize_state,
@@ -166,6 +166,10 @@ def run_attestation_component_deltas(spec, state, component_delta_fn, matching_a
             state, deltas_name_to_flag_index(spec, deltas_name), spec.get_previous_epoch(state)
         )
 
+    excused_indices = set()
+    if is_post_pq(spec):
+        excused_indices = spec.get_excused_orbit_indices(state, spec.get_previous_epoch(state))
+
     eligible_indices = spec.get_eligible_validator_indices(state)
     for index in range(len(state.validators)):
         if index not in eligible_indices:
@@ -175,7 +179,16 @@ def run_attestation_component_deltas(spec, state, component_delta_fn, matching_a
 
         validator = get_validators(spec, state)[index]
         enough_for_reward = has_enough_for_reward(spec, state, index)
-        if index in matching_indices and not validator.slashed:
+        if index in excused_indices and index not in matching_indices:
+            # An orbit validator that could not have been included is rewarded as
+            # an attester, unless no validator earned the flag
+            rewarded = not spec.is_in_inactivity_leak(state) and enough_for_reward
+            if rewarded and len(matching_indices) > 0:
+                assert rewards[index] > 0
+            else:
+                assert rewards[index] == 0
+            assert penalties[index] == 0
+        elif index in matching_indices and not validator.slashed:
             if is_post_altair(spec):
                 if not spec.is_in_inactivity_leak(state) and enough_for_reward:
                     assert rewards[index] > 0

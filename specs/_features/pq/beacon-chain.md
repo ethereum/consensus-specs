@@ -103,6 +103,7 @@
     - [New `has_valid_signature_counts`](#new-has_valid_signature_counts)
     - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
     - [New `get_attester_base_reward`](#new-get_attester_base_reward)
+    - [New `get_excused_orbit_indices`](#new-get_excused_orbit_indices)
     - [New `get_validator_preregistration`](#new-get_validator_preregistration)
     - [New `get_builder_preregistration`](#new-get_builder_preregistration)
   - [Beacon state mutators](#beacon-state-mutators)
@@ -1606,6 +1607,40 @@ def get_attester_base_reward(state: BeaconState, index: ValidatorIndex, epoch: E
     return Gwei(base_reward * attesting_set.orbit_candidate_count // len(attesting_set.orbit))
 ```
 
+#### New `get_excused_orbit_indices`
+
+*[New in PQ:EIP8558]*
+
+*Note*: An orbit validator's attestation is only included at the minimum
+inclusion delay, so it cannot be included when the slot at that delay has no
+block. `epoch` is the previous epoch.
+
+```python
+def get_excused_orbit_indices(state: BeaconState, epoch: Epoch) -> set[ValidatorIndex]:
+    """
+    Return the unslashed validators of the orbit of ``epoch`` whose attestation
+    could not be included, as the slot at the minimum inclusion delay after
+    theirs has no block.
+    """
+    orbit = set(get_attesting_set(state, epoch).orbit)
+    excused_indices: set[ValidatorIndex] = set()
+    start_slot = compute_start_slot_at_epoch(epoch)
+    for slot in range(start_slot, start_slot + SLOTS_PER_EPOCH):
+        inclusion_slot = Slot(slot + MIN_ATTESTATION_INCLUSION_DELAY)
+        # A slot the state has not passed is not known to be empty
+        if inclusion_slot >= state.slot:
+            continue
+        previous_root = get_block_root_at_slot(state, Slot(inclusion_slot - 1))
+        if get_block_root_at_slot(state, inclusion_slot) != previous_root:
+            continue
+        for committee_index in range(get_committee_count_per_slot(state, epoch)):
+            committee = get_beacon_committee(state, Slot(slot), CommitteeIndex(committee_index))
+            for index in committee:
+                if index in orbit and not state.validators[index].slashed:
+                    excused_indices.add(index)
+    return excused_indices
+```
+
 #### New `get_validator_preregistration`
 
 *[New in PQ:EIP8205]*
@@ -1920,7 +1955,9 @@ def process_justification_and_finalization(state: BeaconState) -> None:
 *Note*: Participation in the previous epoch is weighed against the stake of the
 previous epoch's attesting set. The rewards and penalties of an orbit validator
 are multiplied by `orbit_candidate_count` over the orbit size; inactivity
-penalties are not.
+penalties are not. An orbit validator whose attestation could not be included,
+see `get_excused_orbit_indices`, is rewarded for every flag as if it had
+attested timely.
 
 ```python
 def get_flag_index_deltas(
@@ -1946,9 +1983,15 @@ def get_flag_index_deltas(
         state, set(get_active_validator_indices(state, previous_epoch))
     )
     active_increments = previous_attesting_balance // EFFECTIVE_BALANCE_INCREMENT
+    # [New in PQ:EIP8558]
+    excused_indices = get_excused_orbit_indices(state, previous_epoch)
+    # The floor of `get_total_balance` is not stake that earned the flag
+    if len(unslashed_participating_indices) == 0:
+        unslashed_participating_increments = Gwei(0)
     for index in get_eligible_validator_indices(state):
         base_reward = get_base_reward(state, index)
-        if index in unslashed_participating_indices:
+        # [Modified in PQ:EIP8558]
+        if index in unslashed_participating_indices or index in excused_indices:
             if not is_in_inactivity_leak(state):
                 reward_numerator = base_reward * weight * unslashed_participating_increments
                 rewards[index] += reward_numerator // (active_increments * WEIGHT_DENOMINATOR)
@@ -2457,7 +2500,9 @@ def process_proposer_slashing(state: BeaconState, proposer_slashing: ProposerSla
 
 *Note*: The proposer reward counts each attester's base reward through
 `get_attester_base_reward`. The target epoch is the current or the previous one,
-whose attesting sets the state holds.
+whose attesting sets the state holds. An attestation included after the minimum
+inclusion delay carries only validators of the core, so a block that follows
+missed slots catches up on the votes that count toward justification.
 
 ```python
 def process_attestation(
@@ -2488,6 +2533,12 @@ def process_attestation(
 
     # Bitfield length matches total number of participants
     assert len(attestation.aggregation_bits) == committee_offset
+
+    # [New in PQ:EIP8558]
+    # After the minimum inclusion delay, only the core is included
+    if data.slot + MIN_ATTESTATION_INCLUSION_DELAY < state.slot:
+        core = set(get_attesting_set(state, data.target.epoch).core)
+        assert get_attesting_indices(state, attestation).issubset(core)
 
     # Participation flag indices
     # [Modified in Gloas:EIP7732]

@@ -84,6 +84,30 @@ def set_previous_participation(spec, state, participants):
         )
 
 
+def get_attester_slot(spec, state, index, epoch):
+    """
+    The slot of ``epoch`` in which the validator at ``index`` attests.
+    """
+    start = spec.compute_start_slot_at_epoch(epoch)
+    for slot in range(start, start + spec.SLOTS_PER_EPOCH):
+        for committee_index in range(spec.get_committee_count_per_slot(state, epoch)):
+            committee = spec.get_beacon_committee(state, slot, spec.CommitteeIndex(committee_index))
+            if index in committee:
+                return spec.Slot(slot)
+    raise AssertionError("validator does not attest in the epoch")
+
+
+def set_block_at_slot(spec, state, slot):
+    """
+    Give ``slot``, a slot the state has passed, a block root of its own that
+    the slots after it keep, as a block followed by empty slots does.
+    """
+    assert slot < state.slot
+    root = spec.Root(int(slot).to_bytes(32, "little"))
+    for later_slot in range(slot, state.slot):
+        state.block_roots[later_slot % spec.SLOTS_PER_HISTORICAL_ROOT] = root
+
+
 def prepare_xmss_deposit(spec, key_index, eth, compounding=True):
     """
     A pending deposit for a new validator named by ``XMSS_DEPOSIT_PREFIX`` and
