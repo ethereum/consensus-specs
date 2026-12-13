@@ -151,7 +151,8 @@ def apply_upgrade_consolidation(
 def settle_consolidation_target(pre: heze.BeaconState, target: ValidatorIndex) -> None:
     """
     Set ``target``'s effective balance from its balance, raising its stored cap
-    to ``MAX_EFFECTIVE_BALANCE_PQ`` when above ``MAX_EFFECTIVE_BALANCE_ELECTRA``.
+    to ``MAX_EFFECTIVE_BALANCE_PQ`` when above
+    ``MAX_EFFECTIVE_BALANCE_ELECTRA``.
     """
     balance = pre.balances[target]
     target_validator = pre.validators[target]
@@ -563,9 +564,9 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         current_justified_checkpoint=pre.current_justified_checkpoint,
         finalized_checkpoint=pre.finalized_checkpoint,
         inactivity_scores=pre.inactivity_scores,
-        # [Modified in PQ:EIP8530]
+        # [Modified in PQ:EIP8390]
         # Removed `current_sync_committee`
-        # [Modified in PQ:EIP8530]
+        # [Modified in PQ:EIP8390]
         # Removed `next_sync_committee`
         latest_block_hash=pre.latest_block_hash,
         next_withdrawal_index=pre.next_withdrawal_index,

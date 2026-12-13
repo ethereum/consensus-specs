@@ -470,7 +470,7 @@ Anyone can submit a signed exit, not only the validator's withdrawal address.
 
 ##### Sync committee
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8390]*
 
 Sync committees are removed, so the block body has no `sync_aggregate`.
 
@@ -700,7 +700,7 @@ no `SignedAggregateAndProof`.
 
 ### Sync committees
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8390]*
 
 Sync committees are removed, so a validator has no sync committee duties.
 
