@@ -545,9 +545,8 @@ def test_fork_choice_ptc_redrawn_at_f_and_f_plus_1(
     from a cache filled before the upgrade, where Heze's lookahead already
     holds both epochs, gets these messages wrong.
     """
-    post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
-    # get_ptc reads the fork epochs before the upgrade
-    post_spec, _ = spec_with_config_overrides(post_spec, config_fork_epoch_overrides(spec, state))
+    spec, post_spec, store, anchor_block, config = setup(spec, post_spec, state, fork_epoch)
+    yield "config", "cfg", config
     yield "anchor_state", state
     yield "anchor_block", anchor_block
     test_steps = []
