@@ -9,9 +9,11 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
+    get_attester_slot,
     get_core,
     NO_ORBIT,
     remove_from_attesting_sets,
+    set_block_at_slot,
     set_previous_participation,
 )
 from eth_consensus_specs.test.helpers.state import next_epoch
@@ -267,6 +269,9 @@ def test_orbit_flag_deltas_scaled_inactivity_not(spec, state):
     core = attesting_set.core[0]
     participants = set(spec.get_active_validator_indices(state, previous_epoch)) - {miss}
     set_previous_participation(spec, state, participants)
+    # A block in the slot after the miss's, so that it could have been included
+    miss_slot = get_attester_slot(spec, state, miss, previous_epoch)
+    set_block_at_slot(spec, state, miss_slot + spec.MIN_ATTESTATION_INCLUSION_DELAY)
     scale = (int(attesting_set.orbit_candidate_count), len(attesting_set.orbit))
     # Flooring the ratio first would give different deltas
     assert scale[0] % scale[1] != 0
