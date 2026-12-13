@@ -1,5 +1,6 @@
 from eth_consensus_specs.test.context import (
     default_activation_threshold,
+    fork_epochs_at_genesis,
     large_validator_set,
     never_bls,
     single_phase,
@@ -34,12 +35,12 @@ CAP = 60
 @spec_configured_state_test(
     # No entry churn, so tied validators outside the core do not rotate in
     {
+        **fork_epochs_at_genesis(PQ),
         "CORE_SIZE": 32,
         "ORBIT_SIZE": 0,
         "PQ_FORK_EPOCH": 2,
         "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 2**40,
     },
-    activate_at_genesis=True,
 )
 @never_bls
 def test_outside_attesting_set_proposes_blocks(spec, state):

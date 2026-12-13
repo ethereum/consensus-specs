@@ -900,11 +900,7 @@ def with_fork_config_emit(config_overrides, post_fork, fork_epoch=0):
     the ``post_fork`` config, so that the emitted ``config.cfg`` schedules the upgrade the case
     makes. The ``pre`` state the test yields must be at ``fork_epoch``.
     """
-    fork_epochs = {
-        f"{fork.upper()}_FORK_EPOCH": 0
-        for fork in ALL_PHASES
-        if fork != PHASE0 and is_post_fork(post_fork, fork)
-    }
+    fork_epochs = fork_epochs_at_genesis(post_fork)
     fork_epochs[f"{post_fork.upper()}_FORK_EPOCH"] = fork_epoch
     emit = _with_config_overrides_emit({**config_overrides, **fork_epochs}, emitted_fork=post_fork)
 
@@ -918,6 +914,17 @@ def with_fork_config_emit(config_overrides, post_fork, fork_epoch=0):
         return emit(wrapper)
 
     return decorator
+
+
+def fork_epochs_at_genesis(fork):
+    """
+    Config overrides that put every fork up to and including ``fork`` at epoch 0. Unlike
+    ``activate_at_genesis``, entries passed through ``spec_configured_state_test(conf)`` apply
+    before ``with_state`` builds the state, so the state is built under the emitted config.
+    """
+    return {
+        f"{f.upper()}_FORK_EPOCH": 0 for f in ALL_PHASES if f != PHASE0 and is_post_fork(fork, f)
+    }
 
 
 def only_generator(reason):
