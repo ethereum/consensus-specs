@@ -189,12 +189,15 @@ def run_fork_test(post_spec, pre_state):
     assert post_state.consolidation_balance_to_consume == (
         pre_state.consolidation_balance_to_consume
     )
-    # Pending deposits for existing validators are renamed to their XMSS keys
+    # Pending deposits for existing validators are renamed to their XMSS keys,
+    # and the others that name an XMSS key are removed
     pre_pubkeys = [validator.pubkey for validator in pre_state.validators]
-    assert len(post_state.pending_deposits) == len(pre_state.pending_deposits)
-    for pre_deposit, post_deposit in zip(
-        pre_state.pending_deposits, post_state.pending_deposits, strict=True
-    ):
+    kept_deposits = [
+        deposit
+        for deposit in pre_state.pending_deposits
+        if deposit.pubkey in pre_pubkeys or post_spec.is_legacy_pubkey(deposit.pubkey)
+    ]
+    for pre_deposit, post_deposit in zip(kept_deposits, post_state.pending_deposits, strict=True):
         if pre_deposit.pubkey in pre_pubkeys:
             index = pre_pubkeys.index(pre_deposit.pubkey)
             assert post_deposit.pubkey == (
