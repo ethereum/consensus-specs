@@ -79,6 +79,7 @@
     - [New `compute_legacy_xmss_pubkey`](#new-compute_legacy_xmss_pubkey)
     - [New `compute_legacy_vrf_root`](#new-compute_legacy_vrf_root)
     - [New `compute_deposit_pubkey`](#new-compute_deposit_pubkey)
+    - [New `compute_validator_deposit_pubkey`](#new-compute_validator_deposit_pubkey)
     - [New `compute_deposit_vrf_root`](#new-compute_deposit_vrf_root)
     - [New `compute_pre_fork_execution_requests_root`](#new-compute_pre_fork_execution_requests_root)
   - [Predicates](#predicates)
@@ -434,11 +435,11 @@ set, so no BLS public key starts with `XMSS_DEPOSIT_PREFIX`.
 
 *[New in PQ:EIP8530]*
 
-| Name                          | Value            |
-| ----------------------------- | ---------------- |
-| `LEGACY_XMSS_PUBKEY_DOMAIN`   | `Bytes1("0x00")` |
-| `LEGACY_VRF_ROOT_DOMAIN`      | `Bytes1("0x01")` |
-| `LEGACY_REFUND_PUBKEY_DOMAIN` | `Bytes1("0x02")` |
+| Name                           | Value            |
+| ------------------------------ | ---------------- |
+| `LEGACY_XMSS_PUBKEY_DOMAIN`    | `Bytes1("0x00")` |
+| `LEGACY_VRF_ROOT_DOMAIN`       | `Bytes1("0x01")` |
+| `LEGACY_DEPOSIT_PUBKEY_DOMAIN` | `Bytes1("0x02")` |
 
 ### Execution-layer triggered requests
 
@@ -1189,10 +1190,32 @@ def compute_legacy_vrf_root(pubkey: Bytes48) -> VRFRoot:
 ```python
 def compute_deposit_pubkey(pubkey: Bytes48) -> XMSSPubkey:
     """
-    Return the XMSS public key that a deposit naming ``pubkey`` is for.
+    Return the XMSS public key that a builder deposit naming ``pubkey`` is for.
     """
     if is_legacy_pubkey(pubkey):
         return compute_legacy_xmss_pubkey(pubkey)
+    return XMSSPubkey(pubkey[12:])
+```
+
+#### New `compute_validator_deposit_pubkey`
+
+*[New in PQ:EIP8530]*
+
+*Note*: The key of a legacy validator deposit is bound to its withdrawal
+credentials. A key derived from the BLS public key alone could be taken by an
+earlier deposit with other withdrawal credentials, which the deposit would then
+top up.
+
+```python
+def compute_validator_deposit_pubkey(
+    pubkey: Bytes48, withdrawal_credentials: Bytes32
+) -> XMSSPubkey:
+    """
+    Return the XMSS public key that a validator deposit naming ``pubkey`` with
+    ``withdrawal_credentials`` is for.
+    """
+    if is_legacy_pubkey(pubkey):
+        return XMSSPubkey(shake256(pubkey + withdrawal_credentials + LEGACY_DEPOSIT_PUBKEY_DOMAIN))
     return XMSSPubkey(pubkey[12:])
 ```
 
@@ -1316,7 +1339,10 @@ def is_pending_validator(
     """
     for pending_deposit in pending_deposits:
         # [Modified in PQ:EIP8530]
-        if compute_deposit_pubkey(pending_deposit.pubkey) == pubkey:
+        deposit_pubkey = compute_validator_deposit_pubkey(
+            pending_deposit.pubkey, pending_deposit.withdrawal_credentials
+        )
+        if deposit_pubkey == pubkey:
             return True
     return False
 ```
@@ -2029,7 +2055,7 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     withdrawal credentials.
     """
     # [New in PQ:EIP8530]
-    pubkey = compute_deposit_pubkey(deposit.pubkey)
+    pubkey = compute_validator_deposit_pubkey(deposit.pubkey, deposit.withdrawal_credentials)
     validator_pubkeys = [validator.pubkey for validator in state.validators]
     # [Modified in PQ:EIP8530]
     if pubkey not in validator_pubkeys:
@@ -2083,7 +2109,7 @@ def process_pending_deposits(state: BeaconState) -> None:
         is_validator_exited = False
         is_validator_withdrawn = False
         # [New in PQ:EIP8530]
-        pubkey = compute_deposit_pubkey(deposit.pubkey)
+        pubkey = compute_validator_deposit_pubkey(deposit.pubkey, deposit.withdrawal_credentials)
         validator_pubkeys = [validator.pubkey for validator in state.validators]
         # [Modified in PQ:EIP8530]
         if pubkey in validator_pubkeys:
@@ -2588,7 +2614,9 @@ def process_attestation(
 ```python
 def process_deposit_request(state: BeaconState, deposit_request: DepositRequest) -> None:
     # [New in PQ:EIP8530]
-    pubkey = compute_deposit_pubkey(deposit_request.pubkey)
+    pubkey = compute_validator_deposit_pubkey(
+        deposit_request.pubkey, deposit_request.withdrawal_credentials
+    )
     # [New in PQ:EIP8205]
     preregistration = get_validator_preregistration(state, pubkey)
     if preregistration is not None:
