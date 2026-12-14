@@ -1,5 +1,11 @@
-from eth_consensus_specs.test.context import single_phase, spec_test, with_phases
+from eth_consensus_specs.test.context import (
+    single_phase,
+    spec_state_test,
+    spec_test,
+    with_phases,
+)
 from eth_consensus_specs.test.helpers.constants import PQ
+from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
 
 
 @with_phases([PQ])
@@ -29,3 +35,33 @@ def test_validator_preregistration_requests_serialization_round_trip(spec):
     ]
     assert serialized[1] == b"\x07" + b"\x11" * 36 + b"\x22" * 32 + b"\x33" * 36
     assert spec.get_execution_requests(serialized) == requests
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_validator_preregistration_request_ignored_at_limit(spec, state):
+    """
+    With ``PREREGISTRATIONS_LIMIT`` preregistrations, a request for a new key
+    is ignored, on any preset. The preregistrations share one entry, so that
+    mainnet's 2**19 of them build and hash in under a second; the request is
+    ignored before any lookup reads them. Not a reference test: the mainnet
+    state would carry the full list.
+    """
+    filler = spec.ValidatorPreregistration(pubkey=b"\x01" * 36)
+    state.validator_preregistrations = spec.ValidatorPreregistrations(
+        data=[filler] * spec.PREREGISTRATIONS_LIMIT
+    )
+    pre_root = state.hash_tree_root()
+    key_index = len(state.validators)
+
+    spec.process_validator_preregistration_request(
+        state,
+        spec.ValidatorPreregistrationRequest(
+            pubkey=xmss_pubkeys[key_index],
+            withdrawal_credentials=b"\x02" + b"\x00" * 11 + b"\x22" * 20,
+            vrf_root=get_vrf_root(key_index),
+        ),
+    )
+
+    assert len(state.validator_preregistrations) == spec.PREREGISTRATIONS_LIMIT
+    assert state.hash_tree_root() == pre_root
