@@ -49,6 +49,7 @@ Test formats:
 - [`sanity`](./sanity/README.md)
 - [`shuffling`](./shuffling/README.md)
 - [`ssz_static`](./ssz_static/README.md)
+- [`xmss`](./xmss/README.md)
 - More formats are planned, see tracking issues for CI/testing
 
 ## Glossary
