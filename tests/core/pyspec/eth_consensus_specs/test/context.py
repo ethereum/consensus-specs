@@ -390,12 +390,7 @@ def spec_configured_state_test(conf, *, activate_at_genesis: bool = False):
 
     def decorator(fn):
         def wrapper(*args, spec: Spec, **kw):
-            activate_forks = {
-                f"{f.upper()}_FORK_EPOCH": 0
-                for f in ALL_PHASES
-                if f != PHASE0 and is_post_fork(spec.fork, f)
-            }
-            combined = {**activate_forks, **conf}
+            combined = {**fork_epochs_at_genesis(spec.fork), **conf}
             return _with_config_overrides_emit(combined)(fn)(*args, spec=spec, **kw)
 
         return spec_test(with_state(single_phase(wrapper)))

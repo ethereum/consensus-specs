@@ -1,9 +1,12 @@
-from eth_consensus_specs.test.context import spec_configured_state_test, with_phases
+from eth_consensus_specs.test.context import (
+    fork_epochs_at_genesis,
+    spec_configured_state_test,
+    with_phases,
+)
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
     get_core,
     NO_ORBIT,
-    remove_from_attesting_sets,
 )
 from eth_consensus_specs.test.helpers.state import next_epoch
 from eth_consensus_specs.test.helpers.withdrawals import set_compounding_withdrawal_credential
@@ -14,8 +17,12 @@ CAP = 48
 
 @with_phases([PQ])
 @spec_configured_state_test(
-    {**NO_ORBIT, "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 16, "CORE_SIZE": CAP},
-    activate_at_genesis=True,
+    {
+        **fork_epochs_at_genesis(PQ),
+        **NO_ORBIT,
+        "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 16,
+        "CORE_SIZE": CAP,
+    }
 )
 def test_top_up_at_epoch_end_ranks_candidate_into_core(spec, state):
     """
@@ -29,8 +36,6 @@ def test_top_up_at_epoch_end_ranks_candidate_into_core(spec, state):
     core = [index for index in range(len(state.validators)) if index not in outside]
     for attesting_set in state.attesting_sets:
         attesting_set.core = core
-    for index in outside:
-        remove_from_attesting_sets(spec, state, index)
     candidate = outside[0]
     set_compounding_withdrawal_credential(spec, state, candidate)
     # Below the core's 32 ETH until the effective balance update

@@ -9,6 +9,7 @@ test runs on any preset: it upgrades at epoch 1, with genesis finalized.
 """
 
 from eth_consensus_specs.test.context import (
+    fork_epochs_at_genesis,
     never_bls,
     spec_test,
     with_config_overrides,
@@ -283,19 +284,7 @@ def test_checkpoint_synced_nodes_agree(spec, phases, state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@with_config_overrides(
-    {
-        "ALTAIR_FORK_EPOCH": 0,
-        "BELLATRIX_FORK_EPOCH": 0,
-        "CAPELLA_FORK_EPOCH": 0,
-        "DENEB_FORK_EPOCH": 0,
-        "ELECTRA_FORK_EPOCH": 0,
-        "FULU_FORK_EPOCH": 0,
-        "GLOAS_FORK_EPOCH": 0,
-        "HEZE_FORK_EPOCH": 0,
-        "PQ_FORK_EPOCH": 1,
-    }
-)
+@with_config_overrides({**fork_epochs_at_genesis(HEZE), "PQ_FORK_EPOCH": 1})
 @with_state
 @never_bls
 def test_registration_in_block_after_finalized_slot_on_any_preset(spec, phases, state):

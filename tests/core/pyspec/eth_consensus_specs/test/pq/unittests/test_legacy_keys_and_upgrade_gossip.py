@@ -8,6 +8,7 @@ block. No test yields a vector.
 from hashlib import shake_256
 
 from eth_consensus_specs.test.context import (
+    fork_epochs_at_genesis,
     spec_state_test,
     spec_test,
     with_config_overrides,
@@ -246,10 +247,7 @@ def test_bls_named_builder_deposit_creates_exited_builder(spec, state):
 GOSSIP_OVERRIDES = {
     **NO_ORBIT,
     "CORE_SIZE": CAP,
-    **{
-        f"{fork}_FORK_EPOCH": 0
-        for fork in ("ALTAIR", "BELLATRIX", "CAPELLA", "DENEB", "ELECTRA", "FULU", "GLOAS", "HEZE")
-    },
+    **fork_epochs_at_genesis(HEZE),
     "PQ_FORK_EPOCH": FORK_EPOCH,
 }
 

@@ -9,6 +9,7 @@ validator's registered key is valid only when validation reads the head state.
 """
 
 from eth_consensus_specs.test.context import (
+    fork_epochs_at_genesis,
     get_copy_of_spec,
     spec_test,
     with_config_overrides,
@@ -240,10 +241,7 @@ def validate_late_signer_messages(post_spec, store, chain_state, late):
 
 
 OVERRIDES = {
-    **{
-        f"{fork}_FORK_EPOCH": 0
-        for fork in ("ALTAIR", "BELLATRIX", "CAPELLA", "DENEB", "ELECTRA", "FULU", "GLOAS", "HEZE")
-    },
+    **fork_epochs_at_genesis(HEZE),
     "PQ_FORK_EPOCH": FORK_EPOCH,
 }
 
