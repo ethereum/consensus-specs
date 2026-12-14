@@ -82,7 +82,7 @@ def test_transition_full_last_pre_fork_payload(
     """
     Test that the first PQ block can build on the full payload of the last
     Heze block, whose bid commits to the Heze ``ExecutionRequests`` type, and
-    processes its deposit requests.
+    ignores its deposit requests, which name BLS public keys.
     """
     post_spec, _ = spec_with_config_overrides(
         get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
@@ -109,7 +109,8 @@ def test_transition_full_last_pre_fork_payload(
     blocks.append(post_tag(sign_block(post_spec, state, block)))
 
     assert state.latest_block_hash == post_spec.Hash32(b"\x42" * 32)
-    assert len(state.pending_deposits) == pre_pending_deposits_len + 1
+    # Its deposit request names a BLS public key, so it is ignored
+    assert len(state.pending_deposits) == pre_pending_deposits_len
 
     yield "blocks", blocks
     yield "post", state
@@ -165,7 +166,8 @@ def test_transition_full_last_pre_fork_payload_with_pq_key_change(
     blocks.append(post_tag(sign_block(post_spec, state, block)))
 
     assert state.latest_block_hash == post_spec.Hash32(b"\x42" * 32)
-    assert len(state.pending_deposits) == pre_pending_deposits_len + 1
+    # Its deposit request names a BLS public key, so it is ignored
+    assert len(state.pending_deposits) == pre_pending_deposits_len
     assert state.validators[validator_index].pubkey == (xmss_pubkeys[validator_index])
     assert state.validators[validator_index].vrf_root != b"\x33" * 36
 

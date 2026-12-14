@@ -355,6 +355,41 @@ def test_fork_pending_new_validator_deposit(spec, phases, state):
 @spec_test
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_pending_new_validator_deposit_xmss_pubkey(spec, phases, state):
+    register_xmss_pubkeys(spec, state)
+    post_spec = phases[PQ]
+    new_index = len(state.validators)
+    legacy_deposit = prepare_pending_deposit(
+        spec, new_index, spec.MIN_ACTIVATION_BALANCE, signed=True
+    )
+    # A deposit ahead of it names the key that the legacy deposit is refunded
+    # through, with other withdrawal credentials
+    deposit = prepare_pending_deposit(spec, new_index, spec.EFFECTIVE_BALANCE_INCREMENT)
+    deposit.pubkey = post_spec.XMSS_DEPOSIT_PREFIX + post_spec.compute_validator_deposit_pubkey(
+        legacy_deposit.pubkey, legacy_deposit.withdrawal_credentials
+    )
+    deposit.withdrawal_credentials = (
+        spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x66" * 20
+    )
+    state.pending_deposits.append(deposit)
+    state.pending_deposits.append(legacy_deposit)
+    post_state = yield from run_fork_test(post_spec, state)
+
+    # Only the legacy deposit is left, and creates its validator
+    assert len(post_state.validators) == new_index
+    assert len(post_state.pending_deposits) == 1
+    post_spec.process_pending_deposits(post_state)
+    assert len(post_state.validators) == new_index + 1
+    validator = post_state.validators[new_index]
+    assert validator.withdrawal_credentials == legacy_deposit.withdrawal_credentials
+    assert validator.exit_epoch == post_spec.get_current_epoch(post_state)
+    assert post_state.balances[new_index] == spec.MIN_ACTIVATION_BALANCE
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_next_epoch(spec, phases, state):
     register_xmss_pubkeys(spec, state)
     next_epoch(spec, state)
