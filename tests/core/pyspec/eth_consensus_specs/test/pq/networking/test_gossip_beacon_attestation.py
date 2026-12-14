@@ -55,7 +55,7 @@ def validate(spec, seen, store, attestation, subnet_id, current_time_ms):
 @spec_state_test
 def test_gossip_beacon_attestation__ignore_target_older_than_head_state_holds(spec, state):
     """
-    An attestation whose target is two epochs before the head state's is
+    An attestation whose target is three epochs before the head state's is
     ignored as not current or previous, before any committee is read: the head
     state no longer holds that epoch's attesting set.
     """
@@ -64,7 +64,8 @@ def test_gossip_beacon_attestation__ignore_target_older_than_head_state_holds(sp
     for _ in range(3):
         next_epoch(spec, state)
     store, signed_anchor = get_store_from_state(spec, state)
-    # A vote for the anchor, also the target's boundary block, signed as sent
+    # A vote for the store's anchor, signed by a member of a committee of the
+    # target epoch
     attestation = get_valid_attestation(
         spec, old_state, beacon_block_root=store.justified_checkpoint.root, signed=False
     )
@@ -138,7 +139,8 @@ def test_gossip_beacon_attestation__ignore_two_epochs_back_within_clock_disparit
     for _ in range(2):
         next_epoch(spec, state)
     store, signed_anchor = get_store_from_state(spec, state)
-    # A vote for the anchor, also the target's boundary block, signed as sent
+    # A vote for the store's anchor, signed by a member of a committee of the
+    # target epoch
     attestation = get_valid_attestation(
         spec, old_state, beacon_block_root=store.justified_checkpoint.root, signed=False
     )
@@ -220,12 +222,10 @@ def test_gossip_beacon_attestation__valid_target_one_epoch_before_head_state(spe
 def test_gossip_beacon_attestation__committee_from_head_state_not_checkpoint_state(spec, state):
     """
     The committees of the target epoch come from the head state, not from the
-    justified or finalized checkpoint state. The head block, in the second
-    slot, mixes its RANDAO reveal into the seed of the epoch after next, so the
-    head state processed to that epoch draws other committees than the genesis
-    checkpoint state processed to it. An attestation of that epoch from a
-    committee member that only the head state holds is valid, and one from a
-    member that only the checkpoint state holds is rejected.
+    checkpoint state. The head block's RANDAO reveal changes the committees of
+    the epoch after next, so an attestation of that epoch from a member of only
+    the head state's committee is valid, and one from a member of only the
+    checkpoint state's committee is rejected.
     """
     yield "topic", "meta", "beacon_attestation"
     yield "state", state
