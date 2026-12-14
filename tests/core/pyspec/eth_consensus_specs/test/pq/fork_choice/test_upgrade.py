@@ -46,15 +46,19 @@ FORK_EPOCH = 3
 
 
 def setup(spec, post_spec, state, fork_epoch):
-    post_spec, _ = spec_with_config_overrides(
-        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
-    )
+    """
+    Both specs run with the fork schedule of the chain, Heze from genesis and
+    PQ from ``fork_epoch``, which the test case carries as ``config.yaml``.
+    """
+    overrides = {**config_fork_epoch_overrides(spec, state), "PQ_FORK_EPOCH": fork_epoch}
+    spec, _ = spec_with_config_overrides(get_copy_of_spec(spec), overrides)
+    post_spec, config = spec_with_config_overrides(get_copy_of_spec(post_spec), overrides)
     enable_cross_fork_dispatch(spec, post_spec)
     register_xmss_pubkeys(spec, state)
     _, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
     # The store of a node that runs the upgrade
     store = pre_upgrade_store(spec, post_spec, state, anchor_block)
-    return post_spec, store, anchor_block
+    return spec, post_spec, store, anchor_block, config
 
 
 def pre_upgrade_store(spec, post_spec, state, anchor_block):
@@ -95,7 +99,8 @@ def test_fork_choice_across_upgrade(state, fork_epoch, spec, post_spec, pre_tag,
     the last Heze block and carries votes whose target checkpoint state crosses
     the upgrade; and justification and finality cross the upgrade.
     """
-    post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
+    spec, post_spec, store, anchor_block, config = setup(spec, post_spec, state, fork_epoch)
+    yield "config", "cfg", config
     yield "anchor_state", state
     yield "anchor_block", anchor_block
     test_steps = []
@@ -173,7 +178,8 @@ def test_fork_choice_first_tick_after_upgrade(
     anchor stays a Heze state, ``get_checkpoint_state`` lazily advances it to
     the upgrade epoch, and the first PQ block builds on the anchor.
     """
-    post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
+    spec, post_spec, store, anchor_block, config = setup(spec, post_spec, state, fork_epoch)
+    yield "config", "cfg", config
     yield "anchor_state", state
     yield "anchor_block", anchor_block
     test_steps = []
@@ -208,7 +214,8 @@ def test_fork_choice_late_pre_upgrade_blocks(state, fork_epoch, spec, post_spec,
     and the first PQ block, at the second slot of the upgrade epoch, builds on
     the full payload of the last.
     """
-    post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
+    spec, post_spec, store, anchor_block, config = setup(spec, post_spec, state, fork_epoch)
+    yield "config", "cfg", config
     yield "anchor_state", state
     yield "anchor_block", anchor_block
     test_steps = []
@@ -279,7 +286,8 @@ def test_fork_choice_last_pre_upgrade_epoch_after_upgrade_tick(
     the same blocks on time on the checkpoints and the head, at the upgrade,
     after an empty upgrade epoch and after the first PQ block.
     """
-    post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
+    spec, post_spec, store, anchor_block, config = setup(spec, post_spec, state, fork_epoch)
+    yield "config", "cfg", config
     on_time_store = pre_upgrade_store(spec, post_spec, state, anchor_block)
     yield "anchor_state", state
     yield "anchor_block", anchor_block
@@ -349,9 +357,8 @@ def test_fork_choice_block_at_upgrade_slot(state, fork_epoch, spec, post_spec, p
     the votes of its slot. Proposer preferences for the upgrade epoch are
     ignored, and those for the next epoch accepted.
     """
-    post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
-    # Gossip validation reads the fork epochs before the upgrade
-    post_spec, _ = spec_with_config_overrides(post_spec, config_fork_epoch_overrides(spec, state))
+    spec, post_spec, store, anchor_block, config = setup(spec, post_spec, state, fork_epoch)
+    yield "config", "cfg", config
     yield "anchor_state", state
     yield "anchor_block", anchor_block
     test_steps = []
@@ -430,11 +437,8 @@ def test_fork_choice_pre_upgrade_payload_vote_margin(
     upgrade epoch, builds on the empty payload, and the margin is too small
     to overrule it: the head is that block.
     """
-    # The Heze payload timeliness committee needs the fork epochs of the state
-    spec, _ = spec_with_config_overrides(
-        get_copy_of_spec(spec), config_fork_epoch_overrides(spec, state)
-    )
-    post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
+    spec, post_spec, store, anchor_block, config = setup(spec, post_spec, state, fork_epoch)
+    yield "config", "cfg", config
     yield "anchor_state", state
     yield "anchor_block", anchor_block
     test_steps = []
