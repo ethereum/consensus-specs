@@ -92,7 +92,8 @@ tree root:
 | Topic                                   | File prefix                     | SSZ type                     |
 | --------------------------------------- | ------------------------------- | ---------------------------- |
 | `beacon_block`                          | `block_`                        | `SignedBeaconBlock`          |
-| `beacon_attestation`                    | `attestation_`                  | `Attestation`                |
+| `beacon_attestation`, before Electra    | `attestation_`                  | `Attestation`                |
+| `beacon_attestation`, Electra and later | `single_attestation_`           | `SingleAttestation`          |
 | `beacon_aggregate_and_proof`            | `aggregate_`                    | `SignedAggregateAndProof`    |
 | `proposer_slashing`                     | `proposer_slashing_`            | `ProposerSlashing`           |
 | `attester_slashing`                     | `attester_slashing_`            | `AttesterSlashing`           |
@@ -148,7 +149,9 @@ Block files (`block_<root>.ssz_snappy`) serve multiple purposes:
    `PartialDataColumnHeader` into `seen.partial_data_column_headers` using its
    `block_root`.
 5. Iterate sequentially through `messages`:
-   - Deserialize the message file based on the topic type.
+   - Deserialize the message file based on the topic type, and for
+     `beacon_attestation` on the fork: a `SingleAttestation` from Electra on, PQ
+     included, and an `Attestation` before Electra.
    - Execute the appropriate validation function using the store built above.
      - If the validation function takes `current_time_ms`, pass
        `message.current_time_ms`. Values need not be monotonic.
