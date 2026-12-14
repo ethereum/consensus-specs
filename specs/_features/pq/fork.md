@@ -25,25 +25,10 @@
 
 This document describes the process of the PQ upgrade.
 
-As in EIP-8530, the upgrade puts each XMSS public key registered in Heze in
-place of the BLS public key of its validator or builder, with a validator's VRF
-root, and removes the registrations from the state. A validator or builder that
-did not register gets a key derived from its BLS public key, which no one can
-sign with, and is exited at the upgrade without consuming churn. Only finalized
-registrations count, see
-[`get_validator_pq_registrations`](#new-get_validator_pq_registrations).
-
-Attesting sets have `MIN_SEED_LOOKAHEAD` epochs of lookahead, so the upgrade
-computes those of the upgrade epoch and the next, and recomputes the proposer
-lookahead, from the upgraded state. The upgrade needs at least `SLOTS_PER_EPOCH`
-active, unslashed validators whose registrations are finalized, in the upgrade
-epoch and in the next, so that each slot's committees can draw a PTC. The epoch
-before the upgrade gets an empty attesting set.
-
-The PTC window keeps the first `PTC_SIZE_PQ` members of each committee of the
-epoch before the upgrade, which assumes `PTC_SIZE_PQ <= PTC_SIZE`, and redraws
-those of the upgrade epoch and the next from the upgraded state, like the
-proposers.
+Before the fork, validators register their XMSS public key and VRF root, and
+builders their XMSS public key, through [Heze](../../heze/beacon-chain.md) PQ
+registrations. At the fork, each takes its registered keys in place of its BLS
+public key, and each without a PQ registration is exited.
 
 ## Configs
 
@@ -299,8 +284,11 @@ def compute_builder_pending_payments(pre: heze.BeaconState) -> BuilderPendingPay
 
 *[New in PQ:EIP8558]*
 
-*Note*: The core of the upgrade epoch is its largest non-exiting candidates,
-with no entry budget. The next epoch keeps that core.
+*Note*: The core of the current epoch is its largest non-exiting candidates,
+with no entry budget, and the next epoch keeps that core. Attesting sets have
+`MIN_SEED_LOOKAHEAD` epochs of lookahead, so both epochs are computed here. Each
+needs at least `SLOTS_PER_EPOCH` active, unslashed candidates, so that each
+slot's committees can draw a PTC.
 
 ```python
 def initialize_attesting_sets(state: BeaconState) -> None:
@@ -356,6 +344,11 @@ The fork is triggered at epoch `PQ_FORK_EPOCH`.
 If `state.slot % SLOTS_PER_EPOCH == 0` and
 `compute_epoch_at_slot(state.slot) == PQ_FORK_EPOCH`, an irregular state change
 is made to upgrade to PQ.
+
+*Note*: Each committee in `ptc_window` for the epoch before the upgrade keeps
+its first `PTC_SIZE_PQ` members, assuming `PTC_SIZE_PQ <= PTC_SIZE`. Those of
+the upgrade epoch and the next are redrawn from the upgraded state, as the
+proposer lookahead is.
 
 ```python
 def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
