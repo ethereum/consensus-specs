@@ -511,14 +511,14 @@ def test_freed_seat_goes_to_any_tied_candidate(spec, state):
 def test_larger_entrant_waits_for_excess_over_freed_seat(spec, state):
     """
     When a 32 ETH core validator exits and the largest waiting candidate holds
-    ``MAX_EFFECTIVE_BALANCE_PQ``, the freed balance does not cover it: it waits
+    ``MAX_EFFECTIVE_BALANCE_ELECTRA``, the freed balance does not cover it: it waits
     for the excess, the seat stays empty, and the budget keeps what left.
     """
     next_epoch(spec, state)
     outside = list(range(CAP, len(state.validators)))
     outside_core(spec, state, outside)
     big = outside[0]
-    set_effective_balance(spec, state, big, spec.MAX_EFFECTIVE_BALANCE_PQ // ETH)
+    set_effective_balance(spec, state, big, spec.MAX_EFFECTIVE_BALANCE_ELECTRA // ETH)
     leaver = 0
     assert state.validators[leaver].effective_balance == 32 * ETH
     epoch = target_epoch(spec, state)
@@ -535,16 +535,13 @@ def test_larger_entrant_waits_for_excess_over_freed_seat(spec, state):
 
 def set_max_balance(spec, state, index):
     """
-    Give the validator at ``index`` compounding credentials that cap its
-    effective balance at ``MAX_EFFECTIVE_BALANCE_PQ``, and that balance.
+    Give the validator at ``index`` compounding credentials and an effective
+    balance of ``MAX_EFFECTIVE_BALANCE_ELECTRA``.
     """
-    max_eth = spec.MAX_EFFECTIVE_BALANCE_PQ // ETH
+    max_eth = spec.MAX_EFFECTIVE_BALANCE_ELECTRA // ETH
     validator = state.validators[index]
     validator.withdrawal_credentials = (
-        spec.COMPOUNDING_WITHDRAWAL_PREFIX
-        + int(max_eth).to_bytes(2, "little")
-        + b"\x00" * 9
-        + validator.withdrawal_credentials[12:]
+        spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + validator.withdrawal_credentials[12:]
     )
     set_effective_balance(spec, state, index, max_eth)
 
@@ -553,8 +550,8 @@ def set_max_balance(spec, state, index):
 @spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
 def test_leak_banks_at_most_max_effective_balance(spec, state):
     """
-    Two core validators of ``MAX_EFFECTIVE_BALANCE_PQ`` leave during a leak,
-    but the budget banks only one ``MAX_EFFECTIVE_BALANCE_PQ``. After the
+    Two core validators of ``MAX_EFFECTIVE_BALANCE_ELECTRA`` leave during a leak,
+    but the budget banks only one ``MAX_EFFECTIVE_BALANCE_ELECTRA``. After the
     leak, one freed seat refills at once; the other refills later, from a
     departure.
     """
@@ -576,7 +573,7 @@ def test_leak_banks_at_most_max_effective_balance(spec, state):
     next_epoch(spec, state)
     assert spec.is_in_inactivity_leak(state)
     assert len(get_core(spec, state, epoch)) == CAP - 2
-    assert state.core_entry_balance == spec.MAX_EFFECTIVE_BALANCE_PQ
+    assert state.core_entry_balance == spec.MAX_EFFECTIVE_BALANCE_ELECTRA
 
     # Finality resumes: the banked balance refills one seat
     state.finalized_checkpoint.epoch = spec.get_previous_epoch(state)

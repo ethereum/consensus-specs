@@ -30,7 +30,6 @@
   - [Execution-layer triggered requests](#execution-layer-triggered-requests)
 - [Presets](#presets)
   - [Misc](#misc)
-  - [Gwei values](#gwei-values)
   - [Max operations per block](#max-operations-per-block)
   - [Execution](#execution)
 - [Configs](#configs)
@@ -72,8 +71,6 @@
     - [New `xmss_verify`](#new-xmss_verify)
   - [Misc](#misc-1)
     - [Modified `compute_signing_root`](#modified-compute_signing_root)
-    - [New `bytes_to_uint16`](#new-bytes_to_uint16)
-    - [Modified `compute_balance_weighted_selection`](#modified-compute_balance_weighted_selection)
     - [Modified `compute_ptc`](#modified-compute_ptc)
     - [New `compute_vrf_leaf`](#new-compute_vrf_leaf)
     - [New `compute_legacy_xmss_pubkey`](#new-compute_legacy_xmss_pubkey)
@@ -83,7 +80,6 @@
     - [New `compute_deposit_vrf_root`](#new-compute_deposit_vrf_root)
     - [New `compute_pre_fork_execution_requests_root`](#new-compute_pre_fork_execution_requests_root)
   - [Predicates](#predicates)
-    - [Modified `get_max_effective_balance`](#modified-get_max_effective_balance)
     - [New `is_legacy_pubkey`](#new-is_legacy_pubkey)
     - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
     - [Modified `is_pending_validator`](#modified-is_pending_validator)
@@ -474,17 +470,6 @@ set, so no BLS public key starts with `XMSS_DEPOSIT_PREFIX`.
 | `ATTESTING_SET_LIMIT`  | `Uint64(2**14)` (= 16,384) |
 
 *Note*: `CORE_SIZE + ORBIT_SIZE` must not exceed `ATTESTING_SET_LIMIT`.
-
-### Gwei values
-
-*[New in PQ:EIP8558]*
-
-| Name                       | Value                                       |
-| -------------------------- | ------------------------------------------- |
-| `MAX_EFFECTIVE_BALANCE_PQ` | `Gwei(2**13 * 10**9)` (= 8,192,000,000,000) |
-
-*Note*: See [`get_max_effective_balance`](#modified-get_max_effective_balance)
-for how a validator sets its maximum effective balance.
 
 ### Max operations per block
 
@@ -1057,63 +1042,6 @@ def compute_signing_root(ssz_object: SSZObject, domain: Domain) -> Bytes36:
     return Bytes36(signing_root + Bytes4())
 ```
 
-#### New `bytes_to_uint16`
-
-*[New in PQ:EIP8558]*
-
-```python
-def bytes_to_uint16(data: bytes) -> Uint16:
-    """
-    Return the integer deserialization of ``data`` interpreted as
-    ``ENDIANNESS``-endian.
-    """
-    return Uint16(int.from_bytes(data, ENDIANNESS))
-```
-
-#### Modified `compute_balance_weighted_selection`
-
-*[Modified in PQ:EIP8558]*
-
-*Note*: Proposers and the payload timeliness committee are drawn in proportion
-to effective balances up to `MAX_EFFECTIVE_BALANCE_PQ`.
-
-```python
-def compute_balance_weighted_selection(
-    state: BeaconState,
-    indices: Sequence[ValidatorIndex],
-    seed: Bytes32,
-    size: Uint64,
-    shuffle_indices: bool,
-) -> Sequence[ValidatorIndex]:
-    """
-    Return ``size`` indices sampled by effective balance, using ``indices``
-    as candidates. If ``shuffle_indices`` is ``True``, candidate indices
-    are themselves sampled from ``indices`` by shuffling it, otherwise
-    ``indices`` is traversed in order. The returned list can contain duplicates.
-    """
-    MAX_RANDOM_VALUE = 2**16 - 1
-    total = Uint64(len(indices))
-    assert total > 0
-    effective_balances = [state.validators[index].effective_balance for index in indices]
-    selected: list[ValidatorIndex] = []
-    i = Uint64(0)
-    while len(selected) < size:
-        offset = i % 16 * 2
-        if offset == 0:
-            random_bytes = sha256(seed + uint_to_bytes(i // 16))
-        next_index = i % total
-        if shuffle_indices:
-            next_index = compute_shuffled_index(next_index, total, seed)
-        weight = effective_balances[next_index] * MAX_RANDOM_VALUE
-        random_value = bytes_to_uint64(random_bytes[offset : offset + 2])
-        # [Modified in PQ:EIP8558]
-        threshold = MAX_EFFECTIVE_BALANCE_PQ * random_value
-        if weight >= threshold:
-            selected.append(indices[next_index])
-        i += 1
-    return selected
-```
-
 #### Modified `compute_ptc`
 
 *[Modified in PQ:EIP8530]*
@@ -1261,31 +1189,6 @@ def compute_pre_fork_execution_requests_root(requests: ExecutionRequests) -> Roo
 ```
 
 ### Predicates
-
-#### Modified `get_max_effective_balance`
-
-*[Modified in PQ:EIP8558]*
-
-*Note*: Bytes 1 and 2 of compounding withdrawal credentials hold the maximum
-effective balance in ETH, little-endian, as in EIP-8148. A value outside
-`[MAX_EFFECTIVE_BALANCE_ELECTRA, MAX_EFFECTIVE_BALANCE_PQ]`, including zero,
-means `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-
-```python
-def get_max_effective_balance(validator: Validator) -> Gwei:
-    """
-    Get max effective balance for ``validator``.
-    """
-    if has_compounding_withdrawal_credential(validator):
-        # [New in PQ:EIP8558]
-        increments = bytes_to_uint16(validator.withdrawal_credentials[1:3])
-        max_effective_balance = Gwei(increments) * EFFECTIVE_BALANCE_INCREMENT
-        if MAX_EFFECTIVE_BALANCE_ELECTRA <= max_effective_balance <= MAX_EFFECTIVE_BALANCE_PQ:
-            return max_effective_balance
-        return MAX_EFFECTIVE_BALANCE_ELECTRA
-    else:
-        return MIN_ACTIVATION_BALANCE
-```
 
 #### New `is_legacy_pubkey`
 
@@ -1543,7 +1446,7 @@ def get_core_rank(
     """
     seed = get_seed(state, epoch, DOMAIN_ORBIT)
     return (
-        Gwei(MAX_EFFECTIVE_BALANCE_PQ - state.validators[index].effective_balance),
+        Gwei(MAX_EFFECTIVE_BALANCE_ELECTRA - state.validators[index].effective_balance),
         bytes_to_uint64(sha256(seed + uint_to_bytes(index))[0:8]),
         index,
     )
@@ -1793,7 +1696,7 @@ lowest-ranked core validator. The budget is the carried balance,
 `get_core_entry_churn_limit`, and the effective balance of departed core
 validators, and is carried only while an entrant waits. During an inactivity
 leak no validator enters a non-empty core, and the carried balance grows only by
-departures up to `MAX_EFFECTIVE_BALANCE_PQ`.
+departures up to `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
 ```python
 def compute_core_indices_and_update_churn(
@@ -1811,7 +1714,7 @@ def compute_core_indices_and_update_churn(
     # During an inactivity leak no validator enters a non-empty core
     if is_in_inactivity_leak(state) and len(core) > 0:
         state.core_entry_balance = min(
-            state.core_entry_balance + departed_balance, MAX_EFFECTIVE_BALANCE_PQ
+            state.core_entry_balance + departed_balance, MAX_EFFECTIVE_BALANCE_ELECTRA
         )
         return [index for index in previous_core if index in core]
     budget = state.core_entry_balance + get_core_entry_churn_limit(state) + departed_balance

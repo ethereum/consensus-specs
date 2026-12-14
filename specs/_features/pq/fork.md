@@ -7,7 +7,6 @@
 - [Introduction](#introduction)
 - [Configs](#configs)
 - [Helpers](#helpers)
-  - [New `set_max_effective_balance`](#new-set_max_effective_balance)
   - [New `remove_unfinalized_registrations`](#new-remove_unfinalized_registrations)
   - [New `get_validator_pq_registrations`](#new-get_validator_pq_registrations)
   - [New `get_builder_pq_registrations`](#new-get_builder_pq_registrations)
@@ -57,23 +56,6 @@ Warning: this configuration is not definitive.
 | `PQ_FORK_EPOCH`   | `Epoch(18446744073709551615)` **TBD** |
 
 ## Helpers
-
-### New `set_max_effective_balance`
-
-*[New in PQ:EIP8558]*
-
-```python
-def set_max_effective_balance(validator: heze.Validator, max_effective_balance: Gwei) -> None:
-    """
-    Store ``max_effective_balance`` in bytes 1 and 2 of the compounding
-    withdrawal credentials of ``validator``.
-    """
-    credentials = validator.withdrawal_credentials
-    increments = Uint16(max_effective_balance // EFFECTIVE_BALANCE_INCREMENT)
-    validator.withdrawal_credentials = Bytes32(
-        credentials[:1] + uint_to_bytes(increments) + credentials[3:]
-    )
-```
 
 ### New `remove_unfinalized_registrations`
 
