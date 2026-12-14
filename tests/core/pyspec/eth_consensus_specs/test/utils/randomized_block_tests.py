@@ -168,6 +168,8 @@ def randomize_state_heze(spec, state, stats, exit_fraction=0.1, slash_fraction=0
 
 
 def randomize_state_pq(spec, state, stats, exit_fraction=0.1, slash_fraction=0.1):
+    # The steps of randomize_state_gloas, with the added builders keyed after
+    # the genesis ones
     scenario_state = randomize_state_fulu(
         spec,
         state,

@@ -145,13 +145,14 @@ def test_extend_needs_the_margin(spec, state):
     (3 of 8) keeps the empty payload, and a margin of 13 of 32 (4 of 8) with
     one more seat absent extends it.
     """
-    size, majority, margin, yes = pinned_counts(spec)
+    counts = pinned_counts(spec)
     store, block_root = yield from setup_boosted_empty_child(spec, state)
     # Mainnet: 22 yes and 10 no, then 22 yes, 9 no and 1 absent.
     # Minimal: 5 yes, 2 no and 1 absent, then 5 yes, 1 no and 2 absent.
-    assert yes >= majority
-    below = votes(size, yes, yes - (margin - 1))
-    above = votes(size, yes, yes - margin)
+    yes = counts.contested
+    assert yes >= counts.majority
+    below = votes(counts.size, yes, yes - (counts.margin - 1))
+    above = votes(counts.size, yes, yes - counts.margin)
 
     store.payload_timeliness_vote[block_root] = below
     store.payload_data_availability_vote[block_root] = list(above)

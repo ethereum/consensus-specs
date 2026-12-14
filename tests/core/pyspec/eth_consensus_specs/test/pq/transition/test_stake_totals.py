@@ -172,8 +172,8 @@ def test_transition_stake_totals(state, fork_epoch, spec, post_spec, pre_tag, po
 
     # The base reward reads all active stake
     raised_outside = with_stake_raised(post_spec, state, outside)
-    base_reward = post_spec.get_base_reward_per_increment(state)
-    assert post_spec.get_base_reward_per_increment(raised_outside) != base_reward
+    base_reward_per_increment = post_spec.get_base_reward_per_increment(state)
+    assert post_spec.get_base_reward_per_increment(raised_outside) != base_reward_per_increment
     # Churn and the builder quorum read the attesting set
     raised_orbit = with_stake_raised(post_spec, state, orbit)
     for reader in (
