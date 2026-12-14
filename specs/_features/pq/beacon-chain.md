@@ -94,11 +94,13 @@
     - [New `get_attesting_candidates`](#new-get_attesting_candidates)
     - [New `get_total_active_stake`](#new-get_total_active_stake)
     - [New `get_total_core_balance`](#new-get_total_core_balance)
+    - [New `get_core_target_balance`](#new-get_core_target_balance)
     - [Modified `get_beacon_proposer_indices`](#modified-get_beacon_proposer_indices)
     - [New `get_core_entry_churn_limit`](#new-get_core_entry_churn_limit)
     - [New `get_core_rank`](#new-get_core_rank)
     - [New `get_attestation_signature_count`](#new-get_attestation_signature_count)
     - [New `get_attester_slashing_signature_count`](#new-get_attester_slashing_signature_count)
+    - [New `get_orbit_attestation_signature_count`](#new-get_orbit_attestation_signature_count)
     - [New `has_valid_signature_counts`](#new-has_valid_signature_counts)
     - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
     - [New `get_attester_base_reward`](#new-get_attester_base_reward)
@@ -174,8 +176,10 @@ that EIP or derived from it:
 
 - [EIP-8205](https://github.com/ethereum/EIPs/blob/26eb9245919439fad389fc6802a34f9589aa1929/EIPS/eip-8205.md):
   Withdrawal credentials preregistration
+- [EIP-8390](https://github.com/ethereum/EIPs/blob/432053151fc6498519e0f118b38bac4f07b6b5ae/EIPS/eip-8390.md):
+  Remove the Sync Committee
 - [EIP-8530](https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md):
-  Post-Quantum Consensus Signatures, without aggregation
+  Post-Quantum Consensus Signatures
 - [EIP-8531](https://github.com/frisitano/EIPs/blob/2bf5d81f7350f936619cea70e623af2d41388630/EIPS/eip-8531.md):
   EL-Triggered Validator Voluntary Exits
 - [EIP-8558](https://github.com/terencechain/EIPs/blob/7dc0f412235acd46153076de9a1a9cb707a538ae/EIPS/eip-8558.md):
@@ -489,6 +493,7 @@ for how a validator sets its maximum effective balance.
 | `MAX_ATTESTATIONS_PQ`                        | `Uint64(2**4)` (= 16)     |
 | `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`       | `Uint64(2**10)` (= 1,024) |
 | `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` | `Uint64(2**7)` (= 128)    |
+| `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` | `Uint64(2**8)` (= 256)    |
 | `MAX_ATTESTER_SLASHINGS_PQ`                  | `Uint64(2**6)` (= 64)     |
 
 *Note*: `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` counts the signatures of
@@ -496,6 +501,12 @@ attestations and attester slashings, and attester slashings take at most
 `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` of them. It must be at least
 `2 * (CORE_SIZE + ORBIT_SIZE) // SLOTS_PER_EPOCH` more than that, so that a
 block can include two slots of attestations beside its attester slashings.
+
+*Note*: `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` bounds the signatures of
+orbit validators in the attestations of a block, so that after missed slots the
+rest is left to the core, whose votes count toward justification. It is the same
+multiple of the orbit's signatures in a slot, `ORBIT_SIZE // SLOTS_PER_EPOCH`,
+as `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` is of all signatures in a slot.
 
 *Note*: `MAX_ATTESTER_SLASHINGS_PQ` was raised to allow a block to fill
 `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` with attester slashings of one
@@ -605,7 +616,7 @@ class AttesterSlashings(ProgressiveList[AttesterSlashing]):
 
 #### `BeaconBlockBody`
 
-*[Modified in PQ:EIP8530:EIP8531]*
+*[Modified in PQ:EIP8390:EIP8530:EIP8531]*
 
 ```python
 class BeaconBlockBody(ProgressiveContainer):
@@ -619,7 +630,7 @@ class BeaconBlockBody(ProgressiveContainer):
     attestations: Attestations
     # [Modified in PQ:EIP8531]
     # Removed `voluntary_exits`
-    # [Modified in PQ:EIP8530]
+    # [Modified in PQ:EIP8390]
     # Removed `sync_aggregate`
     # [Modified in PQ:EIP8530]
     # Removed `bls_to_execution_changes`
@@ -657,7 +668,7 @@ class ExecutionRequests(ProgressiveContainer):
 
 #### `BeaconState`
 
-*[Modified in PQ:EIP8205:EIP8530:EIP8558]*
+*[Modified in PQ:EIP8205:EIP8390:EIP8530:EIP8558]*
 
 *Note*: `attesting_sets` holds the attesting sets of the previous, current and
 next epochs, at the position of the epoch modulo `ATTESTING_SET_EPOCHS`.
@@ -686,9 +697,9 @@ class BeaconState(ProgressiveContainer):
     current_justified_checkpoint: Checkpoint
     finalized_checkpoint: Checkpoint
     inactivity_scores: InactivityScores
-    # [Modified in PQ:EIP8530]
+    # [Modified in PQ:EIP8390]
     # Removed `current_sync_committee`
-    # [Modified in PQ:EIP8530]
+    # [Modified in PQ:EIP8390]
     # Removed `next_sync_committee`
     latest_block_hash: Hash32
     next_withdrawal_index: WithdrawalIndex
@@ -1051,7 +1062,8 @@ def compute_signing_root(ssz_object: SSZObject, domain: Domain) -> Bytes36:
 ```python
 def bytes_to_uint16(data: bytes) -> Uint16:
     """
-    Return the integer deserialization of ``data`` interpreted as ``ENDIANNESS``-endian.
+    Return the integer deserialization of ``data`` interpreted as
+    ``ENDIANNESS``-endian.
     """
     return Uint16(int.from_bytes(data, ENDIANNESS))
 ```
@@ -1107,7 +1119,8 @@ def compute_balance_weighted_selection(
 ```python
 def compute_ptc(state: BeaconState, slot: Slot) -> PayloadTimelinessCommittee:
     """
-    Get the payload timeliness committee, with possible duplicates, for the given ``slot``.
+    Get the payload timeliness committee, with possible duplicates, for the
+    given ``slot``.
     """
     epoch = compute_epoch_at_slot(slot)
     seed = sha256(get_seed(state, epoch, DOMAIN_PTC_ATTESTER) + uint_to_bytes(slot))
@@ -1316,7 +1329,8 @@ def is_valid_indexed_attestation(
     state: BeaconState, indexed_attestation: IndexedAttestation
 ) -> bool:
     """
-    Check if ``indexed_attestation`` is not empty, has sorted and unique indices and has a valid signature for each index.
+    Check if ``indexed_attestation`` is not empty, has sorted and unique indices
+    and has a valid signature for each index.
     """
     # Verify indices are sorted and unique
     indices = indexed_attestation.attesting_indices
@@ -1438,6 +1452,21 @@ def get_total_core_balance(state: BeaconState) -> Gwei:
     return get_total_balance(state, set(get_attesting_set(state, get_current_epoch(state)).core))
 ```
 
+#### New `get_core_target_balance`
+
+*[New in PQ:EIP8558]*
+
+```python
+def get_core_target_balance(state: BeaconState, epoch: Epoch) -> Gwei:
+    """
+    Return the combined effective balance of the core of ``epoch`` that voted
+    for the target.
+    """
+    participants = get_unslashed_participating_indices(state, TIMELY_TARGET_FLAG_INDEX, epoch)
+    core_participants = participants.intersection(get_attesting_set(state, epoch).core)
+    return get_total_balance(state, core_participants)
+```
+
 #### Modified `get_beacon_proposer_indices`
 
 *[Modified in PQ:EIP8558]*
@@ -1482,7 +1511,8 @@ def get_core_rank(
     state: BeaconState, epoch: Epoch, index: ValidatorIndex
 ) -> tuple[Gwei, Uint64, ValidatorIndex]:
     """
-    Return the rank of validator ``index`` for the core of ``epoch``, lowest first.
+    Return the rank of validator ``index`` for the core of ``epoch``, lowest
+    first.
     """
     seed = get_seed(state, epoch, DOMAIN_ORBIT)
     return (
@@ -1525,6 +1555,23 @@ def get_attester_slashing_signature_count(body: BeaconBlockBody) -> Uint64:
             for attester_slashing in body.attester_slashings
         )
     )
+```
+
+#### New `get_orbit_attestation_signature_count`
+
+*[New in PQ:EIP8558]*
+
+```python
+def get_orbit_attestation_signature_count(state: BeaconState, body: BeaconBlockBody) -> Uint64:
+    """
+    Return the number of signatures of orbit validators that the attestations
+    of ``body`` carry.
+    """
+    count = 0
+    for attestation in body.attestations:
+        orbit = set(get_attesting_set(state, attestation.data.target.epoch).orbit)
+        count += len(get_attesting_indices(state, attestation).intersection(orbit))
+    return Uint64(count)
 ```
 
 #### New `has_valid_signature_counts`
@@ -1840,7 +1887,7 @@ def verify_block_signature(state: BeaconState, signed_block: SignedBeaconBlock) 
 
 #### Modified `process_epoch`
 
-*[Modified in PQ:EIP8205:EIP8530:EIP8558]*
+*[Modified in PQ:EIP8205:EIP8390:EIP8558]*
 
 *Note*: `process_attesting_set_update` runs after
 `process_effective_balance_updates` and before `process_ptc_window`, which reads
@@ -1861,7 +1908,7 @@ def process_epoch(state: BeaconState) -> None:
     process_randao_mixes_reset(state)
     process_historical_summaries_update(state)
     process_participation_flag_updates(state)
-    # [Modified in PQ:EIP8530]
+    # [Modified in PQ:EIP8390]
     # Removed `process_sync_committee_updates`
     process_proposer_lookahead(state)
     # [New in PQ:EIP8558]
@@ -1876,28 +1923,18 @@ def process_epoch(state: BeaconState) -> None:
 *[Modified in PQ:EIP8558]*
 
 *Note*: Only target votes of the core count, against the stake of the current
-epoch's core.
+epoch's core. The first two epochs are still skipped, since the initial
+checkpoints have a `0x00` stub for `root`.
 
 ```python
 def process_justification_and_finalization(state: BeaconState) -> None:
-    # Initial FFG checkpoint values have a `0x00` stub for `root`.
-    # Skip FFG updates in the first two epochs to avoid corner cases that might result in modifying this stub.
     if get_current_epoch(state) <= GENESIS_EPOCH + 1:
         return
-    # [Modified in PQ:EIP8558]
-    previous_epoch = get_previous_epoch(state)
-    current_epoch = get_current_epoch(state)
-    previous_indices = get_unslashed_participating_indices(
-        state, TIMELY_TARGET_FLAG_INDEX, previous_epoch
-    ) & set(get_attesting_set(state, previous_epoch).core)
-    current_indices = get_unslashed_participating_indices(
-        state, TIMELY_TARGET_FLAG_INDEX, current_epoch
-    ) & set(get_attesting_set(state, current_epoch).core)
-    total_core_balance = get_total_core_balance(state)
-    previous_target_balance = get_total_balance(state, previous_indices)
-    current_target_balance = get_total_balance(state, current_indices)
     weigh_justification_and_finalization(
-        state, total_core_balance, previous_target_balance, current_target_balance
+        state,
+        get_total_core_balance(state),
+        get_core_target_balance(state, get_previous_epoch(state)),
+        get_core_target_balance(state, get_current_epoch(state)),
     )
 ```
 
@@ -1915,7 +1952,8 @@ def get_flag_index_deltas(
     state: BeaconState, flag_index: int
 ) -> tuple[Sequence[Gwei], Sequence[Gwei]]:
     """
-    Return the deltas for a given ``flag_index`` by scanning through the participation flags.
+    Return the deltas for a given ``flag_index`` by scanning through the
+    participation flags.
     """
     rewards = [Gwei(0)] * len(state.validators)
     penalties = [Gwei(0)] * len(state.validators)
@@ -1986,7 +2024,8 @@ exit churn.
 ```python
 def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     """
-    Applies ``deposit`` to the ``state`` without creating validators with BLS withdrawal credentials.
+    Applies ``deposit`` to the ``state`` without creating validators with BLS
+    withdrawal credentials.
     """
     # [New in PQ:EIP8530]
     pubkey = compute_deposit_pubkey(deposit.pubkey)
@@ -2107,7 +2146,7 @@ def process_preregistration_expiry(state: BeaconState) -> None:
 
 #### Modified `process_block`
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8390]*
 
 ```python
 def process_block(state: BeaconState, block: BeaconBlock) -> None:
@@ -2118,7 +2157,7 @@ def process_block(state: BeaconState, block: BeaconBlock) -> None:
     process_execution_payload_bid(state, block.body.signed_execution_payload_bid)
     process_randao(state, block.body)
     process_operations(state, block.body, parent_slot)
-    # [Modified in PQ:EIP8530]
+    # [Modified in PQ:EIP8390]
     # Removed `process_sync_aggregate`
 ```
 
@@ -2399,6 +2438,9 @@ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: S
     for_ops(body.proposer_slashings, process_proposer_slashing)
     for_ops(body.attester_slashings, process_attester_slashing)
     for_ops(body.attestations, process_attestation, parent_slot)
+    # [New in PQ:EIP8558]
+    orbit_signature_count = get_orbit_attestation_signature_count(state, body)
+    assert orbit_signature_count <= MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK
     # [Modified in PQ:EIP8531]
     # Removed `process_voluntary_exit`
     # [Modified in PQ:EIP8530]
