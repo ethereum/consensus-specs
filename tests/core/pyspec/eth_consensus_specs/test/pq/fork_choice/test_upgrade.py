@@ -533,17 +533,14 @@ def test_fork_choice_ptc_redrawn_at_f_and_f_plus_1(
 ):
     """
     Heze blocks up to the last Heze slot, then a PQ block in every slot of the
-    upgrade epoch F and of F + 1. Every validator registers, so every seat of
-    Heze's draw for F and F + 1, cut to ``PTC_SIZE_PQ``, could sign, and the
-    two draws differ only in who holds the seats. At each block's slot, a
-    payload attestation message from each member of the redrawn PTC without a
-    seat in Heze's cut is valid and counted in the payload votes, and one from
-    each member of Heze's cut without a seat in the redrawn PTC is invalid.
+    upgrade epoch F and of F + 1. Every validator registers, and both forks
+    weigh the draw by ``MAX_EFFECTIVE_BALANCE_ELECTRA``, so the PTC redrawn
+    from the upgraded state is Heze's draw for F and F + 1 cut to
+    ``PTC_SIZE_PQ``, and each seat holder's payload attestation message is
+    valid and counted in the payload votes.
 
-    A client that writes Heze's cut into the upgraded state fails the first PQ
-    block. One that computes the state right but serves the PTC of F or F + 1
-    from a cache filled before the upgrade, where Heze's lookahead already
-    holds both epochs, gets these messages wrong.
+    The redraw gives seats to other validators only when some validator does
+    not register; this vector pins the case where it must not.
     """
     spec, post_spec, store, anchor_block, config = setup(spec, post_spec, state, fork_epoch)
     yield "config", "cfg", config
@@ -596,7 +593,7 @@ def test_fork_choice_ptc_redrawn_at_f_and_f_plus_1(
             assert block_state.validators[index].pubkey == xmss_pubkeys[index]
         assert set(redrawn) <= set(attesting_set.core) | set(attesting_set.orbit)
 
-        for index in sorted(set(redrawn) - set(stale)):
+        for index in sorted(set(redrawn)):
             message = signed_payload_attestation_message(post_spec, block_state, root, index)
             yield from add_payload_attestation_message(post_spec, store, message, test_steps)
             counts[epoch][1] += 1
@@ -608,9 +605,11 @@ def test_fork_choice_ptc_redrawn_at_f_and_f_plus_1(
             counts[epoch][2] += 1
         add_payload_vote_checks(store, root, test_steps)
 
-    # In both epochs the two draws give some seats to different validators, in
-    # both directions
+    # With every validator registered the two draws agree in every slot, and
+    # every seat holder's message counts
     for epoch_counts in counts.values():
-        assert all(count > 0 for count in epoch_counts), counts
+        assert epoch_counts[0] == 0, counts
+        assert epoch_counts[2] == 0, counts
+        assert epoch_counts[1] > 0, counts
 
     yield "steps", test_steps
