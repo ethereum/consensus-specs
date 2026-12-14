@@ -1,19 +1,12 @@
 import hashlib
 
 from eth_consensus_specs.test.context import (
+    fork_epochs_at_genesis,
     spec_configured_state_test,
     with_phases,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.constants import (
-    ALTAIR,
-    BELLATRIX,
-    CAPELLA,
-    DENEB,
-    ELECTRA,
-    FULU,
-    GLOAS,
-    HEZE,
     MINIMAL,
     PQ,
 )
@@ -31,13 +24,6 @@ CAP = 48
 CHURN = {"CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 16}
 # No churn: no entrant can displace a core validator
 NO_CHURN = {"CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 2**40}
-# Every fork up to and including PQ at epoch 0, so the emitted config describes
-# the PQ genesis state; passed with the other overrides, which apply before the
-# state is built
-FORK_EPOCHS_AT_GENESIS = {
-    f"{fork.upper()}_FORK_EPOCH": 0
-    for fork in (ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU, GLOAS, HEZE, PQ)
-}
 
 
 def run_attesting_set_update(spec, state):
@@ -78,7 +64,7 @@ def tie_rank(spec, state, epoch, index):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test({**fork_epochs_at_genesis(PQ), **NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
 def test_larger_candidate_replaces_smallest_core_validator(spec, state):
     """
     A candidate outside a full core that holds more than its smallest validator
@@ -105,7 +91,9 @@ def test_larger_candidate_replaces_smallest_core_validator(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test(
+    {**fork_epochs_at_genesis(PQ), **NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP}
+)
 def test_tie_without_budget_keeps_core(spec, state):
     """
     With no entry budget, candidates outside a full core that hold as much as
@@ -123,7 +111,7 @@ def test_tie_without_budget_keeps_core(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test({**fork_epochs_at_genesis(PQ), **NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
 def test_tie_rotates_by_seed_within_budget(spec, state):
     """
     Every validator holds 32 ETH. Within the entry budget, each entrant with a
@@ -153,7 +141,7 @@ def test_tie_rotates_by_seed_within_budget(spec, state):
 
 @with_phases([PQ])
 @with_presets([MINIMAL], reason="sized to the minimal preset's validator count and churn")
-@spec_configured_state_test({**NO_ORBIT, "CORE_SIZE": CAP})
+@spec_configured_state_test({**fork_epochs_at_genesis(PQ), **NO_ORBIT, "CORE_SIZE": CAP})
 def test_entry_budget_accumulates_while_entrant_waits(spec, state):
     """
     An entrant larger than one epoch's entry churn waits while the budget
@@ -195,7 +183,9 @@ def test_entry_budget_accumulates_while_entrant_waits(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**CHURN, "CORE_SIZE": CAP, "ORBIT_SIZE": 4})
+@spec_configured_state_test(
+    {**fork_epochs_at_genesis(PQ), **CHURN, "CORE_SIZE": CAP, "ORBIT_SIZE": 4}
+)
 def test_orbit_drawn_uniformly_from_candidates_outside_core(spec, state):
     """
     The orbit is ``ORBIT_SIZE`` candidates outside the core, whatever their
@@ -220,7 +210,7 @@ def test_orbit_drawn_uniformly_from_candidates_outside_core(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test({**fork_epochs_at_genesis(PQ), **NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
 def test_no_core_entry_during_inactivity_leak(spec, state):
     """
     During an inactivity leak no candidate enters the core, however large, and
@@ -248,7 +238,7 @@ def test_no_core_entry_during_inactivity_leak(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test({**fork_epochs_at_genesis(PQ), **NO_CHURN, "CORE_SIZE": CAP})
 def test_leak_refills_emptied_core(spec, state):
     """
     A core that its last validator leaves during an inactivity leak takes
@@ -279,7 +269,9 @@ def test_leak_refills_emptied_core(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**FORK_EPOCHS_AT_GENESIS, **NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test(
+    {**fork_epochs_at_genesis(PQ), **NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP}
+)
 def test_seat_freed_during_leak_refills_after_it(spec, state):
     """
     A seat freed during an inactivity leak stays empty while it lasts, and
@@ -312,7 +304,9 @@ def test_seat_freed_during_leak_refills_after_it(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test(
+    {**fork_epochs_at_genesis(PQ), **NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP}
+)
 def test_seat_freed_by_exit_refills_with_equal_balance(spec, state):
     """
     With no churn, a seat freed by an exit is filled in the next update by a
@@ -341,7 +335,9 @@ def test_seat_freed_by_exit_refills_with_equal_balance(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test(
+    {**fork_epochs_at_genesis(PQ), **NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP}
+)
 def test_exiting_candidate_does_not_enter_core(spec, state):
     """
     A candidate outside the core that is exiting does not enter it, even when
@@ -369,7 +365,9 @@ def test_exiting_candidate_does_not_enter_core(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test(
+    {**fork_epochs_at_genesis(PQ), **NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP}
+)
 def test_larger_entrant_waits_for_excess_over_freed_seat(spec, state):
     """
     When a 32 ETH core validator exits and the largest waiting candidate holds
@@ -409,7 +407,9 @@ def set_max_balance(spec, state, index):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**FORK_EPOCHS_AT_GENESIS, **NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test(
+    {**fork_epochs_at_genesis(PQ), **NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP}
+)
 def test_leak_banks_at_most_max_effective_balance(spec, state):
     """
     Two core validators of ``MAX_EFFECTIVE_BALANCE_ELECTRA`` leave during a leak,
