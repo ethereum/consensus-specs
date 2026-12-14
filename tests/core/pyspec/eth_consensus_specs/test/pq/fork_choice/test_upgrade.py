@@ -24,6 +24,7 @@ from eth_consensus_specs.test.helpers.fork_choice import (
     add_attestation,
     add_execution_payload,
     add_payload_attestation_message,
+    add_payload_vote_checks,
     check_head_against_root,
     get_block_file_name,
     get_genesis_forkchoice_store_and_block,
@@ -35,11 +36,13 @@ from eth_consensus_specs.test.helpers.fork_transition import (
     _state_transition_and_sign_block_at_slot,
 )
 from eth_consensus_specs.test.helpers.gossip import get_seen, run_validate_gossip
+from eth_consensus_specs.test.helpers.keys import privkeys, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.attestations import state_transition_with_attestations
 from eth_consensus_specs.test.helpers.pq.fork import (
     enable_cross_fork_dispatch,
     register_xmss_pubkeys,
 )
+from eth_consensus_specs.test.helpers.signatures import get_payload_attestation_message_signature
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
 FORK_EPOCH = 3
@@ -498,5 +501,116 @@ def test_fork_choice_pre_upgrade_payload_vote_margin(
     assert store.proposer_boost_root == signed.message.hash_tree_root()
     assert not post_spec.should_extend_payload(store, root)
     check_head_against_root(post_spec, store, signed.message.hash_tree_root())
+
+    yield "steps", test_steps
+
+
+def signed_payload_attestation_message(spec, state, root, validator_index):
+    """
+    A payload attestation message of ``validator_index`` for the block
+    ``root``, whose post-state is ``state``, at its slot.
+    """
+    message = spec.PayloadAttestationMessage(
+        validator_index=validator_index,
+        data=spec.PayloadAttestationData(
+            beacon_block_root=root,
+            slot=state.slot,
+            payload_present=True,
+            blob_data_available=True,
+        ),
+    )
+    message.signature = get_payload_attestation_message_signature(
+        spec, state, message, privkeys[validator_index]
+    )
+    return message
+
+
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=FORK_EPOCH)])
+@with_presets([MINIMAL], reason="too slow")
+@never_bls
+def test_fork_choice_ptc_redrawn_at_f_and_f_plus_1(
+    state, fork_epoch, spec, post_spec, pre_tag, post_tag
+):
+    """
+    Heze blocks up to the last Heze slot, then a PQ block in every slot of the
+    upgrade epoch F and of F + 1. Every validator registers, so every seat of
+    Heze's draw for F and F + 1, cut to ``PTC_SIZE_PQ``, could sign, and the
+    two draws differ only in who holds the seats. At each block's slot, a
+    payload attestation message from each member of the redrawn PTC without a
+    seat in Heze's cut is valid and counted in the payload votes, and one from
+    each member of Heze's cut without a seat in the redrawn PTC is invalid.
+
+    A client that writes Heze's cut into the upgraded state fails the first PQ
+    block. One that computes the state right but serves the PTC of F or F + 1
+    from a cache filled before the upgrade, where Heze's lookahead already
+    holds both epochs, gets these messages wrong.
+    """
+    spec, post_spec, store, anchor_block, config = setup(spec, post_spec, state, fork_epoch)
+    yield "config", "cfg", config
+    yield "anchor_state", state
+    yield "anchor_block", anchor_block
+    test_steps = []
+    fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
+    slots_per_epoch = int(spec.SLOTS_PER_EPOCH)
+
+    while state.slot < fork_slot - 1:
+        signed = state_transition_with_full_block(
+            spec, state, fill_cur_epoch=True, fill_prev_epoch=True
+        )
+        yield from tick_and_add_block(spec, store, pre_tag(signed), test_steps)
+    tick_to_slot(post_spec, store, fork_slot, test_steps)
+
+    # Heze's draw for F and F + 1, which its PTC window already holds, cut to
+    # the PQ committee size
+    spec.process_slots(state, fork_slot)
+    heze_cut = {
+        fork_slot + offset - slots_per_epoch: list(state.ptc_window[offset])[
+            : post_spec.PTC_SIZE_PQ
+        ]
+        for offset in range(slots_per_epoch, 3 * slots_per_epoch)
+    }
+    state = post_spec.upgrade_to_pq(state)
+
+    # For each epoch: slots whose draws differ, valid and invalid messages
+    counts = {fork_epoch: [0, 0, 0], fork_epoch + 1: [0, 0, 0]}
+    while state.slot < fork_slot + 2 * slots_per_epoch - 1:
+        if state.latest_block_header.slot < fork_slot:
+            signed = _state_transition_and_sign_block_at_slot(post_spec, state)
+        else:
+            block = build_empty_block_for_next_slot(post_spec, state)
+            signed = state_transition_and_sign_block(post_spec, state, block)
+        signed = post_tag(signed)
+        yield from tick_and_add_block(post_spec, store, signed, test_steps)
+        root = signed.message.hash_tree_root()
+        check_head_against_root(post_spec, store, root)
+        block_state = store.block_states[root]
+        epoch = post_spec.compute_epoch_at_slot(block_state.slot)
+
+        redrawn = list(post_spec.get_ptc(block_state, block_state.slot))
+        stale = heze_cut[block_state.slot]
+        counts[epoch][0] += redrawn != stale
+        # Every seat holder of either draw could sign, and every seat holder of
+        # the redrawn PTC attests in the epoch
+        attesting_set = post_spec.get_attesting_set(block_state, epoch)
+        for index in set(redrawn) | set(stale):
+            assert block_state.validators[index].pubkey == xmss_pubkeys[index]
+        assert set(redrawn) <= set(attesting_set.core) | set(attesting_set.orbit)
+
+        for index in sorted(set(redrawn) - set(stale)):
+            message = signed_payload_attestation_message(post_spec, block_state, root, index)
+            yield from add_payload_attestation_message(post_spec, store, message, test_steps)
+            counts[epoch][1] += 1
+        for index in sorted(set(stale) - set(redrawn)):
+            message = signed_payload_attestation_message(post_spec, block_state, root, index)
+            yield from add_payload_attestation_message(
+                post_spec, store, message, test_steps, valid=False
+            )
+            counts[epoch][2] += 1
+        add_payload_vote_checks(store, root, test_steps)
+
+    # In both epochs the two draws give some seats to different validators, in
+    # both directions
+    for epoch_counts in counts.values():
+        assert all(count > 0 for count in epoch_counts), counts
 
     yield "steps", test_steps
