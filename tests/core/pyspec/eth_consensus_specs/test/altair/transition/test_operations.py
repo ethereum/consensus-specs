@@ -8,6 +8,7 @@ from eth_consensus_specs.test.helpers.constants import (
     ALL_PRE_POST_FORKS,
     FULU,
     MINIMAL,
+    PQ,
 )
 from eth_consensus_specs.test.helpers.fork_transition import (
     OperationType,
@@ -191,6 +192,7 @@ def test_transition_with_deposit_right_before_fork(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=66)
         for pre, post in ALL_PRE_POST_FORKS
+        if post != PQ  # PQ blocks have no BLS voluntary exits; exits use execution requests.
     ]
 )
 @with_presets([MINIMAL], reason="too slow")

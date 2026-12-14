@@ -8,6 +8,7 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.constants import (
     ALL_PRE_POST_FORKS,
     MINIMAL,
+    PQ,
 )
 from eth_consensus_specs.test.helpers.fork_transition import (
     do_fork,
@@ -23,6 +24,7 @@ from eth_consensus_specs.test.helpers.random import (
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=1)
         for pre, post in ALL_PRE_POST_FORKS
+        if post != PQ  # PQ removes sync committees and exits the unregistered slashed validators.
     ]
 )
 @with_presets(
