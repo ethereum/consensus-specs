@@ -113,11 +113,16 @@ def run_fork_test(post_spec, pre_state):
     ]
     for field in stable_fields:
         assert getattr(pre_state, field) == getattr(post_state, field), field
-    # An unregistered builder is exited, its payments that reached the quorum
-    # are paid and its other pending payments cleared
+    # A builder without a finalized registration is exited, its payments that
+    # reached the quorum are paid and its other pending payments cleared
     epoch = post_spec.get_current_epoch(post_state)
-    registered_builders = {r.builder_pubkey for r in pre_state.builder_pq_registrations}
-    builder_keys = {r.builder_pubkey: r.pq_data for r in pre_state.builder_pq_registrations}
+    finalized_slot = post_spec.compute_start_slot_at_epoch(pre_state.finalized_checkpoint.epoch)
+    builder_keys = {
+        r.builder_pubkey: r.pq_data
+        for r in pre_state.builder_pq_registrations
+        if r.slot <= finalized_slot
+    }
+    registered_builders = set(builder_keys)
     for pre_builder, post_builder in zip(pre_state.builders, post_state.builders, strict=True):
         assert post_builder.balance == pre_builder.balance
         assert post_builder.execution_address == pre_builder.execution_address

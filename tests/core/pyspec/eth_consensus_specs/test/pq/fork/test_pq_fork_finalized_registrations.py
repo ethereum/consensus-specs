@@ -4,13 +4,14 @@ from eth_consensus_specs.test.context import (
     with_state,
 )
 from eth_consensus_specs.test.helpers.constants import HEZE, PQ
-from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
+from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_builder_pubkeys, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.fork import (
     PQ_FORK_TEST_META_TAGS,
     run_fork_test,
 )
 from eth_consensus_specs.test.helpers.pq.registrations import (
     get_registration_pq_data,
+    register_xmss_pubkeys,
 )
 from eth_consensus_specs.test.helpers.state import next_epoch
 from eth_consensus_specs.test.utils import with_meta_tags
@@ -117,3 +118,45 @@ def test_fork_branches_agreeing_on_finality_share_keys(spec, phases, state):
     # unregistered on the branch that did, so it has one usable key
     assert keys_b[8] == xmss_pubkeys[8]
     assert keys_a[8] == post_spec.compute_legacy_xmss_pubkey(state.validators[8].pubkey)
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@with_state
+@with_meta_tags(PQ_FORK_TEST_META_TAGS)
+def test_fork_drops_unfinalized_builder_registrations(spec, phases, state):
+    """
+    A builder whose registration was last written at the finalized slot takes
+    its XMSS key; one written a slot later counts as unregistered, gets the key
+    derived from its BLS public key and is exited.
+    """
+    assert len(state.builders) >= 3
+    finalized_slot = finalize_at(spec, state, FINALIZED_EPOCH)
+    # Every validator registers at genesis, which is finalized
+    register_xmss_pubkeys(spec, state)
+    for index in range(len(state.builders)):
+        if index == 1:
+            slot = finalized_slot
+        elif index == 2:
+            slot = finalized_slot + 1
+        else:
+            slot = finalized_slot - 1
+        state.builder_pq_registrations.append(
+            spec.BuilderPQRegistration(
+                builder_pubkey=state.builders[index].pubkey,
+                pq_data=xmss_builder_pubkeys[index],
+                slot=slot,
+            )
+        )
+    for index in (1, 2):
+        assert state.builders[index].withdrawable_epoch == spec.FAR_FUTURE_EPOCH
+
+    post_spec = phases[PQ]
+    post_state = yield from run_fork_test(post_spec, state)
+
+    epoch = post_state.fork.epoch
+    assert post_state.builders[1].pubkey == xmss_builder_pubkeys[1]
+    assert post_state.builders[1].withdrawable_epoch == spec.FAR_FUTURE_EPOCH
+    builder = post_state.builders[2]
+    assert builder.pubkey == post_spec.compute_legacy_xmss_pubkey(state.builders[2].pubkey)
+    assert builder.withdrawable_epoch == epoch

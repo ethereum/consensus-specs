@@ -43,37 +43,25 @@ Warning: this configuration is not definitive.
 
 ### New `get_validator_pq_registrations`
 
-*[New in PQ:EIP8530:EIP8558]*
+*[New in PQ:EIP8530]*
 
 *Note*: Anyone can compute the key derived from a validator's BLS public key, so
 a registration of it is ignored. Otherwise, two validators could share the same
 XMSS public key.
-
-*Note*: A registration counts only once finalized, as a pending deposit is
-processed only once finalized. Branches that agree on finality then give each
-validator index the same key, or the derived key on one of them, never two keys
-anyone can sign with. A validator whose registration was last written after the
-finalized slot counts as unregistered, even if an earlier version of it was
-finalized.
 
 ```python
 def get_validator_pq_registrations(
     pre: heze.BeaconState,
 ) -> Sequence[heze.ValidatorPQRegistration]:
     """
-    Return the validator registrations last written at or before the finalized
-    slot of ``pre``, except those whose XMSS public key is derived from the BLS
-    public key of a validator.
+    Return the validator registrations, except those whose XMSS public key is
+    derived from the BLS public key of a validator.
     """
-    # [New in PQ:EIP8558]
-    finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
     legacy_pubkeys = [compute_legacy_xmss_pubkey(validator.pubkey) for validator in pre.validators]
     return [
         registration
         for registration in pre.validator_pq_registrations
-        # [New in PQ:EIP8558]
-        if registration.slot <= finalized_slot
-        and XMSSPubkey(registration.pq_data[:36]) not in legacy_pubkeys
+        if XMSSPubkey(registration.pq_data[:36]) not in legacy_pubkeys
     ]
 ```
 
@@ -350,9 +338,25 @@ its first `PTC_SIZE_PQ` members, assuming `PTC_SIZE_PQ <= PTC_SIZE`. Those of
 the upgrade epoch and the next are redrawn from the upgraded state, as the
 proposer lookahead is.
 
+*Note*: A validator or builder registration counts only once finalized, as a
+pending deposit is processed only once finalized. Branches that agree on
+finality then give each validator or builder the same key, or the derived key on
+one of them, never two keys anyone can sign with. A registration last written
+after the finalized slot is dropped, even if an earlier version of it was
+finalized.
+
 ```python
 def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
     epoch = heze.get_current_epoch(pre)
+    # [New in PQ:EIP8558]
+    # Drop the registrations last written after the finalized slot
+    finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
+    pre.validator_pq_registrations = heze.ValidatorPQRegistrations(
+        data=[r for r in pre.validator_pq_registrations if r.slot <= finalized_slot]
+    )
+    pre.builder_pq_registrations = heze.BuilderPQRegistrations(
+        data=[r for r in pre.builder_pq_registrations if r.slot <= finalized_slot]
+    )
     # [Modified in PQ:EIP8530]
     validators = compute_validators(pre)
 
