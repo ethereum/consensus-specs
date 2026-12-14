@@ -13,7 +13,6 @@ from eth_consensus_specs.test.helpers.pq.fork import (
 from eth_consensus_specs.test.helpers.state import next_epoch
 from eth_consensus_specs.test.utils import with_meta_tags
 
-ADDRESS = b"\x22" * 20
 ETH = 10**9
 FINALIZED_EPOCH = 2
 
@@ -45,16 +44,6 @@ def register(spec, state, index, slot, key_index=None):
     )
 
 
-def register_consolidation(spec, state, source, target, slot):
-    state.validator_pq_registrations.append(
-        spec.ValidatorPQRegistration(
-            validator_index=source,
-            pq_data=spec.PQ_CONSOLIDATION_PREFIX + state.validators[target].pubkey,
-            slot=slot,
-        )
-    )
-
-
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_state
@@ -80,50 +69,6 @@ def test_fork_drops_unfinalized_registrations(spec, phases, state):
     validator = post_state.validators[2]
     assert validator.pubkey == post_spec.compute_legacy_xmss_pubkey(state.validators[2].pubkey)
     assert validator.exit_epoch == epoch
-
-
-@with_phases(phases=[HEZE], other_phases=[PQ])
-@spec_test
-@with_state
-@with_meta_tags(PQ_FORK_TEST_META_TAGS)
-def test_fork_unfinalized_consolidation_not_merged(spec, phases, state):
-    for validator in state.validators:
-        validator.withdrawal_credentials = (
-            spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
-        )
-    finalized_slot = finalize_at(spec, state, FINALIZED_EPOCH)
-    sources = (5, 7)
-    late_target = 6
-    for index in range(len(state.validators)):
-        if index in sources:
-            continue
-        if index == late_target:
-            register(spec, state, index, finalized_slot + 1)
-        else:
-            register(spec, state, index, finalized_slot)
-    # 5's entry names a finalized target but is not finalized itself
-    register_consolidation(spec, state, 5, 3, finalized_slot + 1)
-    # 7's entry is finalized, but its target's registration is not
-    register_consolidation(spec, state, 7, late_target, finalized_slot)
-    balances = state.balances.copy()
-
-    post_spec = phases[PQ]
-    yield "pre", state
-    post_state = post_spec.upgrade_to_pq(state.copy())
-    yield "post", post_state
-
-    epoch = post_state.fork.epoch
-    # Nothing is merged: every balance stays where it was
-    assert post_state.balances == balances
-    assert post_state.validators[3].pubkey == xmss_pubkeys[3]
-    assert post_state.validators[3].exit_epoch == spec.FAR_FUTURE_EPOCH
-    # Both sources and the late target are unregistered and exited
-    for index in (5, 6, 7):
-        validator = post_state.validators[index]
-        assert validator.pubkey == post_spec.compute_legacy_xmss_pubkey(
-            state.validators[index].pubkey
-        )
-        assert validator.exit_epoch == epoch
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])

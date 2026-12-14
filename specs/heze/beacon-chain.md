@@ -12,7 +12,6 @@
   - [New `BuilderPQRegistrations`](#new-builderpqregistrations)
 - [Constants](#constants)
   - [Execution-layer triggered requests](#execution-layer-triggered-requests)
-  - [Misc](#misc)
 - [Presets](#presets)
   - [Execution](#execution)
 - [Containers](#containers)
@@ -121,12 +120,6 @@ class BuilderPQRegistrations(ProgressiveList[BuilderPQRegistration]):
 | `VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE` | `Bytes1("0x05")` |
 | `BUILDER_PQ_REGISTRATION_REQUEST_TYPE`   | `Bytes1("0x06")` |
 
-### Misc
-
-| Name                      | Value       |
-| ------------------------- | ----------- |
-| `PQ_CONSOLIDATION_PREFIX` | `Bytes24()` |
-
 ## Presets
 
 ### Execution
@@ -223,10 +216,8 @@ class BeaconBlockBody(ProgressiveContainer):
 
 *Note*: This specification gives the PQ material in `validator_pq_registrations`
 and `builder_pq_registrations` no meaning beyond requiring its first 36 bytes to
-be unique, except for validator PQ data that starts with
-`PQ_CONSOLIDATION_PREFIX`. A later fork that migrates to post-quantum signatures
-will define how it is used. These fields are temporary and will be removed after
-that migration.
+be unique. A later fork that migrates to post-quantum signatures will define how
+it is used. These fields are temporary and will be removed after that migration.
 
 ```python
 class BeaconState(ProgressiveContainer):
@@ -619,13 +610,6 @@ over them. Because these bytes must be unique, this prevents someone from
 front-running a request by registering the same public key first, which would
 prevent that request from being accepted.
 
-*Note*: When PQ data starts with `PQ_CONSOLIDATION_PREFIX`, its remaining 48
-bytes are treated as the BLS public key of a validator to consolidate into when
-migrating to post-quantum signatures. That validator must have already
-registered a PQ public key. Since many validators can consolidate into the same
-validator, this PQ data does not need to be unique, and the predeploy contract
-does not check a proof of possession for it.
-
 ```python
 def process_validator_pq_registration_request(
     state: BeaconState, request: ValidatorPQRegistrationRequest
@@ -648,22 +632,12 @@ def process_validator_pq_registration_request(
     if validator.withdrawal_credentials[12:] != request.source_address:
         return
 
-    if request.pq_data[:24] == PQ_CONSOLIDATION_PREFIX:
-        # Verify the validator to consolidate into has registered
-        registered_pubkeys = [
-            state.validators[registration.validator_index].pubkey
-            for registration in state.validator_pq_registrations
-            if registration.pq_data[:24] != PQ_CONSOLIDATION_PREFIX
-        ]
-        if BLSPubkey(request.pq_data[24:]) not in registered_pubkeys:
+    # Verify the first 36 bytes of the PQ data are not already registered
+    for registration in state.validator_pq_registrations:
+        if registration.validator_index == validator_index:
+            continue
+        if registration.pq_data[:36] == request.pq_data[:36]:
             return
-    else:
-        # Verify the first 36 bytes of the PQ data are not already registered
-        for registration in state.validator_pq_registrations:
-            if registration.validator_index == validator_index:
-                continue
-            if registration.pq_data[:36] == request.pq_data[:36]:
-                return
 
     # Overwrite an existing registration for this validator
     for registration in state.validator_pq_registrations:
