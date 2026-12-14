@@ -58,7 +58,7 @@ def test_validator_preregistration_request_ignored_at_limit(spec, state):
         state,
         spec.ValidatorPreregistrationRequest(
             pubkey=xmss_pubkeys[key_index],
-            withdrawal_credentials=b"\x02" + b"\x00" * 11 + b"\x22" * 20,
+            withdrawal_credentials=spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x22" * 20,
             vrf_root=get_vrf_root(key_index),
         ),
     )
