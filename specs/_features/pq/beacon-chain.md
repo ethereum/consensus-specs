@@ -100,6 +100,7 @@
     - [New `get_core_rank`](#new-get_core_rank)
     - [New `get_attestation_signature_count`](#new-get_attestation_signature_count)
     - [New `get_attester_slashing_signature_count`](#new-get_attester_slashing_signature_count)
+    - [New `get_orbit_attestation_signature_count`](#new-get_orbit_attestation_signature_count)
     - [New `has_valid_signature_counts`](#new-has_valid_signature_counts)
     - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
     - [New `get_attester_base_reward`](#new-get_attester_base_reward)
@@ -492,6 +493,7 @@ for how a validator sets its maximum effective balance.
 | `MAX_ATTESTATIONS_PQ`                        | `Uint64(2**4)` (= 16)     |
 | `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`       | `Uint64(2**10)` (= 1,024) |
 | `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` | `Uint64(2**7)` (= 128)    |
+| `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` | `Uint64(2**8)` (= 256)    |
 | `MAX_ATTESTER_SLASHINGS_PQ`                  | `Uint64(2**6)` (= 64)     |
 
 *Note*: `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` counts the signatures of
@@ -499,6 +501,12 @@ attestations and attester slashings, and attester slashings take at most
 `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` of them. It must be at least
 `2 * (CORE_SIZE + ORBIT_SIZE) // SLOTS_PER_EPOCH` more than that, so that a
 block can include two slots of attestations beside its attester slashings.
+
+*Note*: `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` bounds the signatures of
+orbit validators in the attestations of a block, so that after missed slots the
+rest is left to the core, whose votes count toward justification. It is the same
+multiple of the orbit's signatures in a slot, `ORBIT_SIZE // SLOTS_PER_EPOCH`,
+as `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` is of all signatures in a slot.
 
 *Note*: `MAX_ATTESTER_SLASHINGS_PQ` was raised to allow a block to fill
 `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` with attester slashings of one
@@ -1552,6 +1560,23 @@ def get_attester_slashing_signature_count(body: BeaconBlockBody) -> Uint64:
     )
 ```
 
+#### New `get_orbit_attestation_signature_count`
+
+*[New in PQ:EIP8558]*
+
+```python
+def get_orbit_attestation_signature_count(state: BeaconState, body: BeaconBlockBody) -> Uint64:
+    """
+    Return the number of signatures of orbit validators that the attestations
+    of ``body`` carry.
+    """
+    count = 0
+    for attestation in body.attestations:
+        orbit = set(get_attesting_set(state, attestation.data.target.epoch).orbit)
+        count += len(get_attesting_indices(state, attestation).intersection(orbit))
+    return Uint64(count)
+```
+
 #### New `has_valid_signature_counts`
 
 *[New in PQ:EIP8558]*
@@ -2423,6 +2448,9 @@ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: S
     for_ops(body.proposer_slashings, process_proposer_slashing)
     for_ops(body.attester_slashings, process_attester_slashing)
     for_ops(body.attestations, process_attestation, parent_slot)
+    # [New in PQ:EIP8558]
+    orbit_signature_count = get_orbit_attestation_signature_count(state, body)
+    assert orbit_signature_count <= MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK
     # [Modified in PQ:EIP8531]
     # Removed `process_voluntary_exit`
     # [Modified in PQ:EIP8530]
