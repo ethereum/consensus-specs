@@ -62,7 +62,7 @@ def test_process_parent_execution_payload__full_exit_and_pq_registration(spec, s
     requests = spec.ExecutionRequests(
         withdrawals=spec.WithdrawalRequests.of(prepare_withdrawal_request(spec, state, 0)),
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 72)
+            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80)
         ),
     )
 
@@ -104,7 +104,7 @@ def test_process_parent_execution_payload__consolidation_and_source_pq_registrat
             )
         ),
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, source_index, b"\x33" * 72)
+            prepare_validator_pq_registration_request(spec, state, source_index, b"\x33" * 80)
         ),
     )
 
@@ -137,9 +137,9 @@ def test_process_parent_execution_payload__deposit_and_pq_registration(spec, sta
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
             spec.ValidatorPQRegistrationRequest(
                 source_address=address,
-                source_pubkey=pubkeys[validator_index],
+                validator_pubkey=pubkeys[validator_index],
+                pq_data=b"\x33" * 80,
                 target_pubkey=pubkeys[validator_index],
-                pq_data=b"\x33" * 72,
                 sweep_threshold=32,
             )
         ),
@@ -164,8 +164,8 @@ def test_process_parent_execution_payload__pq_registrations_with_same_pq_data(sp
     set_compounding_withdrawal_credential(spec, state, 1)
     requests = spec.ExecutionRequests(
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, 1, b"\x33" * 72),
-            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 72),
+            prepare_validator_pq_registration_request(spec, state, 1, b"\x33" * 80),
+            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80),
         ),
     )
 
@@ -192,7 +192,7 @@ def test_process_parent_execution_payload__builder_deposit_and_pq_registration(s
             spec.BuilderPQRegistrationRequest(
                 source_address=deposit_request.withdrawal_credentials[12:],
                 builder_pubkey=deposit_request.pubkey,
-                pq_data=b"\x33" * 36,
+                pq_data=b"\x33" * 40,
             )
         ),
     )
@@ -224,7 +224,7 @@ def test_process_parent_execution_payload__builder_exit_and_pq_registration(spec
             )
         ),
         builder_pq_registrations=spec.BuilderPQRegistrationRequests.of(
-            prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 36)
+            prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 40)
         ),
     )
 
@@ -250,7 +250,7 @@ def test_process_parent_execution_payload__full_exits_remove_pq_registrations(sp
         spec.process_validator_pq_registration_request(
             state,
             prepare_validator_pq_registration_request(
-                spec, state, validator_index, bytes([validator_index + 1]) * 72
+                spec, state, validator_index, bytes([validator_index + 1]) * 80
             ),
         )
     requests = spec.ExecutionRequests(
@@ -261,7 +261,7 @@ def test_process_parent_execution_payload__full_exits_remove_pq_registrations(sp
             prepare_withdrawal_request(spec, state, 2),
         ),
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, 6, b"\x33" * 72)
+            prepare_validator_pq_registration_request(spec, state, 6, b"\x33" * 80)
         ),
     )
 
@@ -302,7 +302,7 @@ def test_process_parent_execution_payload__exit_and_consolidation_remove_pq_regi
         spec.process_validator_pq_registration_request(
             state,
             prepare_validator_pq_registration_request(
-                spec, state, validator_index, bytes([i + 1]) * 72
+                spec, state, validator_index, bytes([i + 1]) * 80
             ),
         )
     source_index = indices[3]
@@ -342,7 +342,7 @@ def test_process_parent_execution_payload__builder_exits_remove_pq_registrations
         spec.process_builder_pq_registration_request(
             state,
             prepare_builder_pq_registration_request(
-                spec, state, builder_index, bytes([builder_index + 1]) * 36
+                spec, state, builder_index, bytes([builder_index + 1]) * 40
             ),
         )
     requests = spec.ExecutionRequests(
@@ -378,16 +378,16 @@ def test_process_parent_execution_payload__pq_registration_and_consolidation(spe
     set_compounding_withdrawal_credential(spec, state, 1)
     requests = spec.ExecutionRequests(
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, 1, b"\x33" * 72),
-            prepare_validator_pq_registration_request(spec, state, 0, b"\x00" * 72, target_index=1),
+            prepare_validator_pq_registration_request(spec, state, 1, b"\x33" * 80),
+            prepare_validator_pq_registration_request(spec, state, 0, b"\x00" * 80, target_index=1),
         ),
     )
 
     yield from run_parent_execution_requests_processing(spec, state, requests)
 
     assert get_validator_pq_registrations(state) == [
-        (1, 1, b"\x33" * 72, 32),
-        (0, 1, b"\x00" * 72, 0),
+        (1, 1, b"\x33" * 80, 32),
+        (0, 1, b"\x00" * 80, 0),
     ]
 
 
@@ -403,14 +403,14 @@ def test_process_parent_execution_payload__pq_consolidation_and_registration(spe
     set_compounding_withdrawal_credential(spec, state, 1)
     requests = spec.ExecutionRequests(
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, 0, b"\x00" * 72, target_index=1),
-            prepare_validator_pq_registration_request(spec, state, 1, b"\x33" * 72),
+            prepare_validator_pq_registration_request(spec, state, 0, b"\x00" * 80, target_index=1),
+            prepare_validator_pq_registration_request(spec, state, 1, b"\x33" * 80),
         ),
     )
 
     yield from run_parent_execution_requests_processing(spec, state, requests)
 
-    assert get_validator_pq_registrations(state) == [(1, 1, b"\x33" * 72, 32)]
+    assert get_validator_pq_registrations(state) == [(1, 1, b"\x33" * 80, 32)]
 
 
 @with_heze_and_later
@@ -435,7 +435,7 @@ def test_process_parent_execution_payload__consolidation_and_target_pq_consolida
     for validator_index in indices:
         set_compounding_withdrawal_credential(spec, state, validator_index)
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, pq_target_index, b"\x33" * 72)
+        state, prepare_validator_pq_registration_request(spec, state, pq_target_index, b"\x33" * 80)
     )
     requests = spec.ExecutionRequests(
         consolidations=spec.ConsolidationRequests.of(
@@ -447,7 +447,7 @@ def test_process_parent_execution_payload__consolidation_and_target_pq_consolida
         ),
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
             prepare_validator_pq_registration_request(
-                spec, state, target_index, b"\x00" * 72, target_index=pq_target_index
+                spec, state, target_index, b"\x00" * 80, target_index=pq_target_index
             )
         ),
     )
@@ -459,7 +459,7 @@ def test_process_parent_execution_payload__consolidation_and_target_pq_consolida
         for pending_consolidation in state.pending_consolidations
     ] == [(source_index, target_index)]
     assert get_validator_pq_registrations(state) == [
-        (pq_target_index, pq_target_index, b"\x33" * 72, 32)
+        (pq_target_index, pq_target_index, b"\x33" * 80, 32)
     ]
 
 
@@ -488,7 +488,7 @@ def test_process_parent_execution_payload__consolidation_and_pq_consolidation_in
     for validator_index in indices:
         set_compounding_withdrawal_credential(spec, state, validator_index)
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, source_index, b"\x33" * 72)
+        state, prepare_validator_pq_registration_request(spec, state, source_index, b"\x33" * 80)
     )
     requests = spec.ExecutionRequests(
         consolidations=spec.ConsolidationRequests.of(
@@ -500,7 +500,7 @@ def test_process_parent_execution_payload__consolidation_and_pq_consolidation_in
         ),
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
             prepare_validator_pq_registration_request(
-                spec, state, pq_source_index, b"\x00" * 72, target_index=source_index
+                spec, state, pq_source_index, b"\x00" * 80, target_index=source_index
             )
         ),
     )

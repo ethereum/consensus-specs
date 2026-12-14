@@ -41,10 +41,10 @@ def test_process_consolidation_request__removes_source_pq_registration(spec, sta
     set_eth1_withdrawal_credential_with_balance(spec, state, source_index, address=source_address)
     set_compounding_withdrawal_credential(spec, state, target_index)
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, source_index, b"\x33" * 72)
+        state, prepare_validator_pq_registration_request(spec, state, source_index, b"\x33" * 80)
     )
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, target_index, b"\x44" * 72)
+        state, prepare_validator_pq_registration_request(spec, state, target_index, b"\x44" * 80)
     )
     consolidation = spec.ConsolidationRequest(
         source_address=source_address,
@@ -65,7 +65,7 @@ def test_process_consolidation_request__switch_to_compounding_keeps_pq_registrat
     address = b"\x22" * 20
     set_eth1_withdrawal_credential_with_balance(spec, state, 0, address=address)
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 72)
+        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80)
     )
     pubkey = state.validators[0].pubkey
     consolidation = spec.ConsolidationRequest(
@@ -79,7 +79,7 @@ def test_process_consolidation_request__switch_to_compounding_keeps_pq_registrat
     assert [
         (registration.validator_index, registration.pq_data)
         for registration in state.validator_pq_registrations
-    ] == [(0, b"\x33" * 72)]
+    ] == [(0, b"\x33" * 80)]
 
 
 @with_heze_and_later
@@ -106,12 +106,12 @@ def test_process_consolidation_request__removes_source_pq_consolidation(spec, st
     set_compounding_withdrawal_credential(spec, state, target_index)
     set_compounding_withdrawal_credential(spec, state, pq_target_index)
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, pq_target_index, b"\x33" * 72)
+        state, prepare_validator_pq_registration_request(spec, state, pq_target_index, b"\x33" * 80)
     )
     spec.process_validator_pq_registration_request(
         state,
         prepare_validator_pq_registration_request(
-            spec, state, source_index, b"\x00" * 72, target_index=pq_target_index
+            spec, state, source_index, b"\x00" * 80, target_index=pq_target_index
         ),
     )
     consolidation = spec.ConsolidationRequest(
@@ -123,7 +123,7 @@ def test_process_consolidation_request__removes_source_pq_consolidation(spec, st
     yield from run_consolidation_processing(spec, state, consolidation)
 
     assert get_validator_pq_registrations(state) == [
-        (pq_target_index, pq_target_index, b"\x33" * 72, 32)
+        (pq_target_index, pq_target_index, b"\x33" * 80, 32)
     ]
 
 
@@ -152,12 +152,12 @@ def test_process_consolidation_request__keeps_pq_consolidations_into_source(spec
     set_compounding_withdrawal_credential(spec, state, target_index)
     set_compounding_withdrawal_credential(spec, state, pq_source_index)
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, source_index, b"\x33" * 72)
+        state, prepare_validator_pq_registration_request(spec, state, source_index, b"\x33" * 80)
     )
     spec.process_validator_pq_registration_request(
         state,
         prepare_validator_pq_registration_request(
-            spec, state, pq_source_index, b"\x00" * 72, target_index=source_index
+            spec, state, pq_source_index, b"\x00" * 80, target_index=source_index
         ),
     )
     consolidation = spec.ConsolidationRequest(
@@ -169,7 +169,7 @@ def test_process_consolidation_request__keeps_pq_consolidations_into_source(spec
     yield from run_consolidation_processing(spec, state, consolidation)
 
     assert get_validator_pq_registrations(state) == [
-        (pq_source_index, source_index, b"\x00" * 72, 0)
+        (pq_source_index, source_index, b"\x00" * 80, 0)
     ]
 
 
@@ -197,12 +197,12 @@ def test_process_consolidation_request__target_registered_pq_consolidation(spec,
     set_compounding_withdrawal_credential(spec, state, target_index)
     set_compounding_withdrawal_credential(spec, state, pq_target_index)
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, pq_target_index, b"\x33" * 72)
+        state, prepare_validator_pq_registration_request(spec, state, pq_target_index, b"\x33" * 80)
     )
     spec.process_validator_pq_registration_request(
         state,
         prepare_validator_pq_registration_request(
-            spec, state, target_index, b"\x00" * 72, target_index=pq_target_index
+            spec, state, target_index, b"\x00" * 80, target_index=pq_target_index
         ),
     )
     consolidation = spec.ConsolidationRequest(

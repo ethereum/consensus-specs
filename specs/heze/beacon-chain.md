@@ -138,10 +138,10 @@ class BuilderPQRegistrations(ProgressiveList[BuilderPQRegistration]):
 #### `ValidatorPQRegistrationRequest`
 
 *Note*: The SSZ serialization of `ValidatorPQRegistrationRequest` is the
-190-byte record returned by the validator predeploy contract. A validator
-registers 72 bytes of post-quantum (PQ) material, enough for a new public key
-and a RANDAO commitment. When `target_pubkey` differs from `source_pubkey`, the
-source registers to be consolidated into the target when migrating to
+198-byte record returned by the validator predeploy contract. A validator
+registers 80 bytes of post-quantum (PQ) material, enough for a new public key
+and a RANDAO commitment. When `target_pubkey` differs from `validator_pubkey`,
+the validator registers to be consolidated into the target when migrating to
 post-quantum signatures. A consolidation has no PQ material and no sweep
 threshold, so its `pq_data` and `sweep_threshold` must be zero. Otherwise, the
 `sweep_threshold` is a custom sweep threshold, which this specification stores
@@ -150,9 +150,9 @@ without validating.
 ```python
 class ValidatorPQRegistrationRequest(Container):
     source_address: ExecutionAddress
-    source_pubkey: BLSPubkey
+    validator_pubkey: BLSPubkey
+    pq_data: Bytes80
     target_pubkey: BLSPubkey
-    pq_data: Bytes72
     sweep_threshold: Uint16
 ```
 
@@ -165,14 +165,14 @@ is a consolidation into that target.
 class ValidatorPQRegistration(Container):
     validator_index: ValidatorIndex
     target_index: ValidatorIndex
-    pq_data: Bytes72
+    pq_data: Bytes80
     sweep_threshold: Uint16
 ```
 
 #### `BuilderPQRegistrationRequest`
 
-*Note*: The SSZ serialization of `BuilderPQRegistrationRequest` is the 104-byte
-record returned by the builder predeploy contract. A builder registers only 36
+*Note*: The SSZ serialization of `BuilderPQRegistrationRequest` is the 108-byte
+record returned by the builder predeploy contract. A builder registers only 40
 bytes of PQ material, enough for a new public key, since builders do not
 contribute to RANDAO.
 
@@ -180,7 +180,7 @@ contribute to RANDAO.
 class BuilderPQRegistrationRequest(Container):
     source_address: ExecutionAddress
     builder_pubkey: BLSPubkey
-    pq_data: Bytes36
+    pq_data: Bytes40
 ```
 
 #### `BuilderPQRegistration`
@@ -191,7 +191,7 @@ a builder index is reused once its builder has withdrawn.
 ```python
 class BuilderPQRegistration(Container):
     builder_pubkey: BLSPubkey
-    pq_data: Bytes36
+    pq_data: Bytes40
 ```
 
 ### Modified containers
@@ -222,7 +222,7 @@ class BeaconBlockBody(ProgressiveContainer):
 #### `BeaconState`
 
 *Note*: This specification gives the PQ material in `validator_pq_registrations`
-and `builder_pq_registrations` no meaning beyond requiring its first 36 bytes to
+and `builder_pq_registrations` no meaning beyond requiring its first 40 bytes to
 be unique, except in validator registrations that are consolidations, where it
 is zeroed. A later fork that migrates to post-quantum signatures will define how
 the PQ material, the consolidations and the sweep thresholds are used. These
@@ -693,11 +693,11 @@ def process_consolidation_request(
 *Note*: Invalid requests are ignored. Validators with `0x00` withdrawal
 credentials cannot register, and must switch to `0x01` or `0x02` credentials
 before registering. Pending and active validators can register PQ material, as
-long as the request comes from their withdrawal address and the first 36 bytes
+long as the request comes from their withdrawal address and the first 40 bytes
 of its PQ data are not registered by another validator. Exited validators cannot
 register.
 
-*Note*: The first 36 bytes of the PQ data are intended for a PQ public key.
+*Note*: The first 40 bytes of the PQ data are intended for a PQ public key.
 Before accepting a request, the predeploy contract checks a proof of possession
 over them. Because these bytes must be unique, this prevents someone from
 front-running a request by registering the same public key first, which would
@@ -723,11 +723,11 @@ def process_validator_pq_registration_request(
     state: BeaconState, request: ValidatorPQRegistrationRequest
 ) -> None:
     validator_pubkeys = [validator.pubkey for validator in state.validators]
-    if request.source_pubkey not in validator_pubkeys:
+    if request.validator_pubkey not in validator_pubkeys:
         return
     if request.target_pubkey not in validator_pubkeys:
         return
-    source_index = ValidatorIndex(validator_pubkeys.index(request.source_pubkey))
+    source_index = ValidatorIndex(validator_pubkeys.index(request.validator_pubkey))
     target_index = ValidatorIndex(validator_pubkeys.index(request.target_pubkey))
     source_validator = state.validators[source_index]
 
@@ -744,18 +744,18 @@ def process_validator_pq_registration_request(
         return
 
     if source_index == target_index:
-        # Verify the first 36 bytes of the PQ data are not already registered
+        # Verify the first 40 bytes of the PQ data are not already registered
         for registration in state.validator_pq_registrations:
             if registration.validator_index == source_index:
                 continue
             # Consolidations have no PQ data
             if registration.target_index != registration.validator_index:
                 continue
-            if registration.pq_data[:36] == request.pq_data[:36]:
+            if registration.pq_data[:40] == request.pq_data[:40]:
                 return
     else:
         # Verify the PQ data is zeroed
-        if request.pq_data != Bytes72():
+        if request.pq_data != Bytes80():
             return
 
         # Verify the sweep threshold is zero
