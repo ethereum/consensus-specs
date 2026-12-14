@@ -179,7 +179,7 @@ that EIP or derived from it:
   Post-Quantum Consensus Signatures
 - [EIP-8531](https://github.com/frisitano/EIPs/blob/2bf5d81f7350f936619cea70e623af2d41388630/EIPS/eip-8531.md):
   EL-Triggered Validator Voluntary Exits
-- [EIP-8558](https://github.com/terencechain/EIPs/blob/7dc0f412235acd46153076de9a1a9cb707a538ae/EIPS/eip-8558.md):
+- [EIP-8558](https://github.com/terencechain/EIPs/blob/e1e6594e0f54282b192dbace7e75fb0884619f5f/EIPS/eip-8558.md):
   Post-Quantum Consensus Without Aggregation
 
 *Note*: These EIPs are in draft and may change or be removed. Each link above
