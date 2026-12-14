@@ -324,9 +324,9 @@ def test_proposer_reward_is_eighth_of_attesters_base_reward(spec, state):
 def test_proposer_reward_scales_previous_epoch_orbit_attester(spec, state):
     """
     For an attestation of the previous epoch, the proposer's reward for an
-    attester is multiplied by the orbit of the attestation's target epoch: a
-    validator in that orbit but not in the current epoch's counts its base
-    reward times the orbit's candidates over its size.
+    attester is scaled by the target epoch's orbit candidate count divided by
+    its orbit size: a validator in that orbit but not in the current epoch's
+    counts its base reward times that ratio.
     """
     next_epoch(spec, state)
     # The last slot of the target epoch, so the attestation is included in the next
