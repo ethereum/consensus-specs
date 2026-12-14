@@ -28,7 +28,7 @@ from eth_consensus_specs.test.helpers.fork_transition import (
     _state_transition_and_sign_block_at_slot,
 )
 from eth_consensus_specs.test.helpers.gossip import get_seen, run_validate_gossip
-from eth_consensus_specs.test.helpers.keys import get_vrf_root, privkeys, xmss_pubkeys
+from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.fork import (
     enable_cross_fork_dispatch,
 )
@@ -36,7 +36,10 @@ from eth_consensus_specs.test.helpers.pq.registrations import (
     get_registration_pq_data,
     register_xmss_pubkeys,
 )
-from eth_consensus_specs.test.helpers.signatures import sign
+from eth_consensus_specs.test.helpers.pq.slashings import (
+    get_double_proposal_slashing,
+    get_double_vote_slashing,
+)
 
 # With full participation, a chain finalizes epoch F - 2 at the start of F.
 # The late registrations land in the last slot of epoch F - 3, so the head
@@ -193,49 +196,15 @@ def validate_late_signer_messages(post_spec, store, chain_state, late):
     assert_valid(post_spec, store, signed_beacon_block=signed, current_time_ms=time_ms)
 
     # An attester slashing of a late validator, for the upgrade epoch
-    attester_domain = post_spec.get_domain(head_state, post_spec.DOMAIN_BEACON_ATTESTER, FORK_EPOCH)
-
-    def indexed(block_root):
-        data = post_spec.AttestationData(
-            slot=fork_slot,
-            index=0,
-            beacon_block_root=block_root,
-            source=store.justified_checkpoint,
-            target=post_spec.Checkpoint(epoch=FORK_EPOCH, root=head_root),
-        )
-        signing_root = post_spec.compute_signing_root(data, attester_domain)
-        return post_spec.IndexedAttestation(
-            attesting_indices=[culprit],
-            data=data,
-            signature=post_spec.XMSSSignatures(
-                data=[sign(post_spec, privkeys[culprit], signing_root)]
-            ),
-        )
-
-    attester_slashing = post_spec.AttesterSlashing(
-        attestation_1=indexed(head_root), attestation_2=indexed(post_spec.Root(b"\x11" * 32))
+    target = post_spec.Checkpoint(epoch=FORK_EPOCH, root=head_root)
+    attester_slashing = get_double_vote_slashing(
+        post_spec, head_state, culprit, fork_slot, store.justified_checkpoint, target, head_root
     )
     assert_valid(post_spec, store, attester_slashing=attester_slashing)
 
     # A proposer slashing of a late validator, for a slot of the upgrade epoch
-    proposer_domain = post_spec.get_domain(head_state, post_spec.DOMAIN_BEACON_PROPOSER, FORK_EPOCH)
-
-    def signed_header(body_root):
-        header = post_spec.BeaconBlockHeader(
-            slot=fork_slot,
-            proposer_index=culprit,
-            parent_root=head_root,
-            state_root=post_spec.Root(b"\x22" * 32),
-            body_root=body_root,
-        )
-        signing_root = post_spec.compute_signing_root(header, proposer_domain)
-        return post_spec.SignedBeaconBlockHeader(
-            message=header, signature=sign(post_spec, privkeys[culprit], signing_root)
-        )
-
-    proposer_slashing = post_spec.ProposerSlashing(
-        signed_header_1=signed_header(post_spec.Root(b"\x01" * 32)),
-        signed_header_2=signed_header(post_spec.Root(b"\x02" * 32)),
+    proposer_slashing = get_double_proposal_slashing(
+        post_spec, head_state, culprit, fork_slot, head_root
     )
     assert_valid(post_spec, store, proposer_slashing=proposer_slashing)
 
