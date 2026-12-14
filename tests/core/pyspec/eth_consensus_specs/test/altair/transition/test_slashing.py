@@ -8,12 +8,14 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.constants import (
     ALL_PRE_POST_FORKS,
     MINIMAL,
+    PQ,
 )
 from eth_consensus_specs.test.helpers.fork_transition import (
     do_fork,
     transition_to_next_epoch_and_append_blocks,
     transition_until_fork,
 )
+from eth_consensus_specs.test.helpers.forks import is_post_fork
 from eth_consensus_specs.test.helpers.random import (
     slash_random_validators,
 )
@@ -23,7 +25,10 @@ from eth_consensus_specs.test.helpers.random import (
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=1)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+        # PQ removes sync committees and exits the unregistered slashed validators
+        if not is_post_fork(post, PQ)
+    ],
+    earlier_forks_at_genesis=True,
 )
 @with_presets(
     [MINIMAL],

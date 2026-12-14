@@ -44,6 +44,45 @@ def limits(spec, max_signatures, max_attestations):
         spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK, spec.MAX_ATTESTATIONS_PQ = saved
 
 
+@contextmanager
+def orbit_limit(spec, max_orbit_signatures):
+    """
+    Lower the per-block limit on the signatures of the orbit.
+    """
+    saved = spec.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK
+    spec.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK = max_orbit_signatures
+    try:
+        yield
+    finally:
+        spec.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK = saved
+
+
+def prepare_orbit_single_attestations(spec, state):
+    """
+    The single attestations of committee 0 of the next slot, the first three
+    of validators moved from the core to the orbit, which leaves the committees
+    as they are.
+    """
+    next_slot(spec, state)
+    head = build_attestation_data(spec, state, state.slot, 0)
+    committee = get_fake_single_attestations(spec, state, head, spec.CommitteeIndex(0))
+    assert len(committee) >= 4
+    orbit = [single.attester_index for single in committee[:3]]
+    epoch = spec.get_current_epoch(state)
+    attesting_set = spec.get_attesting_set(state, epoch)
+    state.attesting_sets[epoch % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
+        epoch=epoch,
+        core=spec.AttestingSetIndices(
+            data=[index for index in attesting_set.core if index not in orbit]
+        ),
+        orbit=spec.AttestingSetIndices(data=sorted(orbit)),
+        orbit_candidate_count=spec.Uint64(7),
+    )
+    members = spec.get_beacon_committee(state, head.slot, spec.CommitteeIndex(0))
+    assert [single.attester_index for single in committee] == list(members)
+    return committee
+
+
 def one_signature_per_test_key_balances(spec):
     """
     1,024 validators, one for each test XMSS key, so that a full epoch makes
@@ -140,6 +179,35 @@ def test_block_attestations_from_single_attestations(spec, state):
     state_transition_and_sign_block(spec, state, block)
 
     for single in committee_0 + committee_1[1:] + other:
+        assert state.current_epoch_participation[single.attester_index] != 0
+
+
+@with_phases([PQ])
+@spec_state_test
+@always_bls
+def test_block_attestations_signatures_in_index_order(spec, state):
+    """
+    The single attestations of one committee, received in decreasing order of
+    their attester indices, make one attestation whose signatures are in
+    increasing order, valid in a block. One committee, so the test runs on any
+    preset.
+    """
+    next_slot(spec, state)
+    head = build_attestation_data(spec, state, state.slot, 0)
+    singles = get_single_attestations(spec, state, head, spec.CommitteeIndex(0))
+    assert len(singles) >= 2
+    singles.sort(key=lambda single: single.attester_index, reverse=True)
+
+    attestations = spec.compute_block_attestations(state, singles, [])
+
+    assert len(attestations) == 1
+    assert list(attestations[0].signature) == ordered_signatures(singles)
+
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.attestations = spec.Attestations(data=attestations)
+    state_transition_and_sign_block(spec, state, block)
+
+    for single in singles:
         assert state.current_epoch_participation[single.attester_index] != 0
 
 
@@ -310,3 +378,56 @@ def test_block_attestations_leave_room_for_attester_slashing(spec, state):
     state_transition_and_sign_block(spec, state, block)
 
     assert state.validators[singles[0].attester_index].slashed
+
+
+@with_phases([PQ])
+@with_presets([MINIMAL], reason="needs committees of at least four")
+@spec_state_test
+@never_bls
+def test_block_attestations_stop_at_orbit_limit(spec, state):
+    """
+    Once the block holds ``MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK``
+    signatures of the orbit, a further single attestation of the orbit is
+    skipped, and those of the core that follow still fit. The attestation is
+    valid in a block.
+    """
+    committee = prepare_orbit_single_attestations(spec, state)
+
+    with orbit_limit(spec, 2):
+        attestations = spec.compute_block_attestations(state, committee, [])
+
+        assert len(attestations) == 1
+        assert bits(attestations[0].aggregation_bits) == [True, True, False] + [True] * (
+            len(committee) - 3
+        )
+        block = build_empty_block_for_next_slot(spec, state)
+        block.body.attestations = spec.Attestations(data=attestations)
+        assert spec.get_orbit_attestation_signature_count(state, block.body) == 2
+        state_transition_and_sign_block(spec, state, block)
+
+    for single in committee[:2] + committee[3:]:
+        assert state.current_epoch_participation[single.attester_index] != 0
+    assert state.current_epoch_participation[committee[2].attester_index] == 0
+
+
+@with_phases([PQ])
+@with_presets([MINIMAL], reason="needs committees of at least four")
+@spec_state_test
+@never_bls
+def test_invalid_block_over_orbit_limit(spec, state):
+    """
+    A block whose attestations carry one more signature of the orbit than
+    ``MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK`` is invalid, though it is
+    within ``MAX_ATTESTATION_SIGNATURES_PER_BLOCK``.
+    """
+    committee = prepare_orbit_single_attestations(spec, state)
+    attestations = spec.compute_block_attestations(state, committee, [])
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.attestations = spec.Attestations(data=attestations)
+    assert spec.get_orbit_attestation_signature_count(state, block.body) == 3
+    assert spec.get_attestation_signature_count(block.body) <= (
+        spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+    )
+
+    with orbit_limit(spec, 2):
+        state_transition_and_sign_block(spec, state, block, expect_fail=True)

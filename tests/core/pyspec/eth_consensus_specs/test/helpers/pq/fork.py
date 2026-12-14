@@ -1,11 +1,12 @@
 import hashlib
 
-from eth_consensus_specs.test.context import dump_skipping_message
+from eth_consensus_specs.test.context import dump_skipping_message, get_copy_of_spec
 from eth_consensus_specs.test.helpers.constants import (
     PQ,
 )
+from eth_consensus_specs.test.helpers.fork_choice import get_genesis_forkchoice_store_and_block
 from eth_consensus_specs.test.helpers.forks import is_post_pq
-from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_builder_pubkeys, xmss_pubkeys
+from eth_consensus_specs.test.helpers.pq.registrations import register_xmss_pubkeys
 
 PQ_FORK_TEST_META_TAGS = {
     "fork": PQ,
@@ -52,43 +53,6 @@ def skip_exit_keeps_registration(spec):
     """
     if is_post_pq(spec):
         dump_skipping_message("pq: an exit keeps the registration")
-
-
-def get_registration_pq_data(xmss_pubkey, vrf_root):
-    """
-    The PQ material of a validator registration, the XMSS public key followed
-    by the VRF root.
-    """
-    return xmss_pubkey + vrf_root
-
-
-def register_xmss_pubkeys(spec, state, indices=None):
-    """
-    Add a PQ registration of each validator's XMSS public key and VRF root.
-    """
-    if indices is None:
-        indices = range(len(state.validators))
-    for index in indices:
-        state.validator_pq_registrations.append(
-            spec.ValidatorPQRegistration(
-                validator_index=index,
-                pq_data=get_registration_pq_data(xmss_pubkeys[index], get_vrf_root(index)),
-            )
-        )
-
-
-def register_builder_xmss_pubkeys(spec, state, indices=None):
-    """
-    Add a PQ registration of each builder's XMSS public key.
-    """
-    if indices is None:
-        indices = range(len(state.builders))
-    for index in indices:
-        state.builder_pq_registrations.append(
-            spec.BuilderPQRegistration(
-                builder_pubkey=state.builders[index].pubkey, pq_data=xmss_builder_pubkeys[index]
-            )
-        )
 
 
 def quorum_of(post_spec, pre_state):
@@ -189,12 +153,15 @@ def run_fork_test(post_spec, pre_state):
     assert post_state.consolidation_balance_to_consume == (
         pre_state.consolidation_balance_to_consume
     )
-    # Pending deposits for existing validators are renamed to their XMSS keys
+    # Pending deposits for existing validators are renamed to their XMSS keys,
+    # and the others that name an XMSS key are removed
     pre_pubkeys = [validator.pubkey for validator in pre_state.validators]
-    assert len(post_state.pending_deposits) == len(pre_state.pending_deposits)
-    for pre_deposit, post_deposit in zip(
-        pre_state.pending_deposits, post_state.pending_deposits, strict=True
-    ):
+    kept_deposits = [
+        deposit
+        for deposit in pre_state.pending_deposits
+        if deposit.pubkey in pre_pubkeys or post_spec.is_legacy_pubkey(deposit.pubkey)
+    ]
+    for pre_deposit, post_deposit in zip(kept_deposits, post_state.pending_deposits, strict=True):
         if pre_deposit.pubkey in pre_pubkeys:
             index = pre_pubkeys.index(pre_deposit.pubkey)
             assert post_deposit.pubkey == (
@@ -424,3 +391,20 @@ def enable_cross_fork_dispatch(pre_spec, post_spec):
     post_spec.verify_execution_payload_envelope = verify_execution_payload_envelope
     post_spec.get_committee_count_per_slot = get_committee_count_per_slot
     post_spec.get_beacon_committee = get_beacon_committee
+
+
+def setup_heze_store(spec, phases, state):
+    """
+    Register every validator, then start a Heze store from genesis in PQ's
+    store type, ticked to the upgrade slot. Return the PQ spec, with dispatch
+    across the upgrade, the store and the genesis block root.
+    """
+    post_spec = get_copy_of_spec(phases[PQ])
+    enable_cross_fork_dispatch(spec, post_spec)
+    register_xmss_pubkeys(spec, state)
+    heze_store, genesis_block = get_genesis_forkchoice_store_and_block(spec, state)
+    fields = {name: getattr(heze_store, name) for name in heze_store.__dataclass_fields__}
+    store = post_spec.Store(**fields)
+    fork_slot = post_spec.compute_start_slot_at_epoch(post_spec.config.PQ_FORK_EPOCH)
+    store.time_ms = post_spec.compute_time_at_slot_ms(store.genesis_time_ms, fork_slot)
+    return post_spec, store, spec.hash_tree_root(genesis_block)

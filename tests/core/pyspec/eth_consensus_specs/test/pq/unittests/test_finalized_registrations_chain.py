@@ -4,10 +4,12 @@ slot stamp comes from block processing), finality comes from attestations, and
 branches are built from copies of a shared prefix.
 
 Minimal preset, F = 6 (SLOTS_PER_EPOCH = 8). With full participation the chain
-has finalized epoch 4 at the start of F, so the finalized slot is 32.
+has finalized epoch 4 at the start of F, so the finalized slot is 32. The last
+test runs on any preset: it upgrades at epoch 1, with genesis finalized.
 """
 
 from eth_consensus_specs.test.context import (
+    fork_epochs_at_genesis,
     never_bls,
     spec_test,
     with_config_overrides,
@@ -19,7 +21,7 @@ from eth_consensus_specs.test.helpers.attestations import state_transition_with_
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.constants import HEZE, MINIMAL, PQ
 from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
-from eth_consensus_specs.test.helpers.pq.fork import (
+from eth_consensus_specs.test.helpers.pq.registrations import (
     get_registration_pq_data,
     register_xmss_pubkeys,
 )
@@ -278,3 +280,38 @@ def test_checkpoint_synced_nodes_agree(spec, phases, state):
     assert_keyed(post_x, 1, count + 1)
     assert_legacy(post_spec, state, post_x, 2)
     assert_legacy(post_spec, state, post_x, 3)
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@with_config_overrides({**fork_epochs_at_genesis(HEZE), "PQ_FORK_EPOCH": 1})
+@with_state
+@never_bls
+def test_registration_in_block_after_finalized_slot_on_any_preset(spec, phases, state):
+    """
+    1 registers in the first block, at slot 1, whose parent is the genesis
+    block, and the chain upgrades at epoch 1 (``PQ_FORK_EPOCH``, every earlier
+    fork at genesis) with only genesis finalized. The registration is stamped
+    with its own block's slot, not its parent's or genesis's, so it is not
+    finalized and 1 gets the legacy key; the others, registered at genesis,
+    keep theirs.
+    """
+    post_spec = phases[PQ]
+    count = len(state.validators)
+    prepare(spec, state, [1])
+    assert state.latest_block_header.slot == spec.GENESIS_SLOT
+    next_block(spec, state, [(1, key_data(count + 1))], attest=False)
+    assert [
+        (registration.pq_data, registration.slot)
+        for registration in state.validator_pq_registrations
+        if registration.validator_index == 1
+    ] == [(key_data(count + 1), spec.GENESIS_SLOT + 1)]
+    fork_epoch = post_spec.config.PQ_FORK_EPOCH
+    spec.process_slots(state, spec.compute_start_slot_at_epoch(fork_epoch))
+    assert state.finalized_checkpoint.epoch == spec.GENESIS_EPOCH
+
+    post = post_spec.upgrade_to_pq(state.copy())
+    assert post.validators[1].pubkey == legacy(post_spec, state, 1)
+    assert post.validators[1].exit_epoch == fork_epoch
+    for i in (0, 2):
+        assert_keyed(post, i, i)

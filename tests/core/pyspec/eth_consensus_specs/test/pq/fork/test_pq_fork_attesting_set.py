@@ -1,6 +1,6 @@
 from eth_consensus_specs.test.context import (
-    _with_config_overrides_emit,
     spec_test,
+    with_fork_config_emit,
     with_phases,
     with_presets,
     with_state,
@@ -14,8 +14,10 @@ from eth_consensus_specs.test.helpers.pq.attesting_set import (
 from eth_consensus_specs.test.helpers.pq.fork import (
     core_tie_rank,
     PQ_FORK_TEST_META_TAGS,
-    register_xmss_pubkeys,
     run_fork_test,
+)
+from eth_consensus_specs.test.helpers.pq.registrations import (
+    register_xmss_pubkeys,
 )
 from eth_consensus_specs.test.helpers.state import next_epoch
 from eth_consensus_specs.test.utils import with_meta_tags
@@ -37,7 +39,7 @@ def set_balance(spec, state, index, eth):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
+@with_fork_config_emit({"CORE_SIZE": CAP}, PQ)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_rank_cut_with_ties(spec, phases, state):
@@ -66,7 +68,7 @@ def test_fork_rank_cut_with_ties(spec, phases, state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
+@with_fork_config_emit({"CORE_SIZE": CAP}, PQ)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_proposers_are_registered(spec, phases, state):
@@ -97,7 +99,7 @@ def test_fork_proposers_are_registered(spec, phases, state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
+@with_fork_config_emit({"CORE_SIZE": CAP}, PQ, fork_epoch=2)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_registered_outside_core_and_unregistered_exited(spec, phases, state):
@@ -192,7 +194,7 @@ def test_fork_waiting_registered_validator_keeps_waiting(spec, phases, state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
+@with_fork_config_emit({"CORE_SIZE": CAP}, PQ, fork_epoch=2)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_epoch_before_not_rewarded_for_attesting(spec, phases, state):
@@ -232,7 +234,7 @@ def test_fork_epoch_before_not_rewarded_for_attesting(spec, phases, state):
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @with_presets([MINIMAL], reason="sized to the minimal preset's churn")
 @spec_test
-@_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
+@with_fork_config_emit({"CORE_SIZE": CAP}, PQ)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_carries_exit_and_consolidation_queues(spec, phases, state):
@@ -264,9 +266,8 @@ def test_fork_carries_exit_and_consolidation_queues(spec, phases, state):
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @with_presets([MINIMAL], reason="sized to the minimal preset's churn")
 @spec_test
-@_with_config_overrides_emit(
-    {"CORE_SIZE": CAP, "SHARD_COMMITTEE_PERIOD": 0, "MIN_VALIDATOR_WITHDRAWABILITY_DELAY": 2},
-    emitted_fork=PQ,
+@with_fork_config_emit(
+    {"CORE_SIZE": CAP, "SHARD_COMMITTEE_PERIOD": 0, "MIN_VALIDATOR_WITHDRAWABILITY_DELAY": 2}, PQ
 )
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
@@ -318,7 +319,7 @@ def test_fork_post_upgrade_consolidation_not_swept_while_queued(spec, phases, st
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
+@with_fork_config_emit({"CORE_SIZE": CAP}, PQ, fork_epoch=2)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_next_epoch_keeps_core_against_tied_activation(spec, phases, state):
@@ -348,7 +349,7 @@ def test_fork_next_epoch_keeps_core_against_tied_activation(spec, phases, state)
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
+@with_fork_config_emit({"CORE_SIZE": CAP}, PQ, fork_epoch=2)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_next_epoch_keeps_core_against_larger_activation(spec, phases, state):
@@ -378,7 +379,7 @@ def test_fork_next_epoch_keeps_core_against_larger_activation(spec, phases, stat
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@_with_config_overrides_emit({"CORE_SIZE": CAP}, emitted_fork=PQ)
+@with_fork_config_emit({"CORE_SIZE": CAP}, PQ, fork_epoch=2)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_unregistered_exited_validator_keeps_exit(spec, phases, state):
@@ -411,7 +412,7 @@ def test_fork_unregistered_exited_validator_keeps_exit(spec, phases, state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@_with_config_overrides_emit({"CORE_SIZE": CAP, "ORBIT_SIZE": 4}, emitted_fork=PQ)
+@with_fork_config_emit({"CORE_SIZE": CAP, "ORBIT_SIZE": 4}, PQ, fork_epoch=1)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_orbits_drawn_per_epoch(spec, phases, state):

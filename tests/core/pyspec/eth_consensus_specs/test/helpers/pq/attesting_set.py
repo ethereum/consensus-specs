@@ -6,6 +6,10 @@ ADDRESS = b"\x22" * 20
 
 # Tests of the core that assume no registered validator outside it attests
 NO_ORBIT = {"ORBIT_SIZE": 0}
+# Enough churn that the core can take an entrant in one epoch
+CHURN = {"CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 16}
+# No churn: no entrant can displace a core validator
+NO_CHURN = {"CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 2**40}
 
 
 def get_core(spec, state, epoch):
@@ -13,6 +17,23 @@ def get_core(spec, state, epoch):
     The core of the attesting set of ``epoch``.
     """
     return list(spec.get_attesting_set(state, epoch).core)
+
+
+def outside_core(spec, state, indices):
+    """
+    Make the core of every attesting set held the validators not at
+    ``indices``, with no orbit, and clear the entry budget. The genesis core
+    holds ``CORE_SIZE`` validators picked by rank, and the tied candidates that
+    have waited outside it since leave a budget behind.
+    """
+    core = [index for index in range(len(state.validators)) if index not in indices]
+    for i, attesting_set in enumerate(state.attesting_sets):
+        state.attesting_sets[i] = spec.AttestingSet(epoch=attesting_set.epoch, core=core)
+    state.core_entry_balance = spec.Gwei(0)
+
+
+def target_epoch(spec, state):
+    return spec.get_current_epoch(state) + spec.MIN_SEED_LOOKAHEAD + 1
 
 
 def is_outside_core(spec, state, index, epoch):
@@ -64,9 +85,13 @@ def move_outside_attesting_set(spec, state, index, registered=True):
 
 def set_fork_in_past(spec, state, epochs=3):
     """
-    Advance ``epochs`` epochs and make the fork the epoch before the current
-    one, finalized.
+    From genesis, advance ``epochs`` epochs and make the fork the epoch before
+    the current one, finalized.
     """
+    # Redraw the attesting sets from the test's config and the balances it has
+    # set
+    assert state.slot == spec.GENESIS_SLOT
+    spec.initialize_attesting_sets(state)
     for _ in range(epochs):
         spec.process_slots(state, state.slot + spec.SLOTS_PER_EPOCH)
     state.fork.epoch = spec.get_current_epoch(state) - 1

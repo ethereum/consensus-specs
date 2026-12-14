@@ -45,7 +45,9 @@ those blocks are of the fork before the upgrade, even when they are delivered
 after it; `fork_block` covers blocks only. Every other object is of the fork
 before the upgrade if its step comes before the first tick in `fork_epoch`, and
 of `post_fork` otherwise, including an attestation for a slot before the
-upgrade.
+upgrade. Such a test also carries a `config.yaml` with the fork schedule it
+runs: the fork before the upgrade and every earlier fork at epoch 0, and
+`post_fork` at `fork_epoch`.
 
 ### `anchor_state.ssz_snappy`
 

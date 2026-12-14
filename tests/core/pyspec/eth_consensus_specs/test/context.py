@@ -36,6 +36,7 @@ from .helpers.constants import (
 )
 from .helpers.forks import is_post_electra, is_post_fork, is_post_gloas
 from .helpers.genesis import create_genesis_state
+from .helpers.pq.registrations import register_xmss_pubkeys
 from .helpers.specs import (
     spec_targets,
 )
@@ -389,12 +390,7 @@ def spec_configured_state_test(conf, *, activate_at_genesis: bool = False):
 
     def decorator(fn):
         def wrapper(*args, spec: Spec, **kw):
-            activate_forks = {
-                f"{f.upper()}_FORK_EPOCH": 0
-                for f in ALL_PHASES
-                if f != PHASE0 and is_post_fork(spec.fork, f)
-            }
-            combined = {**activate_forks, **conf}
+            combined = {**fork_epochs_at_genesis(spec.fork), **conf}
             return _with_config_overrides_emit(combined)(fn)(*args, spec=spec, **kw)
 
         return spec_test(with_state(single_phase(wrapper)))
@@ -891,6 +887,42 @@ def _with_config_overrides_emit(config_overrides, emitted_fork=None):
     return decorator
 
 
+def with_fork_config_emit(config_overrides, post_fork, fork_epoch=0):
+    """
+    WARNING: the spec_test decorator must wrap this, as it wraps ``_with_config_overrides_emit``.
+
+    For a fork test, which runs on the fork before ``post_fork``: apply ``config_overrides``
+    with every fork before ``post_fork`` at epoch 0 and ``post_fork`` at ``fork_epoch``, and emit
+    the ``post_fork`` config, so that the emitted ``config.cfg`` schedules the upgrade the case
+    makes. The ``pre`` state the test yields must be at ``fork_epoch``.
+    """
+    fork_epochs = fork_epochs_at_genesis(post_fork)
+    fork_epochs[f"{post_fork.upper()}_FORK_EPOCH"] = fork_epoch
+    emit = _with_config_overrides_emit({**config_overrides, **fork_epochs}, emitted_fork=post_fork)
+
+    def decorator(fn):
+        def wrapper(*args, spec: Spec, **kw):
+            for part in fn(*args, spec=spec, **kw):
+                if part[0] == "pre":
+                    assert spec.get_current_epoch(part[-1]) == fork_epoch
+                yield part
+
+        return emit(wrapper)
+
+    return decorator
+
+
+def fork_epochs_at_genesis(fork):
+    """
+    Config overrides that put every fork up to and including ``fork`` at epoch 0. Unlike
+    ``activate_at_genesis``, entries passed through ``spec_configured_state_test(conf)`` apply
+    before ``with_state`` builds the state, so the state is built under the emitted config.
+    """
+    return {
+        f"{f.upper()}_FORK_EPOCH": 0 for f in ALL_PHASES if f != PHASE0 and is_post_fork(fork, f)
+    }
+
+
 def only_generator(reason):
     def _decorator(inner):
         def _wrapper(*args, **kwargs):
@@ -927,7 +959,7 @@ def set_fork_metas(fork_metas: Sequence[ForkMeta]):
     return decorator
 
 
-def with_fork_metas(fork_metas: Sequence[ForkMeta]):
+def with_fork_metas(fork_metas: Sequence[ForkMeta], earlier_forks_at_genesis: bool = False):
     """
     A decorator to construct a "transition" test from one fork to another.
 
@@ -949,8 +981,12 @@ def with_fork_metas(fork_metas: Sequence[ForkMeta]):
         Used to discriminate data during consumption of the generated spec tests.
     `post_tag`: a function to tag data as belonging to `post_fork_name` fork.
         Used to discriminate data during consumption of the generated spec tests.
+
+    With ``earlier_forks_at_genesis``, a transition into PQ runs under a config
+    that puts every earlier fork at epoch 0 and PQ at the meta's ``fork_epoch``,
+    and its pre-state registers every validator's XMSS key.
     """
-    run_yield_fork_meta = yield_fork_meta(fork_metas)
+    run_yield_fork_meta = yield_fork_meta(fork_metas, earlier_forks_at_genesis)
     run_with_phases = with_phases(ALL_PHASES)
     run_set_fork_metas = set_fork_metas(fork_metas)
 
@@ -960,7 +996,7 @@ def with_fork_metas(fork_metas: Sequence[ForkMeta]):
     return decorator
 
 
-def yield_fork_meta(fork_metas: Sequence[ForkMeta]):
+def yield_fork_meta(fork_metas: Sequence[ForkMeta], earlier_forks_at_genesis: bool = False):
     """
     Yield meta fields to `meta.yaml` and pass post spec and meta fields to `fn`.
     """
@@ -975,6 +1011,24 @@ def yield_fork_meta(fork_metas: Sequence[ForkMeta]):
                 dump_skipping_message(f"doesn't support this fork: {spec.fork}")
 
             post_spec = phases[fork_meta.post_fork_name]
+
+            if (
+                earlier_forks_at_genesis
+                and is_post_fork(post_spec.fork, PQ)
+                and not is_post_fork(spec.fork, PQ)
+            ):
+                # Use the advertised transition schedule in both module copies
+                overrides = {
+                    **fork_epochs_at_genesis(spec.fork),
+                    "PQ_FORK_EPOCH": fork_meta.fork_epoch,
+                }
+                spec, _ = spec_with_config_overrides(get_copy_of_spec(spec), overrides)
+                post_spec, _ = spec_with_config_overrides(get_copy_of_spec(post_spec), overrides)
+                kw["spec"] = spec
+
+                # Registration must be in the emitted pre-state, not inserted
+                # by do_fork after replay has already started
+                register_xmss_pubkeys(spec, kw["state"])
 
             # Reset counter
             pre_fork_counter = 0

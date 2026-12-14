@@ -50,7 +50,7 @@ def test_flag_rewards_weigh_previous_attesting_set(spec, state):
     count = len(state.validators)
     core = list(range(count - 2))
     heavy, light = count - 2, count - 1
-    state.validators[heavy].effective_balance = spec.MAX_EFFECTIVE_BALANCE_PQ
+    state.validators[heavy].effective_balance = spec.MAX_EFFECTIVE_BALANCE_ELECTRA
     for epoch, orbit in ((previous_epoch, [heavy]), (current_epoch, [light])):
         state.attesting_sets[epoch % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
             epoch=epoch,

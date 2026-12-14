@@ -25,6 +25,9 @@ from eth_consensus_specs.test.helpers.pq.attestations import state_transition_wi
 from eth_consensus_specs.test.helpers.pq.attesting_set import NO_ORBIT
 from eth_consensus_specs.test.helpers.pq.fork import (
     enable_cross_fork_dispatch,
+    setup_heze_store,
+)
+from eth_consensus_specs.test.helpers.pq.registrations import (
     register_xmss_pubkeys,
 )
 from eth_consensus_specs.test.helpers.signatures import sign
@@ -34,18 +37,6 @@ from eth_consensus_specs.test.helpers.signatures import sign
 # member to draw the PTC from.
 CAP = 32
 FORK_EPOCH = 2
-
-
-def setup_heze_store(spec, phases, state):
-    post_spec = get_copy_of_spec(phases[PQ])
-    enable_cross_fork_dispatch(spec, post_spec)
-    register_xmss_pubkeys(spec, state)
-    heze_store, genesis_block = get_genesis_forkchoice_store_and_block(spec, state)
-    fields = {name: getattr(heze_store, name) for name in heze_store.__dataclass_fields__}
-    store = post_spec.Store(**fields)
-    fork_slot = post_spec.compute_start_slot_at_epoch(post_spec.config.PQ_FORK_EPOCH)
-    store.time_ms = post_spec.compute_time_at_slot_ms(store.genesis_time_ms, fork_slot)
-    return post_spec, store, spec.hash_tree_root(genesis_block)
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])

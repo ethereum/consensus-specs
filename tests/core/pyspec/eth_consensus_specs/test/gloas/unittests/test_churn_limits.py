@@ -9,6 +9,7 @@ from eth_consensus_specs.test.context import (
     with_presets,
 )
 from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.forks import is_post_pq
 
 
 @with_gloas_and_later
@@ -67,13 +68,24 @@ def test_exit_churn_approximately_double_consolidation(spec, state):
 @with_gloas_and_later
 @spec_state_test
 def test_compute_weak_subjectivity_period_weighted_delta(spec, state):
-    """WSP uses the EIP-8061 weighted formula: delta = 2*E//3 + A//3 + C."""
-    t = spec.get_total_active_balance(state)
+    """WSP uses the EIP-8061 weighted formula: delta = 2*E//3 + A//3 + C.
+    From PQ the total is the core's stake, and delta = E + A//3 + C + core entry churn."""
     exit_churn = spec.get_exit_churn_limit(state)
     activation_churn = spec.get_activation_churn_limit(state)
     consolidation_churn = spec.get_consolidation_churn_limit(state)
 
-    expected_delta = 2 * exit_churn // 3 + activation_churn // 3 + consolidation_churn
+    if is_post_pq(spec):
+        t = spec.get_total_core_balance(state)
+        expected_delta = (
+            exit_churn
+            + activation_churn // 3
+            + consolidation_churn
+            + spec.get_core_entry_churn_limit(state)
+        )
+    else:
+        t = spec.get_total_active_balance(state)
+        expected_delta = 2 * exit_churn // 3 + activation_churn // 3 + consolidation_churn
+
     expected_epochs = spec.Epoch(spec.SAFETY_DECAY * t // (2 * expected_delta * 100))
     expected_wsp = spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY + expected_epochs
 

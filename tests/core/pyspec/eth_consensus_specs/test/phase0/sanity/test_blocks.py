@@ -1350,7 +1350,7 @@ def test_full_random_operations_1(spec, state):
     yield from run_test_full_random_operations(spec, state, rng=Random(2021))
 
 
-@with_all_phases_except([PQ])
+@with_all_phases
 @spec_state_test
 def test_full_random_operations_2(spec, state):
     yield from run_test_full_random_operations(spec, state, rng=Random(2022))

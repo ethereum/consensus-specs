@@ -1,13 +1,15 @@
 from eth_consensus_specs.test.context import (
+    fork_epochs_at_genesis,
     spec_configured_state_test,
     spec_state_test,
     with_phases,
 )
-from eth_consensus_specs.test.helpers.constants import PQ
+from eth_consensus_specs.test.helpers.constants import HEZE, PQ
 from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
 from eth_consensus_specs.test.helpers.keys import get_vrf_root, pubkeys, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
+    get_core,
     move_outside_attesting_set,
     prepare_xmss_deposit,
     set_fork_in_past,
@@ -23,7 +25,8 @@ def run_process_pending_deposits(spec, state):
 def test_new_validator_bls_named_deposit_gets_legacy_key(spec, state):
     """
     A pending deposit that names a new validator by a BLS public key creates
-    it with the legacy key derived from it and exits it at once.
+    it with the key derived from that key and its withdrawal credentials, and
+    exits it at once.
     """
     index = len(state.validators)
     amount = spec.MIN_ACTIVATION_BALANCE
@@ -35,7 +38,9 @@ def test_new_validator_bls_named_deposit_gets_legacy_key(spec, state):
 
     assert len(state.validators) == index + 1
     validator = state.validators[index]
-    assert validator.pubkey == spec.compute_legacy_xmss_pubkey(pubkeys[index])
+    assert validator.pubkey == spec.compute_validator_deposit_pubkey(
+        pubkeys[index], deposit.withdrawal_credentials
+    )
     assert validator.vrf_root == spec.compute_legacy_vrf_root(pubkeys[index])
     assert validator.withdrawal_credentials == deposit.withdrawal_credentials
     epoch = spec.get_current_epoch(state)
@@ -43,6 +48,36 @@ def test_new_validator_bls_named_deposit_gets_legacy_key(spec, state):
     assert validator.exit_epoch == epoch
     assert validator.withdrawable_epoch == epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
     assert state.balances[index] == amount
+    assert len(state.pending_deposits) == 0
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_new_validator_bls_named_deposits_other_credentials(spec, state):
+    """
+    Two pending deposits that name the same BLS public key with different
+    withdrawal credentials each create their own validator, so the second does
+    not top up the first.
+    """
+    index = len(state.validators)
+    other_credentials = spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x66" * 20
+    first = prepare_pending_deposit(
+        spec, index, spec.EFFECTIVE_BALANCE_INCREMENT, withdrawal_credentials=other_credentials
+    )
+    second = prepare_pending_deposit(spec, index, spec.MIN_ACTIVATION_BALANCE)
+    for deposit in (first, second):
+        deposit.pubkey = pubkeys[index]
+        state.pending_deposits.append(deposit)
+    assert first.withdrawal_credentials != second.withdrawal_credentials
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert len(state.validators) == index + 2
+    for offset, deposit in enumerate((first, second)):
+        validator = state.validators[index + offset]
+        assert validator.withdrawal_credentials == deposit.withdrawal_credentials
+        assert validator.exit_epoch == spec.get_current_epoch(state)
+        assert state.balances[index + offset] == deposit.amount
     assert len(state.pending_deposits) == 0
 
 
@@ -169,18 +204,25 @@ def setup_replacement(spec, state, smallest=5, smallest_eth=31):
     hold less than the activation balance, and ``smallest`` the smallest
     validator of the core.
     """
-    set_fork_in_past(spec, state)
-    for index in (1, 2, 3, 4):
-        move_outside_attesting_set(spec, state, index)
+    outside = (1, 2, 3, 4)
+    # Holding the least from genesis on, they are left out of a full core (on
+    # the minimal preset, they are the only ones), and they do not rotate into it
+    for index in outside:
         state.validators[index].effective_balance = 24 * spec.EFFECTIVE_BALANCE_INCREMENT
         state.balances[index] = 24 * spec.EFFECTIVE_BALANCE_INCREMENT
+    set_fork_in_past(spec, state)
+    for index in outside:
+        move_outside_attesting_set(spec, state, index)
+    core = get_core(spec, state, spec.get_current_epoch(state))
+    assert len(core) == spec.config.CORE_SIZE
+    assert smallest in core
     state.validators[smallest].effective_balance = smallest_eth * spec.EFFECTIVE_BALANCE_INCREMENT
     state.balances[smallest] = smallest_eth * spec.EFFECTIVE_BALANCE_INCREMENT
     state.deposit_balance_to_consume = 2048 * spec.EFFECTIVE_BALANCE_INCREMENT
 
 
 @with_phases([PQ])
-@spec_configured_state_test({"CORE_SIZE": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True)
+@spec_configured_state_test({**fork_epochs_at_genesis(HEZE), "CORE_SIZE": CAP, "PQ_FORK_EPOCH": 2})
 def test_xmss_deposit_creates_entrant(spec, state):
     """
     A new validator named by a new XMSS public key, with at least the
@@ -214,7 +256,7 @@ def test_xmss_deposit_creates_entrant(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({"CORE_SIZE": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True)
+@spec_configured_state_test({**fork_epochs_at_genesis(HEZE), "CORE_SIZE": CAP, "PQ_FORK_EPOCH": 2})
 def test_xmss_deposit_existing_key_tops_up(spec, state):
     """
     A deposit naming the XMSS public key of an existing validator tops it up.

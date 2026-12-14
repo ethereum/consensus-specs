@@ -24,6 +24,7 @@ from eth_consensus_specs.test.helpers.fork_choice import (
     add_attestation,
     add_execution_payload,
     add_payload_attestation_message,
+    add_payload_vote_checks,
     check_head_against_root,
     get_block_file_name,
     get_genesis_forkchoice_store_and_block,
@@ -35,26 +36,40 @@ from eth_consensus_specs.test.helpers.fork_transition import (
     _state_transition_and_sign_block_at_slot,
 )
 from eth_consensus_specs.test.helpers.gossip import get_seen, run_validate_gossip
+from eth_consensus_specs.test.helpers.keys import privkeys, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.attestations import state_transition_with_attestations
+from eth_consensus_specs.test.helpers.pq.attesting_set import NO_ORBIT
 from eth_consensus_specs.test.helpers.pq.fork import (
     enable_cross_fork_dispatch,
+)
+from eth_consensus_specs.test.helpers.pq.registrations import (
     register_xmss_pubkeys,
 )
+from eth_consensus_specs.test.helpers.signatures import get_payload_attestation_message_signature
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
 FORK_EPOCH = 3
 
 
-def setup(spec, post_spec, state, fork_epoch):
-    post_spec, _ = spec_with_config_overrides(
-        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
-    )
+def setup(spec, post_spec, state, fork_epoch, config_overrides=None):
+    """
+    Both specs run with the fork schedule of the chain, Heze from genesis and
+    PQ from ``fork_epoch``, and with ``config_overrides``, which the test case
+    carries as ``config.yaml``.
+    """
+    overrides = {
+        **config_fork_epoch_overrides(spec, state),
+        "PQ_FORK_EPOCH": fork_epoch,
+        **(config_overrides or {}),
+    }
+    spec, _ = spec_with_config_overrides(get_copy_of_spec(spec), overrides)
+    post_spec, config = spec_with_config_overrides(get_copy_of_spec(post_spec), overrides)
     enable_cross_fork_dispatch(spec, post_spec)
     register_xmss_pubkeys(spec, state)
     _, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
     # The store of a node that runs the upgrade
     store = pre_upgrade_store(spec, post_spec, state, anchor_block)
-    return post_spec, store, anchor_block
+    return spec, post_spec, store, anchor_block, config
 
 
 def pre_upgrade_store(spec, post_spec, state, anchor_block):
@@ -95,7 +110,8 @@ def test_fork_choice_across_upgrade(state, fork_epoch, spec, post_spec, pre_tag,
     the last Heze block and carries votes whose target checkpoint state crosses
     the upgrade; and justification and finality cross the upgrade.
     """
-    post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
+    spec, post_spec, store, anchor_block, config = setup(spec, post_spec, state, fork_epoch)
+    yield "config", "cfg", config
     yield "anchor_state", state
     yield "anchor_block", anchor_block
     test_steps = []
@@ -173,7 +189,8 @@ def test_fork_choice_first_tick_after_upgrade(
     anchor stays a Heze state, ``get_checkpoint_state`` lazily advances it to
     the upgrade epoch, and the first PQ block builds on the anchor.
     """
-    post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
+    spec, post_spec, store, anchor_block, config = setup(spec, post_spec, state, fork_epoch)
+    yield "config", "cfg", config
     yield "anchor_state", state
     yield "anchor_block", anchor_block
     test_steps = []
@@ -208,7 +225,8 @@ def test_fork_choice_late_pre_upgrade_blocks(state, fork_epoch, spec, post_spec,
     and the first PQ block, at the second slot of the upgrade epoch, builds on
     the full payload of the last.
     """
-    post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
+    spec, post_spec, store, anchor_block, config = setup(spec, post_spec, state, fork_epoch)
+    yield "config", "cfg", config
     yield "anchor_state", state
     yield "anchor_block", anchor_block
     test_steps = []
@@ -279,7 +297,8 @@ def test_fork_choice_last_pre_upgrade_epoch_after_upgrade_tick(
     the same blocks on time on the checkpoints and the head, at the upgrade,
     after an empty upgrade epoch and after the first PQ block.
     """
-    post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
+    spec, post_spec, store, anchor_block, config = setup(spec, post_spec, state, fork_epoch)
+    yield "config", "cfg", config
     on_time_store = pre_upgrade_store(spec, post_spec, state, anchor_block)
     yield "anchor_state", state
     yield "anchor_block", anchor_block
@@ -349,9 +368,8 @@ def test_fork_choice_block_at_upgrade_slot(state, fork_epoch, spec, post_spec, p
     the votes of its slot. Proposer preferences for the upgrade epoch are
     ignored, and those for the next epoch accepted.
     """
-    post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
-    # Gossip validation reads the fork epochs before the upgrade
-    post_spec, _ = spec_with_config_overrides(post_spec, config_fork_epoch_overrides(spec, state))
+    spec, post_spec, store, anchor_block, config = setup(spec, post_spec, state, fork_epoch)
+    yield "config", "cfg", config
     yield "anchor_state", state
     yield "anchor_block", anchor_block
     test_steps = []
@@ -430,11 +448,8 @@ def test_fork_choice_pre_upgrade_payload_vote_margin(
     upgrade epoch, builds on the empty payload, and the margin is too small
     to overrule it: the head is that block.
     """
-    # The Heze payload timeliness committee needs the fork epochs of the state
-    spec, _ = spec_with_config_overrides(
-        get_copy_of_spec(spec), config_fork_epoch_overrides(spec, state)
-    )
-    post_spec, store, anchor_block = setup(spec, post_spec, state, fork_epoch)
+    spec, post_spec, store, anchor_block, config = setup(spec, post_spec, state, fork_epoch)
+    yield "config", "cfg", config
     yield "anchor_state", state
     yield "anchor_block", anchor_block
     test_steps = []
@@ -494,5 +509,120 @@ def test_fork_choice_pre_upgrade_payload_vote_margin(
     assert store.proposer_boost_root == signed.message.hash_tree_root()
     assert not post_spec.should_extend_payload(store, root)
     check_head_against_root(post_spec, store, signed.message.hash_tree_root())
+
+    yield "steps", test_steps
+
+
+def signed_payload_attestation_message(spec, state, root, validator_index):
+    """
+    A payload attestation message of ``validator_index`` for the block
+    ``root``, whose post-state is ``state``, at its slot.
+    """
+    message = spec.PayloadAttestationMessage(
+        validator_index=validator_index,
+        data=spec.PayloadAttestationData(
+            beacon_block_root=root,
+            slot=state.slot,
+            payload_present=True,
+            blob_data_available=True,
+        ),
+    )
+    message.signature = get_payload_attestation_message_signature(
+        spec, state, message, privkeys[validator_index]
+    )
+    return message
+
+
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=FORK_EPOCH)])
+@with_presets([MINIMAL], reason="too slow")
+@never_bls
+def test_fork_choice_ptc_redrawn_at_f_and_f_plus_1(
+    state, fork_epoch, spec, post_spec, pre_tag, post_tag
+):
+    """
+    The upgrade redraws the PTC of the upgrade epoch F and of F + 1 from the
+    committees of the attesting set, in place of Heze's draw for those epochs
+    from all active validators, cut to ``PTC_SIZE_PQ``. The core holds three
+    quarters of the validators and there is no orbit, so the two draws differ.
+    Heze blocks run up to the last Heze slot, then a PQ block fills every slot
+    of F and F + 1. Every validator registers, so a seat holder of either draw
+    could sign. At each block's slot, a payload attestation message from a
+    member of the redrawn PTC outside Heze's cut is valid and counted in the
+    payload votes, and one from a member of Heze's cut outside the redrawn PTC
+    is invalid.
+    """
+    config_overrides = {**NO_ORBIT, "CORE_SIZE": len(state.validators) * 3 // 4}
+    spec, post_spec, store, anchor_block, config = setup(
+        spec, post_spec, state, fork_epoch, config_overrides
+    )
+    yield "config", "cfg", config
+    yield "anchor_state", state
+    yield "anchor_block", anchor_block
+    test_steps = []
+    fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
+    slots_per_epoch = int(spec.SLOTS_PER_EPOCH)
+
+    while state.slot < fork_slot - 1:
+        signed = state_transition_with_full_block(
+            spec, state, fill_cur_epoch=True, fill_prev_epoch=True
+        )
+        yield from tick_and_add_block(spec, store, pre_tag(signed), test_steps)
+    tick_to_slot(post_spec, store, fork_slot, test_steps)
+
+    # Heze's draw for F and F + 1, which its PTC window already holds, cut to
+    # the PQ committee size: what a cache filled before the upgrade would serve
+    spec.process_slots(state, fork_slot)
+    heze_cut = {}
+    for offset in range(slots_per_epoch, 3 * slots_per_epoch):
+        slot = fork_slot + offset - slots_per_epoch
+        heze_cut[slot] = list(state.ptc_window[offset])[: post_spec.PTC_SIZE_PQ]
+    state = post_spec.upgrade_to_pq(state)
+
+    epochs = (fork_epoch, fork_epoch + 1)
+    differing_slots = dict.fromkeys(epochs, 0)
+    valid_messages = dict.fromkeys(epochs, 0)
+    invalid_messages = dict.fromkeys(epochs, 0)
+    while state.slot < fork_slot + 2 * slots_per_epoch - 1:
+        if state.latest_block_header.slot < fork_slot:
+            signed = _state_transition_and_sign_block_at_slot(post_spec, state)
+        else:
+            block = build_empty_block_for_next_slot(post_spec, state)
+            signed = state_transition_and_sign_block(post_spec, state, block)
+        signed = post_tag(signed)
+        yield from tick_and_add_block(post_spec, store, signed, test_steps)
+        root = signed.message.hash_tree_root()
+        check_head_against_root(post_spec, store, root)
+        block_state = store.block_states[root]
+        epoch = post_spec.compute_epoch_at_slot(block_state.slot)
+
+        redrawn = list(post_spec.get_ptc(block_state, block_state.slot))
+        stale = heze_cut[block_state.slot]
+        if redrawn != stale:
+            differing_slots[epoch] += 1
+        # Every seat holder of either draw could sign, and every seat holder of
+        # the redrawn PTC attests in the epoch
+        attesting_set = post_spec.get_attesting_set(block_state, epoch)
+        for index in set(redrawn) | set(stale):
+            assert block_state.validators[index].pubkey == xmss_pubkeys[index]
+        assert set(redrawn) <= set(attesting_set.core) | set(attesting_set.orbit)
+
+        for index in sorted(set(redrawn) - set(stale)):
+            message = signed_payload_attestation_message(post_spec, block_state, root, index)
+            yield from add_payload_attestation_message(post_spec, store, message, test_steps)
+            valid_messages[epoch] += 1
+        for index in sorted(set(stale) - set(redrawn)):
+            message = signed_payload_attestation_message(post_spec, block_state, root, index)
+            yield from add_payload_attestation_message(
+                post_spec, store, message, test_steps, valid=False
+            )
+            invalid_messages[epoch] += 1
+        add_payload_vote_checks(store, root, test_steps)
+
+    # In both epochs the two draws give some seats to different validators, in
+    # both directions
+    for epoch in epochs:
+        assert differing_slots[epoch] > 0
+        assert valid_messages[epoch] > 0
+        assert invalid_messages[epoch] > 0
 
     yield "steps", test_steps

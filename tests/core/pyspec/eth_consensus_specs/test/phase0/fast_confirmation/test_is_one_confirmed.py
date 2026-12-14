@@ -8,25 +8,24 @@ from eth_consensus_specs.test.context import (
     single_phase,
     spec_state_test,
     spec_test,
-    with_all_phases_from_except,
     with_altair_and_later,
     with_custom_state,
     with_electra_and_later,
     with_matching_spec_config,
     with_presets,
 )
-from eth_consensus_specs.test.helpers.constants import (
-    ALTAIR,
-    ELECTRA,
-    PQ,
-)
 from eth_consensus_specs.test.helpers.deposits import (
     prepare_deposit_request,
 )
 from eth_consensus_specs.test.helpers.fast_confirmation import (
     FCRTest,
+    is_fork_choice_voter,
+    run_to_slot_before_voter_epoch,
     Slashing,
+    wait_for_committee_slot,
+    wait_for_fork_choice_voter,
 )
+from eth_consensus_specs.test.helpers.forks import is_post_pq
 from eth_consensus_specs.test.helpers.registry import get_validators
 
 """
@@ -1137,7 +1136,7 @@ def test_is_one_confirmed_large_validator_voting_in_empty_slot(spec, state):
 
 
 @only_generator("too slow")
-@with_all_phases_from_except(ELECTRA, [PQ])
+@with_electra_and_later
 @with_presets([MINIMAL], reason="too slow")
 @with_custom_state(
     balances_fn=default_balances,
@@ -1185,19 +1184,11 @@ def test_is_one_confirmed_fails_recently_activated_validator_voting_in_empty_slo
     assert len(store.block_states[fcr.head_root()].validators) > new_val_index
 
     # Run to the activation epoch
-    while (
-        fcr.current_epoch()
-        < get_validators(spec, store.block_states[fcr.head_root()])[new_val_index].activation_epoch
-    ):
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
-    assert spec.is_active_validator(
-        get_validators(spec, store.block_states[fcr.head_root()])[new_val_index],
-        fcr.current_epoch(),
-    )
+    wait_for_fork_choice_voter(spec, fcr, store, new_val_index)
+    assert is_fork_choice_voter(spec, spec.get_pulled_up_head_state(store), new_val_index)
 
     # Run to a slot where new_val_index is assigned as attester
-    while new_val_index not in spec.get_slot_committee(store, fcr.current_slot()):
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
+    wait_for_committee_slot(spec, fcr, store, new_val_index, participation_rate=100)
 
     # Leave that slot empty and attest by all validators
     attesters = spec.get_slot_committee(store, fcr.current_slot())
@@ -1211,9 +1202,7 @@ def test_is_one_confirmed_fails_recently_activated_validator_voting_in_empty_slo
     # Check precondition
     balance_source = spec.get_current_balance_source(fcr_store)
     # New validator is not yet active in the balance source
-    assert not spec.is_active_validator(
-        get_validators(spec, balance_source)[new_val_index], spec.get_current_epoch(balance_source)
-    )
+    assert not is_fork_choice_voter(spec, balance_source, new_val_index)
     # New validator has attested to the parent block
     for idx in attesters:
         assert store.latest_messages.get(idx).root == p_root
@@ -1241,8 +1230,7 @@ def test_is_one_confirmed_fails_recently_activated_validator_voting_in_empty_slo
     next_epoch = fcr.current_epoch() + 1
     while fcr.current_epoch() < next_epoch:
         fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
-    while new_val_index not in spec.get_slot_committee(store, fcr.current_slot()):
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
+    wait_for_committee_slot(spec, fcr, store, new_val_index, participation_rate=100)
 
     # Leave that slot empty again and attest by all validators
     attesters = spec.get_slot_committee(store, fcr.current_slot())
@@ -1256,9 +1244,7 @@ def test_is_one_confirmed_fails_recently_activated_validator_voting_in_empty_slo
     # Check precondition
     balance_source = spec.get_current_balance_source(fcr_store)
     # New validator is now active in the balance source
-    assert spec.is_active_validator(
-        get_validators(spec, balance_source)[new_val_index], spec.get_current_epoch(balance_source)
-    )
+    assert is_fork_choice_voter(spec, balance_source, new_val_index)
     # New validator has attested to the parent block
     for idx in attesters:
         assert store.latest_messages.get(idx).root == p_root
@@ -1293,17 +1279,26 @@ def test_is_one_confirmed_fails_recently_activated_validator_voting_in_empty_slo
     yield from fcr.get_test_artefacts()
 
 
-_consecutive_slots_val_idx = 35
+def _consecutive_slots_validator_and_slot(spec):
+    """
+    Return a validator and the last slot of an epoch such that the validator,
+    when it is the large validator of the state, is assigned to that slot and to
+    the next one.
+    """
+    # Post-PQ the RANDAO mix takes the proposer's VRF output, so the shuffling differs
+    if is_post_pq(spec):
+        return 23, 63
+    return 35, 55
 
 
 @only_generator("too slow")
-@with_all_phases_from_except(ELECTRA, [PQ])
+@with_electra_and_later
 @with_presets([MINIMAL], reason="too slow")
 @with_custom_state(
     balances_fn=(
         lambda spec: _balances_with_large_validators(
             spec,
-            large_val_indices=[_consecutive_slots_val_idx],
+            large_val_indices=[_consecutive_slots_validator_and_slot(spec)[0]],
             custom_balance=128 * spec.EFFECTIVE_BALANCE_INCREMENT,
         )
     ),
@@ -1326,7 +1321,7 @@ def test_is_one_confirmed_with_empty_slot_and_attester_in_two_consecutive_slots_
     store, fcr_store = fcr.initialize(state)
 
     # Move to the target slot
-    target_slot = 55
+    _consecutive_slots_val_idx, target_slot = _consecutive_slots_validator_and_slot(spec)
     while fcr.current_slot() < target_slot:
         fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
 
@@ -1366,13 +1361,13 @@ def test_is_one_confirmed_with_empty_slot_and_attester_in_two_consecutive_slots_
 
 
 @only_generator("too slow")
-@with_all_phases_from_except(ELECTRA, [PQ])
+@with_electra_and_later
 @with_presets([MINIMAL], reason="too slow")
 @with_custom_state(
     balances_fn=(
         lambda spec: _balances_with_large_validators(
             spec,
-            large_val_indices=[_consecutive_slots_val_idx],
+            large_val_indices=[_consecutive_slots_validator_and_slot(spec)[0]],
             custom_balance=128 * spec.EFFECTIVE_BALANCE_INCREMENT,
         )
     ),
@@ -1397,7 +1392,7 @@ def test_is_one_confirmed_with_empty_slot_and_attester_in_two_consecutive_slots_
     store, fcr_store = fcr.initialize(state)
 
     # Move to the target slot
-    target_slot = 55
+    _consecutive_slots_val_idx, target_slot = _consecutive_slots_validator_and_slot(spec)
     while fcr.current_slot() < target_slot:
         fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
 
@@ -1441,7 +1436,7 @@ def test_is_one_confirmed_with_empty_slot_and_attester_in_two_consecutive_slots_
 
 
 @only_generator("too slow")
-@with_all_phases_from_except(ELECTRA, [PQ])
+@with_electra_and_later
 @with_presets([MINIMAL], reason="too slow")
 @with_custom_state(
     balances_fn=(
@@ -1532,7 +1527,7 @@ def test_is_one_confirmed_passes_with_precise_committee_weight(spec, state):
 
 
 @only_generator("too slow")
-@with_all_phases_from_except(ELECTRA, [PQ])
+@with_electra_and_later
 @with_presets([MINIMAL], reason="too slow")
 @with_custom_state(
     balances_fn=(
@@ -1554,7 +1549,7 @@ def test_is_one_confirmed_fails_with_precise_committee_weight(spec, state):
     1. Custom state with one large validator and 63 small validators.
     2. Run chain through epoch 1 and 2 with 100% participation.
     3. Find slot s in epoch 3 containing the large validator, with s+1 and s+2
-       also in epoch 3.
+       also in epoch 3, or in the first later epoch that has such a slot.
     4. Build block B at slot s and attest with ONLY the large validator.
     5. Advance 3 slots without additional attestations.
     6. At slot s+3, assert is_one_confirmed FAILS with precise computation
@@ -1577,6 +1572,17 @@ def test_is_one_confirmed_fails_with_precise_committee_weight(spec, state):
         if _large_validator_index in committee:
             target_s = spec.Slot(s)
             break
+
+    # If the shuffling leaves no such slot in that epoch,
+    # run epoch by epoch to the first later epoch that has one
+    while target_s is None and fcr.current_epoch() < 10:
+        fcr.run_slots_with_blocks_and_fast_confirmation(S, participation_rate=100)
+        epoch_start = spec.compute_start_slot_at_epoch(fcr.current_epoch() + 1)
+        for s in range(epoch_start, epoch_start + S - 2):
+            committee = spec.get_slot_committee(store, spec.Slot(s))
+            if _large_validator_index in committee:
+                target_s = spec.Slot(s)
+                break
 
     assert target_s is not None
 
@@ -1675,19 +1681,11 @@ def test_is_one_confirmed_fails_inactive_attester_not_in_balance_source(spec, st
     assert len(store.block_states[fcr.head_root()].validators) > new_val_index
 
     # Run to the activation epoch
-    while (
-        fcr.current_epoch()
-        < get_validators(spec, store.block_states[fcr.head_root()])[new_val_index].activation_epoch
-    ):
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
-    assert spec.is_active_validator(
-        get_validators(spec, store.block_states[fcr.head_root()])[new_val_index],
-        fcr.current_epoch(),
-    )
+    wait_for_fork_choice_voter(spec, fcr, store, new_val_index)
+    assert is_fork_choice_voter(spec, spec.get_pulled_up_head_state(store), new_val_index)
 
     # Find a slot in the current epoch where the new validator is in the committee
-    while new_val_index not in spec.get_slot_committee(store, fcr.current_slot()):
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
+    wait_for_committee_slot(spec, fcr, store, new_val_index, participation_rate=100)
 
     # Build block B at this slot
     block_b = fcr.add_and_apply_block()
@@ -1708,12 +1706,8 @@ def test_is_one_confirmed_fails_inactive_attester_not_in_balance_source(spec, st
     head_state = spec.get_pulled_up_head_state(store)
 
     # Preconditions: new validator is inactive in balance_source but active in head_state
-    assert not spec.is_active_validator(
-        get_validators(spec, balance_source)[new_val_index], spec.get_current_epoch(balance_source)
-    )
-    assert spec.is_active_validator(
-        get_validators(spec, head_state)[new_val_index], spec.get_current_epoch(head_state)
-    )
+    assert not is_fork_choice_voter(spec, balance_source, new_val_index)
+    assert is_fork_choice_voter(spec, head_state, new_val_index)
 
     # With real balance_source (inactive): FAILs
     assert not spec.is_one_confirmed(store, balance_source, block_b)
@@ -1777,19 +1771,11 @@ def test_is_one_confirmed_passes_inactive_non_attester_not_in_balance_source(spe
     assert len(store.block_states[fcr.head_root()].validators) > new_val_index
 
     # Run to the activation epoch
-    while (
-        fcr.current_epoch()
-        < get_validators(spec, store.block_states[fcr.head_root()])[new_val_index].activation_epoch
-    ):
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
-    assert spec.is_active_validator(
-        get_validators(spec, store.block_states[fcr.head_root()])[new_val_index],
-        fcr.current_epoch(),
-    )
+    wait_for_fork_choice_voter(spec, fcr, store, new_val_index)
+    assert is_fork_choice_voter(spec, spec.get_pulled_up_head_state(store), new_val_index)
 
     # Find a slot in the current epoch where the new validator is in the committee
-    while new_val_index not in spec.get_slot_committee(store, fcr.current_slot()):
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
+    wait_for_committee_slot(spec, fcr, store, new_val_index, participation_rate=100)
 
     # Build block B at this slot
     block_b = fcr.add_and_apply_block(graffiti="target")
@@ -1809,12 +1795,8 @@ def test_is_one_confirmed_passes_inactive_non_attester_not_in_balance_source(spe
     head_state = spec.get_pulled_up_head_state(store)
 
     # Preconditions: new validator is inactive in balance_source but active in head_state
-    assert not spec.is_active_validator(
-        get_validators(spec, balance_source)[new_val_index], spec.get_current_epoch(balance_source)
-    )
-    assert spec.is_active_validator(
-        get_validators(spec, head_state)[new_val_index], spec.get_current_epoch(head_state)
-    )
+    assert not is_fork_choice_voter(spec, balance_source, new_val_index)
+    assert is_fork_choice_voter(spec, head_state, new_val_index)
 
     # With real balance_source (inactive): should PASS
     fcr.run_fast_confirmation()
@@ -1932,7 +1914,7 @@ def test_compute_committee_weight_between_slots_matches_fork_choice_weight_withi
 
 
 @only_generator("too slow")
-@with_all_phases_from_except(ALTAIR, [PQ])
+@with_altair_and_later
 @with_presets([MINIMAL], reason="too slow")
 @with_custom_state(
     balances_fn=misc_balances,
@@ -1961,7 +1943,7 @@ def test_compute_committee_weight_between_slots_matches_fork_choice_weight_acros
 
 
 @only_generator("too slow")
-@with_all_phases_from_except(ALTAIR, [PQ])
+@with_altair_and_later
 @with_presets([MINIMAL], reason="too slow")
 @with_custom_state(
     balances_fn=misc_balances,
@@ -1982,7 +1964,7 @@ def test_compute_committee_weight_between_slots_matches_fork_choice_weight_full_
 
 
 @only_generator("too slow")
-@with_all_phases_from_except(ELECTRA, [PQ])
+@with_electra_and_later
 @with_presets([MINIMAL], reason="too slow")
 @with_custom_state(
     balances_fn=default_balances,
@@ -2034,16 +2016,7 @@ def test_compute_committee_weight_between_slots_matches_fork_choice_weight_inact
     assert len(store.block_states[fcr.head_root()].validators) > new_val_index
 
     # Run to the last slot before the activation epoch
-    while True:
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
-        activation_epoch = get_validators(spec, store.block_states[fcr.head_root()])[
-            new_val_index
-        ].activation_epoch
-        if (
-            activation_epoch != spec.FAR_FUTURE_EPOCH
-            and fcr.current_slot() + 1 == spec.compute_start_slot_at_epoch(activation_epoch)
-        ):
-            break
+    activation_epoch = run_to_slot_before_voter_epoch(spec, fcr, store, new_val_index)
 
     # Find the slot the new validator is assigned to in the activation epoch
     activation_start_slot = spec.compute_start_slot_at_epoch(activation_epoch)
@@ -2080,12 +2053,8 @@ def test_compute_committee_weight_between_slots_matches_fork_choice_weight_inact
     )
     # New validator is active in the head state, but not in the balance source
     head_state = store.block_states[fcr.head_root()]
-    assert spec.is_active_validator(
-        get_validators(spec, head_state)[new_val_index], spec.get_current_epoch(head_state)
-    )
-    assert not spec.is_active_validator(
-        get_validators(spec, balance_source)[new_val_index], spec.get_current_epoch(balance_source)
-    )
+    assert is_fork_choice_voter(spec, head_state, new_val_index)
+    assert not is_fork_choice_voter(spec, balance_source, new_val_index)
     # Counting the new validator would make the committee weight exceed the fork choice weight
     committee_weight = spec.compute_committee_weight_between_slots(
         store, balance_source, start_slot, end_slot

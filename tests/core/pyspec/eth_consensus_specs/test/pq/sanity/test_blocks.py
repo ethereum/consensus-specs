@@ -1,5 +1,7 @@
 from eth_consensus_specs.test.context import (
     default_activation_threshold,
+    expect_assertion_error,
+    fork_epochs_at_genesis,
     large_validator_set,
     never_bls,
     single_phase,
@@ -15,12 +17,17 @@ from eth_consensus_specs.test.helpers.attestations import build_attestation_data
 from eth_consensus_specs.test.helpers.attester_slashings import (
     get_valid_attester_slashing_by_indices,
 )
-from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
-from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
+from eth_consensus_specs.test.helpers.block import (
+    build_empty_block_for_next_slot,
+    sign_block,
+    transition_unsigned_block,
+)
+from eth_consensus_specs.test.helpers.constants import HEZE, MINIMAL, PQ
 from eth_consensus_specs.test.helpers.pq.attestations import (
     next_epoch_with_attestations,
 )
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
+    get_outside_core,
     move_outside_attesting_set,
     prepare_xmss_deposit,
     set_fork_in_past,
@@ -34,22 +41,24 @@ CAP = 60
 @spec_configured_state_test(
     # No entry churn, so tied validators outside the core do not rotate in
     {
+        **fork_epochs_at_genesis(HEZE),
         "CORE_SIZE": 32,
         "ORBIT_SIZE": 0,
         "PQ_FORK_EPOCH": 2,
         "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 2**40,
     },
-    activate_at_genesis=True,
 )
 @never_bls
 def test_outside_attesting_set_proposes_blocks(spec, state):
     """
-    Blocks with full attestations over epochs after the fork, with half the
-    stake outside a full core and no orbit: validators outside the attesting
-    set are given slots, propose valid blocks, and stay outside it.
+    Blocks with full attestations over epochs after the fork, with a full core,
+    no orbit, and the other validators, half the stake on the minimal preset,
+    outside the attesting set: they are given slots, propose valid blocks, and
+    stay outside it.
     """
     set_fork_in_past(spec, state)
-    outside = list(range(1, len(state.validators), 2))
+    # The validators that the full core leaves out
+    outside = get_outside_core(spec, state, spec.get_current_epoch(state))
     for index in outside:
         move_outside_attesting_set(spec, state, index)
     spec.process_slots(state, state.slot + spec.SLOTS_PER_EPOCH - state.slot % spec.SLOTS_PER_EPOCH)
@@ -69,6 +78,8 @@ def test_outside_attesting_set_proposes_blocks(spec, state):
     assert {block.message.proposer_index for block in blocks} & set(outside)
     attesting = spec.get_active_validator_indices(state, spec.get_current_epoch(state))
     assert not set(attesting) & set(outside)
+    # The core is still full
+    assert len(attesting) == spec.config.CORE_SIZE
 
 
 # Attestations with set aggregation bits across committees and slots
@@ -110,6 +121,27 @@ def build_unsigned_attestation(spec, state, slot, set_bits):
     )
 
 
+def sign_block_over_limit(spec, state, block, limit_name, raised_limit):
+    """
+    Sign ``block``, which breaks the per-block signature limit ``limit_name``,
+    with the state root it has when that limit is ``raised_limit``, and check
+    that the spec rejects it. A client that skips or loosens the limit then
+    accepts the block and fails the vector, rather than rejecting it for its
+    state root.
+    """
+    limit = getattr(spec, limit_name)
+    post = state.copy()
+    setattr(spec, limit_name, raised_limit)
+    try:
+        transition_unsigned_block(spec, post, block)
+    finally:
+        setattr(spec, limit_name, limit)
+    block.state_root = post.hash_tree_root()
+    signed_block = sign_block(spec, post, block)
+    expect_assertion_error(lambda: spec.state_transition(state.copy(), signed_block))
+    return signed_block
+
+
 def run_block_with_attestation_bits(spec, state, set_bits_per_slot, valid=True):
     """
     Apply a block with one attestation for each of the slots before it, the
@@ -128,7 +160,12 @@ def run_block_with_attestation_bits(spec, state, set_bits_per_slot, valid=True):
     assert total_bits > spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
 
     yield "pre", state
-    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=not valid)
+    if valid:
+        signed_block = state_transition_and_sign_block(spec, state, block)
+    else:
+        signed_block = sign_block_over_limit(
+            spec, state, block, "MAX_ATTESTATION_SIGNATURES_PER_BLOCK", set_bits
+        )
     yield "blocks", [signed_block]
     yield "post", state if valid else None
     return set_bits
@@ -168,6 +205,101 @@ def test_invalid_attestation_signatures_over_limit(spec, state):
     per_slot = [31, 31, 31, 31, 5]
     assert sum(per_slot) == spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK + 1
     yield from run_block_with_attestation_bits(spec, state, per_slot, valid=False)
+
+
+def run_block_with_attestations_and_slashings(
+    spec, state, set_bits_per_slot, slashing_count, valid=True
+):
+    """
+    Apply a block with one attestation for each of the slots before it, the
+    attestation for the ``i``-th slot back with ``set_bits_per_slot[i]`` set
+    bits, and ``slashing_count`` attester slashings of one validator each.
+    """
+    next_slots(spec, state, len(set_bits_per_slot))
+    block = build_empty_block_for_next_slot(spec, state)
+    for offset, set_bits in enumerate(set_bits_per_slot):
+        block.body.attestations.append(
+            build_unsigned_attestation(spec, state, state.slot - offset, set_bits)
+        )
+    for index in range(slashing_count):
+        block.body.attester_slashings.append(
+            get_valid_attester_slashing_by_indices(
+                spec, state, [index], signed_1=True, signed_2=True
+            )
+        )
+    set_bits = sum(set_bits_per_slot)
+    # An attester slashing of one validator carries two signatures
+    slashing_signatures = 2 * slashing_count
+    # The bits alone are within the limit and the slashings within theirs, so
+    # only their sum can make the block invalid
+    assert set_bits <= spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+    assert slashing_signatures <= spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK
+    assert len(block.body.attestations) <= spec.MAX_ATTESTATIONS_PQ
+    assert len(block.body.attester_slashings) <= spec.MAX_ATTESTER_SLASHINGS_PQ
+
+    yield "pre", state
+    if valid:
+        signed_block = state_transition_and_sign_block(spec, state, block)
+    else:
+        signed_block = sign_block_over_limit(
+            spec,
+            state,
+            block,
+            "MAX_ATTESTATION_SIGNATURES_PER_BLOCK",
+            set_bits + slashing_signatures,
+        )
+    yield "blocks", [signed_block]
+    yield "post", state if valid else None
+
+
+@with_phases([PQ])
+@with_presets([MINIMAL], reason="sized to the minimal preset's signature limit")
+@spec_test
+@with_custom_state(balances_fn=large_validator_set, threshold_fn=default_activation_threshold)
+@single_phase
+@with_matching_spec_config()
+@never_bls
+def test_attestation_and_slashing_signatures_at_limit(spec, state):
+    """
+    A block whose attestations and attester slashings together carry exactly
+    ``MAX_ATTESTATION_SIGNATURES_PER_BLOCK`` signatures, with the bits alone
+    below it and the slashing signatures at
+    ``MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK``, is valid.
+    """
+    per_slot = [31, 29, 4]
+    slashing_count = int(spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK) // 2
+    assert sum(per_slot) + 2 * slashing_count == spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+    assert sum(per_slot) < spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+    assert 2 * slashing_count == spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK
+    yield from run_block_with_attestations_and_slashings(spec, state, per_slot, slashing_count)
+    for index in range(slashing_count):
+        assert state.validators[index].slashed
+
+
+@with_phases([PQ])
+@with_presets([MINIMAL], reason="sized to the minimal preset's signature limit")
+@spec_test
+@with_custom_state(balances_fn=large_validator_set, threshold_fn=default_activation_threshold)
+@single_phase
+@with_matching_spec_config()
+@never_bls
+def test_invalid_attestation_and_slashing_signatures_over_limit(spec, state):
+    """
+    A block whose aggregation bits alone are below
+    ``MAX_ATTESTATION_SIGNATURES_PER_BLOCK`` and whose attester-slashing
+    signatures are at ``MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`` is invalid
+    when their sum is one more than ``MAX_ATTESTATION_SIGNATURES_PER_BLOCK``.
+    A client that leaves the slashing signatures out of the sum accepts the
+    block and fails the vector, rather than rejecting it for its state root.
+    """
+    per_slot = [31, 30, 4]
+    slashing_count = int(spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK) // 2
+    assert sum(per_slot) + 2 * slashing_count == spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK + 1
+    assert sum(per_slot) <= spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+    assert 2 * slashing_count == spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK
+    yield from run_block_with_attestations_and_slashings(
+        spec, state, per_slot, slashing_count, valid=False
+    )
 
 
 @with_phases([PQ])
@@ -215,7 +347,16 @@ def run_block_with_attester_slashings(spec, state, indices_per_slashing, valid=T
             )
         )
     yield "pre", state
-    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=not valid)
+    if valid:
+        signed_block = state_transition_and_sign_block(spec, state, block)
+    else:
+        signed_block = sign_block_over_limit(
+            spec,
+            state,
+            block,
+            "MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK",
+            spec.get_attester_slashing_signature_count(block.body),
+        )
     yield "blocks", [signed_block]
     yield "post", state if valid else None
 
@@ -261,7 +402,10 @@ def test_invalid_attester_slashing_signatures_one_over_limit(spec, state):
     Attester slashings with one signature more than
     ``MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`` make the block invalid. The
     last slashing has one index in its first attestation and two in its
-    second, so the total is odd.
+    second, so the total is odd. The block carries the state root it would
+    have if the limit were one higher, so a client that allows one signature
+    too many accepts it and fails the vector, rather than rejecting it for its
+    state root.
     """
     limit = int(spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK)
     count = limit // 2 - 1
@@ -281,7 +425,10 @@ def test_invalid_attester_slashing_signatures_one_over_limit(spec, state):
     assert spec.get_attestation_signature_count(block.body) <= (
         spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
     )
+    signed_block = sign_block_over_limit(
+        spec, state, block, "MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK", limit + 1
+    )
+
     yield "pre", state
-    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=True)
     yield "blocks", [signed_block]
     yield "post", None

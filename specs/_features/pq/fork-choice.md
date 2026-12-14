@@ -124,8 +124,8 @@ def on_payload_attestation_message(
     # Removed `is_from_block`
 ) -> None:
     """
-    Run ``on_payload_attestation_message`` upon receiving a new payload attestation message
-    directly on the wire.
+    Run ``on_payload_attestation_message`` upon receiving a new payload
+    attestation message directly on the wire.
     """
     data = ptc_message.data
 
@@ -150,10 +150,12 @@ def on_payload_attestation_message(
     # [Modified in PQ:EIP8530]
     # Check that the attestation is for the current slot
     assert data.slot == get_current_slot(store)
+    # [New in PQ:EIP8530]
     # Verify the signature
     domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(data.slot))
     signing_root = compute_signing_root(data, domain)
     pubkey = state.validators[ptc_message.validator_index].pubkey
+    # [Modified in PQ:EIP8530]
     assert xmss_verify(pubkey, signing_root, ptc_message.signature)
 
     # Update the votes for the block
@@ -495,7 +497,10 @@ includes the orbit.
 
 ```python
 def compute_committee_weight_between_slots(
-    store: Store, balance_source: BeaconState, start_slot: Slot, end_slot: Slot
+    store: Store,
+    balance_source: BeaconState,
+    start_slot: Slot,
+    end_slot: Slot,
 ) -> Gwei:
     """
     Compute total weight of committees
@@ -517,7 +522,7 @@ def compute_committee_weight_between_slots(
     # [Modified in PQ:EIP8558]
     # Keep the validators whose votes fork choice counts
     voters = get_fork_choice_indices(balance_source)
-    active_participants = participants & voters
+    active_participants = participants.intersection(voters)
 
     # Return total balance of the participants
     return get_total_balance(balance_source, active_participants)
@@ -569,7 +574,8 @@ count the core only.
 ```python
 def get_current_target_score(store: Store) -> Gwei:
     """
-    Return the estimate of FFG support of the current epoch target by using LMD-GHOST votes.
+    Return the estimate of FFG support of the current epoch target by using
+    LMD-GHOST votes.
     """
     target = get_current_target(store)
     state = get_pulled_up_head_state(store)
@@ -644,7 +650,8 @@ def compute_honest_ffg_support_for_current_target(store: Store) -> Gwei:
 ```python
 def will_no_conflicting_checkpoint_be_justified(store: Store) -> bool:
     """
-    Return ``True`` if and only if no checkpoint conflicting with the current target can ever be justified.
+    Return ``True`` if and only if no checkpoint conflicting with the current
+    target can ever be justified.
     """
 
     # If the target is unrealized justified then no conflicting checkpoint can be justified
@@ -665,7 +672,8 @@ def will_no_conflicting_checkpoint_be_justified(store: Store) -> bool:
 ```python
 def will_current_target_be_justified(store: Store) -> bool:
     """
-    Return ``True`` if and only if the current target will eventually be justified.
+    Return ``True`` if and only if the current target will eventually be
+    justified.
     """
     state = get_pulled_up_head_state(store)
     # [Modified in PQ:EIP8558]

@@ -3,13 +3,8 @@ from eth_consensus_specs.test.context import (
     never_bls,
     only_generator,
     spec_state_test,
-    with_all_phases_from_except,
     with_altair_and_later,
     with_presets,
-)
-from eth_consensus_specs.test.helpers.constants import (
-    ALTAIR,
-    PQ,
 )
 from eth_consensus_specs.test.helpers.fast_confirmation import (
     debug_print,
@@ -26,7 +21,7 @@ Test on restart to GU
 
 
 @only_generator("too slow")
-@with_all_phases_from_except(ALTAIR, [PQ])
+@with_altair_and_later
 @spec_state_test
 @with_presets([MINIMAL], reason="too slow")
 @never_bls
@@ -111,7 +106,7 @@ def test_fcr_restarts_to_gu_when_all_conditions_met(spec, state):
 
 
 @only_generator("too slow")
-@with_all_phases_from_except(ALTAIR, [PQ])
+@with_altair_and_later
 @spec_state_test
 @with_presets([MINIMAL], reason="too slow")
 @never_bls
@@ -331,7 +326,7 @@ def test_fcr_no_restart_to_gu_because_gu_too_old(spec, state):
 
 
 @only_generator("too slow")
-@with_all_phases_from_except(ALTAIR, [PQ])
+@with_altair_and_later
 @spec_state_test
 @with_presets([MINIMAL], reason="too slow")
 @never_bls
@@ -420,7 +415,7 @@ def test_fcr_no_restart_when_gu_block_is_epoch_older(spec, state):
 
 
 @only_generator("too slow")
-@with_all_phases_from_except(ALTAIR, [PQ])
+@with_altair_and_later
 @spec_state_test
 @with_presets([MINIMAL], reason="too slow")
 @never_bls

@@ -14,6 +14,7 @@ from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_sl
 from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 from eth_consensus_specs.test.helpers.keys import privkeys, pubkeys
 from eth_consensus_specs.test.helpers.state import (
+    next_epoch,
     next_slot,
     next_slots,
     state_transition_and_sign_block,
@@ -97,6 +98,15 @@ def prepare_attestation_across_committees(spec, state):
     return attestation, attesters, signatures
 
 
+def prepare_attestation_within_committee(spec, state):
+    next_slot(spec, state)
+    slot, attesters = find_attesters_within_committee(spec, state)
+    next_slots(spec, state, slot - state.slot)
+    attestation, signatures = build_attestation(spec, state, slot, attesters)
+    next_slot(spec, state)
+    return attestation, attesters, signatures
+
+
 def give_legacy_key(spec, state, validator_index):
     state.validators[validator_index].pubkey = spec.compute_legacy_xmss_pubkey(
         pubkeys[validator_index]
@@ -133,11 +143,7 @@ def test_signatures_in_index_order_within_committee(spec, state):
     Within a committee, the signatures follow the order of the indices, not
     the committee's order.
     """
-    next_slot(spec, state)
-    slot, attesters = find_attesters_within_committee(spec, state)
-    next_slots(spec, state, slot - state.slot)
-    attestation, signatures = build_attestation(spec, state, slot, attesters)
-    next_slot(spec, state)
+    attestation, attesters, signatures = prepare_attestation_within_committee(spec, state)
     first, second = attesters
     assert first > second
     assert list(attestation.signature) == [signatures[second], signatures[first]]
@@ -166,6 +172,10 @@ def test_invalid_signatures_in_committee_order(spec, state):
 @spec_state_test
 @always_bls
 def test_invalid_signatures_one_short(spec, state):
+    """
+    One signature fewer than the attesters, across two committees, is
+    rejected.
+    """
     attestation, _, _ = prepare_attestation_across_committees(spec, state)
     attestation.signature = spec.XMSSSignatures(data=list(attestation.signature)[:-1])
 
@@ -178,10 +188,39 @@ def test_invalid_signatures_one_short(spec, state):
 @always_bls
 def test_invalid_signatures_one_extra(spec, state):
     """
-    A signature after those of the attesters is rejected, even though each
-    signature verifies.
+    A signature after those of the attesters, across two committees, is
+    rejected, even though each signature verifies.
     """
     attestation, _, _ = prepare_attestation_across_committees(spec, state)
+    signatures = list(attestation.signature)
+    attestation.signature = spec.XMSSSignatures(data=signatures + signatures[-1:])
+
+    yield from run_attestation_processing(spec, state, attestation, valid=False)
+
+
+@with_phases([PQ])
+@spec_state_test
+@always_bls
+def test_invalid_signatures_one_short_within_committee(spec, state):
+    """
+    One signature fewer than two attesters of one committee is rejected, on
+    any preset.
+    """
+    attestation, _, _ = prepare_attestation_within_committee(spec, state)
+    attestation.signature = spec.XMSSSignatures(data=list(attestation.signature)[:-1])
+
+    yield from run_attestation_processing(spec, state, attestation, valid=False)
+
+
+@with_phases([PQ])
+@spec_state_test
+@always_bls
+def test_invalid_signatures_one_extra_within_committee(spec, state):
+    """
+    A signature after those of two attesters of one committee is rejected,
+    even though each signature verifies, on any preset.
+    """
+    attestation, _, _ = prepare_attestation_within_committee(spec, state)
     signatures = list(attestation.signature)
     attestation.signature = spec.XMSSSignatures(data=signatures + signatures[-1:])
 
@@ -256,8 +295,9 @@ def test_proposer_reward_scales_orbit_attester(spec, state):
 def test_proposer_reward_is_eighth_of_attesters_base_reward(spec, state):
     """
     A timely attestation with every flag pays its proposer 8/64 of the
-    attesters' base rewards: the flags weigh 56 of 64, over the denominator
-    56 * 64 / 8. With the attesters' 56/64, that is their full base reward.
+    attesters' base rewards. The flags weigh 56 of 64, and the proposer's
+    denominator, 56 * 64 / 8, turns that into 8 of 64. With the attesters' own
+    56 of 64, the attestation pays out their full base reward.
     """
     # A block in the attested slot, so that the head vote is timely
     state_transition_and_sign_block(spec, state, build_empty_block_for_next_slot(spec, state))
@@ -277,3 +317,58 @@ def test_proposer_reward_is_eighth_of_attesters_base_reward(spec, state):
 
     assert int(state.balances[proposer]) - pre_balance == base_total * 56 // (56 * 64 // 8)
     assert base_total * 56 // (56 * 64 // 8) == base_total // 8
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_proposer_reward_scales_previous_epoch_orbit_attester(spec, state):
+    """
+    For an attestation of the previous epoch, the proposer's reward for an
+    attester is scaled by the target epoch's orbit candidate count divided by
+    its orbit size: a validator in that orbit but not in the current epoch's
+    counts its base reward times that ratio.
+    """
+    next_epoch(spec, state)
+    # The last slot of the target epoch, so the attestation is included in the next
+    next_slots(spec, state, spec.SLOTS_PER_EPOCH - 1)
+    slot = state.slot
+    epoch = spec.get_current_epoch(state)
+    committee = spec.get_beacon_committee(state, slot, spec.CommitteeIndex(0))
+    core_attester, orbit_attester = committee[0], committee[1]
+    # The same validators attest, so the committees do not change
+    attesting_set = spec.get_attesting_set(state, epoch)
+    candidates = 7
+    state.attesting_sets[epoch % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
+        epoch=epoch,
+        core=spec.AttestingSetIndices(
+            data=[index for index in attesting_set.core if index != orbit_attester]
+        ),
+        orbit=spec.AttestingSetIndices(data=[orbit_attester]),
+        orbit_candidate_count=spec.Uint64(candidates),
+    )
+    assert spec.get_beacon_committee(state, slot, spec.CommitteeIndex(0)) == committee
+    attestation, _ = build_attestation(spec, state, slot, [core_attester, orbit_attester])
+    next_slots(spec, state, spec.MIN_ATTESTATION_INCLUSION_DELAY)
+    assert spec.get_previous_epoch(state) == epoch
+    # The current epoch's orbit does not hold the attester
+    assert orbit_attester not in spec.get_attesting_set(state, epoch + 1).orbit
+    flags = spec.get_attestation_participation_flag_indices(
+        state, attestation.data, state.slot - slot, get_parent_slot(state)
+    )
+    weight = sum(int(spec.PARTICIPATION_FLAG_WEIGHTS[flag]) for flag in flags)
+    assert weight > 0
+    numerator = weight * (
+        int(spec.get_base_reward(state, core_attester))
+        + int(spec.get_base_reward(state, orbit_attester)) * candidates
+    )
+    denominator = (
+        (int(spec.WEIGHT_DENOMINATOR) - int(spec.PROPOSER_WEIGHT))
+        * int(spec.WEIGHT_DENOMINATOR)
+        // int(spec.PROPOSER_WEIGHT)
+    )
+    proposer = spec.get_beacon_proposer_index(state)
+    pre_balance = int(state.balances[proposer])
+
+    yield from run_attestation_processing(spec, state, attestation)
+
+    assert int(state.balances[proposer]) - pre_balance == numerator // denominator

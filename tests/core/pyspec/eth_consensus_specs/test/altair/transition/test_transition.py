@@ -17,6 +17,7 @@ from eth_consensus_specs.test.helpers.fork_transition import (
     transition_to_next_epoch_and_append_blocks,
     transition_until_fork,
 )
+from eth_consensus_specs.test.helpers.forks import is_post_pq
 from eth_consensus_specs.test.helpers.random import (
     randomize_state,
 )
@@ -29,7 +30,8 @@ from eth_consensus_specs.test.helpers.state import (
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 def test_simple_transition(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
     transition_until_fork(spec, state, fork_epoch)
@@ -57,7 +59,8 @@ def test_simple_transition(state, fork_epoch, spec, post_spec, pre_tag, post_tag
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 def test_normal_transition(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
     """
@@ -95,7 +98,8 @@ def test_normal_transition(state, fork_epoch, spec, post_spec, pre_tag, post_tag
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=8)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 def test_transition_randomized_state(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
     randomize_state(spec, state)
@@ -133,7 +137,8 @@ def test_transition_randomized_state(state, fork_epoch, spec, post_spec, pre_tag
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 def test_transition_missing_first_post_block(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
     """
@@ -174,7 +179,8 @@ def test_transition_missing_first_post_block(state, fork_epoch, spec, post_spec,
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 def test_transition_missing_last_pre_fork_block(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
@@ -224,7 +230,8 @@ def test_transition_missing_last_pre_fork_block(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 def test_transition_only_blocks_post_fork(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
     """
@@ -326,10 +333,23 @@ def _run_transition_test_with_attestations(
 
     # continue regular state transition with new spec into next epoch
     for _ in range(4):
+        slot_count = post_spec.SLOTS_PER_EPOCH
+        if is_post_pq(post_spec) and post_spec.get_current_epoch(state) == fork_epoch:
+            # The upgrade leaves F-1's attesting set empty. These tests include
+            # only previous-epoch votes, so F's remaining blocks have none.
+            _, blocks_in_epoch, state = next_slots_with_attestations(
+                post_spec,
+                state,
+                post_spec.SLOTS_PER_EPOCH - 1,
+                fill_cur_epoch=False,
+                fill_prev_epoch=False,
+            )
+            blocks.extend([post_tag(block) for block in blocks_in_epoch])
+            slot_count = 1
         _, blocks_in_epoch, state = next_slots_with_attestations(
             post_spec,
             state,
-            post_spec.SLOTS_PER_EPOCH,
+            slot_count,
             fill_cur_epoch,
             fill_prev_epoch,
             participation_fn=participation_fn,
@@ -352,13 +372,21 @@ def _run_transition_test_with_attestations(
     blocks_without_attestations = [
         block for block in blocks if len(block.message.body.attestations) == 0
     ]
-    assert len(blocks_without_attestations) == 2
+    if is_post_pq(post_spec):
+        assert len(blocks_without_attestations) == post_spec.SLOTS_PER_EPOCH + 1
+    else:
+        assert len(blocks_without_attestations) == 2
     slots_without_attestations = [b.message.slot for b in blocks_without_attestations]
 
-    assert set(slots_without_attestations) == {
-        spec.SLOTS_PER_EPOCH,
-        spec.Uint64(fork_epoch) * spec.SLOTS_PER_EPOCH,
-    }
+    if is_post_pq(post_spec):
+        assert set(slots_without_attestations) == {spec.SLOTS_PER_EPOCH} | set(
+            range(fork_epoch * spec.SLOTS_PER_EPOCH, (fork_epoch + 1) * spec.SLOTS_PER_EPOCH)
+        )
+    else:
+        assert set(slots_without_attestations) == {
+            spec.SLOTS_PER_EPOCH,
+            spec.Uint64(fork_epoch) * spec.SLOTS_PER_EPOCH,
+        }
 
     yield "blocks", blocks
     yield "post", state
@@ -368,7 +396,8 @@ def _run_transition_test_with_attestations(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=3)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 def test_transition_with_finality(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
     """
@@ -384,7 +413,8 @@ def test_transition_with_finality(state, fork_epoch, spec, post_spec, pre_tag, p
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=3)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 def test_transition_with_random_three_quarters_participation(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
@@ -412,7 +442,8 @@ def test_transition_with_random_three_quarters_participation(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=3)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 def test_transition_with_random_half_participation(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
@@ -443,7 +474,8 @@ def test_transition_with_random_half_participation(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=3)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 def test_transition_with_no_attestations_until_after_fork(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
@@ -493,7 +525,8 @@ def test_transition_with_no_attestations_until_after_fork(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 def test_non_empty_historical_roots(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
     """
