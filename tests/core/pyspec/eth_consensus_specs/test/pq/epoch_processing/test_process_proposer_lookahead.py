@@ -1,4 +1,8 @@
-from eth_consensus_specs.test.context import spec_configured_state_test, with_phases
+from eth_consensus_specs.test.context import (
+    fork_epochs_at_genesis,
+    spec_configured_state_test,
+    with_phases,
+)
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
@@ -14,7 +18,7 @@ CAP = 60
 
 @with_phases([PQ])
 @spec_configured_state_test(
-    {**NO_ORBIT, "CORE_SIZE": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True
+    {**fork_epochs_at_genesis(PQ), **NO_ORBIT, "CORE_SIZE": CAP, "PQ_FORK_EPOCH": 2}
 )
 def test_proposers_exclude_slashed(spec, state):
     """
