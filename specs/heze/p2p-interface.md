@@ -1,28 +1,22 @@
 # Heze -- Networking
 
-*Note*: This document is a work-in-progress for researchers and implementers.
-
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
 
 - [Introduction](#introduction)
 - [Helpers](#helpers)
   - [Modified `compute_fork_version`](#modified-compute_fork_version)
-- [The Req/Resp domain](#the-reqresp-domain)
-  - [Messages](#messages)
-    - [BeaconBlocksByRange v2](#beaconblocksbyrange-v2)
-    - [BeaconBlocksByRoot v2](#beaconblocksbyroot-v2)
-    - [BeaconBlocksByHead v1](#beaconblocksbyhead-v1)
-    - [ExecutionPayloadEnvelopesByRange v1](#executionpayloadenvelopesbyrange-v1)
-    - [ExecutionPayloadEnvelopesByRoot v1](#executionpayloadenvelopesbyroot-v1)
 
 <!-- mdformat-toc end -->
 
 ## Introduction
 
-This document contains the consensus-layer networking specifications for Heze.
+This document contains the consensus-layer definitions used by the networking
+protocol for Heze. It is additive to the corresponding documents of previous
+upgrades.
 
-The specification of these changes continues in the same format as the network
-specifications of previous upgrades, and assumes them as pre-requisite.
+Heze does not change the networking protocol itself, which is specified in the
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md)
+of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Helpers
 
@@ -51,92 +45,3 @@ def compute_fork_version(epoch: Epoch) -> Version:
         return ALTAIR_FORK_VERSION
     return GENESIS_FORK_VERSION
 ```
-
-## The Req/Resp domain
-
-### Messages
-
-#### BeaconBlocksByRange v2
-
-**Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_range/2/`
-
-The Heze fork-digest is introduced to the `context` enum to specify Heze beacon
-block type.
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`           | Chunk SSZ type                |
-| ------------------------ | ----------------------------- |
-| `GENESIS_FORK_VERSION`   | `phase0.SignedBeaconBlock`    |
-| `ALTAIR_FORK_VERSION`    | `altair.SignedBeaconBlock`    |
-| `BELLATRIX_FORK_VERSION` | `bellatrix.SignedBeaconBlock` |
-| `CAPELLA_FORK_VERSION`   | `capella.SignedBeaconBlock`   |
-| `DENEB_FORK_VERSION`     | `deneb.SignedBeaconBlock`     |
-| `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
-| `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
-| `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
-| `HEZE_FORK_VERSION`      | `heze.SignedBeaconBlock`      |
-
-#### BeaconBlocksByRoot v2
-
-**Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_root/2/`
-
-The Heze fork-digest is introduced to the `context` enum to specify Heze beacon
-block type.
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`           | Chunk SSZ type                |
-| ------------------------ | ----------------------------- |
-| `GENESIS_FORK_VERSION`   | `phase0.SignedBeaconBlock`    |
-| `ALTAIR_FORK_VERSION`    | `altair.SignedBeaconBlock`    |
-| `BELLATRIX_FORK_VERSION` | `bellatrix.SignedBeaconBlock` |
-| `CAPELLA_FORK_VERSION`   | `capella.SignedBeaconBlock`   |
-| `DENEB_FORK_VERSION`     | `deneb.SignedBeaconBlock`     |
-| `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
-| `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
-| `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
-| `HEZE_FORK_VERSION`      | `heze.SignedBeaconBlock`      |
-
-#### BeaconBlocksByHead v1
-
-**Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_head/1/`
-
-The Heze fork-digest is introduced to the `context` enum to specify Heze beacon
-block type.
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`           | Chunk SSZ type                |
-| ------------------------ | ----------------------------- |
-| `GENESIS_FORK_VERSION`   | `phase0.SignedBeaconBlock`    |
-| `ALTAIR_FORK_VERSION`    | `altair.SignedBeaconBlock`    |
-| `BELLATRIX_FORK_VERSION` | `bellatrix.SignedBeaconBlock` |
-| `CAPELLA_FORK_VERSION`   | `capella.SignedBeaconBlock`   |
-| `DENEB_FORK_VERSION`     | `deneb.SignedBeaconBlock`     |
-| `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
-| `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
-| `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
-| `HEZE_FORK_VERSION`      | `heze.SignedBeaconBlock`      |
-
-#### ExecutionPayloadEnvelopesByRange v1
-
-**Protocol ID:**
-`/eth2/beacon_chain/req/execution_payload_envelopes_by_range/1/`
-
-Heze changes the SSZ type of `SignedExecutionPayloadEnvelope` through the
-`execution_requests` field. Per `fork_version = compute_fork_version(epoch)`:
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`       | Chunk SSZ type                         |
-| -------------------- | -------------------------------------- |
-| `GLOAS_FORK_VERSION` | `gloas.SignedExecutionPayloadEnvelope` |
-| `HEZE_FORK_VERSION`  | `heze.SignedExecutionPayloadEnvelope`  |
-
-#### ExecutionPayloadEnvelopesByRoot v1
-
-**Protocol ID:** `/eth2/beacon_chain/req/execution_payload_envelopes_by_root/1/`
-
-The response context table is identical to
-[ExecutionPayloadEnvelopesByRange v1](#executionpayloadenvelopesbyrange-v1).
