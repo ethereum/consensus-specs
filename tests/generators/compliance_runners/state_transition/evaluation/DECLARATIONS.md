@@ -144,15 +144,19 @@ with `assertion_set` and give it a separately observed acceptance dimension when
 the vector format exposes the outcome. Set `complete=True` when the checks fully
 determine acceptance in the focus. With the default `complete=False`, a known
 failure predicts rejection, while passing the checks leaves room for a later
-rejection. For example, a block can satisfy every operation-count limit and
-still contain an invalid operation. See the
-[operations target](../operations/target.py).
+rejection.
 
 For an assertion set named `checks`, `checks.normal(plan)` requires zero faults
 and `checks.exceptional(plan, faults=1)` requires exactly one. The scope applies
 both to generated witnesses and to observations credited during scoring.
 Providers choose the semantics of their named profiles:
 
+- The [operations target](../operations/target.py) pairs valid and rejected
+  blocks in `max` for each operation list at size one and at its SSZ limit. Only
+  the final operation's signature differs between the two block bodies. The
+  target observes that signature and post-state presence independently. The
+  [dispatch target](../operations_dispatch/target.py) covers interactions
+  between lists and the effect of skipped slots.
 - An external bid's point-at-infinity (`INF`) signature can coincide with
   another failed check. The bid target includes those two-fault cases in `max`
   and selects exactly one fault for `exceptional`. See the

@@ -65,8 +65,8 @@ The [catalog](catalog.py) maps protocol handlers to providers and test formats.
   `ptc_window`, `randao_mixes_reset`, `registry_updates`,
   `rewards_and_penalties`, `slashings`, `slashings_reset`,
   `sync_committee_updates`.
-- Sanity — [`blocks`](../../../formats/sanity/blocks.md) exercises operation
-  limits and dispatch in full blocks.
+- Sanity — [`blocks`](../../../formats/sanity/blocks.md) exercises individual
+  operation lists and dispatch across lists in signed blocks.
   [`slots`](../../../formats/sanity/slots.md) exercises slot processing.
 
 ## Output

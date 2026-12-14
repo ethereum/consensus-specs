@@ -2,25 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any, ClassVar, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 from eth_consensus_specs.test.helpers.attestations import get_valid_attestation, sign_attestation
-from eth_consensus_specs.test.helpers.attester_slashings import (
-    get_valid_attester_slashing_by_indices,
-)
 from eth_consensus_specs.test.helpers.block import apply_empty_block, build_empty_block
-from eth_consensus_specs.test.helpers.bls_to_execution_changes import get_signed_address_change
-from eth_consensus_specs.test.helpers.genesis import create_genesis_state
 from eth_consensus_specs.test.helpers.payload_attestation import prepare_signed_payload_attestation
-from eth_consensus_specs.test.helpers.proposer_slashings import get_valid_proposer_slashing
 from eth_consensus_specs.test.helpers.state import next_slots
-from eth_consensus_specs.test.helpers.voluntary_exits import prepare_signed_exits
 from tests.generators.compliance_runners.state_transition.aspects_helpers.entity_reference import (
     distinct_indices,
 )
-from tests.generators.compliance_runners.state_transition.materializer import (
-    materialize_operation_block,
-    Materializer,
+from tests.generators.compliance_runners.state_transition.materializer.operations import (
+    OperationBlockMaterializer,
 )
 from tests.generators.compliance_runners.state_transition.validation_helpers import bls_enabled
 
@@ -30,29 +22,7 @@ if TYPE_CHECKING:
     from tests.generators.compliance_runners.gen_base.gen_typing import TestCasePart
 
 
-class OperationsDispatchMaterializer(Materializer):
-    runner_name = "sanity"
-    handler_name = "blocks"
-    config_overrides: ClassVar[dict[str, Any]] = {"GLOAS_FORK_EPOCH": 0}
-
-    def _genesis(self) -> Any:
-        spec = self.spec
-        return create_genesis_state(
-            spec,
-            validator_balances=[spec.MAX_EFFECTIVE_BALANCE] * 64,
-            activation_threshold=spec.MAX_EFFECTIVE_BALANCE,
-        )
-
-    def _parent_state(self) -> Any:
-        spec = self.spec
-        pre = self._genesis()
-        pre.slot = spec.Slot(
-            int(spec.config.SHARD_COMMITTEE_PERIOD) * int(spec.SLOTS_PER_EPOCH) + 2
-        )
-        parent = build_empty_block(spec, pre, slot=int(pre.slot) + 1)
-        spec.state_transition(pre, spec.SignedBeaconBlock(message=parent), validate_result=False)
-        return pre
-
+class OperationsDispatchMaterializer(OperationBlockMaterializer):
     def _missed_slot_state(self) -> Any:
         spec = self.spec
         pre = self._genesis()
@@ -66,44 +36,22 @@ class OperationsDispatchMaterializer(Materializer):
     def _populate(self, scenario: str, pre: Any, block: Any) -> None:
         spec, body = self.spec, block.body
         if scenario == "all_lists":
-            (
-                first_slashed_index,
-                second_slashed_index,
-                attester_index,
-                exit_index,
-                bls_change_index,
-            ) = distinct_indices(self.rng, len(pre.validators), 5)
-            for index in (first_slashed_index, second_slashed_index):
-                body.proposer_slashings.append(
-                    get_valid_proposer_slashing(
-                        spec, pre, slashed_index=index, signed_1=True, signed_2=True
-                    )
-                )
-            body.attester_slashings.append(
-                get_valid_attester_slashing_by_indices(
-                    spec, pre, [attester_index], slot=int(pre.slot), signed_1=True, signed_2=True
-                )
+            fields = (
+                "proposer_slashings",
+                "proposer_slashings",
+                "attester_slashings",
+                "attestations",
+                "voluntary_exits",
+                "bls_to_execution_changes",
+                "payload_attestations",
             )
-            body.attestations.append(
-                get_valid_attestation(spec, pre, slot=int(pre.slot), signed=True)
-            )
-            body.voluntary_exits.append(prepare_signed_exits(spec, pre, [exit_index])[0])
-            body.bls_to_execution_changes.append(
-                get_signed_address_change(spec, pre, validator_index=bls_change_index)
-            )
-            body.payload_attestations.append(
-                prepare_signed_payload_attestation(
-                    spec, pre, slot=int(pre.slot), beacon_block_root=block.parent_root
-                )
-            )
+            indices = distinct_indices(self.rng, len(pre.validators), len(fields))
+            for field, index in zip(fields, indices, strict=True):
+                getattr(body, field).append(self._operation(field, pre, block, index))
         elif scenario == "slash_before_exit":
             shared_index = self.rng.randrange(len(pre.validators))
-            body.proposer_slashings.append(
-                get_valid_proposer_slashing(
-                    spec, pre, slashed_index=shared_index, signed_1=True, signed_2=True
-                )
-            )
-            body.voluntary_exits.append(prepare_signed_exits(spec, pre, [shared_index])[0])
+            for field in ("proposer_slashings", "voluntary_exits"):
+                getattr(body, field).append(self._operation(field, pre, block, shared_index))
         elif scenario == "invalid_payload_attestation":
             mismatched_root = bytearray(self.rng.getrandbits(256).to_bytes(32, "big"))
             if mismatched_root == bytes(block.parent_root):
@@ -151,22 +99,13 @@ class OperationsDispatchMaterializer(Materializer):
         elif scenario == "invalid_payload_attestation":
             valid_block = block.copy()
             valid_block.body.payload_attestations.pop()
-        signed_block, post = materialize_operation_block(spec, pre, block, valid_block=valid_block)
-
-        claimed = self.claimed_record(TARGET, solution)
-        meta = {
-            "description": f"process_operations dispatch: {scenario}",
-            "bls_setting": 1,
-            "blocks_count": 1,
-            "claimed": claimed,
-        }
-        parts: list[TestCasePart] = [
-            ("pre", "ssz", pre.encode_bytes()),
-            ("blocks_0", "ssz", signed_block.encode_bytes()),
-        ]
-        if post is not None:
-            parts.append(("post", "ssz", post.encode_bytes()))
-        return meta, parts
+        return self._finish(
+            pre,
+            block,
+            valid_block,
+            self.claimed_record(TARGET, solution),
+            f"process_operations dispatch: {scenario}",
+        )
 
 
 MATERIALIZER = OperationsDispatchMaterializer

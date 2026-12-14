@@ -1,59 +1,85 @@
-"""Check that partial coverage obligations produce distinct concrete witnesses."""
+"""Check isolated operation lists against serialized blocks and profile obligations."""
 
-from types import SimpleNamespace
+from pathlib import Path
 
 import pytest
 
-from eth_consensus_specs.gloas import minimal as spec
-from tests.generators.compliance_runners.state_transition.evaluation.coverage_dsl import score
-from tests.generators.compliance_runners.state_transition.evaluation.declarations import (
-    BoundFormula,
-    fix,
+from eth_consensus_specs.test.helpers.specs import spec_targets
+from tests.generators.compliance_runners.state_transition.evaluation.coverage_dsl import (
+    load_observations,
+    score,
 )
-from tests.generators.compliance_runners.state_transition.provider import load_provider
+from tests.generators.compliance_runners.state_transition.provider import (
+    decode,
+    load_provider,
+    materialize_handler,
+)
 
-from .materializer import OperationsMaterializer
-from .target import LIMITS, TARGET
+from .observation import FIELDS, signature_owner
+from .target import TARGET
 
 build_profile = load_provider("operations").build_profile
 
-GATES = tuple(f.name for f in LIMITS.factors)
 
-
-@pytest.mark.parametrize("profile", ["smoke", "normal", "exceptional", "standard", "max"])
-def test_completed_witnesses_cover_each_obligation_once(profile):
-    witnesses = build_profile(profile, spec=spec)
-    signatures = [tuple(witness.items()) for witness in witnesses]
-    assert len(signatures) == len(set(signatures))
-    assert all(set(witness) == {*GATES, "accepted"} for witness in witnesses)
-    assert all(witness["accepted"] is all(witness[gate] for gate in GATES) for witness in witnesses)
+@pytest.mark.parametrize("preset", ["minimal", "mainnet"])
+def test_profiles_cover_isolated_lists(preset, tmp_path):
+    spec = spec_targets[preset]["gloas"]
     target = TARGET.for_spec(spec)
-    report = score(target, witnesses, target.profiles[profile])
-    assert report.covered == report.total
-    assert not report.unexpected
-    assert not report.outcome_mismatches
+    expected = {("empty", "empty", True)}
+    for field in FIELDS:
+        for accepted in (False, True):
+            expected.add((field, "single", accepted))
+            if getattr(spec.BeaconBlockBody(), field).LIMIT > 1:
+                expected.add((field, "full", accepted))
 
+    # The dispatch provider writes additional cases into the same directory.
+    materialize_handler("blocks", "max", tmp_path, preset_name=preset, seed=124)
+    observations = load_observations([tmp_path], target, preset)
+    records = [target.record(o) for o in observations]
+    assert len(records) == len(expected)
+    assert {(r["operation_list"], r["list_size"], r["accepted"]) for r in records} == expected
+    assert all(r["accepted"] is not r["zero_tail_signature"] for r in records)
 
-def test_rejection_completion_preserves_explicit_true_gate():
-    target = TARGET.for_spec(spec)
-    completed = BoundFormula(
-        target, fix(accepted=False, deposits_empty=True)
-    ).generation_obligations()
-    assert len(completed) == 1
-    witness = dict(next(iter(completed)))
-    assert witness["deposits_empty"] is True
-    assert target.assertion_result(witness).fault_count == 1
-    assert witness["accepted"] is False
+    bodies = {}
+    for observation, record in zip(observations, records, strict=True):
+        case = Path(observation["_case"])
+        block = decode(case / "blocks_0.ssz_snappy", spec.SignedBeaconBlock)
+        if (
+            record["operation_list"] == "attestations"
+            and record["list_size"] == "full"
+            and record["accepted"]
+        ):
+            pre = decode(case / "pre.ssz_snappy", spec.BeaconState)
+            post = decode(case / "post.ssz_snappy", spec.BeaconState)
+            seen = set()
+            for attestation in block.message.body.attestations:
+                participants = set(spec.get_attesting_indices(pre, attestation))
+                assert participants - seen
+                for index in participants - seen:
+                    assert pre.current_epoch_participation[index] == 0
+                    assert spec.has_flag(
+                        post.current_epoch_participation[index], spec.TIMELY_TARGET_FLAG_INDEX
+                    )
+                seen.update(participants)
+        bodies[record["operation_list"], record["list_size"], record["accepted"]] = (
+            block.message.body
+        )
+    for (field, size, accepted), body in bodies.items():
+        if not accepted:
+            valid = bodies[field, size, True]
+            tail = signature_owner(field, getattr(body, field)[-1])
+            assert tail.signature == spec.BLSSignature()
+            tail.signature = signature_owner(field, getattr(valid, field)[-1]).signature
+            assert body == valid
 
-
-def test_smoke_materialization_has_no_duplicate_inputs(tmp_path):
-    witnesses = build_profile("smoke", spec=spec)
-    materializer = OperationsMaterializer(spec)
-    materializer.test_provider = "process_operations"
-    materializer.materialize_reps(tmp_path, [SimpleNamespace(**witness) for witness in witnesses])
-    cases = sorted((tmp_path / "minimal/gloas/sanity/blocks/pyspec_tests").glob("case_*"))
-    inputs = [
-        ((case / "pre.ssz_snappy").read_bytes(), (case / "blocks_0.ssz_snappy").read_bytes())
-        for case in cases
-    ]
-    assert len(inputs) == len(set(inputs)) == len(witnesses)
+    for profile, formula in target.profiles.items():
+        selected = build_profile(profile, spec=spec)
+        assert len(selected) == len({tuple(sorted(r.items())) for r in selected})
+        assert all(r in records for r in selected)
+        if profile in ("normal", "exceptional"):
+            assert all(r["accepted"] == (profile == "normal") for r in selected)
+        for cases in (selected, records):
+            report = score(target, cases, formula)
+            assert report.covered == report.total
+            assert not report.unexpected
+            assert not report.outcome_mismatches

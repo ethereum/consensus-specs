@@ -344,6 +344,7 @@ def load_observations(tests: list[Path], target: Target, preset: str) -> list[Ob
         if case.handler != handler or case.preset != preset or case.fork != "gloas":
             continue
         if target.name in (
+            "process_operations",
             "process_operations_dispatch",
             "builder_pending_withdrawal_processing",
             "inactivity_updates",
@@ -361,11 +362,10 @@ def load_observations(tests: list[Path], target: Target, preset: str) -> list[Ob
         elif target.name in ("process_operations", "process_operations_dispatch"):
             if not tc["blocks"]:
                 raise ValueError(f"sanity/blocks vector has no blocks: {case.test_dir}")
-            operation = (
-                tc["blocks"][0].message.body
-                if target.name == "process_operations"
-                else tc["blocks"][0]
-            )
+            # The vector post-state records the outcome of the entire sequence.
+            if len(tc["blocks"]) > 1:
+                continue
+            operation = tc["blocks"][0]
         else:
             operation = tc["operation"]
         obs = target.observation(Context(spec, tc["pre"], operation, tc["post"], tc["meta"]))

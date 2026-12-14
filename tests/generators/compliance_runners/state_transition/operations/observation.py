@@ -1,23 +1,42 @@
-"""Extract per-vector attributes independently of coverage declarations."""
+"""Recover isolated operation-list fixtures from the signed block and post-state."""
 
-from __future__ import annotations
+FIELDS = (
+    "proposer_slashings",
+    "attester_slashings",
+    "attestations",
+    "voluntary_exits",
+    "bls_to_execution_changes",
+    "payload_attestations",
+)
 
-from typing import Any, TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from tests.generators.compliance_runners.state_transition.evaluation.coverage_dsl import Context
+def signature_owner(field, operation):
+    if field == "proposer_slashings":
+        return operation.signed_header_2
+    if field == "attester_slashings":
+        return operation.attestation_2
+    return operation
 
 
-def observe_attributes(ctx: Context) -> dict[str, Any]:
-    operation = ctx.operation
-    body = operation.message.body if hasattr(operation, "message") else operation
+def observe_attributes(ctx):
+    body = ctx.operation.message.body
+    fields = [field for field in FIELDS if getattr(body, field)]
+    field = "empty"
+    size = "empty"
+    fault = False
+    if len(fields) > 1:
+        field = "other"
+    elif fields:
+        field = fields[0]
+        items = getattr(body, field)
+        size = "single" if len(items) == 1 else "full" if len(items) == items.LIMIT else "other"
+        zero = ctx.spec.BLSSignature()
+        if any(signature_owner(field, item).signature == zero for item in items[:-1]):
+            size = "other"
+        fault = signature_owner(field, items[-1]).signature == zero
     return {
+        "observed_list": field,
+        "observed_size": size,
+        "observed_zero_tail": fault,
         "post_present": ctx.post is not None,
-        "deposits": len(body.deposits),
-        "proposer_slashings": len(body.proposer_slashings),
-        "attester_slashings": len(body.attester_slashings),
-        "attestations": len(body.attestations),
-        "voluntary_exits": len(body.voluntary_exits),
-        "bls_to_execution_changes": len(body.bls_to_execution_changes),
-        "payload_attestations": len(body.payload_attestations),
     }
