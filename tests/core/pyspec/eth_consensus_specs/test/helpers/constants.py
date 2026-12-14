@@ -81,6 +81,7 @@ POST_FORK_OF = {
     ELECTRA: FULU,
     FULU: GLOAS,
     GLOAS: HEZE,
+    HEZE: PQ,
 }
 
 ALL_PRE_POST_FORKS = POST_FORK_OF.items()

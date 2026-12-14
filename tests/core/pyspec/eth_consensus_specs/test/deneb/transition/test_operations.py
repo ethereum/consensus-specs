@@ -13,6 +13,7 @@ from eth_consensus_specs.test.helpers.block import (
 from eth_consensus_specs.test.helpers.constants import (
     AFTER_DENEB_PRE_POST_FORKS,
     DENEB,
+    PQ,
 )
 from eth_consensus_specs.test.helpers.fork_transition import (
     do_fork,
@@ -35,6 +36,7 @@ from eth_consensus_specs.test.helpers.state import (
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in AFTER_DENEB_PRE_POST_FORKS
+        if post != PQ  # PQ blocks no longer contain BLS-to-execution changes.
     ]
 )
 @always_bls
@@ -85,6 +87,7 @@ def test_transition_with_btec_right_before_fork(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in AFTER_DENEB_PRE_POST_FORKS
+        if post != PQ  # PQ rejects attestations targeting an epoch before the upgrade.
     ]
 )
 def test_transition_attestation_from_previous_fork_with_new_range(
