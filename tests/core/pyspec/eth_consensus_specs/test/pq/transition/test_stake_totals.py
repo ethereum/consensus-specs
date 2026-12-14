@@ -51,12 +51,14 @@ def set_stake(spec, state, index, eth):
 
 def with_stake_raised(spec, state, indices):
     """
-    A copy of ``state`` in which the validators at ``indices`` hold
-    ``MAX_EFFECTIVE_BALANCE_PQ``.
+    A copy of ``state`` in which the validators at ``indices`` hold four times
+    ``MAX_EFFECTIVE_BALANCE_ELECTRA``. No validator can hold that much, but the
+    copy is only read, and the raise is large enough to survive the rounding of
+    each reader on both presets.
     """
     raised = state.copy()
     for index in indices:
-        raised.validators[index].effective_balance = spec.MAX_EFFECTIVE_BALANCE_PQ
+        raised.validators[index].effective_balance = 4 * spec.MAX_EFFECTIVE_BALANCE_ELECTRA
     return raised
 
 
