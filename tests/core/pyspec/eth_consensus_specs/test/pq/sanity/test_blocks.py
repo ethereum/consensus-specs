@@ -21,6 +21,7 @@ from eth_consensus_specs.test.helpers.pq.attestations import (
     next_epoch_with_attestations,
 )
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
+    get_outside_core,
     move_outside_attesting_set,
     prepare_xmss_deposit,
     set_fork_in_past,
@@ -44,12 +45,14 @@ CAP = 60
 @never_bls
 def test_outside_attesting_set_proposes_blocks(spec, state):
     """
-    Blocks with full attestations over epochs after the fork, with half the
-    stake outside a full core and no orbit: validators outside the attesting
-    set are given slots, propose valid blocks, and stay outside it.
+    Blocks with full attestations over epochs after the fork, with a full core,
+    no orbit, and the other validators, half the stake on the minimal preset,
+    outside the attesting set: they are given slots, propose valid blocks, and
+    stay outside it.
     """
     set_fork_in_past(spec, state)
-    outside = list(range(1, len(state.validators), 2))
+    # The validators that the full core leaves out
+    outside = get_outside_core(spec, state, spec.get_current_epoch(state))
     for index in outside:
         move_outside_attesting_set(spec, state, index)
     spec.process_slots(state, state.slot + spec.SLOTS_PER_EPOCH - state.slot % spec.SLOTS_PER_EPOCH)
@@ -69,6 +72,8 @@ def test_outside_attesting_set_proposes_blocks(spec, state):
     assert {block.message.proposer_index for block in blocks} & set(outside)
     attesting = spec.get_active_validator_indices(state, spec.get_current_epoch(state))
     assert not set(attesting) & set(outside)
+    # The core is still full
+    assert len(attesting) == spec.config.CORE_SIZE
 
 
 # Attestations with set aggregation bits across committees and slots

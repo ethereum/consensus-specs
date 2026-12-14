@@ -2,6 +2,7 @@ from eth_consensus_specs.test.context import spec_configured_state_test, with_ph
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
+    get_core,
     move_outside_attesting_set,
     NO_ORBIT,
     set_fork_in_past,
@@ -21,10 +22,16 @@ def test_proposers_exclude_slashed(spec, state):
     validators that are not slashed, in the attesting set or not: they are the
     attesting candidates, which 4, slashed, is not.
     """
-    set_fork_in_past(spec, state)
     outside = (1, 2, 3, 4)
+    # Holding the least from genesis on, they are left out of a full core (on
+    # the minimal preset, they are the only ones), and they do not rotate into it
+    for index in outside:
+        state.validators[index].effective_balance = 31 * spec.EFFECTIVE_BALANCE_INCREMENT
+        state.balances[index] = 31 * spec.EFFECTIVE_BALANCE_INCREMENT
+    set_fork_in_past(spec, state)
     for index in outside:
         move_outside_attesting_set(spec, state, index)
+    assert len(get_core(spec, state, spec.get_current_epoch(state))) == spec.config.CORE_SIZE
     state.validators[4].slashed = True
 
     yield from run_epoch_processing_with(spec, state, "process_proposer_lookahead")

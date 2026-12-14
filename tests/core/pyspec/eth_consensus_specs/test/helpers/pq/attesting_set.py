@@ -64,9 +64,13 @@ def move_outside_attesting_set(spec, state, index, registered=True):
 
 def set_fork_in_past(spec, state, epochs=3):
     """
-    Advance ``epochs`` epochs and make the fork the epoch before the current
-    one, finalized.
+    From genesis, advance ``epochs`` epochs and make the fork the epoch before
+    the current one, finalized.
     """
+    # A test that activates the fork at genesis gets a state prepared before
+    # its config applies, so start from the attesting sets of that config
+    assert state.slot == spec.GENESIS_SLOT
+    spec.initialize_attesting_sets(state)
     for _ in range(epochs):
         spec.process_slots(state, state.slot + spec.SLOTS_PER_EPOCH)
     state.fork.epoch = spec.get_current_epoch(state) - 1

@@ -11,7 +11,6 @@ from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processi
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
     get_core,
     NO_ORBIT,
-    remove_from_attesting_sets,
     set_previous_participation,
 )
 from eth_consensus_specs.test.helpers.state import next_epoch
@@ -36,14 +35,14 @@ def set_effective_balance(spec, state, index, eth):
 def outside_core(spec, state, indices):
     """
     Make the core of every attesting set held the validators not at
-    ``indices``, and leave those out of every attesting set held. The genesis
-    core holds every validator, more than ``CAP``.
+    ``indices``, with no orbit, and clear the entry budget. The genesis core
+    holds ``CAP`` validators picked by rank, and the tied candidates that have
+    waited outside it since leave a budget behind.
     """
     core = [index for index in range(len(state.validators)) if index not in indices]
-    for attesting_set in state.attesting_sets:
-        attesting_set.core = core
-    for index in indices:
-        remove_from_attesting_sets(spec, state, index)
+    for i, attesting_set in enumerate(state.attesting_sets):
+        state.attesting_sets[i] = spec.AttestingSet(epoch=attesting_set.epoch, core=core)
+    state.core_entry_balance = spec.Gwei(0)
 
 
 def target_epoch(spec, state):

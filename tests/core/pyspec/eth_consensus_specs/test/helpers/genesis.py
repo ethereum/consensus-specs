@@ -171,16 +171,9 @@ def create_genesis_state(spec, validator_balances, activation_threshold, builder
             state.inactivity_scores.append(spec.Uint64(0))
 
     if is_post_pq(spec):
-        # Every validator active at genesis is in the core of the first two epochs
-        core = [
-            index
-            for index, validator in enumerate(state.validators)
-            if validator.activation_epoch == spec.GENESIS_EPOCH
-        ]
-        for epoch in (spec.GENESIS_EPOCH, spec.GENESIS_EPOCH + 1):
-            state.attesting_sets[epoch % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
-                epoch=epoch, core=core
-            )
+        # The attesting sets of the first two epochs are those of an upgrade at
+        # genesis: a core of at most CORE_SIZE validators and an orbit
+        spec.initialize_attesting_sets(state)
 
     # Set genesis validators root for domain separation and chain versioning
     state.genesis_validators_root = spec.hash_tree_root(state.validators)
