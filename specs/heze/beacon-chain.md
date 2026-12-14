@@ -684,10 +684,9 @@ def process_consolidation_request(
     # [New in Heze:EIP8483]
     # Verify the target has not registered to consolidate into another validator
     for registration in state.validator_pq_registrations:
-        if (
-            registration.validator_index == target_index
-            and registration.target_index != target_index
-        ):
+        if registration.validator_index != target_index:
+            continue
+        if registration.target_index != target_index:
             return
 
     initiate_validator_consolidation(state, source_index, target_index)
