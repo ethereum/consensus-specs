@@ -2200,7 +2200,7 @@ def apply_parent_execution_payload(
 
 *Note*: The bid of a full parent from before the upgrade commits to the Heze
 `ExecutionRequests`, so it carries no voluntary exit or preregistration
-requests. The upgrade assumes `HEZE_FORK_EPOCH < PQ_FORK_EPOCH`.
+requests. An upgrade after genesis assumes `HEZE_FORK_EPOCH < PQ_FORK_EPOCH`.
 
 ```python
 def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> None:

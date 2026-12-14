@@ -305,8 +305,10 @@ with no entry budget. The next epoch keeps that core.
 ```python
 def initialize_attesting_sets(state: BeaconState) -> None:
     """
-    Set an empty attesting set for the epoch before the upgrade, and compute
-    the attesting sets of the upgrade epoch and the next.
+    Set an empty attesting set for the epoch before the current one, if any,
+    and compute the attesting sets of the current epoch and the next. Used to
+    initialize the ``attesting_sets`` field in the beacon state at genesis and
+    after forks.
     """
     epoch = get_current_epoch(state)
     if epoch > GENESIS_EPOCH:
