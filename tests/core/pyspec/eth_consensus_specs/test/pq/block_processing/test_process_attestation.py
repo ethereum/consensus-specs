@@ -168,12 +168,43 @@ def test_invalid_signatures_in_committee_order(spec, state):
 
 
 @with_phases([PQ])
+@with_presets([MINIMAL], reason="needs two committees per slot")
 @spec_state_test
 @always_bls
 def test_invalid_signatures_one_short(spec, state):
     """
-    One signature fewer than the attesters is rejected. Two attesters of one
-    committee, so the test runs on any preset.
+    One signature fewer than the attesters, across two committees, is
+    rejected.
+    """
+    attestation, _, _ = prepare_attestation_across_committees(spec, state)
+    attestation.signature = spec.XMSSSignatures(data=list(attestation.signature)[:-1])
+
+    yield from run_attestation_processing(spec, state, attestation, valid=False)
+
+
+@with_phases([PQ])
+@with_presets([MINIMAL], reason="needs two committees per slot")
+@spec_state_test
+@always_bls
+def test_invalid_signatures_one_extra(spec, state):
+    """
+    A signature after those of the attesters, across two committees, is
+    rejected, even though each signature verifies.
+    """
+    attestation, _, _ = prepare_attestation_across_committees(spec, state)
+    signatures = list(attestation.signature)
+    attestation.signature = spec.XMSSSignatures(data=signatures + signatures[-1:])
+
+    yield from run_attestation_processing(spec, state, attestation, valid=False)
+
+
+@with_phases([PQ])
+@spec_state_test
+@always_bls
+def test_invalid_signatures_one_short_within_committee(spec, state):
+    """
+    One signature fewer than two attesters of one committee is rejected, on
+    any preset.
     """
     attestation, _, _ = prepare_attestation_within_committee(spec, state)
     attestation.signature = spec.XMSSSignatures(data=list(attestation.signature)[:-1])
@@ -184,11 +215,10 @@ def test_invalid_signatures_one_short(spec, state):
 @with_phases([PQ])
 @spec_state_test
 @always_bls
-def test_invalid_signatures_one_extra(spec, state):
+def test_invalid_signatures_one_extra_within_committee(spec, state):
     """
-    A signature after those of the attesters is rejected, even though each
-    signature verifies. Two attesters of one committee, so the test runs on
-    any preset.
+    A signature after those of two attesters of one committee is rejected,
+    even though each signature verifies, on any preset.
     """
     attestation, _, _ = prepare_attestation_within_committee(spec, state)
     signatures = list(attestation.signature)

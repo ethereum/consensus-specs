@@ -43,8 +43,8 @@ def test_validator_preregistration_request_ignored_at_limit(spec, state):
     """
     With ``PREREGISTRATIONS_LIMIT`` preregistrations, a request for a new key
     is ignored, on any preset. The preregistrations share one entry, so that
-    mainnet's 2**19 of them build and hash in under a second; the request is
-    ignored before any lookup reads them. Not a reference test: the mainnet
+    mainnet's 2**19 of them build and hash quickly; the request is ignored
+    before any lookup reads them. Not a reference test: the mainnet
     state would carry the full list.
     """
     filler = spec.ValidatorPreregistration(pubkey=b"\x01" * 36)
