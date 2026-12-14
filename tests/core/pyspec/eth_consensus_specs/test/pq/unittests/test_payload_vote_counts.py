@@ -6,15 +6,15 @@ tests state the counts, so a change to ``PTC_SIZE_PQ`` or to a denominator fails
 here.
 
 - ``payload_timeliness`` and ``payload_data_availability`` (Gloas, unchanged in
-  PQ) count the votes in favor
-  against ``len(votes) // 2``, where ``len(votes)`` includes the absent seats.
-  They need 17 of 32 on mainnet and 5 of 8 on minimal.
-- ``has_payload_vote_margin`` needs
-  yes minus no above ``len(votes) * PROPOSER_SCORE_BOOST // 100``, again over
-  the full list. With ``PROPOSER_SCORE_BOOST = 40`` it needs 13 of 32 on mainnet
-  and 4 of 8 on minimal.
-- ``should_extend_payload`` needs
-  all three against a timely proposer that built on the empty payload.
+  PQ) count the votes in favor against ``len(votes) // 2``, where
+  ``len(votes)`` includes the absent seats. They need 17 of 32 on mainnet and 5
+  of 8 on minimal.
+- ``has_payload_vote_margin`` needs yes minus no above
+  ``len(votes) * PROPOSER_SCORE_BOOST // 100``, again over the full list. With
+  ``PROPOSER_SCORE_BOOST = 40`` it needs 13 of 32 on mainnet and 4 of 8 on
+  minimal.
+- ``should_extend_payload`` needs all three against a timely proposer that
+  built on the empty payload.
 """
 
 from typing import NamedTuple
