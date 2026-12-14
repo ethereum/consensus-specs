@@ -28,8 +28,8 @@ A signature carries the index of its leaf in its first four bytes,
 little-endian. The vectors are produced with the pyspec test keys, each pruned
 to the leaves from `xmss.TEST_KEY_FIRST_LEAF` to
 `xmss.TEST_KEY_FIRST_LEAF + xmss.TEST_KEY_LEAVES - 1`. The beyond-the-key case
-names the leaf just past that range, which the protocol allows but the pruned
-key does not hold, so a verifier rejects it.
+renames the leaf of a valid signature to the one just past that range, so the
+signature no longer verifies at the leaf it names.
 
 These are integration vectors, generated and checked with the same pyspec
 implementation, not independent cryptographic known answers.
