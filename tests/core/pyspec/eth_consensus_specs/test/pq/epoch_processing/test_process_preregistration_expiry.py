@@ -156,10 +156,10 @@ def test_validator_and_builder_preregistration_expiry(spec, state):
     add_builder_preregistrations(
         spec,
         state,
-        [payload_epoch + 1, payload_epoch - 2, payload_epoch + 4, payload_epoch, payload_epoch + 2],
+        [payload_epoch - 2, payload_epoch + 1, payload_epoch + 4, payload_epoch, payload_epoch + 2],
     )
     kept_validator_preregistrations = [state.validator_preregistrations[i] for i in (0, 2, 4)]
-    kept_builder_preregistrations = [state.builder_preregistrations[i] for i in (0, 2, 4)]
+    kept_builder_preregistrations = [state.builder_preregistrations[i] for i in (1, 2, 4)]
 
     yield from run_process_preregistration_expiry(spec, state)
 
