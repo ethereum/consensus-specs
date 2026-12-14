@@ -41,7 +41,7 @@ previous upgrades.
 
 The networking protocol itself -- the transport, the gossip topics and their
 encoding, the Req/Resp domain and peer discovery -- is specified in the
-[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.3.md)
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.3.md)
 of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Presets
@@ -251,7 +251,7 @@ def verify_blob_sidecar_inclusion_proof(blob_sidecar: BlobSidecar) -> bool:
 #### Modified `beacon_block`
 
 Gossip validation for the
-[`beacon_block`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.3.md#beacon_block)
+[`beacon_block`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.3.md#beacon_block)
 topic.
 
 *Note*: This function is modified to validate the number of blob kzg commitments
@@ -357,7 +357,7 @@ def validate_beacon_block_gossip(
 #### Modified `beacon_aggregate_and_proof`
 
 Gossip validation for the
-[`beacon_aggregate_and_proof`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.3.md#beacon_aggregate_and_proof)
+[`beacon_aggregate_and_proof`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.3.md#beacon_aggregate_and_proof)
 topic.
 
 *Note*: This function is modified to ignore aggregate attestations from future
@@ -483,7 +483,7 @@ def validate_beacon_aggregate_and_proof_gossip(
 #### Modified `voluntary_exit`
 
 Gossip validation for the
-[`voluntary_exit`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.3.md#voluntary_exit)
+[`voluntary_exit`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.3.md#voluntary_exit)
 topic.
 
 *Note*: This function is modified to use `CAPELLA_FORK_VERSION` in the signature
@@ -550,7 +550,7 @@ def validate_voluntary_exit_gossip(
 #### Modified `beacon_attestation_{subnet_id}`
 
 Gossip validation for the
-[`beacon_attestation_{subnet_id}`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.3.md#beacon_attestation_subnet_id)
+[`beacon_attestation_{subnet_id}`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.3.md#beacon_attestation_subnet_id)
 topic.
 
 *[Modified in Deneb:EIP7045]* Attestations from the previous epoch are now
@@ -660,7 +660,7 @@ def validate_beacon_attestation_gossip(
 #### New `blob_sidecar_{subnet_id}`
 
 Gossip validation for the
-[`blob_sidecar_{subnet_id}`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.3.md#blob_sidecar_subnet_id)
+[`blob_sidecar_{subnet_id}`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.3.md#blob_sidecar_subnet_id)
 topic.
 
 ```python

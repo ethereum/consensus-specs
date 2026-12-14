@@ -26,7 +26,7 @@ previous upgrades.
 
 The networking protocol itself -- the transport, the gossip topics and their
 encoding, the Req/Resp domain and peer discovery -- is specified in the
-[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.1.md)
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.1.md)
 of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Helpers
@@ -107,7 +107,7 @@ def get_sync_subcommittee_pubkeys(
 #### Modified `beacon_block`
 
 Gossip validation for the
-[`beacon_block`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.1.md#beacon_block)
+[`beacon_block`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.1.md#beacon_block)
 topic.
 
 The existing specification for this topic does not change from the Phase 0
@@ -121,7 +121,7 @@ Altair for further details.
 #### New `sync_committee_contribution_and_proof`
 
 Gossip validation for the
-[`sync_committee_contribution_and_proof`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.1.md#sync_committee_contribution_and_proof)
+[`sync_committee_contribution_and_proof`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.1.md#sync_committee_contribution_and_proof)
 topic.
 
 ```python
@@ -239,7 +239,7 @@ def validate_sync_committee_contribution_and_proof_gossip(
 #### New `sync_committee_{subnet_id}`
 
 Gossip validation for the
-[`sync_committee_{subnet_id}`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.1.md#sync_committee_subnet_id)
+[`sync_committee_{subnet_id}`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.1.md#sync_committee_subnet_id)
 topic.
 
 ```python

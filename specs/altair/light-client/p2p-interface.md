@@ -16,7 +16,7 @@ networking protocol.
 
 The light client networking protocol itself -- the light client gossip topics
 and Req/Resp methods -- is specified in the
-[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md#light-client-networking)
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#light-client-networking)
 of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Types

@@ -22,7 +22,7 @@ the
 [Fulu partial columns document](../../fulu/partial-columns/p2p-interface.md).
 
 The partial column protocol itself is specified in the
-[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md#partial-columns)
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#partial-columns)
 of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Types
@@ -76,7 +76,7 @@ class PartialDataColumnGroupID(Container):
 ### Modified `data_column_sidecar_{subnet_id}` (partial messages)
 
 Gossip validation for the
-[`data_column_sidecar_{subnet_id}`](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md#data_column_sidecar_subnet_id-partial-messages)
+[`data_column_sidecar_{subnet_id}`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#data_column_sidecar_subnet_id-partial-messages)
 topic.
 
 *Note*: The KZG commitments needed to verify a partial sidecar are now carried

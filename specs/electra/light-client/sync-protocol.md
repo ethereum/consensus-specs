@@ -27,7 +27,7 @@ deployments to Electra.
 
 Additional documents describe the impact of the upgrade on certain roles:
 
-- [Networking](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md#light-client-networking)
+- [Networking](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#light-client-networking)
 
 ## Types
 

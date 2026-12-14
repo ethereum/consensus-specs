@@ -30,7 +30,7 @@ previous upgrades.
 
 The networking protocol itself -- the transport, the gossip topics and their
 encoding, the Req/Resp domain and peer discovery -- is specified in the
-[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.4.md)
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.4.md)
 of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Configs
@@ -101,7 +101,7 @@ def compute_max_request_blob_sidecars() -> Uint64:
 #### Modified `beacon_block`
 
 Gossip validation for the
-[`beacon_block`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.4.md#beacon_block)
+[`beacon_block`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.4.md#beacon_block)
 topic.
 
 *Note*: This function is modified per EIP-7691. The block's KZG commitment count
@@ -207,7 +207,7 @@ def validate_beacon_block_gossip(
 #### Modified `beacon_aggregate_and_proof`
 
 Gossip validation for the
-[`beacon_aggregate_and_proof`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.4.md#beacon_aggregate_and_proof)
+[`beacon_aggregate_and_proof`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.4.md#beacon_aggregate_and_proof)
 topic.
 
 *Note*: This function is modified per EIP-7549. The committee index is now
@@ -345,7 +345,7 @@ def validate_beacon_aggregate_and_proof_gossip(
 #### Modified `voluntary_exit`
 
 Gossip validation for the
-[`voluntary_exit`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.4.md#voluntary_exit)
+[`voluntary_exit`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.4.md#voluntary_exit)
 topic.
 
 *Note*: This function is modified per EIP-7251. A voluntary exit is no longer
@@ -415,7 +415,7 @@ def validate_voluntary_exit_gossip(
 #### Modified `attester_slashing`
 
 Gossip validation for the
-[`attester_slashing`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.4.md#attester_slashing)
+[`attester_slashing`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.4.md#attester_slashing)
 topic.
 
 *Note*: This function is modified per EIP-7549. The new `AttesterSlashing` type
@@ -428,7 +428,7 @@ validation logic is otherwise unchanged.
 #### Modified `beacon_attestation_{subnet_id}`
 
 Gossip validation for the
-[`beacon_attestation_{subnet_id}`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.4.md#beacon_attestation_subnet_id)
+[`beacon_attestation_{subnet_id}`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.4.md#beacon_attestation_subnet_id)
 topic.
 
 *Note*: This function is modified per EIP-7549. The topic now propagates
@@ -538,7 +538,7 @@ def validate_beacon_attestation_gossip(
 #### Modified `blob_sidecar_{subnet_id}`
 
 Gossip validation for the
-[`blob_sidecar_{subnet_id}`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.4.md#blob_sidecar_subnet_id)
+[`blob_sidecar_{subnet_id}`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.4.md#blob_sidecar_subnet_id)
 topic.
 
 *Note*: This function is modified per EIP-7691. The sidecar's index is bounded

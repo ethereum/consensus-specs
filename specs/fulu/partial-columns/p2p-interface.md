@@ -26,7 +26,7 @@ data columns as partial columns in Fulu: the partial column types and
 containers, and the gossip validation function for partial messages.
 
 The partial column protocol itself is specified in the
-[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.5.md#partial-columns)
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.5.md#partial-columns)
 of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Types
@@ -195,7 +195,7 @@ def verify_cell_kzg_proof_batch(
 ### New `data_column_sidecar_{subnet_id}` (partial messages)
 
 Gossip validation for the
-[`data_column_sidecar_{subnet_id}`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.5.md#data_column_sidecar_subnet_id-partial-messages)
+[`data_column_sidecar_{subnet_id}`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.5.md#data_column_sidecar_subnet_id-partial-messages)
 topic.
 
 *Note*: Validating partial messages happens in two parts. First, the

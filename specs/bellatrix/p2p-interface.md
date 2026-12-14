@@ -23,7 +23,7 @@ previous upgrades.
 
 The networking protocol itself -- the transport, the gossip topics and their
 encoding, the Req/Resp domain and peer discovery -- is specified in the
-[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.2.md)
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.2.md)
 of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Types
@@ -68,7 +68,7 @@ def compute_fork_version(epoch: Epoch) -> Version:
 #### Modified `beacon_block`
 
 Gossip validation for the
-[`beacon_block`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.2.md#beacon_block)
+[`beacon_block`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.2.md#beacon_block)
 topic.
 
 *Note*: Blocks with execution enabled will be permitted to propagate regardless

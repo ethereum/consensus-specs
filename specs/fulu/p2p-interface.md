@@ -32,7 +32,7 @@ previous upgrades.
 
 The networking protocol itself -- the transport, the gossip topics and their
 encoding, the Req/Resp domain and peer discovery -- is specified in the
-[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.5.md)
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.5.md)
 of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Presets
@@ -224,7 +224,7 @@ def compute_subnet_for_data_column_sidecar(column_index: ColumnIndex) -> SubnetI
 #### Modified `beacon_block`
 
 Gossip validation for the
-[`beacon_block`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.5.md#beacon_block)
+[`beacon_block`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.5.md#beacon_block)
 topic.
 
 *Note*: This function is modified per EIP-7892. The block's KZG commitment count
@@ -334,7 +334,7 @@ def validate_beacon_block_gossip(
 #### New `data_column_sidecar_{subnet_id}`
 
 Gossip validation for the
-[`data_column_sidecar_{subnet_id}`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.5.md#data_column_sidecar_subnet_id)
+[`data_column_sidecar_{subnet_id}`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.5.md#data_column_sidecar_subnet_id)
 topic.
 
 ```python

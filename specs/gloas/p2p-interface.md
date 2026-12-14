@@ -56,7 +56,7 @@ previous upgrades.
 
 The networking protocol itself -- the transport, the gossip topics and their
 encoding, the Req/Resp domain and peer discovery -- is specified in the
-[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md)
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md)
 of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Configs
@@ -552,7 +552,7 @@ def compute_execution_block_hash(
 #### Modified `beacon_block`
 
 Gossip validation for the
-[`beacon_block`](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md#beacon_block)
+[`beacon_block`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#beacon_block)
 topic.
 
 *Note*: This function is modified per EIP-7732. The execution payload is no
@@ -663,7 +663,7 @@ def validate_beacon_block_gossip(
 #### Modified `beacon_aggregate_and_proof`
 
 Gossip validation for the
-[`beacon_aggregate_and_proof`](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md#beacon_aggregate_and_proof)
+[`beacon_aggregate_and_proof`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#beacon_aggregate_and_proof)
 topic.
 
 *Note*: This function is modified per EIP-7732. `aggregate.data.index` is now
@@ -806,7 +806,7 @@ def validate_beacon_aggregate_and_proof_gossip(
 #### New `execution_payload`
 
 Gossip validation for the
-[`execution_payload`](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md#execution_payload)
+[`execution_payload`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#execution_payload)
 topic.
 
 ```python
@@ -918,7 +918,7 @@ def validate_execution_payload_envelope_gossip(
 #### New `payload_attestation_message`
 
 Gossip validation for the
-[`payload_attestation_message`](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md#payload_attestation_message)
+[`payload_attestation_message`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#payload_attestation_message)
 topic.
 
 ```python
@@ -985,7 +985,7 @@ def validate_payload_attestation_message_gossip(
 #### New `execution_payload_bid`
 
 Gossip validation for the
-[`execution_payload_bid`](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md#execution_payload_bid)
+[`execution_payload_bid`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#execution_payload_bid)
 topic.
 
 ```python
@@ -1129,7 +1129,7 @@ def validate_execution_payload_bid_gossip(
 #### New `proposer_preferences`
 
 Gossip validation for the
-[`proposer_preferences`](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md#proposer_preferences)
+[`proposer_preferences`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#proposer_preferences)
 topic.
 
 ```python
@@ -1211,7 +1211,7 @@ def validate_proposer_preferences_gossip(
 #### Modified `beacon_attestation_{subnet_id}`
 
 Gossip validation for the
-[`beacon_attestation_{subnet_id}`](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md#beacon_attestation_subnet_id)
+[`beacon_attestation_{subnet_id}`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#beacon_attestation_subnet_id)
 topic.
 
 *Note*: This function is modified per EIP-7732. `attestation.data.index` is now
@@ -1323,7 +1323,7 @@ def validate_beacon_attestation_gossip(
 #### Modified `data_column_sidecar_{subnet_id}`
 
 Gossip validation for the
-[`data_column_sidecar_{subnet_id}`](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md#data_column_sidecar_subnet_id)
+[`data_column_sidecar_{subnet_id}`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#data_column_sidecar_subnet_id)
 topic.
 
 The KZG commitments needed to verify a sidecar are now carried by the bid at
@@ -1392,7 +1392,7 @@ def validate_data_column_sidecar_gossip(
 
 When backfilling the envelopes of blocks that precede its weak subjectivity
 checkpoint with
-[`ExecutionPayloadEnvelopesByRange`](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md#executionpayloadenvelopesbyrange-v1),
+[`ExecutionPayloadEnvelopesByRange`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#executionpayloadenvelopesbyrange-v1),
 a node MUST verify each envelope with
 `verify_backfilled_execution_payload_envelope`.
 

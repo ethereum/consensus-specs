@@ -41,7 +41,7 @@ and helpers they depend on.
 
 The networking protocol itself -- the transport, the gossip topics and their
 encoding, the Req/Resp domain and peer discovery -- is specified in the
-[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.0.md)
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.0.md)
 of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Types
@@ -255,7 +255,7 @@ def is_non_strict_superset(
 
 This function and `compute_subscribed_subnets` select the persistent attestation
 subnets of a node, as described in
-[attestation subnet subscription](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.0.md#attestation-subnet-subscription).
+[attestation subnet subscription](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.0.md#attestation-subnet-subscription).
 
 ```python
 def compute_subscribed_subnet(node_id: NodeID, epoch: Epoch, index: int) -> SubnetID:
@@ -287,7 +287,7 @@ def compute_subscribed_subnets(node_id: NodeID, epoch: Epoch) -> Sequence[Subnet
 #### `beacon_block`
 
 Gossip validation for the
-[`beacon_block`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.0.md#beacon_block)
+[`beacon_block`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.0.md#beacon_block)
 topic.
 
 ```python
@@ -367,7 +367,7 @@ def validate_beacon_block_gossip(
 #### `beacon_aggregate_and_proof`
 
 Gossip validation for the
-[`beacon_aggregate_and_proof`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.0.md#beacon_aggregate_and_proof)
+[`beacon_aggregate_and_proof`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.0.md#beacon_aggregate_and_proof)
 topic.
 
 ```python
@@ -484,7 +484,7 @@ def validate_beacon_aggregate_and_proof_gossip(
 #### `voluntary_exit`
 
 Gossip validation for the
-[`voluntary_exit`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.0.md#voluntary_exit)
+[`voluntary_exit`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.0.md#voluntary_exit)
 topic.
 
 ```python
@@ -543,7 +543,7 @@ def validate_voluntary_exit_gossip(
 #### `proposer_slashing`
 
 Gossip validation for the
-[`proposer_slashing`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.0.md#proposer_slashing)
+[`proposer_slashing`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.0.md#proposer_slashing)
 topic.
 
 ```python
@@ -603,7 +603,7 @@ def validate_proposer_slashing_gossip(
 #### `attester_slashing`
 
 Gossip validation for the
-[`attester_slashing`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.0.md#attester_slashing)
+[`attester_slashing`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.0.md#attester_slashing)
 topic.
 
 ```python
@@ -669,7 +669,7 @@ def validate_attester_slashing_gossip(
 #### `beacon_attestation_{subnet_id}`
 
 Gossip validation for the
-[`beacon_attestation_{subnet_id}`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.0.md#beacon_attestation_subnet_id)
+[`beacon_attestation_{subnet_id}`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.0.md#beacon_attestation_subnet_id)
 topic.
 
 ```python

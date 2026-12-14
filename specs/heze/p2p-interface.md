@@ -15,7 +15,7 @@ protocol for Heze. It is additive to the corresponding documents of previous
 upgrades.
 
 Heze does not change the networking protocol itself, which is specified in the
-[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md)
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md)
 of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Helpers
