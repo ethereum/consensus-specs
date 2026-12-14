@@ -18,25 +18,18 @@ All byte(s) fields are encoded as strings, hexadecimal encoding, prefixed with
 `0x`.
 
 A valid signature is 1894 bytes, the length of the spec's `XMSSSignature`. The
-signature field is a raw byte string, not a typed `XMSSSignature`: the
-wrong-length case supplies 1893 bytes, which a typed client cannot decode. A
-typed client maps that decode rejection to `false` before verification, so the
-case keeps its check without claiming the spec's typed `xmss_verify` accepts its
-input.
+signature field holds raw bytes, so the wrong-length case can supply 1893 bytes;
+a client that decodes it into a typed `XMSSSignature` reports `false` when the
+decoding fails.
 
 ## Notes
 
-leanXMSS keys sign once at each leaf, and a signature carries the index of the
-leaf it was made at in its first four bytes, little-endian. The vectors are
-produced with the pyspec test keys, through `xmss.Sign` and `xmss.Verify`: each
-test key is pruned to the leaves from `xmss.TEST_KEY_FIRST_LEAF` to
-`xmss.TEST_KEY_FIRST_LEAF + xmss.TEST_KEY_LEAVES - 1`, so valid signatures are
-made at one of those leaves. The beyond-the-key case names a leaf just past that
-pruned signer range, which the verifier rejects; the range is a property of the
-pruned test keys, not of the protocol, whose leaves span all 32 bits. The case
-passes for any verifier that rejects a signature whose leaf does not match the
-key, whether it checks the signer's range or rejects the mismatch while
-verifying, so it does not isolate a range check of its own.
+A signature carries the index of its leaf in its first four bytes,
+little-endian. The vectors are produced with the pyspec test keys, each pruned
+to the leaves from `xmss.TEST_KEY_FIRST_LEAF` to
+`xmss.TEST_KEY_FIRST_LEAF + xmss.TEST_KEY_LEAVES - 1`. The beyond-the-key case
+names the leaf just past that range, which the protocol allows but the pruned
+key does not hold, so a verifier rejects it.
 
 These are integration vectors, generated and checked with the same pyspec
 implementation, not independent cryptographic known answers.
