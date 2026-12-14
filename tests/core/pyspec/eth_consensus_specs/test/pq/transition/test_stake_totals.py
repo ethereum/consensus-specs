@@ -198,7 +198,7 @@ def test_transition_stake_totals(state, fork_epoch, spec, post_spec, pre_tag, po
     base_reward = post_spec.get_base_reward(state, measured)
     flag_shares = sum(
         base_reward * weight // post_spec.WEIGHT_DENOMINATOR
-        for weight in post_spec.PARTICIPATION_FLAG_WEIGHTS
+        for weight in post_spec.PARTICIPATION_FLAG_WEIGHTS_PQ
     )
 
     # Justification: F + 1's core attesters hold two thirds of the core, but

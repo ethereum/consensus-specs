@@ -272,7 +272,7 @@ def test_proposer_reward_scales_orbit_attester(spec, state):
     flags = spec.get_attestation_participation_flag_indices(
         state, attestation.data, state.slot - slot, get_parent_slot(state)
     )
-    weight = sum(int(spec.PARTICIPATION_FLAG_WEIGHTS[flag]) for flag in flags)
+    weight = sum(int(spec.PARTICIPATION_FLAG_WEIGHTS_PQ[flag]) for flag in flags)
     numerator = weight * (
         int(spec.get_base_reward(state, core_attester))
         + int(spec.get_base_reward(state, orbit_attester)) * candidates
@@ -355,7 +355,7 @@ def test_proposer_reward_scales_previous_epoch_orbit_attester(spec, state):
     flags = spec.get_attestation_participation_flag_indices(
         state, attestation.data, state.slot - slot, get_parent_slot(state)
     )
-    weight = sum(int(spec.PARTICIPATION_FLAG_WEIGHTS[flag]) for flag in flags)
+    weight = sum(int(spec.PARTICIPATION_FLAG_WEIGHTS_PQ[flag]) for flag in flags)
     assert weight > 0
     numerator = weight * (
         int(spec.get_base_reward(state, core_attester))

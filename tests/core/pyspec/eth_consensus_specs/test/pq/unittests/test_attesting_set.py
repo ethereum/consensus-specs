@@ -107,7 +107,7 @@ def test_orbit_flag_deltas_scaled_inactivity_not(spec, state):
     def flag_penalty(index, weight):
         return int(spec.get_base_reward(state, index)) * weight // denominator
 
-    weights = [int(weight) for weight in spec.PARTICIPATION_FLAG_WEIGHTS]
+    weights = [int(weight) for weight in spec.PARTICIPATION_FLAG_WEIGHTS_PQ]
     head = spec.TIMELY_HEAD_FLAG_INDEX
     _, inactivity = spec.get_inactivity_penalty_deltas(state)
     expected_hit = sum(flag_reward(hit, w) * scale[0] // scale[1] for w in weights)

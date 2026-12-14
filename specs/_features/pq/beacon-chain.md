@@ -23,6 +23,7 @@
 - [Constants](#constants)
   - [XMSS](#xmss)
   - [Incentivization weights](#incentivization-weights)
+  - [Participation flag weights](#participation-flag-weights)
   - [Domains](#domains)
   - [VRF](#vrf)
   - [Deposits](#deposits)
@@ -380,19 +381,24 @@ class PayloadTimelinessCommittee(Vector[ValidatorIndex]):
 
 ### Incentivization weights
 
-*[Modified in PQ:EIP8558]*
+*[New in PQ:EIP8558]*
 
-| Name                   | Value        |
-| ---------------------- | ------------ |
-| `TIMELY_SOURCE_WEIGHT` | `Uint64(15)` |
-| `TIMELY_TARGET_WEIGHT` | `Uint64(26)` |
-| `TIMELY_HEAD_WEIGHT`   | `Uint64(15)` |
-| `SYNC_REWARD_WEIGHT`   | `Uint64(0)`  |
-| `PROPOSER_WEIGHT`      | `Uint64(8)`  |
-| `WEIGHT_DENOMINATOR`   | `Uint64(64)` |
+| Name                      | Value        |
+| ------------------------- | ------------ |
+| `TIMELY_SOURCE_WEIGHT_PQ` | `Uint64(15)` |
+| `TIMELY_HEAD_WEIGHT_PQ`   | `Uint64(15)` |
 
-*Note*: Sync committees are removed, so their weight moves to the source and
-head flags. The weights still sum to `WEIGHT_DENOMINATOR`.
+*Note*: Sync committees are removed, so `SYNC_REWARD_WEIGHT` moves to the source
+and head flags. With `TIMELY_TARGET_WEIGHT` and `PROPOSER_WEIGHT`, the weights
+still sum to `WEIGHT_DENOMINATOR`.
+
+### Participation flag weights
+
+*[New in PQ:EIP8558]*
+
+| Name                            | Value                                                                    |
+| ------------------------------- | ------------------------------------------------------------------------ |
+| `PARTICIPATION_FLAG_WEIGHTS_PQ` | `[TIMELY_SOURCE_WEIGHT_PQ, TIMELY_TARGET_WEIGHT, TIMELY_HEAD_WEIGHT_PQ]` |
 
 ### Domains
 
@@ -1894,7 +1900,8 @@ def get_flag_index_deltas(
     unslashed_participating_indices = get_unslashed_participating_indices(
         state, flag_index, previous_epoch
     )
-    weight = PARTICIPATION_FLAG_WEIGHTS[flag_index]
+    # [Modified in PQ:EIP8558]
+    weight = PARTICIPATION_FLAG_WEIGHTS_PQ[flag_index]
     unslashed_participating_balance = get_total_balance(state, unslashed_participating_indices)
     unslashed_participating_increments = (
         unslashed_participating_balance // EFFECTIVE_BALANCE_INCREMENT
@@ -2471,7 +2478,8 @@ def process_attestation(
         had_no_participation = epoch_participation[index] == 0b0000_0000
         will_set_new_flag = False
 
-        for flag_index, weight in enumerate(PARTICIPATION_FLAG_WEIGHTS):
+        # [Modified in PQ:EIP8558]
+        for flag_index, weight in enumerate(PARTICIPATION_FLAG_WEIGHTS_PQ):
             if flag_index in participation_flag_indices and not has_flag(
                 epoch_participation[index], flag_index
             ):
