@@ -1,4 +1,5 @@
 from eth_consensus_specs.test.context import (
+    fork_epochs_at_genesis,
     spec_configured_state_test,
     spec_state_test,
     with_phases,
@@ -213,7 +214,7 @@ def setup_replacement(spec, state, smallest=5, smallest_eth=31):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({"CORE_SIZE": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True)
+@spec_configured_state_test({**fork_epochs_at_genesis(PQ), "CORE_SIZE": CAP, "PQ_FORK_EPOCH": 2})
 def test_xmss_deposit_creates_entrant(spec, state):
     """
     A new validator named by a new XMSS public key, with at least the
@@ -247,7 +248,7 @@ def test_xmss_deposit_creates_entrant(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({"CORE_SIZE": CAP, "PQ_FORK_EPOCH": 2}, activate_at_genesis=True)
+@spec_configured_state_test({**fork_epochs_at_genesis(PQ), "CORE_SIZE": CAP, "PQ_FORK_EPOCH": 2})
 def test_xmss_deposit_existing_key_tops_up(spec, state):
     """
     A deposit naming the XMSS public key of an existing validator tops it up.
