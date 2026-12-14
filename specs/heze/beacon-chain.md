@@ -164,8 +164,8 @@ is a consolidation into that target.
 ```python
 class ValidatorPQRegistration(Container):
     validator_index: ValidatorIndex
-    target_index: ValidatorIndex
     pq_data: Bytes80
+    target_index: ValidatorIndex
     sweep_threshold: Uint16
 ```
 
@@ -779,16 +779,16 @@ def process_validator_pq_registration_request(
     # Overwrite an existing registration for the source
     for registration in state.validator_pq_registrations:
         if registration.validator_index == source_index:
-            registration.target_index = target_index
             registration.pq_data = request.pq_data
+            registration.target_index = target_index
             registration.sweep_threshold = request.sweep_threshold
             return
 
     state.validator_pq_registrations.append(
         ValidatorPQRegistration(
             validator_index=source_index,
-            target_index=target_index,
             pq_data=request.pq_data,
+            target_index=target_index,
             sweep_threshold=request.sweep_threshold,
         )
     )
