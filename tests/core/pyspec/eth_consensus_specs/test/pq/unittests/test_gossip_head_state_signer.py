@@ -55,14 +55,11 @@ def is_late(index):
 
 def import_block(spec, store, signed):
     """
-    Tick to the block's slot and import it. The chain has one branch, so the
-    head is its last block whatever the votes, and the store's checkpoints
-    come from the block states. The block's attestations are not imported as
-    votes, which on the mainnet preset would make each import weigh every
-    latest message down the whole chain. Instead the state of each epoch's
-    checkpoint is stored, as importing a vote for it would. Heze ``get_weight``
-    also reads the justified checkpoint's state from the store, which no
-    imported vote stores here.
+    Tick to the block's slot and import it, without importing its
+    attestations as votes: the chain has one branch, so its last block is the
+    head whatever the votes. Store the state of each epoch's checkpoint, as
+    importing a vote for it would, since Heze ``get_weight`` reads the
+    justified checkpoint's state from the store.
     """
     time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, signed.message.slot)
     if store.time_ms < time_ms:
@@ -188,8 +185,7 @@ def validate_late_signer_messages(post_spec, store, chain_state, late):
         post_spec.process_slots(block_state, post_spec.Slot(slot))
         if post_spec.get_beacon_proposer_index(block_state) in late:
             break
-    else:
-        raise AssertionError("no late proposer in the upgrade epoch")
+    assert post_spec.get_beacon_proposer_index(block_state) in late, "no late proposer"
     signed = _state_transition_and_sign_block_at_slot(post_spec, block_state)
     assert signed.message.proposer_index in late
     time_ms = post_spec.compute_time_at_slot_ms(store.genesis_time_ms, signed.message.slot)
