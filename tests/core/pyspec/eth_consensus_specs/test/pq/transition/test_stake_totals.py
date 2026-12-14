@@ -114,7 +114,9 @@ def test_transition_stake_totals(state, fork_epoch, spec, post_spec, pre_tag, po
 
     heavy = count // 2 + 2
     for index in range(count):
-        set_stake(spec, state, index, 2048 if index < heavy else 1024 + (index * index % 31) * 32)
+        # The lighter stakes spread over 1,024 to 2,016 ETH in 32 ETH steps
+        light = 1024 + (index * index % 31) * 32
+        set_stake(spec, state, index, 2048 if index < heavy else light)
     register_xmss_pubkeys(spec, state)
     yield "pre", state
 
@@ -136,12 +138,17 @@ def test_transition_stake_totals(state, fork_epoch, spec, post_spec, pre_tag, po
     core = set(post_spec.get_attesting_set(state, epoch).core)
     core_total_target = post_spec.get_total_core_balance(state)
     participants = set()
+    attested = 0
     for slot in range(state.slot, state.slot + post_spec.SLOTS_PER_EPOCH - 1):
         for committee_index in range(post_spec.get_committee_count_per_slot(state, epoch)):
             for index in post_spec.get_beacon_committee(state, slot, committee_index):
-                attested = sum(state.validators[i].effective_balance for i in participants)
-                if index in core and 3 * attested < 2 * core_total_target:
+                if (
+                    index in core
+                    and index not in participants
+                    and 3 * attested < 2 * core_total_target
+                ):
                     participants.add(index)
+                    attested += state.validators[index].effective_balance
     while state.slot < post_spec.compute_start_slot_at_epoch(epoch + 1) - 1:
         blocks.append(post_tag(next_block_with_votes_of(post_spec, state, participants)))
 
@@ -163,9 +170,8 @@ def test_transition_stake_totals(state, fork_epoch, spec, post_spec, pre_tag, po
 
     # The base reward reads all active stake
     raised_outside = with_stake_raised(post_spec, state, outside)
-    assert post_spec.get_base_reward_per_increment(
-        raised_outside
-    ) != post_spec.get_base_reward_per_increment(state)
+    base_reward = post_spec.get_base_reward_per_increment(state)
+    assert post_spec.get_base_reward_per_increment(raised_outside) != base_reward
     # Churn and the builder quorum read the attesting set
     raised_orbit = with_stake_raised(post_spec, state, orbit)
     for reader in (
