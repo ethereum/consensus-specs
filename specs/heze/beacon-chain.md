@@ -143,9 +143,9 @@ registers 72 bytes of post-quantum (PQ) material, enough for a new public key
 and a RANDAO commitment. When `target_pubkey` differs from `source_pubkey`, the
 source registers to be consolidated into the target when migrating to
 post-quantum signatures. A consolidation has no PQ material and no sweep
-threshold, so its `pq_data` must be zeroed and its `sweep_threshold` is ignored.
-Otherwise, the `sweep_threshold` is a custom sweep threshold, which this
-specification stores without validating.
+threshold, so its `pq_data` and `sweep_threshold` must be zero. Otherwise, the
+`sweep_threshold` is a custom sweep threshold, which this specification stores
+without validating.
 
 ```python
 class ValidatorPQRegistrationRequest(Container):
@@ -703,14 +703,13 @@ over them. Because these bytes must be unique, this prevents someone from
 front-running a request by registering the same public key first, which would
 prevent that request from being accepted.
 
-*Note*: A consolidation is ignored unless its PQ data is zeroed, and its sweep
-threshold is stored without being used. A consolidation is also ignored unless
-its target has already registered for itself, so the registration of the target
-must be processed first. Because a validator that has registered a consolidation
-cannot be a target, consolidations cannot form a loop. A consolidation is also
-ignored if its source is the target of a pending consolidation. A later request
-replaces the registration of its source, whether or not either is a
-consolidation.
+*Note*: A consolidation is ignored unless its PQ data and sweep threshold are
+zero. A consolidation is also ignored unless its target has already registered
+for itself, so the registration of the target must be processed first. Because a
+validator that has registered a consolidation cannot be a target, consolidations
+cannot form a loop. A consolidation is also ignored if its source is the target
+of a pending consolidation. A later request replaces the registration of its
+source, whether or not either is a consolidation.
 
 *Note*: A request only changes the registration of its source. If a validator
 registers a consolidation or initiates an exit, the consolidations into it are
@@ -757,6 +756,10 @@ def process_validator_pq_registration_request(
     else:
         # Verify the PQ data is zeroed
         if request.pq_data != Bytes72():
+            return
+
+        # Verify the sweep threshold is zero
+        if request.sweep_threshold != 0:
             return
 
         # Verify the source is not the target of a pending consolidation

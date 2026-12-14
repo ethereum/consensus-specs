@@ -121,4 +121,4 @@ def test_process_withdrawal_request__full_exit_keeps_pq_consolidations_into_vali
 
     yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
 
-    assert get_validator_pq_registrations(state) == [(1, 0, b"\x00" * 72, 32)]
+    assert get_validator_pq_registrations(state) == [(1, 0, b"\x00" * 72, 0)]

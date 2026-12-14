@@ -169,7 +169,7 @@ def test_process_consolidation_request__keeps_pq_consolidations_into_source(spec
     yield from run_consolidation_processing(spec, state, consolidation)
 
     assert get_validator_pq_registrations(state) == [
-        (pq_source_index, source_index, b"\x00" * 72, 32)
+        (pq_source_index, source_index, b"\x00" * 72, 0)
     ]
 
 

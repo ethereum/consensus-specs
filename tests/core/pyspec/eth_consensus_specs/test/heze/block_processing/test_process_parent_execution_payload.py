@@ -387,7 +387,7 @@ def test_process_parent_execution_payload__pq_registration_and_consolidation(spe
 
     assert get_validator_pq_registrations(state) == [
         (1, 1, b"\x33" * 72, 32),
-        (0, 1, b"\x00" * 72, 32),
+        (0, 1, b"\x00" * 72, 0),
     ]
 
 
