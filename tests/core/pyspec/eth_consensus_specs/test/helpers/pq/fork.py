@@ -1,10 +1,12 @@
 import hashlib
 
-from eth_consensus_specs.test.context import dump_skipping_message
+from eth_consensus_specs.test.context import dump_skipping_message, get_copy_of_spec
 from eth_consensus_specs.test.helpers.constants import (
     PQ,
 )
+from eth_consensus_specs.test.helpers.fork_choice import get_genesis_forkchoice_store_and_block
 from eth_consensus_specs.test.helpers.forks import is_post_pq
+from eth_consensus_specs.test.helpers.pq.registrations import register_xmss_pubkeys
 
 PQ_FORK_TEST_META_TAGS = {
     "fork": PQ,
@@ -389,3 +391,20 @@ def enable_cross_fork_dispatch(pre_spec, post_spec):
     post_spec.verify_execution_payload_envelope = verify_execution_payload_envelope
     post_spec.get_committee_count_per_slot = get_committee_count_per_slot
     post_spec.get_beacon_committee = get_beacon_committee
+
+
+def setup_heze_store(spec, phases, state):
+    """
+    Register every validator, then start a Heze store from genesis in PQ's
+    store type, ticked to the upgrade slot. Return the PQ spec, with dispatch
+    across the upgrade, the store and the genesis block root.
+    """
+    post_spec = get_copy_of_spec(phases[PQ])
+    enable_cross_fork_dispatch(spec, post_spec)
+    register_xmss_pubkeys(spec, state)
+    heze_store, genesis_block = get_genesis_forkchoice_store_and_block(spec, state)
+    fields = {name: getattr(heze_store, name) for name in heze_store.__dataclass_fields__}
+    store = post_spec.Store(**fields)
+    fork_slot = post_spec.compute_start_slot_at_epoch(post_spec.config.PQ_FORK_EPOCH)
+    store.time_ms = post_spec.compute_time_at_slot_ms(store.genesis_time_ms, fork_slot)
+    return post_spec, store, spec.hash_tree_root(genesis_block)

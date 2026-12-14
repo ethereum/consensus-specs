@@ -28,18 +28,18 @@ from eth_consensus_specs.test.helpers.keys import (
     xmss_builder_pubkeys,
 )
 from eth_consensus_specs.test.helpers.pq.attesting_set import NO_ORBIT
+from eth_consensus_specs.test.helpers.pq.fork import setup_heze_store
 from eth_consensus_specs.test.helpers.pq.registrations import (
     get_registration_pq_data,
     register_xmss_pubkeys,
 )
 from eth_consensus_specs.test.helpers.signatures import sign
-from eth_consensus_specs.test.pq.unittests.test_fork_choice_upgrade import (
-    CAP,
-    FORK_EPOCH,
-    setup_heze_store,
-)
 
 ADDRESS = b"\x22" * 20
+# The gossip tests' core: at least the slots of an epoch on both presets, so
+# every slot has a committee member
+CAP = 32
+FORK_EPOCH = 2
 
 
 def expected_legacy_pubkey(bls_pubkey):
