@@ -33,6 +33,12 @@ blocks_count: int              -- The number of blocks processed in this test.
 *Note*: There may be a fork transition function to run at the `fork_epoch`.
 Refer to the specs for the relevant fork for further details.
 
+### `config.yaml`
+
+Optional. The runtime config the case was generated under, in the format of
+[`config.yaml`](../README.md#configyaml). When present, it replaces the default
+runtime config for the whole case, before and after the fork.
+
 ### `pre.ssz_snappy`
 
 A SSZ-snappy encoded `BeaconState` according to the specification of the initial

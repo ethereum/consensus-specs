@@ -1,22 +1,17 @@
 """
 Pin which stake total each reader uses across the PQ upgrade, on a chain where
-the totals differ. At pq-orbit 196f71028, PQ reads four totals:
+the totals differ. PQ reads four totals:
 
-- all active stake, ``get_total_active_stake``
-  (specs/_features/pq/beacon-chain.md:1413): the base reward,
-  ``get_base_reward_per_increment`` (beacon-chain.md:1558);
-- the current epoch's attesting set, ``get_total_active_balance``
-  (specs/phase0/beacon-chain.md:1576) over the modified
-  ``get_active_validator_indices`` (beacon-chain.md:1365): churn,
-  ``get_consolidation_churn_limit`` (specs/gloas/beacon-chain.md:1520) and
-  ``get_core_entry_churn_limit`` (beacon-chain.md:1466) among them, and the
-  builder quorum, ``get_builder_payment_quorum_threshold``
-  (specs/gloas/beacon-chain.md:1474);
+- all active stake, ``get_total_active_stake``: the base reward,
+  ``get_base_reward_per_increment``;
+- the current epoch's attesting set, ``get_total_active_balance`` over the
+  modified ``get_active_validator_indices``: churn,
+  ``get_consolidation_churn_limit`` and ``get_core_entry_churn_limit`` among
+  them, and the builder quorum, ``get_builder_payment_quorum_threshold``;
 - the previous epoch's attesting set: the flag rewards,
-  ``get_flag_index_deltas`` (beacon-chain.md:1932);
-- the current epoch's core, ``get_total_core_balance``
-  (beacon-chain.md:1434): justification,
-  ``process_justification_and_finalization`` (beacon-chain.md:1896).
+  ``get_flag_index_deltas``;
+- the current epoch's core, ``get_total_core_balance``: justification,
+  ``process_justification_and_finalization``.
 
 A client that keeps one cached total diverges from the spec only on a chain
 where they differ.

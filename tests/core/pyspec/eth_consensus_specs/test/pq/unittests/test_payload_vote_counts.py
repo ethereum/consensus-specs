@@ -6,16 +6,18 @@ tests state the counts, so a change to ``PTC_SIZE_PQ`` or to a denominator fails
 here.
 
 - ``payload_timeliness`` and ``payload_data_availability`` (Gloas, unchanged in
-  PQ; specs/gloas/fork-choice.md:341-344 and :364-367) count the votes in favor
+  PQ) count the votes in favor
   against ``len(votes) // 2``, where ``len(votes)`` includes the absent seats.
   They need 17 of 32 on mainnet and 5 of 8 on minimal.
-- ``has_payload_vote_margin`` (specs/_features/pq/fork-choice.md:275-288) needs
+- ``has_payload_vote_margin`` needs
   yes minus no above ``len(votes) * PROPOSER_SCORE_BOOST // 100``, again over
   the full list. With ``PROPOSER_SCORE_BOOST = 40`` it needs 13 of 32 on mainnet
   and 4 of 8 on minimal.
-- ``should_extend_payload`` (specs/_features/pq/fork-choice.md:300-320) needs
+- ``should_extend_payload`` needs
   all three against a timely proposer that built on the empty payload.
 """
+
+from typing import NamedTuple
 
 from eth_consensus_specs.test.context import (
     default_activation_threshold,
@@ -34,24 +36,33 @@ from eth_consensus_specs.test.helpers.payload_attestation import (
 )
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
-# Per preset: PTC_SIZE_PQ, the fewest votes in favor for a majority, the
-# smallest margin (yes minus no) that passes, and a majority with room for
-# votes against at that margin.
+
+class Counts(NamedTuple):
+    # PTC_SIZE_PQ
+    size: int
+    # The fewest votes in favor for a majority
+    majority: int
+    # The smallest margin, yes minus no, that passes
+    margin: int
+    # A majority with room for votes against at that margin
+    contested: int
+
+
 COUNTS = {
-    MAINNET: (32, 17, 13, 22),
-    MINIMAL: (8, 5, 4, 5),
+    MAINNET: Counts(size=32, majority=17, margin=13, contested=22),
+    MINIMAL: Counts(size=8, majority=5, margin=4, contested=5),
 }
 
 
 def pinned_counts(spec):
     """Check ``PTC_SIZE_PQ`` against the pinned value, then return the pinned counts."""
-    size, majority, margin, contested = COUNTS[spec.config.PRESET_BASE]
-    assert size == spec.PTC_SIZE_PQ, (
+    counts = COUNTS[spec.config.PRESET_BASE]
+    assert counts.size == spec.PTC_SIZE_PQ, (
         f"PTC_SIZE_PQ is {spec.PTC_SIZE_PQ} on {spec.config.PRESET_BASE}, but these "
-        f"tests pin {size}: update COUNTS for the new size"
+        f"tests pin {counts.size}: update COUNTS for the new size"
     )
     assert spec.config.PROPOSER_SCORE_BOOST == 40
-    return size, majority, margin, contested
+    return counts
 
 
 def votes(size, yes, no=0):
@@ -79,13 +90,10 @@ def setup_boosted_empty_child(spec, state):
 
 @with_phases([PQ])
 @spec_test
-@with_custom_state(balances_fn=ptc_size_balances, threshold_fn=default_activation_threshold)
 @single_phase
-@with_matching_spec_config()
-def test_ptc_size_pq_is_pinned(spec, state):
+def test_ptc_size_pq_is_pinned(spec):
     """``PTC_SIZE_PQ`` is 32 on mainnet and 8 on minimal."""
     pinned_counts(spec)
-    yield from []
 
 
 @with_phases([PQ])
@@ -114,16 +122,13 @@ def test_majority_counts_absent_seats(spec, state):
 
 @with_phases([PQ])
 @spec_test
-@with_custom_state(balances_fn=ptc_size_balances, threshold_fn=default_activation_threshold)
 @single_phase
-@with_matching_spec_config()
-def test_margin_counts_absent_seats(spec, state):
+def test_margin_counts_absent_seats(spec):
     """
     With the other seats absent, a margin of 12 of 32 (3 of 8) fails and
     13 of 32 (4 of 8) passes: the threshold is taken over the full list.
     """
     size, _, margin, _ = pinned_counts(spec)
-    yield from []
 
     assert not spec.has_payload_vote_margin(votes(size, margin - 1))
     assert spec.has_payload_vote_margin(votes(size, margin))
