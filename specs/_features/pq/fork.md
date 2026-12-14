@@ -7,7 +7,6 @@
 - [Introduction](#introduction)
 - [Configs](#configs)
 - [Helpers](#helpers)
-  - [New `remove_unfinalized_registrations`](#new-remove_unfinalized_registrations)
   - [New `get_validator_pq_registrations`](#new-get_validator_pq_registrations)
   - [New `get_builder_pq_registrations`](#new-get_builder_pq_registrations)
   - [New `compute_validators`](#new-compute_validators)
@@ -32,7 +31,7 @@ root, and removes the registrations from the state. A validator or builder that
 did not register gets a key derived from its BLS public key, which no one can
 sign with, and is exited at the upgrade without consuming churn. Only finalized
 registrations count, see
-[`remove_unfinalized_registrations`](#new-remove_unfinalized_registrations).
+[`get_validator_pq_registrations`](#new-get_validator_pq_registrations).
 
 Attesting sets have `MIN_SEED_LOOKAHEAD` epochs of lookahead, so the upgrade
 computes those of the upgrade epoch and the next, and recomputes the proposer
@@ -57,9 +56,13 @@ Warning: this configuration is not definitive.
 
 ## Helpers
 
-### New `remove_unfinalized_registrations`
+### New `get_validator_pq_registrations`
 
-*[New in PQ:EIP8558]*
+*[New in PQ:EIP8530:EIP8558]*
+
+*Note*: Anyone can compute the key derived from a validator's BLS public key, so
+a registration of it is ignored. Otherwise, two validators could share the same
+XMSS public key.
 
 *Note*: A registration counts only once finalized, as a pending deposit is
 processed only once finalized. Branches that agree on finality then give each
@@ -69,42 +72,23 @@ finalized slot counts as unregistered, even if an earlier version of it was
 finalized.
 
 ```python
-def remove_unfinalized_registrations(pre: heze.BeaconState) -> None:
-    """
-    Remove every validator registration last written after the finalized slot
-    of ``pre``.
-    """
-    finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
-    pre.validator_pq_registrations = heze.ValidatorPQRegistrations(
-        data=[
-            registration
-            for registration in pre.validator_pq_registrations
-            if registration.slot <= finalized_slot
-        ]
-    )
-```
-
-### New `get_validator_pq_registrations`
-
-*[New in PQ:EIP8530]*
-
-*Note*: Anyone can compute the key derived from a validator's BLS public key, so
-a registration of it is ignored. Otherwise, two validators could share the same
-XMSS public key.
-
-```python
 def get_validator_pq_registrations(
     pre: heze.BeaconState,
 ) -> Sequence[heze.ValidatorPQRegistration]:
     """
-    Return the validator registrations, except those whose XMSS public key is
-    derived from the BLS public key of a validator.
+    Return the validator registrations last written at or before the finalized
+    slot of ``pre``, except those whose XMSS public key is derived from the BLS
+    public key of a validator.
     """
+    # [New in PQ:EIP8558]
+    finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
     legacy_pubkeys = [compute_legacy_xmss_pubkey(validator.pubkey) for validator in pre.validators]
     return [
         registration
         for registration in pre.validator_pq_registrations
-        if XMSSPubkey(registration.pq_data[:36]) not in legacy_pubkeys
+        # [New in PQ:EIP8558]
+        if registration.slot <= finalized_slot
+        and XMSSPubkey(registration.pq_data[:36]) not in legacy_pubkeys
     ]
 ```
 
@@ -374,8 +358,6 @@ is made to upgrade to PQ.
 ```python
 def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
     epoch = heze.get_current_epoch(pre)
-    # [New in PQ:EIP8558]
-    remove_unfinalized_registrations(pre)
     # [Modified in PQ:EIP8530]
     validators = compute_validators(pre)
 
