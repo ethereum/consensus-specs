@@ -137,13 +137,13 @@ def test_transition_stake_totals(state, fork_epoch, spec, post_spec, pre_tag, po
     epoch = post_spec.get_current_epoch(state)
     assert epoch == fork_epoch + 1
     core = set(post_spec.get_attesting_set(state, epoch).core)
-    total_core = post_spec.get_total_core_balance(state)
+    core_total_target = post_spec.get_total_core_balance(state)
     participants = set()
     for slot in range(state.slot, state.slot + post_spec.SLOTS_PER_EPOCH - 1):
         for committee_index in range(post_spec.get_committee_count_per_slot(state, epoch)):
             for index in post_spec.get_beacon_committee(state, slot, committee_index):
                 attested = sum(state.validators[i].effective_balance for i in participants)
-                if index in core and 3 * attested < 2 * total_core:
+                if index in core and 3 * attested < 2 * core_total_target:
                     participants.add(index)
     while state.slot < post_spec.compute_start_slot_at_epoch(epoch + 1) - 1:
         blocks.append(post_tag(next_block_with_votes_of(post_spec, state, participants)))
@@ -157,9 +157,12 @@ def test_transition_stake_totals(state, fork_epoch, spec, post_spec, pre_tag, po
     outside = set(post_spec.get_attesting_candidates(state, epoch)) - attesting
     assert len(orbit) > 0
     assert len(outside) > 0
+    total_core = post_spec.get_total_core_balance(state)
     total_attesting = post_spec.get_total_active_balance(state)
-    assert total_core < total_attesting < post_spec.get_total_active_stake(state)
-    assert post_spec.get_total_balance(state, previous_attesting) != total_attesting
+    total_previous = post_spec.get_total_balance(state, previous_attesting)
+    total_all = post_spec.get_total_active_stake(state)
+    assert total_core < total_attesting < total_all
+    assert len({total_core, total_attesting, total_previous, total_all}) == 4
 
     # The base reward reads all active stake
     raised_outside = with_stake_raised(post_spec, state, outside)
