@@ -22,11 +22,11 @@ CAP = 60
 )
 def test_proposers_exclude_slashed(spec, state):
     """
-    The proposers of the epoch the lookahead adds are drawn from the active
-    validators that are not slashed, in the attesting set or not: they are the
-    attesting candidates, which 4, slashed, is not. The added proposers are
-    exactly that draw, so a draw that also counts 4 fails even when it happens
-    not to pick 4.
+    The proposers of the epoch the lookahead adds are drawn from the attesting
+    candidates: the active validators that are not slashed, whether in the
+    attesting set or not. Validator 4 is slashed, so it is not a candidate. The
+    added proposers are exactly that draw, so a draw that also counts 4 fails
+    even when it does not pick 4.
     """
     outside = (1, 2, 3, 4)
     # Holding the least from genesis on, they are left out of a full core (on
