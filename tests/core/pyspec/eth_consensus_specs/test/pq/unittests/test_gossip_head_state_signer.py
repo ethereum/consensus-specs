@@ -30,6 +30,8 @@ from eth_consensus_specs.test.helpers.gossip import get_seen, run_validate_gossi
 from eth_consensus_specs.test.helpers.keys import get_vrf_root, privkeys, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.fork import (
     enable_cross_fork_dispatch,
+)
+from eth_consensus_specs.test.helpers.pq.registrations import (
     get_registration_pq_data,
     register_xmss_pubkeys,
 )

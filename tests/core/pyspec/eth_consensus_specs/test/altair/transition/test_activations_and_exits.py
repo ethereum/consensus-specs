@@ -16,6 +16,7 @@ from eth_consensus_specs.test.helpers.fork_transition import (
     transition_to_next_epoch_and_append_blocks,
     transition_until_fork,
 )
+from eth_consensus_specs.test.helpers.forks import is_post_fork
 from eth_consensus_specs.test.helpers.random import (
     exit_random_validators,
     set_some_activations,
@@ -31,8 +32,11 @@ from eth_consensus_specs.test.helpers.random import (
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in ALL_PRE_POST_FORKS
-        if post != PQ  # PQ removes sync committees and exits unregistered validators at the fork.
-    ]
+        if not is_post_fork(
+            post, PQ
+        )  # PQ removes sync committees and exits unregistered validators at the fork.
+    ],
+    earlier_forks_at_genesis=True,
 )
 @with_presets(
     [MINIMAL],
@@ -98,8 +102,11 @@ def test_transition_with_one_fourth_exiting_validators_exit_post_fork(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in ALL_PRE_POST_FORKS
-        if post != PQ  # PQ has no carried sync committee whose exited membership can be checked.
-    ]
+        if not is_post_fork(
+            post, PQ
+        )  # PQ has no carried sync committee whose exited membership can be checked.
+    ],
+    earlier_forks_at_genesis=True,
 )
 def test_transition_with_one_fourth_exiting_validators_exit_at_fork(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
@@ -171,7 +178,8 @@ def test_transition_with_one_fourth_exiting_validators_exit_at_fork(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 def test_transition_with_non_empty_activation_queue(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
@@ -210,7 +218,8 @@ def test_transition_with_non_empty_activation_queue(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 def test_transition_with_activation_at_fork_epoch(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag

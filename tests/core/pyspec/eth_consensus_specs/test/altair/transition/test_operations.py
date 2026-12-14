@@ -27,7 +27,8 @@ from eth_consensus_specs.test.helpers.forks import (
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 @always_bls
 def test_transition_with_proposer_slashing_right_after_fork(
@@ -52,7 +53,8 @@ def test_transition_with_proposer_slashing_right_after_fork(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 @always_bls
 def test_transition_with_proposer_slashing_right_before_fork(
@@ -82,7 +84,8 @@ def test_transition_with_proposer_slashing_right_before_fork(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 @always_bls
 def test_transition_with_attester_slashing_right_after_fork(
@@ -107,7 +110,8 @@ def test_transition_with_attester_slashing_right_after_fork(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 @always_bls
 def test_transition_with_attester_slashing_right_before_fork(
@@ -138,7 +142,8 @@ def test_transition_with_attester_slashing_right_before_fork(
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in ALL_PRE_POST_FORKS
         if not is_post_fork(post, FULU)
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 def test_transition_with_deposit_right_after_fork(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
@@ -163,7 +168,8 @@ def test_transition_with_deposit_right_after_fork(
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in ALL_PRE_POST_FORKS
         if not is_post_fork(post, FULU)
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 def test_transition_with_deposit_right_before_fork(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
@@ -192,8 +198,11 @@ def test_transition_with_deposit_right_before_fork(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=66)
         for pre, post in ALL_PRE_POST_FORKS
-        if post != PQ  # PQ blocks have no BLS voluntary exits; exits use execution requests.
-    ]
+        if not is_post_fork(
+            post, PQ
+        )  # PQ blocks have no BLS voluntary exits; exits use execution requests.
+    ],
+    earlier_forks_at_genesis=True,
 )
 @with_presets([MINIMAL], reason="too slow")
 def test_transition_with_voluntary_exit_right_after_fork(
@@ -222,7 +231,8 @@ def test_transition_with_voluntary_exit_right_after_fork(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=66)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 @with_presets([MINIMAL], reason="too slow")
 def test_transition_with_voluntary_exit_right_before_fork(

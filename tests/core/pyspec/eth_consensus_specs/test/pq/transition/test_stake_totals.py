@@ -39,7 +39,9 @@ from eth_consensus_specs.test.helpers.pq.attestations import (
     next_epoch_with_attestations,
     state_transition_with_attestations,
 )
-from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys
+from eth_consensus_specs.test.helpers.pq.registrations import (
+    register_xmss_pubkeys,
+)
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
 ADDRESS = b"\x22" * 20

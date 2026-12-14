@@ -14,8 +14,10 @@ from eth_consensus_specs.test.helpers.pq.attesting_set import (
 from eth_consensus_specs.test.helpers.pq.fork import (
     core_tie_rank,
     PQ_FORK_TEST_META_TAGS,
-    register_xmss_pubkeys,
     run_fork_test,
+)
+from eth_consensus_specs.test.helpers.pq.registrations import (
+    register_xmss_pubkeys,
 )
 from eth_consensus_specs.test.helpers.state import next_epoch
 from eth_consensus_specs.test.utils import with_meta_tags

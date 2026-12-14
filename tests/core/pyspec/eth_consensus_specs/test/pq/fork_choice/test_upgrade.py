@@ -40,6 +40,8 @@ from eth_consensus_specs.test.helpers.keys import privkeys, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.attestations import state_transition_with_attestations
 from eth_consensus_specs.test.helpers.pq.fork import (
     enable_cross_fork_dispatch,
+)
+from eth_consensus_specs.test.helpers.pq.registrations import (
     register_xmss_pubkeys,
 )
 from eth_consensus_specs.test.helpers.signatures import get_payload_attestation_message_signature

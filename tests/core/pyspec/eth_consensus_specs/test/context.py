@@ -36,6 +36,7 @@ from .helpers.constants import (
 )
 from .helpers.forks import is_post_electra, is_post_fork, is_post_gloas
 from .helpers.genesis import create_genesis_state
+from .helpers.pq.registrations import register_xmss_pubkeys
 from .helpers.specs import (
     spec_targets,
 )
@@ -963,7 +964,7 @@ def set_fork_metas(fork_metas: Sequence[ForkMeta]):
     return decorator
 
 
-def with_fork_metas(fork_metas: Sequence[ForkMeta]):
+def with_fork_metas(fork_metas: Sequence[ForkMeta], earlier_forks_at_genesis: bool = False):
     """
     A decorator to construct a "transition" test from one fork to another.
 
@@ -985,8 +986,12 @@ def with_fork_metas(fork_metas: Sequence[ForkMeta]):
         Used to discriminate data during consumption of the generated spec tests.
     `post_tag`: a function to tag data as belonging to `post_fork_name` fork.
         Used to discriminate data during consumption of the generated spec tests.
+
+    With ``earlier_forks_at_genesis``, a transition into PQ runs under a config
+    that puts every earlier fork at epoch 0 and PQ at the meta's ``fork_epoch``,
+    and its pre-state registers every validator's XMSS key.
     """
-    run_yield_fork_meta = yield_fork_meta(fork_metas)
+    run_yield_fork_meta = yield_fork_meta(fork_metas, earlier_forks_at_genesis)
     run_with_phases = with_phases(ALL_PHASES)
     run_set_fork_metas = set_fork_metas(fork_metas)
 
@@ -996,7 +1001,7 @@ def with_fork_metas(fork_metas: Sequence[ForkMeta]):
     return decorator
 
 
-def yield_fork_meta(fork_metas: Sequence[ForkMeta]):
+def yield_fork_meta(fork_metas: Sequence[ForkMeta], earlier_forks_at_genesis: bool = False):
     """
     Yield meta fields to `meta.yaml` and pass post spec and meta fields to `fn`.
     """
@@ -1012,25 +1017,22 @@ def yield_fork_meta(fork_metas: Sequence[ForkMeta]):
 
             post_spec = phases[fork_meta.post_fork_name]
 
-            if spec.fork == HEZE and post_spec.fork == PQ and len(fork_metas) > 1:
-                # The PQ helper imports this module's skip/config decorators.
-                from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys  # noqa: PLC0415
-
-                # Use the advertised transition schedule in both module copies.
-                # Other fork pairs and single-pair PQ fixtures keep their configs.
+            if (
+                earlier_forks_at_genesis
+                and is_post_fork(post_spec.fork, PQ)
+                and not is_post_fork(spec.fork, PQ)
+            ):
+                # Use the advertised transition schedule in both module copies
                 overrides = {
-                    f"{fork.upper()}_FORK_EPOCH": 0
-                    for fork in ALL_PHASES
-                    if fork != PHASE0 and is_post_fork(HEZE, fork)
+                    **fork_epochs_at_genesis(spec.fork),
+                    "PQ_FORK_EPOCH": fork_meta.fork_epoch,
                 }
-                overrides["PQ_FORK_EPOCH"] = fork_meta.fork_epoch
                 spec, _ = spec_with_config_overrides(get_copy_of_spec(spec), overrides)
                 post_spec, _ = spec_with_config_overrides(get_copy_of_spec(post_spec), overrides)
                 kw["spec"] = spec
 
                 # Registration must be in the emitted pre-state, not inserted
-                # by do_fork after replay has already started.
-                # Single-pair PQ tests prepare their own registration scenarios.
+                # by do_fork after replay has already started
                 register_xmss_pubkeys(spec, kw["state"])
 
             # Reset counter

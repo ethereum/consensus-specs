@@ -6,9 +6,11 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.constants import HEZE, PQ
 from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.fork import (
-    get_registration_pq_data,
     PQ_FORK_TEST_META_TAGS,
     run_fork_test,
+)
+from eth_consensus_specs.test.helpers.pq.registrations import (
+    get_registration_pq_data,
 )
 from eth_consensus_specs.test.helpers.state import next_epoch
 from eth_consensus_specs.test.utils import with_meta_tags

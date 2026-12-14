@@ -25,6 +25,8 @@ from eth_consensus_specs.test.helpers.pq.attestations import state_transition_wi
 from eth_consensus_specs.test.helpers.pq.attesting_set import NO_ORBIT
 from eth_consensus_specs.test.helpers.pq.fork import (
     enable_cross_fork_dispatch,
+)
+from eth_consensus_specs.test.helpers.pq.registrations import (
     register_xmss_pubkeys,
 )
 from eth_consensus_specs.test.helpers.signatures import sign

@@ -41,7 +41,9 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_gloas,
     is_post_pq,
 )
-from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys
+from eth_consensus_specs.test.helpers.pq.registrations import (
+    register_xmss_pubkeys,
+)
 from eth_consensus_specs.test.helpers.proposer_slashings import (
     get_valid_proposer_slashing,
 )

@@ -21,7 +21,9 @@ from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
 from eth_consensus_specs.test.helpers.fork_transition import state_transition_across_slots
 from eth_consensus_specs.test.helpers.keys import get_vrf_root, privkeys, pubkeys, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.attestations import next_epoch_with_attestations
-from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys
+from eth_consensus_specs.test.helpers.pq.registrations import (
+    register_xmss_pubkeys,
+)
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
 ADDRESS = b"\x22" * 20
@@ -433,3 +435,32 @@ def test_transition_invalid_attestation_targeting_epoch_before_upgrade(
 
     yield "blocks", blocks
     yield "post", None
+
+
+@with_fork_metas(
+    [ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=2)],
+    earlier_forks_at_genesis=True,
+)
+def test_transition_earlier_forks_at_genesis(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
+    """
+    With the earlier forks at genesis, both spec copies run Heze from epoch 0
+    and PQ from the fork epoch, and the pre-state registers every validator.
+    """
+    assert spec.compute_fork_version(0) == spec.config.HEZE_FORK_VERSION
+    assert post_spec.compute_fork_version(fork_epoch - 1) == post_spec.config.HEZE_FORK_VERSION
+    assert post_spec.compute_fork_version(fork_epoch) == post_spec.config.PQ_FORK_VERSION
+    assert len(state.validator_pq_registrations) == len(state.validators)
+    yield "pre", state
+
+    fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
+    blocks = [pre_tag(block) for block in state_transition_across_slots(spec, state, fork_slot - 1)]
+    spec.process_slots(state, fork_slot)
+    state = post_spec.upgrade_to_pq(state)
+    # The upgrade leaves the attesting set of the epoch before it empty, so the
+    # first epoch's blocks carry votes of their own epoch only
+    new_blocks = next_epoch_with_attestations(
+        post_spec, state, fill_cur_epoch=True, fill_prev_epoch=False
+    )
+    blocks += [post_tag(block) for block in new_blocks]
+    yield "blocks", blocks
+    yield "post", state

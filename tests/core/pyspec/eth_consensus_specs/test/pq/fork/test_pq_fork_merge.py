@@ -9,6 +9,8 @@ from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.attesting_set import get_core, is_outside_core
 from eth_consensus_specs.test.helpers.pq.fork import (
     PQ_FORK_TEST_META_TAGS,
+)
+from eth_consensus_specs.test.helpers.pq.registrations import (
     register_xmss_pubkeys,
 )
 from eth_consensus_specs.test.utils import with_meta_tags

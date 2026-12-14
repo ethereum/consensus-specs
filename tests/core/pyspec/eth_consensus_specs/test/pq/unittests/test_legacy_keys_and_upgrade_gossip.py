@@ -27,7 +27,7 @@ from eth_consensus_specs.test.helpers.keys import (
     xmss_builder_pubkeys,
 )
 from eth_consensus_specs.test.helpers.pq.attesting_set import NO_ORBIT
-from eth_consensus_specs.test.helpers.pq.fork import (
+from eth_consensus_specs.test.helpers.pq.registrations import (
     get_registration_pq_data,
     register_xmss_pubkeys,
 )
