@@ -1,5 +1,6 @@
 from eth_consensus_specs.test.context import (
     default_activation_threshold,
+    expect_assertion_error,
     large_validator_set,
     never_bls,
     single_phase,
@@ -15,7 +16,11 @@ from eth_consensus_specs.test.helpers.attestations import build_attestation_data
 from eth_consensus_specs.test.helpers.attester_slashings import (
     get_valid_attester_slashing_by_indices,
 )
-from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
+from eth_consensus_specs.test.helpers.block import (
+    build_empty_block_for_next_slot,
+    sign_block,
+    transition_unsigned_block,
+)
 from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 from eth_consensus_specs.test.helpers.pq.attestations import (
     next_epoch_with_attestations,
@@ -110,6 +115,27 @@ def build_unsigned_attestation(spec, state, slot, set_bits):
     )
 
 
+def sign_block_over_limit(spec, state, block, limit_name, raised_limit):
+    """
+    Sign ``block``, which breaks the per-block signature limit ``limit_name``,
+    with the state root it has when that limit is ``raised_limit``, and check
+    that the spec rejects it. A client that skips or loosens the limit then
+    accepts the block and fails the vector, rather than rejecting it for its
+    state root.
+    """
+    limit = getattr(spec, limit_name)
+    post = state.copy()
+    setattr(spec, limit_name, raised_limit)
+    try:
+        transition_unsigned_block(spec, post, block)
+    finally:
+        setattr(spec, limit_name, limit)
+    block.state_root = post.hash_tree_root()
+    signed_block = sign_block(spec, post, block)
+    expect_assertion_error(lambda: spec.state_transition(state.copy(), signed_block))
+    return signed_block
+
+
 def run_block_with_attestation_bits(spec, state, set_bits_per_slot, valid=True):
     """
     Apply a block with one attestation for each of the slots before it, the
@@ -128,7 +154,12 @@ def run_block_with_attestation_bits(spec, state, set_bits_per_slot, valid=True):
     assert total_bits > spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
 
     yield "pre", state
-    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=not valid)
+    if valid:
+        signed_block = state_transition_and_sign_block(spec, state, block)
+    else:
+        signed_block = sign_block_over_limit(
+            spec, state, block, "MAX_ATTESTATION_SIGNATURES_PER_BLOCK", set_bits
+        )
     yield "blocks", [signed_block]
     yield "post", state if valid else None
     return set_bits
@@ -215,7 +246,16 @@ def run_block_with_attester_slashings(spec, state, indices_per_slashing, valid=T
             )
         )
     yield "pre", state
-    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=not valid)
+    if valid:
+        signed_block = state_transition_and_sign_block(spec, state, block)
+    else:
+        signed_block = sign_block_over_limit(
+            spec,
+            state,
+            block,
+            "MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK",
+            spec.get_attester_slashing_signature_count(block.body),
+        )
     yield "blocks", [signed_block]
     yield "post", state if valid else None
 
@@ -261,7 +301,10 @@ def test_invalid_attester_slashing_signatures_one_over_limit(spec, state):
     Attester slashings with one signature more than
     ``MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`` make the block invalid. The
     last slashing has one index in its first attestation and two in its
-    second, so the total is odd.
+    second, so the total is odd. The block carries the state root it would
+    have if the limit were one higher, so a client that allows one signature
+    too many accepts it and fails the vector, rather than rejecting it for its
+    state root.
     """
     limit = int(spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK)
     count = limit // 2 - 1
@@ -281,7 +324,10 @@ def test_invalid_attester_slashing_signatures_one_over_limit(spec, state):
     assert spec.get_attestation_signature_count(block.body) <= (
         spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
     )
+    signed_block = sign_block_over_limit(
+        spec, state, block, "MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK", limit + 1
+    )
+
     yield "pre", state
-    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=True)
     yield "blocks", [signed_block]
     yield "post", None
