@@ -725,28 +725,27 @@ def process_validator_pq_registration_request(
     validator_pubkeys = [validator.pubkey for validator in state.validators]
     if request.validator_pubkey not in validator_pubkeys:
         return
-    if request.target_pubkey not in validator_pubkeys:
-        return
-    source_index = ValidatorIndex(validator_pubkeys.index(request.validator_pubkey))
-    target_index = ValidatorIndex(validator_pubkeys.index(request.target_pubkey))
-    source_validator = state.validators[source_index]
+    validator_index = ValidatorIndex(validator_pubkeys.index(request.validator_pubkey))
+    validator = state.validators[validator_index]
 
-    # Verify the source has not initiated an exit
-    if source_validator.exit_epoch != FAR_FUTURE_EPOCH:
+    # Verify the validator has not initiated an exit
+    if validator.exit_epoch != FAR_FUTURE_EPOCH:
         return
 
-    # Verify the source has execution withdrawal credentials
-    if not has_execution_withdrawal_credential(source_validator):
+    # Verify the validator has execution withdrawal credentials
+    if not has_execution_withdrawal_credential(validator):
         return
 
-    # Verify the request comes from the source's withdrawal address
-    if source_validator.withdrawal_credentials[12:] != request.source_address:
+    # Verify the request comes from the validator's withdrawal address
+    if validator.withdrawal_credentials[12:] != request.source_address:
         return
 
-    if source_index == target_index:
+    if request.target_pubkey == request.validator_pubkey:
+        target_index = validator_index
+
         # Verify the first 40 bytes of the PQ data are not already registered
         for registration in state.validator_pq_registrations:
-            if registration.validator_index == source_index:
+            if registration.validator_index == validator_index:
                 continue
             # Consolidations have no PQ data
             if registration.target_index != registration.validator_index:
@@ -762,9 +761,13 @@ def process_validator_pq_registration_request(
         if request.sweep_threshold != 0:
             return
 
-        # Verify the source is not the target of a pending consolidation
+        if request.target_pubkey not in validator_pubkeys:
+            return
+        target_index = ValidatorIndex(validator_pubkeys.index(request.target_pubkey))
+
+        # Verify the validator is not the target of a pending consolidation
         for pending_consolidation in state.pending_consolidations:
-            if pending_consolidation.target_index == source_index:
+            if pending_consolidation.target_index == validator_index:
                 return
 
         # Verify the target has registered for itself
@@ -776,9 +779,9 @@ def process_validator_pq_registration_request(
         if target_index not in registered_indices:
             return
 
-    # Overwrite an existing registration for the source
+    # Overwrite an existing registration for the validator
     for registration in state.validator_pq_registrations:
-        if registration.validator_index == source_index:
+        if registration.validator_index == validator_index:
             registration.pq_data = request.pq_data
             registration.target_index = target_index
             registration.sweep_threshold = request.sweep_threshold
@@ -786,7 +789,7 @@ def process_validator_pq_registration_request(
 
     state.validator_pq_registrations.append(
         ValidatorPQRegistration(
-            validator_index=source_index,
+            validator_index=validator_index,
             pq_data=request.pq_data,
             target_index=target_index,
             sweep_threshold=request.sweep_threshold,
