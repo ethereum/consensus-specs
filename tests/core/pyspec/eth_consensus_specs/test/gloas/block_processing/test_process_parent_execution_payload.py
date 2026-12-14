@@ -249,10 +249,14 @@ def test_process_parent_execution_payload__full_parent_with_execution_requests(s
     appended to ``pending_deposits``; withdrawal and consolidation requests with
     unknown pubkeys are no-ops.
     """
+    deposit_pubkey = spec.BLSPubkey(b"\x01" * 48)
+    if is_post_pq(spec):
+        # Deposit requests named by a BLS public key are ignored from PQ
+        deposit_pubkey = spec.BLSPubkey(spec.XMSS_DEPOSIT_PREFIX + b"\x01" * 36)
     requests = spec.ExecutionRequests(
         deposits=spec.DepositRequests.of(
             spec.DepositRequest(
-                pubkey=spec.BLSPubkey(b"\x01" * 48),
+                pubkey=deposit_pubkey,
                 withdrawal_credentials=spec.Bytes32(b"\x02" * 32),
                 amount=spec.Gwei(32_000_000_000),
                 signature=spec.BLSSignature(b"\x03" * 96),
