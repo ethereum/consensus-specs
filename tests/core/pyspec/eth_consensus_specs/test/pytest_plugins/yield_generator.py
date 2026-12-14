@@ -40,6 +40,7 @@ RUNNERS: dict[str, RunnerConfig] = {
     "rewards": {},
     "ssz_static": {},
     "sync": {},
+    "xmss": {},
     # Operations: path has "block_processing", runner is "operations"
     "block_processing": {
         "runner_name": "operations",
