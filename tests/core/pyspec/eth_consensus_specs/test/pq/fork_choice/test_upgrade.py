@@ -38,6 +38,7 @@ from eth_consensus_specs.test.helpers.fork_transition import (
 from eth_consensus_specs.test.helpers.gossip import get_seen, run_validate_gossip
 from eth_consensus_specs.test.helpers.keys import privkeys, xmss_pubkeys
 from eth_consensus_specs.test.helpers.pq.attestations import state_transition_with_attestations
+from eth_consensus_specs.test.helpers.pq.attesting_set import NO_ORBIT
 from eth_consensus_specs.test.helpers.pq.fork import (
     enable_cross_fork_dispatch,
 )
@@ -50,12 +51,17 @@ from eth_consensus_specs.test.helpers.state import state_transition_and_sign_blo
 FORK_EPOCH = 3
 
 
-def setup(spec, post_spec, state, fork_epoch):
+def setup(spec, post_spec, state, fork_epoch, config_overrides=None):
     """
     Both specs run with the fork schedule of the chain, Heze from genesis and
-    PQ from ``fork_epoch``, which the test case carries as ``config.yaml``.
+    PQ from ``fork_epoch``, and with ``config_overrides``, which the test case
+    carries as ``config.yaml``.
     """
-    overrides = {**config_fork_epoch_overrides(spec, state), "PQ_FORK_EPOCH": fork_epoch}
+    overrides = {
+        **config_fork_epoch_overrides(spec, state),
+        "PQ_FORK_EPOCH": fork_epoch,
+        **(config_overrides or {}),
+    }
     spec, _ = spec_with_config_overrides(get_copy_of_spec(spec), overrides)
     post_spec, config = spec_with_config_overrides(get_copy_of_spec(post_spec), overrides)
     enable_cross_fork_dispatch(spec, post_spec)
@@ -534,15 +540,21 @@ def test_fork_choice_ptc_redrawn_at_f_and_f_plus_1(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
 ):
     """
-    The upgrade redraws the PTC of the upgrade epoch F and of F + 1, in place of
-    Heze's draw for those epochs cut to ``PTC_SIZE_PQ``. Heze blocks run up to
-    the last Heze slot, then a PQ block fills every slot of F and F + 1. Every
-    validator registers, so a seat holder of either draw could sign. At each
-    block's slot, a payload attestation message from a member of the redrawn
-    PTC outside Heze's cut is valid and counted in the payload votes, and one
-    from a member of Heze's cut outside the redrawn PTC is invalid.
+    The upgrade redraws the PTC of the upgrade epoch F and of F + 1 from the
+    committees of the attesting set, in place of Heze's draw for those epochs
+    from all active validators, cut to ``PTC_SIZE_PQ``. The core holds three
+    quarters of the validators and there is no orbit, so the two draws differ.
+    Heze blocks run up to the last Heze slot, then a PQ block fills every slot
+    of F and F + 1. Every validator registers, so a seat holder of either draw
+    could sign. At each block's slot, a payload attestation message from a
+    member of the redrawn PTC outside Heze's cut is valid and counted in the
+    payload votes, and one from a member of Heze's cut outside the redrawn PTC
+    is invalid.
     """
-    spec, post_spec, store, anchor_block, config = setup(spec, post_spec, state, fork_epoch)
+    config_overrides = {**NO_ORBIT, "CORE_SIZE": len(state.validators) * 3 // 4}
+    spec, post_spec, store, anchor_block, config = setup(
+        spec, post_spec, state, fork_epoch, config_overrides
+    )
     yield "config", "cfg", config
     yield "anchor_state", state
     yield "anchor_block", anchor_block
