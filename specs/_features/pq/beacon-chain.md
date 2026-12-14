@@ -1208,7 +1208,8 @@ top up.
 
 ```python
 def compute_validator_deposit_pubkey(
-    pubkey: Bytes48, withdrawal_credentials: Bytes32
+    pubkey: Bytes48,
+    withdrawal_credentials: Bytes32,
 ) -> XMSSPubkey:
     """
     Return the XMSS public key that a validator deposit naming ``pubkey`` with
