@@ -9,11 +9,6 @@ ATTESTING_SET_EPOCHS: 3
 # 2**14 (= 16,384) validators
 ATTESTING_SET_LIMIT: 16384
 
-# Gwei values
-# ---------------------------------------------------------------
-# 2**13 * 10**9 (= 8,192,000,000,000) Gwei
-MAX_EFFECTIVE_BALANCE_PQ: 8192000000000
-
 # Max operations per block
 # ---------------------------------------------------------------
 # 2**4 (= 16)

@@ -313,62 +313,6 @@ def test_transition_full_last_pre_fork_payload_registration_ignored(
 
 
 @with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=2)])
-@never_bls
-def test_transition_merged_target_above_electra_cap_attests(
-    state, fork_epoch, spec, post_spec, pre_tag, post_tag
-):
-    """
-    Blocks across the fork when two validators registered consolidation entries
-    naming a third: the upgrade merges them into a target above ``MAX_EFFECTIVE_BALANCE_ELECTRA``, which
-    attests and is paid from the first epoch after the fork.
-    """
-    post_spec, _ = spec_with_config_overrides(
-        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
-    )
-    for validator in state.validators:
-        validator.withdrawal_credentials = (
-            spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
-        )
-    target, merged = 0, [1, 2]
-    for index in [target] + merged:
-        state.validators[index].effective_balance = 1000 * spec.EFFECTIVE_BALANCE_INCREMENT
-        state.balances[index] = 1000 * spec.EFFECTIVE_BALANCE_INCREMENT
-    register_xmss_pubkeys(spec, state, [i for i in range(len(state.validators)) if i not in merged])
-    for index in merged:
-        state.validator_pq_registrations.append(
-            spec.ValidatorPQRegistration(
-                validator_index=index,
-                pq_data=spec.PQ_CONSOLIDATION_PREFIX + state.validators[target].pubkey,
-            )
-        )
-    yield "pre", state
-
-    fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
-    blocks = [pre_tag(block) for block in state_transition_across_slots(spec, state, fork_slot - 1)]
-    spec.process_slots(state, fork_slot)
-    state = post_spec.upgrade_to_pq(state)
-    effective_balance = state.validators[target].effective_balance
-    assert effective_balance > post_spec.MAX_EFFECTIVE_BALANCE_ELECTRA
-    assert target in post_spec.get_active_validator_indices(state, fork_epoch)
-    pre_balance = state.balances[target]
-
-    for fill_prev_epoch in (False, True):
-        new_blocks = next_epoch_with_attestations(
-            post_spec, state, fill_cur_epoch=True, fill_prev_epoch=fill_prev_epoch
-        )
-        blocks += [post_tag(block) for block in new_blocks]
-
-    current_epoch = post_spec.get_current_epoch(state)
-    assert target in post_spec.get_active_validator_indices(state, current_epoch)
-    assert state.validators[target].effective_balance == effective_balance
-    assert state.balances[target] > pre_balance
-    for index in merged:
-        assert state.balances[index] == 0
-    yield "blocks", blocks
-    yield "post", state
-
-
-@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=2)])
 @always_bls
 def test_transition_invalid_attestation_targeting_epoch_before_upgrade(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
