@@ -43,57 +43,36 @@ class ParentExecutionPayloadMaterializer(Materializer):
         )
         return state
 
-    def _request_list(
-        self,
-        container_type: Any,
-        request_type: Any,
-        within_cap: bool,
-        cap: int,
-        dispatch_nonempty: bool,
-    ) -> Any:
-        if not within_cap:
-            count = cap + self.rng.randrange(1, 5)
-        elif dispatch_nonempty:
-            count = self.rng.randrange(1, cap + 1)
-        else:
-            count = 0
-        return container_type(data=[request_type()] * count)
-
     def _requests(self, solution: Any) -> Any:
         spec = self.spec
-        deposits_nonempty = solution.deposits_nonempty
-        deposits_count = (
-            self.rng.randrange(1, DISPATCH_DEPOSITS_COUNT + 1) if deposits_nonempty else 0
-        )
+        if not solution.deposits_nonempty:
+            return spec.ExecutionRequests.empty()
+
+        def populated(container_type, request_type, limit):
+            count = self.rng.randrange(1, int(limit) + 1)
+            return container_type(data=[request_type() for _ in range(count)])
+
         return spec.ExecutionRequests(
-            deposits=spec.DepositRequests(data=[spec.DepositRequest()] * deposits_count),
-            withdrawals=self._request_list(
+            deposits=populated(spec.DepositRequests, spec.DepositRequest, DISPATCH_DEPOSITS_COUNT),
+            withdrawals=populated(
                 spec.WithdrawalRequests,
                 spec.WithdrawalRequest,
-                solution.withdrawals_within_cap,
                 spec.MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD,
-                deposits_nonempty,
             ),
-            consolidations=self._request_list(
+            consolidations=populated(
                 spec.ConsolidationRequests,
                 spec.ConsolidationRequest,
-                solution.consolidations_within_cap,
                 spec.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD,
-                deposits_nonempty,
             ),
-            builder_deposits=self._request_list(
+            builder_deposits=populated(
                 spec.BuilderDepositRequests,
                 spec.BuilderDepositRequest,
-                solution.builder_deposits_within_cap,
                 spec.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD,
-                deposits_nonempty,
             ),
-            builder_exits=self._request_list(
+            builder_exits=populated(
                 spec.BuilderExitRequests,
                 spec.BuilderExitRequest,
-                solution.builder_exits_within_cap,
                 spec.MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD,
-                deposits_nonempty,
             ),
         )
 

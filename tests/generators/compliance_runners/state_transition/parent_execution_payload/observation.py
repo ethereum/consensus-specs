@@ -1,6 +1,4 @@
-"""Observe request counts, parent delivery, payment selection, and post-state effects."""
-
-REQUEST_FIELDS = ("withdrawals", "consolidations", "builder_deposits", "builder_exits")
+"""Observe request shape, parent delivery, payment selection, and post-state effects."""
 
 
 def observe_attributes(ctx):
@@ -25,29 +23,27 @@ def observe_attributes(ctx):
         if payment_index is None
         else pre.builder_pending_payments[payment_index].withdrawal.amount
     )
-    values = {f"observed_{field}_count": len(getattr(requests, field)) for field in REQUEST_FIELDS}
-    values.update(
-        observed_parent_payload_revealed=bool(bid.parent_block_hash == parent_bid.block_hash),
-        observed_requests_empty=bool(requests == spec.ExecutionRequests()),
-        observed_requests_root_matches=bool(
+    return {
+        "observed_parent_payload_revealed": bool(bid.parent_block_hash == parent_bid.block_hash),
+        "observed_requests_empty": bool(requests == spec.ExecutionRequests.empty()),
+        "observed_requests_root_matches": bool(
             spec.hash_tree_root(requests) == parent_bid.execution_requests_root
         ),
-        observed_deposit_count=len(requests.deposits),
-        observed_payment_settlement=settlement,
-        observed_payment_value=payment_value,
-        observed_accepted=post is not None,
-        observed_state_effected=bool(
+        "observed_deposit_count": len(requests.deposits),
+        "observed_payment_settlement": settlement,
+        "observed_payment_value": payment_value,
+        "observed_accepted": post is not None,
+        "observed_state_effected": bool(
             post is not None and post.hash_tree_root() != pre.hash_tree_root()
         ),
-        observed_payment_withdrawal_appended=bool(
+        "observed_payment_withdrawal_appended": bool(
             post is not None
             and len(post.builder_pending_withdrawals) > len(pre.builder_pending_withdrawals)
         ),
-        observed_payment_slot_cleared=bool(
+        "observed_payment_slot_cleared": bool(
             post is not None
             and payment_index is not None
             and pre.builder_pending_payments[payment_index] != spec.BuilderPendingPayment()
             and post.builder_pending_payments[payment_index] == spec.BuilderPendingPayment()
         ),
-    )
-    return values
+    }

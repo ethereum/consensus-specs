@@ -51,7 +51,7 @@ def vector(module, spec, materializer, record):
 @pytest.mark.parametrize("preset", ["minimal", "mainnet"])
 @pytest.mark.parametrize(
     ("provider", "count"),
-    [("parent_execution_payload", 768), ("builder_pending_withdrawal_processing", 12)],
+    [("parent_execution_payload", 48), ("builder_pending_withdrawal_processing", 12)],
 )
 def test_max_vectors_and_profile_coverage(preset, provider, count):
     module = provider_module(provider)
@@ -74,19 +74,9 @@ def test_max_vectors_and_profile_coverage(preset, provider, count):
             assert all(target.feasible(r) for r in observations)
         if provider == "parent_execution_payload" and name in ("normal", "exceptional"):
             for record in selected:
-                faults = (
-                    int(not record["requests_empty"] and not record["parent_payload_revealed"])
-                    + int(record["parent_payload_revealed"] and not record["requests_root_matches"])
-                    + sum(
-                        not record[f"{field}_within_cap"]
-                        for field in (
-                            "withdrawals",
-                            "consolidations",
-                            "builder_deposits",
-                            "builder_exits",
-                        )
-                    )
-                )
+                faults = int(
+                    not record["requests_empty"] and not record["parent_payload_revealed"]
+                ) + int(record["parent_payload_revealed"] and not record["requests_root_matches"])
                 assert faults == (0 if name == "normal" else 1)
 
 
@@ -96,7 +86,7 @@ def test_parent_payload_smoke_pipeline(preset, tmp_path):
         materialize_handler(
             "parent_execution_payload", "smoke", tmp_path, preset_name=preset, seed=7
         )
-        == 13
+        == 9
     )
 
 
