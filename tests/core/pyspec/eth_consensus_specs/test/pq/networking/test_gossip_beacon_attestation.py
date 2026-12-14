@@ -3,13 +3,18 @@ from eth_consensus_specs.test.helpers.attestations import (
     get_valid_attestation,
     to_single_attestation,
 )
+from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.gossip import (
     get_seen,
     get_store_from_state,
     run_validate_gossip,
 )
-from eth_consensus_specs.test.helpers.state import next_epoch
+from eth_consensus_specs.test.helpers.state import (
+    next_epoch,
+    next_slot,
+    state_transition_and_sign_block,
+)
 
 
 def validate(spec, store, attestation, state):
@@ -121,4 +126,51 @@ def test_gossip_beacon_attestation__ignore_two_epochs_back_within_clock_disparit
         )
         assert result == "ignore", (offset, result, reason)
         assert reason == "attestation epoch is older than the head state's previous epoch"
+    yield "post", None
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_gossip_beacon_attestation__valid_target_one_epoch_before_head_state(spec, state):
+    """
+    At the start of epoch H, with the head block in H, an attestation of the
+    previous epoch H - 1 is valid: the head state still holds that epoch's
+    attesting set. Every epoch boundary carries such attestations.
+    """
+    store, anchor = get_store_from_state(spec, state)
+    anchor_root = anchor.message.hash_tree_root()
+    # An attestation in the second slot of the anchor's epoch, voting for the anchor
+    attesting = state.copy()
+    next_slot(spec, attesting)
+    attestation = get_valid_attestation(
+        spec, attesting, slot=attesting.slot, beacon_block_root=anchor_root, signed=False
+    )
+    attestation.data.target.root = anchor_root
+    attestation = to_single_attestation(spec, attesting, attestation)
+    # A head block at the start of the next epoch
+    head_state = state.copy()
+    next_epoch_slot = spec.compute_start_slot_at_epoch(spec.get_current_epoch(state) + 1)
+    spec.process_slots(head_state, next_epoch_slot - 1)
+    block = build_empty_block_for_next_slot(spec, head_state)
+    signed_block = state_transition_and_sign_block(spec, head_state, block)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, block.slot) + 500
+    spec.on_tick(store, current_time_ms)
+    spec.on_block(store, signed_block)
+    head = store.block_states[spec.get_head(store).root]
+    assert attestation.data.target.epoch + 1 == spec.get_current_epoch(head)
+    committees_per_slot = spec.get_committee_count_per_slot(head, attestation.data.target.epoch)
+
+    result, reason = run_validate_gossip(
+        spec,
+        seen=get_seen(spec),
+        store=store,
+        attestation=attestation,
+        current_time_ms=current_time_ms,
+        subnet_id=spec.compute_subnet_for_attestation(
+            committees_per_slot, attestation.data.slot, attestation.committee_index
+        ),
+        block_payload_statuses={},
+    )
+
+    assert result == "valid", reason
     yield "post", None
