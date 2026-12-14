@@ -1,7 +1,5 @@
 # Gloas Partial Columns -- Networking
 
-*Note*: This document is a work-in-progress for researchers and implementers.
-
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
 
 - [Introduction](#introduction)
@@ -11,24 +9,21 @@
   - [Modified `PartialDataColumnSidecar`](#modified-partialdatacolumnsidecar)
   - [Modified `PartialDataColumnPartsMetadata`](#modified-partialdatacolumnpartsmetadata)
   - [Modified `PartialDataColumnGroupID`](#modified-partialdatacolumngroupid)
-- [Helpers](#helpers)
-  - [New `compute_max_partial_data_column_sidecar_size`](#new-compute_max_partial_data_column_sidecar_size)
-- [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
-  - [Blob subnets](#blob-subnets)
-    - [Modified `data_column_sidecar_{subnet_id}` (partial messages)](#modified-data_column_sidecar_subnet_id-partial-messages)
+- [Gossip validation](#gossip-validation)
+  - [Modified `data_column_sidecar_{subnet_id}` (partial messages)](#modified-data_column_sidecar_subnet_id-partial-messages)
 
 <!-- mdformat-toc end -->
 
 ## Introduction
 
-This document specifies the Gloas modifications to partial column dissemination
-via gossipsub's Partial Message Extension.
+This document contains the Gloas modifications to the consensus-layer
+definitions used for disseminating data columns as partial columns. It builds on
+the
+[Fulu partial columns document](../../fulu/partial-columns/p2p-interface.md).
 
-The specification of these changes continues in the same format as the network
-specifications of previous upgrades, and assumes them as pre-requisite. In
-particular, this document builds on the
-[Fulu partial columns networking specification](../../fulu/partial-columns/p2p-interface.md)
-and the [Gloas networking specification](../p2p-interface.md).
+The partial column protocol itself is specified in the
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md#partial-columns)
+of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Types
 
@@ -76,39 +71,13 @@ class PartialDataColumnGroupID(Container):
     slot: Slot
 ```
 
-## Helpers
+## Gossip validation
 
-### New `compute_max_partial_data_column_sidecar_size`
+### Modified `data_column_sidecar_{subnet_id}` (partial messages)
 
-```python
-def compute_max_partial_data_column_sidecar_size() -> Uint64:
-    """
-    Return the maximum size of a serialized ``PartialDataColumnSidecar``
-    computed using the largest ``max_blobs_per_block`` value from the blob
-    schedule, regardless of whether or not that is the current
-    ``max_blobs_per_block``.
-    """
-    max_blobs = MAX_BLOBS_PER_BLOCK_ELECTRA
-    for entry in BLOB_SCHEDULE:
-        max_blobs = max(max_blobs, entry["MAX_BLOBS_PER_BLOCK"])
-
-    sidecar = PartialDataColumnSidecar(
-        cells_present_bitmap=CellsBitList(data=[Boolean()] * max_blobs),
-        partial_column=DataColumn(data=[Cell()] * max_blobs),
-        kzg_proofs=KZGProofs(data=[KZGProof()] * max_blobs),
-    )
-    return Uint64(len(ssz_serialize(sidecar)))
-```
-
-## The gossip domain: gossipsub
-
-### Blob subnets
-
-#### Modified `data_column_sidecar_{subnet_id}` (partial messages)
-
-*Note*: The Partial Message Group ID is the SSZ encoded
-`PartialDataColumnGroupID` prefixed with the version byte `0x01`.
-Implementations MUST ignore unknown versions.
+Gossip validation for the
+[`data_column_sidecar_{subnet_id}`](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md#data_column_sidecar_subnet_id-partial-messages)
+topic.
 
 *Note*: The KZG commitments needed to verify a partial sidecar are now carried
 by the bid at

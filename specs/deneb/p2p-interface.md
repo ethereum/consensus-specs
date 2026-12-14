@@ -6,7 +6,6 @@
 - [Presets](#presets)
 - [Configs](#configs)
 - [Types](#types)
-  - [Modified `BeaconBlockRoots`](#modified-beaconblockroots)
   - [Modified `SignedBeaconBlocks`](#modified-signedbeaconblocks)
   - [New `BlobIdentifiers`](#new-blobidentifiers)
   - [New `BlobSidecars`](#new-blobsidecars)
@@ -21,35 +20,29 @@
   - [New `is_current_or_previous_epoch`](#new-is_current_or_previous_epoch)
   - [New `compute_max_request_blob_sidecars`](#new-compute_max_request_blob_sidecars)
   - [New `verify_blob_sidecar_inclusion_proof`](#new-verify_blob_sidecar_inclusion_proof)
-- [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
-  - [Topics and messages](#topics-and-messages)
-    - [Global topics](#global-topics)
-      - [Modified `beacon_block`](#modified-beacon_block)
-      - [Modified `beacon_aggregate_and_proof`](#modified-beacon_aggregate_and_proof)
-      - [Modified `voluntary_exit`](#modified-voluntary_exit)
-    - [Attestation subnets](#attestation-subnets)
-      - [Modified `beacon_attestation_{subnet_id}`](#modified-beacon_attestation_subnet_id)
-    - [Blob subnets](#blob-subnets)
-      - [New `blob_sidecar_{subnet_id}`](#new-blob_sidecar_subnet_id)
-      - [Blob retrieval via local execution-layer client](#blob-retrieval-via-local-execution-layer-client)
-  - [Transitioning the gossip](#transitioning-the-gossip)
-- [The Req/Resp domain](#the-reqresp-domain)
-  - [Messages](#messages)
-    - [BeaconBlocksByRange v2](#beaconblocksbyrange-v2)
-    - [BeaconBlocksByRoot v2](#beaconblocksbyroot-v2)
-    - [BlobSidecarsByRange v1](#blobsidecarsbyrange-v1)
-    - [BlobSidecarsByRoot v1](#blobsidecarsbyroot-v1)
-- [Design decision rationale](#design-decision-rationale)
-  - [Why are blobs relayed as a sidecar, separate from beacon blocks?](#why-are-blobs-relayed-as-a-sidecar-separate-from-beacon-blocks)
+- [Gossip validation](#gossip-validation)
+  - [Global topics](#global-topics)
+    - [Modified `beacon_block`](#modified-beacon_block)
+    - [Modified `beacon_aggregate_and_proof`](#modified-beacon_aggregate_and_proof)
+    - [Modified `voluntary_exit`](#modified-voluntary_exit)
+  - [Attestation subnets](#attestation-subnets)
+    - [Modified `beacon_attestation_{subnet_id}`](#modified-beacon_attestation_subnet_id)
+  - [Blob subnets](#blob-subnets)
+    - [New `blob_sidecar_{subnet_id}`](#new-blob_sidecar_subnet_id)
 
 <!-- mdformat-toc end -->
 
 ## Introduction
 
-This document contains the consensus-layer networking specifications for Deneb.
+This document contains the consensus-layer definitions used by the networking
+protocol for Deneb: the gossip validation functions, and the types, configs and
+helpers they depend on. It is additive to the corresponding documents of
+previous upgrades.
 
-The specification of these changes continues in the same format as the network
-specifications of previous upgrades, and assumes them as pre-requisite.
+The networking protocol itself -- the transport, the gossip topics and their
+encoding, the Req/Resp domain and peer discovery -- is specified in the
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.3.md)
+of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Presets
 
@@ -70,18 +63,6 @@ specifications of previous upgrades, and assumes them as pre-requisite.
 | `BLOB_SIDECAR_SUBNET_COUNT`             | `Uint64(6)`              | Number of blob sidecar subnets used in the gossipsub protocol  |
 
 ## Types
-
-### Modified `BeaconBlockRoots`
-
-```python
-# [Modified in Deneb:EIP4844]
-class BeaconBlockRoots(List[Root]):
-    """
-    Beacon block roots requested in a ``BeaconBlocksByRoot`` request.
-    """
-
-    LIMIT = MAX_REQUEST_BLOCKS_DENEB
-```
 
 ### Modified `SignedBeaconBlocks`
 
@@ -263,40 +244,15 @@ def verify_blob_sidecar_inclusion_proof(blob_sidecar: BlobSidecar) -> bool:
     )
 ```
 
-## The gossip domain: gossipsub
+## Gossip validation
 
-Some gossip meshes are upgraded in Deneb to support upgraded types.
+### Global topics
 
-### Topics and messages
+#### Modified `beacon_block`
 
-Topics follow the same specification as in prior upgrades.
-
-The `beacon_block` topic is modified to also support Deneb blocks and new topics
-are added per table below.
-
-The `voluntary_exit` topic is implicitly modified despite the lock-in use of
-`CAPELLA_FORK_VERSION` for this message signature validation for EIP-7044.
-
-The `beacon_aggregate_and_proof` and `beacon_attestation_{subnet_id}` topics are
-modified to support the gossip of attestations created in epoch `N` throughout
-all of epoch `N+1`, rather than only through
-`ATTESTATION_PROPAGATION_SLOT_RANGE` slots, for EIP-7045.
-
-The specification around the creation, validation, and dissemination of messages
-has not changed from the Capella document unless explicitly noted here.
-
-The derivation of the `message-id` remains stable.
-
-The new topics along with the type of the `data` field of a gossipsub message
-are given in this table:
-
-| Name                       | Message Type                         |
-| -------------------------- | ------------------------------------ |
-| `blob_sidecar_{subnet_id}` | `BlobSidecar` [New in Deneb:EIP4844] |
-
-#### Global topics
-
-##### Modified `beacon_block`
+Gossip validation for the
+[`beacon_block`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.3.md#beacon_block)
+topic.
 
 *Note*: This function is modified to validate the number of blob kzg commitments
 included in the beacon block body.
@@ -398,7 +354,11 @@ def validate_beacon_block_gossip(
     seen.proposer_slots.add(proposer_slot_key)
 ```
 
-##### Modified `beacon_aggregate_and_proof`
+#### Modified `beacon_aggregate_and_proof`
+
+Gossip validation for the
+[`beacon_aggregate_and_proof`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.3.md#beacon_aggregate_and_proof)
+topic.
 
 *Note*: This function is modified to ignore aggregate attestations from future
 slots and ignore aggregate attestations whose epoch is not the current or
@@ -520,7 +480,11 @@ def validate_beacon_aggregate_and_proof_gossip(
     seen.aggregate_data_roots[aggregate_data_root].add(aggregate_bits)
 ```
 
-##### Modified `voluntary_exit`
+#### Modified `voluntary_exit`
+
+Gossip validation for the
+[`voluntary_exit`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.3.md#voluntary_exit)
+topic.
 
 *Note*: This function is modified to use `CAPELLA_FORK_VERSION` in the signature
 domain computation so that voluntary exits remain valid across fork boundaries.
@@ -581,9 +545,13 @@ def validate_voluntary_exit_gossip(
     seen.voluntary_exit_indices.add(validator_index)
 ```
 
-#### Attestation subnets
+### Attestation subnets
 
-##### Modified `beacon_attestation_{subnet_id}`
+#### Modified `beacon_attestation_{subnet_id}`
+
+Gossip validation for the
+[`beacon_attestation_{subnet_id}`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.3.md#beacon_attestation_subnet_id)
+topic.
 
 *[Modified in Deneb:EIP7045]* Attestations from the previous epoch are now
 propagated through the entire current epoch rather than only the next
@@ -687,13 +655,13 @@ def validate_beacon_attestation_gossip(
     seen.attestation_validator_epochs.add(attestation_epoch_key)
 ```
 
-#### Blob subnets
+### Blob subnets
 
-##### New `blob_sidecar_{subnet_id}`
+#### New `blob_sidecar_{subnet_id}`
 
-The `blob_sidecar_{subnet_id}` topics, where each blob index maps to some
-`subnet_id`, are used solely for propagating new blob sidecars to all nodes on
-the networks. BlobSidecars are sent in their entirety.
+Gossip validation for the
+[`blob_sidecar_{subnet_id}`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.3.md#blob_sidecar_subnet_id)
+topic.
 
 ```python
 def validate_blob_sidecar_gossip(
@@ -802,292 +770,3 @@ def verify_blob_kzg_proof(blob: Blob, commitment_bytes: Bytes48, proof_bytes: By
     Return ``True`` if and only if ``blob`` and its proof match the commitment.
     """
 ```
-
-The `ForkDigest` context epoch is determined by
-`compute_epoch_at_slot(blob_sidecar.signed_block_header.message.slot)`.
-
-Per `fork_version = compute_fork_version(epoch)`:
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`                 | Chunk SSZ type      |
-| ------------------------------ | ------------------- |
-| `DENEB_FORK_VERSION` and later | `deneb.BlobSidecar` |
-
-##### Blob retrieval via local execution-layer client
-
-In addition to `BlobSidecarsByRoot` requests, recent blobs MAY be retrieved by
-querying the execution layer (i.e. via `engine_getBlobsV1`). Honest nodes SHOULD
-query `engine_getBlobsV1` as soon as they receive a valid gossip block that
-contains data, and import the returned blobs.
-
-When clients use the local execution layer to retrieve blobs, they MUST behave
-as if the corresponding `blob_sidecar` had been received via gossip. In
-particular they MUST:
-
-- Publish the corresponding `blob_sidecar` on the `blob_sidecar_{subnet_id}`
-  subnet.
-- Update gossip rule related data structures (i.e. update the anti-equivocation
-  cache).
-
-### Transitioning the gossip
-
-See gossip transition details found in the
-[Altair document](../altair/p2p-interface.md#transitioning-the-gossip) for
-details on how to handle transitioning gossip topics for this upgrade.
-
-## The Req/Resp domain
-
-### Messages
-
-#### BeaconBlocksByRange v2
-
-**Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_range/2/`
-
-Request Content:
-
-```
-(
-  start_slot: Slot
-  count: Uint64
-  step: Uint64 # Deprecated, must be set to 1
-)
-```
-
-Response Content:
-
-```
-(
-  SignedBeaconBlocks
-)
-```
-
-The Deneb fork-digest is introduced to the `context` enum to specify Deneb
-beacon block type.
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`           | Chunk SSZ type                |
-| ------------------------ | ----------------------------- |
-| `GENESIS_FORK_VERSION`   | `phase0.SignedBeaconBlock`    |
-| `ALTAIR_FORK_VERSION`    | `altair.SignedBeaconBlock`    |
-| `BELLATRIX_FORK_VERSION` | `bellatrix.SignedBeaconBlock` |
-| `CAPELLA_FORK_VERSION`   | `capella.SignedBeaconBlock`   |
-| `DENEB_FORK_VERSION`     | `deneb.SignedBeaconBlock`     |
-
-No more than `MAX_REQUEST_BLOCKS_DENEB` may be requested at a time.
-
-#### BeaconBlocksByRoot v2
-
-**Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_root/2/`
-
-Request Content:
-
-```
-(
-  BeaconBlockRoots
-)
-```
-
-Response Content:
-
-```
-(
-  SignedBeaconBlocks
-)
-```
-
-The Deneb fork-digest is introduced to the `context` enum to specify Deneb
-beacon block type.
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`           | Chunk SSZ type                |
-| ------------------------ | ----------------------------- |
-| `GENESIS_FORK_VERSION`   | `phase0.SignedBeaconBlock`    |
-| `ALTAIR_FORK_VERSION`    | `altair.SignedBeaconBlock`    |
-| `BELLATRIX_FORK_VERSION` | `bellatrix.SignedBeaconBlock` |
-| `CAPELLA_FORK_VERSION`   | `capella.SignedBeaconBlock`   |
-| `DENEB_FORK_VERSION`     | `deneb.SignedBeaconBlock`     |
-
-No more than `MAX_REQUEST_BLOCKS_DENEB` may be requested at a time.
-
-*[Modified in Deneb:EIP4844]* Clients SHOULD include a block in the response as
-soon as it passes the gossip validation rules. Clients SHOULD NOT respond with
-blocks that fail the beacon-chain state transition.
-
-#### BlobSidecarsByRange v1
-
-**Protocol ID:** `/eth2/beacon_chain/req/blob_sidecars_by_range/1/`
-
-*[New in Deneb:EIP4844]*
-
-Request Content:
-
-```
-(
-  start_slot: Slot
-  count: Uint64
-)
-```
-
-Response Content:
-
-```
-(
-  BlobSidecars
-)
-```
-
-Requests blob sidecars in the slot range `[start_slot, start_slot + count)`,
-leading up to the current head block as selected by fork choice.
-
-Before consuming the next response chunk, the response reader SHOULD verify the
-blob sidecar is well-formatted, has valid inclusion proof, and is correct w.r.t.
-the expected KZG commitments through `kzg.verify_blob_kzg_proof`.
-
-`BlobSidecarsByRange` is primarily used to sync blobs that may have been missed
-on gossip and to sync within the `MIN_EPOCHS_FOR_BLOB_SIDECARS_REQUESTS` window.
-
-The request MUST be encoded as an SSZ-container.
-
-The response MUST consist of zero or more `response_chunk`. Each _successful_
-`response_chunk` MUST contain a single `BlobSidecar` payload.
-
-Let `blob_serve_range` be
-`[max(current_epoch - MIN_EPOCHS_FOR_BLOB_SIDECARS_REQUESTS, DENEB_FORK_EPOCH), current_epoch]`.
-Clients MUST keep a record of blob sidecars seen on the epoch range
-`blob_serve_range` where `current_epoch` is defined by the current wall-clock
-time, and clients MUST support serving requests of blobs on this range.
-
-Peers that are unable to reply to blob sidecar requests within the range
-`blob_serve_range` SHOULD respond with error code `3: ResourceUnavailable`. Such
-peers that are unable to successfully reply to this range of requests MAY get
-descored or disconnected at any time.
-
-*Note*: The above requirement implies that nodes that start from a recent weak
-subjectivity checkpoint MUST backfill the local blobs database to at least the
-range `blob_serve_range` to be fully compliant with `BlobSidecarsByRange`
-requests.
-
-*Note*: Although clients that bootstrap from a weak subjectivity checkpoint can
-begin participating in the networking immediately, other peers MAY disconnect
-and/or temporarily ban such an un-synced or semi-synced client.
-
-Clients MUST respond with at least the blob sidecars of the first blob-carrying
-block that exists in the range, if they have it, and no more than
-`compute_max_request_blob_sidecars()` sidecars.
-
-Clients MUST include all blob sidecars of each block from which they include
-blob sidecars.
-
-The following blob sidecars, where they exist, MUST be sent in consecutive
-`(slot, index)` order.
-
-Slots that do not contain known blobs MUST be skipped, mimicking the behaviour
-of the `BlocksByRange` request. Only response chunks with known blobs should
-therefore be sent.
-
-Clients MAY limit the number of blob sidecars in the response.
-
-The response MUST contain no more than `count * MAX_BLOBS_PER_BLOCK` blob
-sidecars.
-
-Clients MUST respond with blob sidecars from their view of the current fork
-choice -- that is, blob sidecars as included by blocks from the single chain
-defined by the current head. Of note, blocks from slots before the finalization
-MUST lead to the finalized block reported in the `Status` handshake.
-
-Clients MUST respond with blob sidecars that are consistent from a single chain
-within the context of the request.
-
-After the initial blob sidecar, clients MAY stop in the process of responding if
-their fork choice changes the view of the chain in the context of the request.
-
-For each successful `response_chunk`, the `ForkDigest` context epoch is
-determined by
-`compute_epoch_at_slot(blob_sidecar.signed_block_header.message.slot)`.
-
-Per `fork_version = compute_fork_version(epoch)`:
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`                 | Chunk SSZ type      |
-| ------------------------------ | ------------------- |
-| `DENEB_FORK_VERSION` and later | `deneb.BlobSidecar` |
-
-#### BlobSidecarsByRoot v1
-
-**Protocol ID:** `/eth2/beacon_chain/req/blob_sidecars_by_root/1/`
-
-*[New in Deneb:EIP4844]*
-
-Request Content:
-
-```
-(
-  BlobIdentifiers
-)
-```
-
-Response Content:
-
-```
-(
-  BlobSidecars
-)
-```
-
-Requests sidecars by block root and index. The response is a list of
-`BlobSidecar` whose length is less than or equal to the number of requests. It
-may be less in the case that the responding peer is missing blocks or sidecars.
-
-Before consuming the next response chunk, the response reader SHOULD verify the
-blob sidecar is well-formatted, has valid inclusion proof, and is correct w.r.t.
-the expected KZG commitments through `kzg.verify_blob_kzg_proof`.
-
-No more than `compute_max_request_blob_sidecars()` may be requested at a time.
-
-`BlobSidecarsByRoot` is primarily used to recover recent blobs (e.g. when
-receiving a block with a transaction whose corresponding blob is missing).
-
-The response MUST consist of zero or more `response_chunk`. Each _successful_
-`response_chunk` MUST contain a single `BlobSidecar` payload.
-
-Clients MUST support requesting sidecars since `minimum_request_epoch`, where
-`minimum_request_epoch = max(current_epoch - MIN_EPOCHS_FOR_BLOB_SIDECARS_REQUESTS, DENEB_FORK_EPOCH)`.
-If any root in the request content references a block earlier than
-`minimum_request_epoch`, peers MAY respond with error code
-`3: ResourceUnavailable` or not include the blob sidecar in the response.
-
-Clients MUST respond with at least one sidecar, if they have it. Clients MAY
-limit the number of blocks and sidecars in the response.
-
-Clients SHOULD include a sidecar in the response as soon as it passes the gossip
-validation rules. Clients SHOULD NOT respond with sidecars related to blocks
-that fail gossip validation rules. Clients SHOULD NOT respond with sidecars
-related to blocks that fail the beacon-chain state transition
-
-For each successful `response_chunk`, the `ForkDigest` context epoch is
-determined by
-`compute_epoch_at_slot(blob_sidecar.signed_block_header.message.slot)`.
-
-Per `fork_version = compute_fork_version(epoch)`:
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`                 | Chunk SSZ type      |
-| ------------------------------ | ------------------- |
-| `DENEB_FORK_VERSION` and later | `deneb.BlobSidecar` |
-
-## Design decision rationale
-
-### Why are blobs relayed as a sidecar, separate from beacon blocks?
-
-This "sidecar" design provides forward compatibility for further data increases
-by black-boxing `is_data_available()`: with full sharding `is_data_available()`
-can be replaced by data-availability-sampling (DAS) thus avoiding all blobs
-being downloaded by all beacon nodes on the network.
-
-Such sharding design may introduce an updated `BlobSidecar` to identify the
-shard, but does not affect the `BeaconBlock` structure.

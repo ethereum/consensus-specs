@@ -58,7 +58,7 @@ Additional documents describe how the light client sync protocol can be used:
 
 - [Full node](./full-node.md)
 - [Light client](./light-client.md)
-- [Networking](./p2p-interface.md)
+- [Networking](https://github.com/ethereum/network-specs/blob/main/consensus/beacon.md#light-client-networking)
 
 ## Types
 

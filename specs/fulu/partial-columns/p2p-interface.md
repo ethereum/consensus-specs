@@ -14,34 +14,20 @@
 - [Helpers](#helpers)
   - [New `verify_partial_data_column_header_inclusion_proof`](#new-verify_partial_data_column_header_inclusion_proof)
   - [New `verify_partial_data_column_sidecar_kzg_proofs`](#new-verify_partial_data_column_sidecar_kzg_proofs)
-- [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
-  - [Blob subnets](#blob-subnets)
-    - [New `data_column_sidecar_{subnet_id}` (partial messages)](#new-data_column_sidecar_subnet_id-partial-messages)
-  - [Partial columns for Cell Dissemination](#partial-columns-for-cell-dissemination)
-    - [Partial message group ID](#partial-message-group-id)
-    - [Parts metadata](#parts-metadata)
-    - [Encoding and decoding responses](#encoding-and-decoding-responses)
-    - [Eager pushing](#eager-pushing)
-    - [Interaction with standard gossipsub](#interaction-with-standard-gossipsub)
-      - [Requesting partial messages](#requesting-partial-messages)
-      - [Mesh](#mesh)
-      - [Fanout](#fanout)
-      - [Scoring](#scoring)
-      - [Forwarding](#forwarding)
+- [Gossip validation](#gossip-validation)
+  - [New `data_column_sidecar_{subnet_id}` (partial messages)](#new-data_column_sidecar_subnet_id-partial-messages)
 
 <!-- mdformat-toc end -->
 
 ## Introduction
 
-This document specifies how data columns are disseminated as partial columns in
-Fulu, using gossipsub's
-[Partial Message Extension](https://github.com/libp2p/specs/blob/master/pubsub/gossipsub/partial-messages.md)
-to exchange individual cells and their proofs.
+This document contains the consensus-layer definitions used for disseminating
+data columns as partial columns in Fulu: the partial column types and
+containers, and the gossip validation function for partial messages.
 
-The specification of these changes continues in the same format as the network
-specifications of previous upgrades, and assumes them as pre-requisite. In
-particular, this document builds on the
-[Fulu networking specification](../p2p-interface.md).
+The partial column protocol itself is specified in the
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.5.md#partial-columns)
+of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Types
 
@@ -204,20 +190,13 @@ def verify_cell_kzg_proof_batch(
     """
 ```
 
-## The gossip domain: gossipsub
+## Gossip validation
 
-Partial columns rely on gossipsub's
-[Partial Message Extension](https://github.com/libp2p/specs/blob/master/pubsub/gossipsub/partial-messages.md),
-which peers negotiate with the Extensions control message of
-[gossipsub v1.3](https://github.com/libp2p/specs/blob/master/pubsub/gossipsub/gossipsub-v1.3.md).
-Nodes that support partial columns MUST support gossipsub v1.3, protocol ID
-`/meshsub/1.3.0`, and MAY fall back to the `/meshsub/1.1.0` protocol ID of the
-[Phase 0 networking specification](../../phase0/p2p-interface.md) with peers
-that do not.
+### New `data_column_sidecar_{subnet_id}` (partial messages)
 
-### Blob subnets
-
-#### New `data_column_sidecar_{subnet_id}` (partial messages)
+Gossip validation for the
+[`data_column_sidecar_{subnet_id}`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.5.md#data_column_sidecar_subnet_id-partial-messages)
+topic.
 
 *Note*: Validating partial messages happens in two parts. First, the
 `PartialDataColumnHeader` needs to be validated, then the cell and proof data.
@@ -225,10 +204,6 @@ Once a `PartialDataColumnHeader` is validated for a corresponding block on any
 subnet (gossipsub topic), it can be used for all subnets. Due to the nature of
 partial messages, it is possible to get the `PartialDataColumnHeader` with no
 cells, and get cells in a future response.
-
-*Note*: The Partial Message Group ID is the SSZ encoded
-`PartialDataColumnGroupID` prefixed with the version byte `0x00`.
-Implementations MUST ignore unknown versions.
 
 *Note*: The optional check "for cells the receiver already has, the sidecar's
 cell and proof data are equal to the local copy" is not encoded below. The
@@ -374,99 +349,3 @@ def validate_partial_data_column_sidecar_gossip(
         ):
             raise GossipReject("invalid sidecar kzg proofs")
 ```
-
-### Partial columns for Cell Dissemination
-
-Gossipsub's
-[Partial Message Extension](https://github.com/libp2p/specs/blob/master/pubsub/gossipsub/partial-messages.md)
-enables exchanging selective parts of a message rather than the whole. The
-specification here describes how consensus-layer clients use Partial Messages to
-disseminate cells along with their proofs.
-
-#### Partial message group ID
-
-When sending a partial message, the gossipsub group ID MUST be the SSZ encoded
-`PartialDataColumnGroupID` prefixed with a single version byte. The version byte
-MUST be `0x00`. Implementations MUST ignore unknown versions. Other versions may
-be defined later.
-
-#### Parts metadata
-
-The parts metadata is encoded with the `PartialDataColumnPartsMetadata`
-container.
-
-#### Encoding and decoding responses
-
-All responses MUST be encoded and decoded with the `PartialDataColumnSidecar`
-container.
-
-#### Eager pushing
-
-In contrast to standard gossipsub, a client explicitly requests missing parts
-from a peer. A client can send its request before receiving a peer's parts
-metadata. This registers interest in certain parts, even if the peer does not
-have these parts yet.
-
-This request can introduce extra latency compared to a peer unconditionally
-pushing messages, especially in the first hop of dissemination.
-
-To address this tradeoff, a client MAY choose to eagerly push some (or all) of
-the cells it has. Clients SHOULD only do this when they are reasonably confident
-that a peer does not have the provided cells. For example, a proposer including
-private blobs SHOULD eagerly push the cells corresponding to the private blobs.
-
-Clients, by default, SHOULD NOT eagerly push cells when proposing a block.
-Clients SHOULD expose a flag to opt-in to eagerly pushing all cells when
-proposing a block.
-
-Clients SHOULD eagerly push the `PartialDataColumnHeader` to inform peers as to
-which blobs are included in this block, and therefore which cells they are
-missing. Clients SHOULD NOT send a `PartialDataColumnHeader` to a peer that has
-already sent the client a message, as that peer already has the header (it is a
-prerequisite to sending a message).
-
-Clients MAY choose to not eagerly push the `PartialDataColumnHeader` if it has
-previously sent the header to the peer on another topic.
-
-Clients SHOULD request cells from peers after validating a
-`PartialDataColumnHeader`, even if the corresponding block has not been seen
-yet.
-
-#### Interaction with standard gossipsub
-
-##### Requesting partial messages
-
-A peer requests partial messages for a topic by setting the `requestsPartial`
-field in gossipsub's `SubOpts` RPC message to `true`.
-
-##### Mesh
-
-The Partial Message Extension uses the same mesh peers for a given topic as the
-standard gossipsub topics for `DataColumnSidecar`s.
-
-##### Fanout
-
-The Partial Message Extension uses the same fanout peers for a given topic as
-the standard gossipsub topics for `DataColumnSidecar`s.
-
-##### Scoring
-
-On receiving useful novel data from a peer, the client should report to
-gossipsub a positive first message delivery.
-
-Clients SHOULD limit the rate at which a peer gets the first message delivery
-reward to prevent a peer from scoring better by providing cells one at a time
-rather than many cells at once.
-
-On receiving invalid data, the client should report to gossipsub an invalid
-message delivery.
-
-##### Forwarding
-
-Once clients can construct the full `DataColumnSidecar` after receiving missing
-cells, they should forward the full `DataColumnSidecar` over standard gossipsub
-to peers that do not support partial messages. This provides backwards
-compatibility with nodes that do not yet support partial messages.
-
-Avoid forwarding the full `DataColumnSidecar` message to peers that requested
-partial messages for that given topic. It is purely redundant information.

@@ -6,26 +6,24 @@
 - [Helpers](#helpers)
   - [Modified `Seen`](#modified-seen)
   - [Modified `compute_fork_version`](#modified-compute_fork_version)
-- [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
-  - [Topics and messages](#topics-and-messages)
-    - [Global topics](#global-topics)
-      - [Modified `beacon_block`](#modified-beacon_block)
-      - [New `bls_to_execution_change`](#new-bls_to_execution_change)
-  - [Transitioning the gossip](#transitioning-the-gossip)
-- [The Req/Resp domain](#the-reqresp-domain)
-  - [Messages](#messages)
-    - [BeaconBlocksByRange v2](#beaconblocksbyrange-v2)
-    - [BeaconBlocksByRoot v2](#beaconblocksbyroot-v2)
+- [Gossip validation](#gossip-validation)
+  - [Global topics](#global-topics)
+    - [Modified `beacon_block`](#modified-beacon_block)
+    - [New `bls_to_execution_change`](#new-bls_to_execution_change)
 
 <!-- mdformat-toc end -->
 
 ## Introduction
 
-This document contains the consensus-layer networking specifications for
-Capella.
+This document contains the consensus-layer definitions used by the networking
+protocol for Capella: the gossip validation functions, and the types, configs
+and helpers they depend on. It is additive to the corresponding documents of
+previous upgrades.
 
-The specification of these changes continues in the same format as the network
-specifications of previous upgrades, and assumes them as pre-requisite.
+The networking protocol itself -- the transport, the gossip topics and their
+encoding, the Req/Resp domain and peer discovery -- is specified in the
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.2.md)
+of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Helpers
 
@@ -64,35 +62,15 @@ def compute_fork_version(epoch: Epoch) -> Version:
     return GENESIS_FORK_VERSION
 ```
 
-## The gossip domain: gossipsub
+## Gossip validation
 
-A new topic is added to support the gossip of withdrawal credential change
-messages. And an existing topic is upgraded for updated types in Capella.
+### Global topics
 
-### Topics and messages
+#### Modified `beacon_block`
 
-Topics follow the same specification as in prior upgrades. All existing topics
-remain stable except the beacon block topic which is updated with the modified
-type.
-
-The new topics along with the type of the `data` field of a gossipsub message
-are given in this table:
-
-| Name                      | Message Type                   |
-| ------------------------- | ------------------------------ |
-| `beacon_block`            | `SignedBeaconBlock` (modified) |
-| `bls_to_execution_change` | `SignedBLSToExecutionChange`   |
-
-Note that the `ForkDigestValue` path segment of the topic separates the old and
-the new `beacon_block` topics.
-
-#### Global topics
-
-Capella changes the type of the global beacon block topic and adds one global
-topic to propagate withdrawal credential change messages to all potential
-proposers of beacon blocks.
-
-##### Modified `beacon_block`
+Gossip validation for the
+[`beacon_block`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.2.md#beacon_block)
+topic.
 
 The *type* of the payload of this topic changes to the (modified)
 `SignedBeaconBlock` found in Capella. Specifically, this type changes with the
@@ -195,11 +173,11 @@ def validate_beacon_block_gossip(
     seen.proposer_slots.add(proposer_slot_key)
 ```
 
-##### New `bls_to_execution_change`
+#### New `bls_to_execution_change`
 
-The `bls_to_execution_change` topic is used solely for propagating signed BLS to
-execution change messages on the network. Signed messages are sent in their
-entirety.
+Gossip validation for the
+[`bls_to_execution_change`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.2.md#bls_to_execution_change)
+topic.
 
 ```python
 def validate_bls_to_execution_change_gossip(
@@ -251,45 +229,3 @@ def validate_bls_to_execution_change_gossip(
     # Mark this bls_to_execution_change as seen
     seen.bls_to_execution_change_indices.add(validator_index)
 ```
-
-### Transitioning the gossip
-
-See gossip transition details found in the
-[Altair document](../altair/p2p-interface.md#transitioning-the-gossip) for
-details on how to handle transitioning gossip topics for Capella.
-
-## The Req/Resp domain
-
-### Messages
-
-#### BeaconBlocksByRange v2
-
-**Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_range/2/`
-
-The Capella fork-digest is introduced to the `context` enum to specify Capella
-block type.
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`           | Chunk SSZ type                |
-| ------------------------ | ----------------------------- |
-| `GENESIS_FORK_VERSION`   | `phase0.SignedBeaconBlock`    |
-| `ALTAIR_FORK_VERSION`    | `altair.SignedBeaconBlock`    |
-| `BELLATRIX_FORK_VERSION` | `bellatrix.SignedBeaconBlock` |
-| `CAPELLA_FORK_VERSION`   | `capella.SignedBeaconBlock`   |
-
-#### BeaconBlocksByRoot v2
-
-**Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_root/2/`
-
-The Capella fork-digest is introduced to the `context` enum to specify Capella
-block type.
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`           | Chunk SSZ type                |
-| ------------------------ | ----------------------------- |
-| `GENESIS_FORK_VERSION`   | `phase0.SignedBeaconBlock`    |
-| `ALTAIR_FORK_VERSION`    | `altair.SignedBeaconBlock`    |
-| `BELLATRIX_FORK_VERSION` | `bellatrix.SignedBeaconBlock` |
-| `CAPELLA_FORK_VERSION`   | `capella.SignedBeaconBlock`   |

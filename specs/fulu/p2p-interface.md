@@ -6,11 +6,7 @@
 - [Presets](#presets)
 - [Configs](#configs)
 - [Types](#types)
-  - [New `DataColumnIndices`](#new-datacolumnindices)
-  - [New `DataColumnsByRootIdentifiers`](#new-datacolumnsbyrootidentifiers)
   - [New `DataColumnSidecars`](#new-datacolumnsidecars)
-- [Containers](#containers)
-  - [New `DataColumnsByRootIdentifier`](#new-datacolumnsbyrootidentifier)
 - [Helpers](#helpers)
   - [Modified `Seen`](#modified-seen)
   - [Modified `compute_fork_version`](#modified-compute_fork_version)
@@ -19,40 +15,25 @@
   - [New `verify_data_column_sidecar_kzg_proofs`](#new-verify_data_column_sidecar_kzg_proofs)
   - [New `verify_data_column_sidecar_inclusion_proof`](#new-verify_data_column_sidecar_inclusion_proof)
   - [New `compute_subnet_for_data_column_sidecar`](#new-compute_subnet_for_data_column_sidecar)
-- [MetaData](#metadata)
-- [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
-  - [Topics and messages](#topics-and-messages)
-    - [Global topics](#global-topics)
-      - [Modified `beacon_block`](#modified-beacon_block)
-    - [Blob subnets](#blob-subnets)
-      - [Deprecated `blob_sidecar_{subnet_id}`](#deprecated-blob_sidecar_subnet_id)
-      - [New `data_column_sidecar_{subnet_id}`](#new-data_column_sidecar_subnet_id)
-      - [Distributed blob publishing using blobs retrieved from local execution-layer client](#distributed-blob-publishing-using-blobs-retrieved-from-local-execution-layer-client)
-- [The Req/Resp domain](#the-reqresp-domain)
-  - [Messages](#messages)
-    - [Status v2](#status-v2)
-    - [BlobSidecarsByRange v1](#blobsidecarsbyrange-v1)
-    - [BlobSidecarsByRoot v1](#blobsidecarsbyroot-v1)
-    - [DataColumnSidecarsByRange v1](#datacolumnsidecarsbyrange-v1)
-    - [DataColumnSidecarsByRoot v1](#datacolumnsidecarsbyroot-v1)
-    - [GetMetaData v3](#getmetadata-v3)
-    - [BeaconBlocksByHead v1](#beaconblocksbyhead-v1)
-- [The discovery domain: discv5](#the-discovery-domain-discv5)
-  - [ENR structure](#enr-structure)
-    - [`eth2` field](#eth2-field)
-    - [Custody group count](#custody-group-count)
-    - [Next fork digest](#next-fork-digest)
-- [Peer scoring](#peer-scoring)
-- [Supernodes](#supernodes)
+- [Gossip validation](#gossip-validation)
+  - [Global topics](#global-topics)
+    - [Modified `beacon_block`](#modified-beacon_block)
+  - [Blob subnets](#blob-subnets)
+    - [New `data_column_sidecar_{subnet_id}`](#new-data_column_sidecar_subnet_id)
 
 <!-- mdformat-toc end -->
 
 ## Introduction
 
-This document contains the consensus-layer networking specifications for Fulu.
+This document contains the consensus-layer definitions used by the networking
+protocol for Fulu: the gossip validation functions, and the types, configs and
+helpers they depend on. It is additive to the corresponding documents of
+previous upgrades.
 
-The specification of these changes continues in the same format as the network
-specifications of previous upgrades, and assumes them as pre-requisite.
+The networking protocol itself -- the transport, the gossip topics and their
+encoding, the Req/Resp domain and peer discovery -- is specified in the
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.5.md)
+of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Presets
 
@@ -71,29 +52,6 @@ specifications of previous upgrades, and assumes them as pre-requisite.
 
 ## Types
 
-### New `DataColumnIndices`
-
-```python
-class DataColumnIndices(List[ColumnIndex]):
-    """
-    The indices of the data columns being requested.
-    """
-
-    LIMIT = NUMBER_OF_COLUMNS
-```
-
-### New `DataColumnsByRootIdentifiers`
-
-```python
-class DataColumnsByRootIdentifiers(List[DataColumnsByRootIdentifier]):
-    """
-    The identifiers of the data column sidecars requested in a
-    ``DataColumnSidecarsByRoot`` request.
-    """
-
-    LIMIT = MAX_REQUEST_BLOCKS_DENEB
-```
-
 ### New `DataColumnSidecars`
 
 ```python
@@ -104,16 +62,6 @@ class DataColumnSidecars(List[DataColumnSidecar]):
     """
 
     LIMIT = compute_max_request_data_column_sidecars()
-```
-
-## Containers
-
-### New `DataColumnsByRootIdentifier`
-
-```python
-class DataColumnsByRootIdentifier(Container):
-    block_root: Root
-    columns: DataColumnIndices
 ```
 
 ## Helpers
@@ -269,36 +217,15 @@ def compute_subnet_for_data_column_sidecar(column_index: ColumnIndex) -> SubnetI
     return SubnetID(column_index % DATA_COLUMN_SIDECAR_SUBNET_COUNT)
 ```
 
-## MetaData
+## Gossip validation
 
-The `MetaData` stored locally by clients is updated with an additional field to
-communicate the custody group count.
+### Global topics
 
-```
-(
-  seq_number: Uint64
-  attnets: Attnets
-  syncnets: Syncnets
-  custody_group_count: Uint64 # cgc
-)
-```
+#### Modified `beacon_block`
 
-Where
-
-- `seq_number`, `attnets`, and `syncnets` have the same meaning defined in the
-  Altair document.
-- `custody_group_count` represents the node's custody group count. Clients MAY
-  reject peers with a value less than `CUSTODY_REQUIREMENT`.
-
-## The gossip domain: gossipsub
-
-Some gossip meshes are upgraded in Fulu to support upgraded types.
-
-### Topics and messages
-
-#### Global topics
-
-##### Modified `beacon_block`
+Gossip validation for the
+[`beacon_block`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.5.md#beacon_block)
+topic.
 
 *Note*: This function is modified per EIP-7892. The block's KZG commitment count
 is bounded by
@@ -402,17 +329,13 @@ def validate_beacon_block_gossip(
     seen.proposer_slots.add(proposer_slot_key)
 ```
 
-#### Blob subnets
+### Blob subnets
 
-##### Deprecated `blob_sidecar_{subnet_id}`
+#### New `data_column_sidecar_{subnet_id}`
 
-`blob_sidecar_{subnet_id}` is deprecated.
-
-##### New `data_column_sidecar_{subnet_id}`
-
-The `data_column_sidecar_{subnet_id}` topics, where each column index maps to
-some `subnet_id`, are used to propagate new data column sidecars to nodes on the
-network. Sidecars are sent in their entirety.
+Gossip validation for the
+[`data_column_sidecar_{subnet_id}`](https://github.com/ethereum/network-specs/blob/main/consensus/archive/beacon.5.md#data_column_sidecar_subnet_id)
+topic.
 
 ```python
 def validate_data_column_sidecar_gossip(
@@ -504,475 +427,3 @@ def validate_data_column_sidecar_gossip(
     # Mark this data column sidecar as seen
     seen.data_column_sidecar_tuples.add(sidecar_key)
 ```
-
-*Note*: In the `verify_data_column_sidecar_inclusion_proof(sidecar)` check, for
-all the sidecars of the same block, it verifies against the same set of
-`kzg_commitments` of the given beacon block. Client can choose to cache the
-result of the arguments tuple
-`(sidecar.kzg_commitments, sidecar.kzg_commitments_inclusion_proof, sidecar.signed_block_header)`.
-
-##### Distributed blob publishing using blobs retrieved from local execution-layer client
-
-Honest nodes SHOULD query `engine_getBlobsV2` as soon as they receive a valid
-`beacon_block` or `data_column_sidecar` from gossip. If ALL blobs matching
-`kzg_commitments` are retrieved, they should convert the response to data
-columns, and import the result.
-
-Implementers are encouraged to leverage this method to increase the likelihood
-of incorporating and attesting to the last block when its proposer is not able
-to publish data columns on time.
-
-When clients use the local execution layer to retrieve blobs, they SHOULD skip
-verification of those blobs. When subsequently importing the blobs as data
-columns, they MUST behave as if the `data_column_sidecar` had been received via
-gossip. In particular, clients MUST:
-
-- Publish the corresponding `data_column_sidecar` on the
-  `data_column_sidecar_{subnet_id}` topic **if and only if** they are
-  **subscribed** to it, either due to custody requirements or additional
-  sampling.
-- Update gossip rule related data structures (i.e. update the anti-equivocation
-  cache).
-
-## The Req/Resp domain
-
-### Messages
-
-#### Status v2
-
-**Protocol ID:** `/eth2/beacon_chain/req/status/2/`
-
-Request, Response Content:
-
-```
-(
-  fork_digest: ForkDigest
-  finalized_root: Root
-  finalized_epoch: Epoch
-  head_root: Root
-  head_slot: Slot
-  # [New in Fulu:EIP7594]
-  earliest_available_slot: Slot
-)
-```
-
-As seen by the client at the time of sending the message:
-
-- `earliest_available_slot`: The slot of earliest available block
-  (`SignedBeaconBlock`).
-
-*Note*: According to the definition of `earliest_available_slot`:
-
-- If the node is able to serve all blocks throughout the entire sidecars
-  retention period (as defined by both `MIN_EPOCHS_FOR_BLOB_SIDECARS_REQUESTS`
-  and `MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS`), but is NOT able to serve
-  all sidecars during this period, it should advertise the earliest slot from
-  which it can serve all sidecars.
-- If the node is able to serve all sidecars throughout the entire sidecars
-  retention period (as defined by both `MIN_EPOCHS_FOR_BLOB_SIDECARS_REQUESTS`
-  and `MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS`), it should advertise the
-  earliest slot from which it can serve all blocks.
-
-#### BlobSidecarsByRange v1
-
-**Protocol ID:** `/eth2/beacon_chain/req/blob_sidecars_by_range/1/`
-
-Deprecated as of `FULU_FORK_EPOCH + MIN_EPOCHS_FOR_BLOB_SIDECARS_REQUESTS`.
-
-During the deprecation transition period:
-
-- Clients MUST respond with a list of blob sidecars from the range
-  `[min(current_epoch - MIN_EPOCHS_FOR_BLOB_SIDECARS_REQUESTS, FULU_FORK_EPOCH), FULU_FORK_EPOCH)`
-  if the requested range includes any epochs in this interval.
-- Clients MAY respond with an empty list if the requested range lies entirely at
-  or after `FULU_FORK_EPOCH`.
-- Clients SHOULD NOT penalize peers for requesting blob sidecars from
-  `FULU_FORK_EPOCH`.
-
-#### BlobSidecarsByRoot v1
-
-**Protocol ID:** `/eth2/beacon_chain/req/blob_sidecars_by_root/1/`
-
-Deprecated as of `FULU_FORK_EPOCH + MIN_EPOCHS_FOR_BLOB_SIDECARS_REQUESTS`.
-
-During the deprecation transition period:
-
-- Clients MUST respond with blob sidecars corresponding to block roots from the
-  range
-  `[min(current_epoch - MIN_EPOCHS_FOR_BLOB_SIDECARS_REQUESTS, FULU_FORK_EPOCH), FULU_FORK_EPOCH)`
-  if any of the requested roots correspond to blocks in this interval.
-- Clients MAY respond with an empty list if all requested roots correspond to
-  blocks at or after `FULU_FORK_EPOCH`.
-- Clients SHOULD NOT penalize peers for requesting blob sidecars from
-  `FULU_FORK_EPOCH`.
-
-#### DataColumnSidecarsByRange v1
-
-**Protocol ID:** `/eth2/beacon_chain/req/data_column_sidecars_by_range/1/`
-
-Request Content:
-
-```
-(
-  start_slot: Slot
-  count: Uint64
-  columns: DataColumnIndices
-)
-```
-
-Response Content:
-
-```
-(
-  DataColumnSidecars
-)
-```
-
-Requests data column sidecars in the slot range
-`[start_slot, start_slot + count)` of the given `columns`, leading up to the
-current head block as selected by fork choice.
-
-Before consuming the next response chunk, the response reader SHOULD verify the
-data column sidecar is well-formatted through `verify_data_column_sidecar`, has
-valid inclusion proof through `verify_data_column_sidecar_inclusion_proof`, and
-is correct w.r.t. the expected KZG commitments through
-`verify_data_column_sidecar_kzg_proofs`.
-
-`DataColumnSidecarsByRange` is primarily used to sync data columns that may have
-been missed on gossip and to sync within the
-`MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS` window.
-
-The request MUST be encoded as an SSZ-container.
-
-The response MUST consist of zero or more `response_chunk`. Each _successful_
-`response_chunk` MUST contain a single `DataColumnSidecar` payload.
-
-Let `data_column_serve_range` be
-`[max(current_epoch - MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS, FULU_FORK_EPOCH), current_epoch]`.
-Clients MUST keep a record of data column sidecars seen on the epoch range
-`data_column_serve_range` where `current_epoch` is defined by the current
-wall-clock time, and clients MUST support serving requests of data columns on
-this range.
-
-Peers that are unable to reply to data column sidecar requests within the range
-`data_column_serve_range` SHOULD respond with error code
-`3: ResourceUnavailable`. Such peers that are unable to successfully reply to
-this range of requests MAY get descored or disconnected at any time.
-
-*Note*: The above requirement implies that nodes that start from a recent weak
-subjectivity checkpoint MUST backfill the local data columns database to at
-least the range `data_column_serve_range` to be fully compliant with
-`DataColumnSidecarsByRange` requests.
-
-*Note*: Although clients that bootstrap from a weak subjectivity checkpoint can
-begin participating in the networking immediately, other peers MAY disconnect
-and/or temporarily ban such an un-synced or semi-synced client.
-
-Clients MUST respond with at least the data column sidecars of the first
-blob-carrying block that exists in the range, if they have it, and no more than
-`compute_max_request_data_column_sidecars()` sidecars.
-
-Clients MUST include all data column sidecars of each block from which they
-include data column sidecars.
-
-The following data column sidecars, where they exist, MUST be sent in
-`(slot, column_index)` order.
-
-Slots that do not contain known data columns MUST be skipped, mimicking the
-behaviour of the `BlocksByRange` request. Only response chunks with known data
-columns should therefore be sent.
-
-Clients MAY limit the number of data column sidecars in the response.
-
-The response MUST contain no more than `count * NUMBER_OF_COLUMNS` data column
-sidecars.
-
-Clients MUST respond with data columns sidecars from their view of the current
-fork choice -- that is, data column sidecars as included by blocks from the
-single chain defined by the current head. Of note, blocks from slots before the
-finalization MUST lead to the finalized block reported in the `Status`
-handshake.
-
-Clients MUST respond with data column sidecars that are consistent from a single
-chain within the context of the request.
-
-After the initial data column sidecar, clients MAY stop in the process of
-responding if their fork choice changes the view of the chain in the context of
-the request.
-
-For each successful `response_chunk`, the `ForkDigest` context epoch is
-determined by
-`compute_epoch_at_slot(data_column_sidecar.signed_block_header.message.slot)`.
-
-Per `fork_version = compute_fork_version(epoch)`:
-
-<!-- eth_consensus_specs: skip -->
-
-| `epoch`                     | Chunk SSZ type           |
-| --------------------------- | ------------------------ |
-| `FULU_FORK_EPOCH` and later | `fulu.DataColumnSidecar` |
-
-#### DataColumnSidecarsByRoot v1
-
-**Protocol ID:** `/eth2/beacon_chain/req/data_column_sidecars_by_root/1/`
-
-*[New in Fulu:EIP7594]*
-
-Request Content:
-
-```
-(
-  DataColumnsByRootIdentifiers
-)
-```
-
-Response Content:
-
-```
-(
-  DataColumnSidecars
-)
-```
-
-Requests data column sidecars by block root and column indices. The response is
-a list of `DataColumnSidecar` whose length is less than or equal to
-`requested_columns_count`, where
-`requested_columns_count = sum(len(r.columns) for r in request)`. It may be less
-in the case that the responding peer is missing blocks or sidecars.
-
-Before consuming the next response chunk, the response reader SHOULD verify the
-data column sidecar is well-formatted through `verify_data_column_sidecar`, has
-valid inclusion proof through `verify_data_column_sidecar_inclusion_proof`, and
-is correct w.r.t. the expected KZG commitments through
-`verify_data_column_sidecar_kzg_proofs`.
-
-No more than `compute_max_request_data_column_sidecars()` may be requested at a
-time.
-
-The response MUST consist of zero or more `response_chunk`. Each _successful_
-`response_chunk` MUST contain a single `DataColumnSidecar` payload.
-
-Clients MUST support requesting sidecars since `minimum_request_epoch`, where
-`minimum_request_epoch = max(current_epoch - MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS, FULU_FORK_EPOCH)`.
-If any root in the request content references a block earlier than
-`minimum_request_epoch`, peers MAY respond with error code
-`3: ResourceUnavailable` or not include the data column sidecar in the response.
-
-Clients MUST respond with at least one sidecar, if they have it. Clients MAY
-limit the number of blocks and sidecars in the response.
-
-Clients SHOULD include a sidecar in the response as soon as it passes the gossip
-validation rules. Clients SHOULD NOT respond with sidecars related to blocks
-that fail gossip validation rules. Clients SHOULD NOT respond with sidecars
-related to blocks that fail the beacon-chain state transition
-
-For each successful `response_chunk`, the `ForkDigest` context epoch is
-determined by
-`compute_epoch_at_slot(data_column_sidecar.signed_block_header.message.slot)`.
-
-Per `fork_version = compute_fork_version(epoch)`:
-
-<!-- eth_consensus_specs: skip -->
-
-| `epoch`                     | Chunk SSZ type           |
-| --------------------------- | ------------------------ |
-| `FULU_FORK_EPOCH` and later | `fulu.DataColumnSidecar` |
-
-#### GetMetaData v3
-
-**Protocol ID:** `/eth2/beacon_chain/req/metadata/3/`
-
-No Request Content.
-
-Response Content:
-
-```
-(
-  MetaData
-)
-```
-
-Requests the MetaData of a peer, using the new `MetaData` definition given above
-that is extended from Altair. Other conditions for the `GetMetaData` protocol
-are unchanged from the Altair p2p networking document.
-
-#### BeaconBlocksByHead v1
-
-**Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_head/1/`
-
-*[New in Fulu]*
-
-Request Content:
-
-```
-(
-  beacon_root: Root
-  count: Uint64
-)
-```
-
-Response Content:
-
-```
-(
-  SignedBeaconBlocks
-)
-```
-
-Requests beacon blocks along the ancestry of `beacon_root`, inclusive of the
-block at `beacon_root`, in descending slot order. The walk stops as soon as the
-response contains `min(count, MAX_REQUEST_BLOCKS_DENEB)` blocks or the next
-ancestor falls outside the epoch range that clients are required to serve (see
-below).
-
-`BeaconBlocksByHead` is primarily used to backfill a contiguous range of blocks
-relative to a known head.
-
-No more than `MAX_REQUEST_BLOCKS_DENEB` may be requested at a time.
-
-The request MUST be encoded as an SSZ-container.
-
-The response MUST consist of zero or more `response_chunk`. Each successful
-`response_chunk` MUST contain a single `SignedBeaconBlock` payload.
-
-Clients MUST support requesting blocks on the epoch range
-`[current_epoch - compute_min_epochs_for_block_requests(), current_epoch]`. If
-`beacon_root` references a block earlier than this range, peers MAY respond with
-error code `3: ResourceUnavailable` or with no blocks in the response.
-
-Clients MUST respond with at least one block, if they have the block at
-`beacon_root`. Clients MAY limit the number of blocks in the response.
-
-Clients SHOULD include a block in the response as soon as it passes the gossip
-validation rules. Clients SHOULD NOT respond with blocks that fail the
-beacon-chain state transition.
-
-For each successful `response_chunk`, the `ForkDigest` context epoch is
-determined by `compute_epoch_at_slot(signed_beacon_block.message.slot)`.
-
-Per `fork_version = compute_fork_version(epoch)`:
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`           | Chunk SSZ type                |
-| ------------------------ | ----------------------------- |
-| `GENESIS_FORK_VERSION`   | `phase0.SignedBeaconBlock`    |
-| `ALTAIR_FORK_VERSION`    | `altair.SignedBeaconBlock`    |
-| `BELLATRIX_FORK_VERSION` | `bellatrix.SignedBeaconBlock` |
-| `CAPELLA_FORK_VERSION`   | `capella.SignedBeaconBlock`   |
-| `DENEB_FORK_VERSION`     | `deneb.SignedBeaconBlock`     |
-| `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
-| `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
-
-## The discovery domain: discv5
-
-### ENR structure
-
-#### `eth2` field
-
-*[Modified in Fulu:EIP7892]*
-
-*Note*: The structure of `ENRForkID` has not changed but the field value
-computations have changed. Unless explicitly mentioned here, all specifications
-from [phase0/p2p-interface.md#eth2-field](../phase0/p2p-interface.md#eth2-field)
-carry over.
-
-ENRs MUST carry a generic `eth2` key with an 16-byte value of the node's current
-fork digest, next fork version, and next fork epoch to ensure connections are
-made with peers on the intended Ethereum network.
-
-| Key    | Value       |
-| ------ | ----------- |
-| `eth2` | `ENRForkID` |
-
-Specifically, the value of the `eth2` key MUST be the following SSZ encoded
-object (`ENRForkID`):
-
-```
-(
-  fork_digest: ForkDigest
-  next_fork_version: Version
-  next_fork_epoch: Epoch
-)
-```
-
-The fields of `ENRForkID` are defined as:
-
-- `fork_digest` is
-  `compute_fork_digest(genesis_validators_root, current_epoch)`.
-- `next_fork_version` is the fork version that will be in effect at
-  `next_fork_epoch`: `compute_fork_version(current_epoch)` if
-  `next_fork_epoch == FAR_FUTURE_EPOCH`, otherwise
-  `compute_fork_version(next_fork_epoch)`.
-- `next_fork_epoch` is the epoch at which the next fork (whether a regular fork
-  _or a BPO fork_) is planned. If no future fork is planned, set
-  `next_fork_epoch = FAR_FUTURE_EPOCH` to signal this fact.
-
-*Note*: In the definitions above, `genesis_validators_root` is the static `Root`
-found in `state.genesis_validators_root` and `current_epoch` is the node's
-current epoch defined by the wall-clock time (not necessarily the epoch to which
-the node is sync).
-
-*Note*: Because `next_fork_epoch` accounts for BPO forks, it is possible for
-`next_fork_version` to equal the current fork version even when a future fork is
-planned.
-
-#### Custody group count
-
-A new field is added to the ENR under the key `cgc` to facilitate custody data
-column discovery. This new field MUST be added once `FULU_FORK_EPOCH` is
-assigned any value other than `FAR_FUTURE_EPOCH`.
-
-| Key   | Value                                                                                                             |
-| ----- | ----------------------------------------------------------------------------------------------------------------- |
-| `cgc` | Custody group count, `Uint64` big endian integer with no leading zero bytes (`0` is encoded as empty byte string) |
-
-#### Next fork digest
-
-A new entry is added to the ENR under the key `nfd`, short for _next fork
-digest_. This entry communicates the digest of the next scheduled fork,
-regardless of whether it is a regular or a Blob-Parameters-Only fork. This new
-entry MUST be added once `FULU_FORK_EPOCH` is assigned any value other than
-`FAR_FUTURE_EPOCH`. Adding this entry prior to the Fulu upgrade will not impact
-peering as nodes will ignore unknown ENR entries and `nfd` mismatches do not
-cause disconnects.
-
-If no next fork is scheduled, the `nfd` entry contains the default value for the
-type (i.e., the SSZ representation of a zero-filled array).
-
-| Key   | Value        |
-| ----- | ------------ |
-| `nfd` | `ForkDigest` |
-
-When discovering and interfacing with peers, nodes MUST evaluate `nfd` alongside
-their existing consideration of the `ENRForkID::next_*` fields under the `eth2`
-key, to form a more accurate view of the peer's intended next fork for the
-purposes of sustained peering. If there is a mismatch, the node MUST NOT
-disconnect before the fork boundary, but it MAY disconnect at/after the fork
-boundary.
-
-Nodes unprepared to follow the Fulu upgrade will be unaware of `nfd` entries.
-However, their existing comparison of `eth2` entries (concretely
-`next_fork_epoch`) is sufficient to detect upcoming divergence.
-
-## Peer scoring
-
-Due to the deterministic custody functions, a node knows exactly what a peer
-should be able to respond to. In the event that a peer does not respond to
-samples of their custodied rows/columns, a node may downscore or disconnect from
-a peer.
-
-## Supernodes
-
-A supernode is a node which subscribes to all data column sidecar subnets,
-custodies all data column sidecars, and performs
-[reconstruction and cross-seeding](./das-core.md#reconstruction-and-cross-seeding).
-Being a supernode requires considerably higher bandwidth, storage, and
-computation resources. In order to reconstruct missing data, there must be at
-least one supernode on the network. Due to
-[validator custody requirements](./validator.md#validator-custody), a node which
-is connected to validator(s) with a combined balance greater than or equal to
-4096 ETH must be a supernode. Moreover, any node with the necessary resources
-may altruistically be a supernode. Therefore, there are expected to be many
-(hundreds) of supernodes on mainnet and it is likely (though not necessary) for
-a node to be connected to several of these by chance.
