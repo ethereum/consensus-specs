@@ -5,7 +5,6 @@ from eth_consensus_specs.test.context import (
     always_bls,
     spec_state_test,
     with_all_phases_from_except,
-    with_altair_and_later,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block
@@ -321,7 +320,8 @@ def test_get_sync_committee_selection_proof(spec, state):
     assert bls.Verify(pubkey, signing_root, sync_committee_selection_proof)
 
 
-@with_altair_and_later
+# Not PQ: PQ has no sync committee, so it defines no `is_sync_committee_aggregator`
+@with_all_phases_from_except(ALTAIR, [PQ])
 @spec_state_test
 @with_presets([MAINNET], reason="to test against the mainnet SYNC_COMMITTEE_SIZE")
 def test_is_sync_committee_aggregator(spec, state):
