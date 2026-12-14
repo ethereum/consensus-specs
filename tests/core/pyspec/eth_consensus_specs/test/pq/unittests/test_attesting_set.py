@@ -8,19 +8,18 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
-    get_core,
-    NO_ORBIT,
-    set_previous_participation,
-)
-from eth_consensus_specs.test.helpers.state import next_epoch
-from eth_consensus_specs.test.pq.epoch_processing.test_process_attesting_set_update import (
-    CAP,
     CHURN,
-    ETH,
+    get_core,
     NO_CHURN,
+    NO_ORBIT,
     outside_core,
+    set_previous_participation,
     target_epoch,
 )
+from eth_consensus_specs.test.helpers.state import next_epoch
+
+ETH = 10**9
+CAP = 48
 
 
 def set_seed(spec, state, epoch, seed):

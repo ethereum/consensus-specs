@@ -9,17 +9,17 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
+    CHURN,
     get_core,
+    NO_CHURN,
     NO_ORBIT,
+    outside_core,
+    target_epoch,
 )
 from eth_consensus_specs.test.helpers.state import next_epoch
 
 ETH = 10**9
 CAP = 48
-# Enough churn that the core can take an entrant in one epoch
-CHURN = {"CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 16}
-# No churn: no entrant can displace a core validator
-NO_CHURN = {"CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 2**40}
 
 
 def run_attesting_set_update(spec, state):
@@ -29,23 +29,6 @@ def run_attesting_set_update(spec, state):
 def set_effective_balance(spec, state, index, eth):
     state.validators[index].effective_balance = eth * ETH
     state.balances[index] = eth * ETH
-
-
-def outside_core(spec, state, indices):
-    """
-    Make the core of every attesting set held the validators not at
-    ``indices``, with no orbit, and clear the entry budget. The genesis core
-    holds ``CAP`` validators picked by rank, and the tied candidates that have
-    waited outside it since leave a budget behind.
-    """
-    core = [index for index in range(len(state.validators)) if index not in indices]
-    for i, attesting_set in enumerate(state.attesting_sets):
-        state.attesting_sets[i] = spec.AttestingSet(epoch=attesting_set.epoch, core=core)
-    state.core_entry_balance = spec.Gwei(0)
-
-
-def target_epoch(spec, state):
-    return spec.get_current_epoch(state) + spec.MIN_SEED_LOOKAHEAD + 1
 
 
 def tie_rank(spec, state, epoch, index):
