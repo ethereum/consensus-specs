@@ -98,6 +98,15 @@ def prepare_attestation_across_committees(spec, state):
     return attestation, attesters, signatures
 
 
+def prepare_attestation_within_committee(spec, state):
+    next_slot(spec, state)
+    slot, attesters = find_attesters_within_committee(spec, state)
+    next_slots(spec, state, slot - state.slot)
+    attestation, signatures = build_attestation(spec, state, slot, attesters)
+    next_slot(spec, state)
+    return attestation, attesters, signatures
+
+
 def give_legacy_key(spec, state, validator_index):
     state.validators[validator_index].pubkey = spec.compute_legacy_xmss_pubkey(
         pubkeys[validator_index]
@@ -134,11 +143,7 @@ def test_signatures_in_index_order_within_committee(spec, state):
     Within a committee, the signatures follow the order of the indices, not
     the committee's order.
     """
-    next_slot(spec, state)
-    slot, attesters = find_attesters_within_committee(spec, state)
-    next_slots(spec, state, slot - state.slot)
-    attestation, signatures = build_attestation(spec, state, slot, attesters)
-    next_slot(spec, state)
+    attestation, attesters, signatures = prepare_attestation_within_committee(spec, state)
     first, second = attesters
     assert first > second
     assert list(attestation.signature) == [signatures[second], signatures[first]]
@@ -163,26 +168,29 @@ def test_invalid_signatures_in_committee_order(spec, state):
 
 
 @with_phases([PQ])
-@with_presets([MINIMAL], reason="needs two committees per slot")
 @spec_state_test
 @always_bls
 def test_invalid_signatures_one_short(spec, state):
-    attestation, _, _ = prepare_attestation_across_committees(spec, state)
+    """
+    One signature fewer than the attesters is rejected. Two attesters of one
+    committee, so the test runs on any preset.
+    """
+    attestation, _, _ = prepare_attestation_within_committee(spec, state)
     attestation.signature = spec.XMSSSignatures(data=list(attestation.signature)[:-1])
 
     yield from run_attestation_processing(spec, state, attestation, valid=False)
 
 
 @with_phases([PQ])
-@with_presets([MINIMAL], reason="needs two committees per slot")
 @spec_state_test
 @always_bls
 def test_invalid_signatures_one_extra(spec, state):
     """
     A signature after those of the attesters is rejected, even though each
-    signature verifies.
+    signature verifies. Two attesters of one committee, so the test runs on
+    any preset.
     """
-    attestation, _, _ = prepare_attestation_across_committees(spec, state)
+    attestation, _, _ = prepare_attestation_within_committee(spec, state)
     signatures = list(attestation.signature)
     attestation.signature = spec.XMSSSignatures(data=signatures + signatures[-1:])
 

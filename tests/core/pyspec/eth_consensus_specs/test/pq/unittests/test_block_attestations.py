@@ -183,6 +183,35 @@ def test_block_attestations_from_single_attestations(spec, state):
 
 
 @with_phases([PQ])
+@spec_state_test
+@always_bls
+def test_block_attestations_signatures_in_index_order(spec, state):
+    """
+    The single attestations of one committee, received in decreasing order of
+    their attester indices, make one attestation whose signatures are in
+    increasing order, valid in a block. One committee, so the test runs on any
+    preset.
+    """
+    next_slot(spec, state)
+    head = build_attestation_data(spec, state, state.slot, 0)
+    singles = get_single_attestations(spec, state, head, spec.CommitteeIndex(0))
+    assert len(singles) >= 2
+    singles.sort(key=lambda single: single.attester_index, reverse=True)
+
+    attestations = spec.compute_block_attestations(state, singles, [])
+
+    assert len(attestations) == 1
+    assert list(attestations[0].signature) == ordered_signatures(singles)
+
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.attestations = spec.Attestations(data=attestations)
+    state_transition_and_sign_block(spec, state, block)
+
+    for single in singles:
+        assert state.current_epoch_participation[single.attester_index] != 0
+
+
+@with_phases([PQ])
 @with_presets([MINIMAL], reason="needs committees of at least four")
 @spec_state_test
 @never_bls
