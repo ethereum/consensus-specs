@@ -161,12 +161,17 @@ class ValidatorPQRegistrationRequest(Container):
 *Note*: A registration whose `target_index` differs from its `validator_index`
 is a consolidation into that target.
 
+*Note*: `slot` is the slot of the latest write to the registration, so a later
+fork that uses the registered material can count only registrations written at
+or before a finalized slot.
+
 ```python
 class ValidatorPQRegistration(Container):
     validator_index: ValidatorIndex
     pq_data: Bytes80
     target_index: ValidatorIndex
     sweep_threshold: Uint16
+    slot: Slot
 ```
 
 #### `BuilderPQRegistrationRequest`
@@ -186,12 +191,14 @@ class BuilderPQRegistrationRequest(Container):
 #### `BuilderPQRegistration`
 
 *Note*: Builder registrations are keyed by public key rather than index, because
-a builder index is reused once its builder has withdrawn.
+a builder index is reused once its builder has withdrawn. As for validators,
+`slot` is the slot of the latest write to the registration.
 
 ```python
 class BuilderPQRegistration(Container):
     builder_pubkey: BLSPubkey
     pq_data: Bytes40
+    slot: Slot
 ```
 
 ### Modified containers
@@ -785,6 +792,7 @@ def process_validator_pq_registration_request(
             registration.pq_data = request.pq_data
             registration.target_index = target_index
             registration.sweep_threshold = request.sweep_threshold
+            registration.slot = state.slot
             return
 
     state.validator_pq_registrations.append(
@@ -793,6 +801,7 @@ def process_validator_pq_registration_request(
             pq_data=request.pq_data,
             target_index=target_index,
             sweep_threshold=request.sweep_threshold,
+            slot=state.slot,
         )
     )
 ```
@@ -832,12 +841,14 @@ def process_builder_pq_registration_request(
     for registration in state.builder_pq_registrations:
         if registration.builder_pubkey == request.builder_pubkey:
             registration.pq_data = request.pq_data
+            registration.slot = state.slot
             return
 
     state.builder_pq_registrations.append(
         BuilderPQRegistration(
             builder_pubkey=request.builder_pubkey,
             pq_data=request.pq_data,
+            slot=state.slot,
         )
     )
 ```
