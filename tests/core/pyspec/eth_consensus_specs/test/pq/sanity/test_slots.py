@@ -33,7 +33,7 @@ def test_top_up_at_epoch_end_ranks_candidate_into_core(spec, state):
     """
     next_epoch(spec, state)
     outside = list(range(CAP, len(state.validators)))
-    core = [index for index in range(len(state.validators)) if index not in outside]
+    core = list(range(CAP))
     for attesting_set in state.attesting_sets:
         attesting_set.core = core
     candidate = outside[0]

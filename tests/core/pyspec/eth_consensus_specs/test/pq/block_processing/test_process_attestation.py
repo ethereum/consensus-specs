@@ -295,8 +295,9 @@ def test_proposer_reward_scales_orbit_attester(spec, state):
 def test_proposer_reward_is_eighth_of_attesters_base_reward(spec, state):
     """
     A timely attestation with every flag pays its proposer 8/64 of the
-    attesters' base rewards: the flags weigh 56 of 64, over the denominator
-    56 * 64 / 8. With the attesters' 56/64, that is their full base reward.
+    attesters' base rewards. The flags weigh 56 of 64, and the proposer's
+    denominator, 56 * 64 / 8, turns that into 8 of 64. With the attesters' own
+    56 of 64, the attestation pays out their full base reward.
     """
     # A block in the attested slot, so that the head vote is timely
     state_transition_and_sign_block(spec, state, build_empty_block_for_next_slot(spec, state))
