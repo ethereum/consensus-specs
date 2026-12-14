@@ -354,15 +354,21 @@ def group_single_attestations(
     Return the valid ``single_attestations`` grouped by data, in order of the
     first single attestation with each data, keeping the first single
     attestation of each attester for each data, within ``signature_budget``
-    signatures and ``MAX_ATTESTATIONS_PQ`` attestations.
+    signatures, ``MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK`` of them of the
+    orbit, and ``MAX_ATTESTATIONS_PQ`` attestations.
     """
     data_roots: list[Root] = []
     groups: list[list[SingleAttestation]] = []
     signature_count = 0
+    orbit_signature_count = 0
     for single_attestation in single_attestations:
         if signature_count == signature_budget:
             break
         if not is_valid_single_attestation_for_block(state, single_attestation):
+            continue
+        epoch = compute_epoch_at_slot(single_attestation.data.slot)
+        is_orbit = single_attestation.attester_index in get_attesting_set(state, epoch).orbit
+        if is_orbit and orbit_signature_count == MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK:
             continue
         data_root = hash_tree_root(single_attestation.data)
         if data_root not in data_roots:
@@ -375,6 +381,8 @@ def group_single_attestations(
         if single_attestation.attester_index not in attester_indices:
             group.append(single_attestation)
             signature_count += 1
+            if is_orbit:
+                orbit_signature_count += 1
     return groups
 ```
 
@@ -434,9 +442,11 @@ def compute_block_attestations(
 
 A block holds at most `MAX_ATTESTATIONS_PQ` attestations, one per data, and
 `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures, counting those of its
-attester slashings. After missed slots, the single attestations of several slots
-wait for one block and can exceed these limits, so the proposer orders the
-single attestations by the reward they bring:
+attester slashings, of which at most
+`MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` are attestation signatures of the
+orbit. After missed slots, the single attestations of several slots wait for one
+block and can exceed these limits, so the proposer orders the single
+attestations by the reward they bring:
 
 1. Only those that would earn their attester a flag it does not yet have for the
    data's target epoch are included.
@@ -470,7 +480,7 @@ Anyone can submit a signed exit, not only the validator's withdrawal address.
 
 ##### Sync committee
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8390]*
 
 Sync committees are removed, so the block body has no `sync_aggregate`.
 
@@ -700,7 +710,7 @@ no `SignedAggregateAndProof`.
 
 ### Sync committees
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8390]*
 
 Sync committees are removed, so a validator has no sync committee duties.
 
