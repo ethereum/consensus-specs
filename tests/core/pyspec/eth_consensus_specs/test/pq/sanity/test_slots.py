@@ -5,6 +5,7 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
+    CHURN,
     get_core,
     NO_ORBIT,
     outside_core,
@@ -21,7 +22,7 @@ CAP = 48
     {
         **fork_epochs_at_genesis(PQ),
         **NO_ORBIT,
-        "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 16,
+        **CHURN,
         "CORE_SIZE": CAP,
     }
 )

@@ -23,10 +23,10 @@ def test_weak_subjectivity_period_counts_core_stake(spec, state):
     for index in core + orbit:
         state.validators[index].effective_balance = 2048 * spec.EFFECTIVE_BALANCE_INCREMENT
     delta = (
-        spec.get_exit_churn_limit(state)
+        2 * spec.get_exit_churn_limit(state) // 3
         + spec.get_activation_churn_limit(state) // 3
         + spec.get_consolidation_churn_limit(state)
-        + spec.get_core_entry_churn_limit(state)
+        + spec.get_core_entry_churn_limit(state) // 3
     )
     core_total = int(spec.get_total_balance(state, set(core)))
     total = int(spec.get_total_balance(state, set(core + orbit)))
@@ -42,15 +42,14 @@ def test_weak_subjectivity_period_counts_core_stake(spec, state):
 
 @with_phases([PQ])
 @with_presets([MINIMAL], reason="churn terms computed for the minimal preset's limits")
-@spec_configured_state_test(
-    {"CHURN_LIMIT_QUOTIENT_GLOAS": 32768, "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 512}
-)
+@spec_configured_state_test(MAINNET_CHURN)
 def test_weak_subjectivity_period_counts_core_entry(spec, state):
     """
-    Core entry churn, half the consolidation churn, counts at weight 1. Every
+    Exit churn counts at weight 2/3 and core entry churn, equal to it, at weight
+    1/3, since it already counts a displaced validator's balance twice. Every
     churn term is computed here from the balances: the attesting set holds
-    263,168 ETH, so exits and activations take the 64 ETH minimum, consolidation
-    514 ETH and core entry 257 ETH.
+    263,168 ETH, so exits, activations and core entry take the 64 ETH minimum
+    and consolidation 4 ETH.
     """
     eth = int(spec.EFFECTIVE_BALANCE_INCREMENT)
     core, orbit = list(range(32)), list(range(32, 64))
@@ -68,14 +67,15 @@ def test_weak_subjectivity_period_counts_core_entry(spec, state):
     core_total = 32 * 8192 * eth
     exit_churn = 64 * eth
     activation_churn = 64 * eth
-    consolidation_churn = 514 * eth
-    core_entry_churn = 257 * eth
+    consolidation_churn = 4 * eth
+    core_entry_churn = 64 * eth
     delay = int(spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
 
     def period(delta):
         return delay + 10 * core_total // (2 * delta * 100)
 
-    delta = exit_churn + activation_churn // 3 + consolidation_churn
-    assert period(delta + core_entry_churn) != period(delta)
-    assert spec.compute_weak_subjectivity_period(state) == period(delta + core_entry_churn)
+    delta = 2 * exit_churn // 3 + activation_churn // 3 + consolidation_churn
+    assert period(delta + core_entry_churn // 3) != period(delta)
+    assert period(delta + core_entry_churn // 3) != period(delta + core_entry_churn)
+    assert spec.compute_weak_subjectivity_period(state) == period(delta + core_entry_churn // 3)
     yield "post", None

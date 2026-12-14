@@ -6,10 +6,22 @@ ADDRESS = b"\x22" * 20
 
 # Tests of the core that assume no registered validator outside it attests
 NO_ORBIT = {"ORBIT_SIZE": 0}
-# Enough churn that the core can take an entrant in one epoch
-CHURN = {"CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 16}
-# No churn: no entrant can displace a core validator
-NO_CHURN = {"CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 2**40}
+
+
+def fixed_churn(eth):
+    """
+    Config for a core entry churn of ``eth`` ETH per epoch, whatever the stake:
+    the exit churn's floor, with a quotient that makes the stake's share zero.
+    """
+    return {"CHURN_LIMIT_QUOTIENT_GLOAS": 2**40, "MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA": eth * 10**9}
+
+
+# A 40 ETH entrant displacing a 32 ETH validator: 40 + 2 * 32
+CHURN = fixed_churn(104)
+# One 32 ETH entrant into a free seat, and no displacement
+SEAT_CHURN = fixed_churn(32)
+# No entrant
+NO_CHURN = fixed_churn(0)
 
 
 def get_core(spec, state, epoch):

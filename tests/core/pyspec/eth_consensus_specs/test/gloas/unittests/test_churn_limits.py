@@ -69,7 +69,7 @@ def test_exit_churn_approximately_double_consolidation(spec, state):
 @spec_state_test
 def test_compute_weak_subjectivity_period_weighted_delta(spec, state):
     """WSP uses the EIP-8061 weighted formula: delta = 2*E//3 + A//3 + C.
-    From PQ the total is the core's stake, and delta = E + A//3 + C + core entry churn."""
+    From PQ the total is the core's stake, and core entry churn adds at weight 1/3."""
     exit_churn = spec.get_exit_churn_limit(state)
     activation_churn = spec.get_activation_churn_limit(state)
     consolidation_churn = spec.get_consolidation_churn_limit(state)
@@ -77,10 +77,10 @@ def test_compute_weak_subjectivity_period_weighted_delta(spec, state):
     if is_post_pq(spec):
         t = spec.get_total_core_balance(state)
         expected_delta = (
-            exit_churn
+            2 * exit_churn // 3
             + activation_churn // 3
             + consolidation_churn
-            + spec.get_core_entry_churn_limit(state)
+            + spec.get_core_entry_churn_limit(state) // 3
         )
     else:
         t = spec.get_total_active_balance(state)

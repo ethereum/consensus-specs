@@ -178,11 +178,15 @@ def test_transition_stake_totals(state, fork_epoch, spec, post_spec, pre_tag, po
     raised_orbit = with_stake_raised(post_spec, state, orbit)
     for reader in (
         post_spec.get_consolidation_churn_limit,
-        post_spec.get_core_entry_churn_limit,
         post_spec.get_builder_payment_quorum_threshold,
     ):
         assert reader(raised_outside) == reader(state)
         assert reader(raised_orbit) != reader(state)
+    # Core entry churn is the exit churn, which mainnet's floor holds here
+    for raised in (state, raised_outside, raised_orbit):
+        assert post_spec.get_core_entry_churn_limit(raised) == post_spec.get_exit_churn_limit(
+            raised
+        )
 
     # Flag rewards: every validator of F's attesting set took every flag
     for flag_index in range(len(post_spec.PARTICIPATION_FLAG_WEIGHTS)):

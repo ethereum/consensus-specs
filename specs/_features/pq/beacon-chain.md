@@ -1421,14 +1421,16 @@ def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerInd
 
 *[New in PQ:EIP8558]*
 
-*Note*: See `compute_core_indices_and_update_churn` for the full entry budget.
+*Note*: The limit is in units of quorum drift: an entrant's effective balance
+counts once and a displaced core validator's twice. See
+`compute_core_indices_and_update_churn` for the full entry budget.
 
 ```python
 def get_core_entry_churn_limit(state: BeaconState) -> Gwei:
     """
-    Return the per-epoch balance churn limit for core entry.
+    Return the per-epoch churn limit for core entry.
     """
-    return get_consolidation_churn_limit(state) // 2
+    return get_exit_churn_limit(state)
 ```
 
 #### New `get_core_rank`
@@ -1695,14 +1697,16 @@ def initiate_builder_exit(state: BeaconState, builder_index: BuilderIndex) -> No
 
 *[New in PQ:EIP8558]*
 
-*Note*: The target core is the top `CORE_SIZE` by `get_core_rank` of the core
-and the non-exiting candidates. Its validators outside the core enter in rank
-order while the entry budget lasts, each taking a free seat or displacing the
-lowest-ranked core validator. The budget is the carried balance,
-`get_core_entry_churn_limit`, and the effective balance of departed core
-validators, and is carried only while an entrant waits. During an inactivity
-leak no validator enters a non-empty core, and the carried balance grows only by
-departures up to `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+*Note*: Core validators stay in the core while active, slashed ones until their
+exit epoch, and a departure frees a seat but adds no entry budget. The target
+core is the top `CORE_SIZE` by `get_core_rank` of the core and the non-exiting
+candidates. Its validators outside the core enter in rank order while the entry
+budget lasts. Taking a free seat costs the entrant's effective balance;
+displacing the lowest-ranked core validator costs that plus twice the displaced
+validator's effective balance. The budget is the carried balance and
+`get_core_entry_churn_limit`, and is carried only while an entrant waits, so it
+stays below `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`. During an inactivity leak no
+validator enters a non-empty core and the carried balance is unchanged.
 
 ```python
 def compute_core_indices_and_update_churn(
@@ -1712,39 +1716,40 @@ def compute_core_indices_and_update_churn(
     """
     Update ``state.core_entry_balance`` and return the core of ``epoch``.
     """
-    candidates = get_attesting_candidates(state, epoch)
     previous_core = get_attesting_set(state, Epoch(epoch - 1)).core
-    # Core validators that are no longer candidates leave
-    core = set(previous_core).intersection(candidates)
-    departed = [index for index in previous_core if index not in core]
-    departed_balance = Gwei(sum(state.validators[index].effective_balance for index in departed))
+    # Core validators stay while active, slashed ones until their exit epoch
+    core = {index for index in previous_core if is_active_validator(state.validators[index], epoch)}
     # During an inactivity leak no validator enters a non-empty core
     if is_in_inactivity_leak(state) and len(core) > 0:
-        state.core_entry_balance = min(
-            state.core_entry_balance + departed_balance, MAX_EFFECTIVE_BALANCE_ELECTRA
-        )
         return [index for index in previous_core if index in core]
-    budget = state.core_entry_balance + get_core_entry_churn_limit(state) + departed_balance
+    budget = state.core_entry_balance + get_core_entry_churn_limit(state)
 
     # The target core is the top of the core and the non-exiting candidates
+    candidates = get_attesting_candidates(state, epoch)
     eligible = core.union(
         index for index in candidates if state.validators[index].exit_epoch == FAR_FUTURE_EPOCH
     )
     target = sorted(eligible, key=lambda index: get_core_rank(state, epoch, index))[:CORE_SIZE]
     # Target validators outside the core enter in rank order while the budget lasts
     entrants = [index for index in target if index not in core]
+    staying = sorted(core, key=lambda index: get_core_rank(state, epoch, index))
     admitted: list[ValidatorIndex] = []
     for index in entrants:
-        balance = state.validators[index].effective_balance
-        if balance > budget:
+        # Each entrant takes a free seat or displaces the lowest-ranked core
+        # validator, which counts twice
+        cost = state.validators[index].effective_balance
+        displaces = len(staying) + len(admitted) >= CORE_SIZE
+        if displaces:
+            cost += 2 * state.validators[staying[-1]].effective_balance
+        if cost > budget:
             break
+        if displaces:
+            staying.pop()
         admitted.append(index)
-        budget -= balance
+        budget -= cost
     # The leftover budget is kept only while an entrant waits
     state.core_entry_balance = budget if len(admitted) < len(entrants) else Gwei(0)
-    # Each entrant takes a free seat or displaces the lowest-ranked core validator
-    ranked = sorted(core.union(admitted), key=lambda index: get_core_rank(state, epoch, index))
-    return ranked[:CORE_SIZE]
+    return sorted(staying + admitted, key=lambda index: get_core_rank(state, epoch, index))
 ```
 
 #### New `compute_orbit_indices`

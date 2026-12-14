@@ -7,7 +7,11 @@ from eth_consensus_specs.test.context import (
     with_state,
 )
 from eth_consensus_specs.test.helpers.constants import PQ
-from eth_consensus_specs.test.helpers.pq.attesting_set import get_core, set_fork_in_past
+from eth_consensus_specs.test.helpers.pq.attesting_set import (
+    get_core,
+    NO_CHURN,
+    set_fork_in_past,
+)
 
 # Fewer than the validators of the test genesis on both presets
 CAP = 48
@@ -46,7 +50,7 @@ def test_genesis_core_holds_at_most_core_size(spec, state):
         "CORE_SIZE": CAP,
         "ORBIT_SIZE": 0,
         "PQ_FORK_EPOCH": 2,
-        "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 2**40,
+        **NO_CHURN,
     },
     activate_at_genesis=True,
 )

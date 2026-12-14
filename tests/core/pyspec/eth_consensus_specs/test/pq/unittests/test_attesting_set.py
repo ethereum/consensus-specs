@@ -10,9 +10,9 @@ from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
     CHURN,
     get_core,
-    NO_CHURN,
     NO_ORBIT,
     outside_core,
+    SEAT_CHURN,
     set_previous_participation,
     target_epoch,
 )
@@ -150,7 +150,7 @@ def test_read_outside_held_epochs_fails(spec, state):
 
 @with_phases([PQ])
 @with_presets([MINIMAL], reason="sized to the minimal preset's validator count")
-@spec_configured_state_test({**NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP})
+@spec_configured_state_test({**NO_ORBIT, **SEAT_CHURN, "CORE_SIZE": CAP})
 def test_freed_seat_goes_to_any_tied_candidate(spec, state):
     """
     Over many seeds a seat freed by an exit goes to every tied candidate about

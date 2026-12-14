@@ -29,6 +29,7 @@ from eth_consensus_specs.test.helpers.pq.attestations import (
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
     get_outside_core,
     move_outside_attesting_set,
+    NO_CHURN,
     prepare_xmss_deposit,
     set_fork_in_past,
 )
@@ -45,7 +46,7 @@ CAP = 60
         "CORE_SIZE": 32,
         "ORBIT_SIZE": 0,
         "PQ_FORK_EPOCH": 2,
-        "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 2**40,
+        **NO_CHURN,
     },
 )
 @never_bls
