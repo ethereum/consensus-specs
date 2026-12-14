@@ -24,7 +24,9 @@ def test_proposers_exclude_slashed(spec, state):
     """
     The proposers of the epoch the lookahead adds are drawn from the active
     validators that are not slashed, in the attesting set or not: they are the
-    attesting candidates, which 4, slashed, is not.
+    attesting candidates, which 4, slashed, is not. The added proposers are
+    exactly that draw, so a draw that also counts 4 fails even when it happens
+    not to pick 4.
     """
     outside = (1, 2, 3, 4)
     # Holding the least from genesis on, they are left out of a full core (on
@@ -41,8 +43,18 @@ def test_proposers_exclude_slashed(spec, state):
     yield from run_epoch_processing_with(spec, state, "process_proposer_lookahead")
 
     added = state.proposer_lookahead[-spec.SLOTS_PER_EPOCH :]
-    epoch = spec.get_current_epoch(state) + spec.MIN_SEED_LOOKAHEAD
+    # Epoch processing runs before the slot advances, so the added epoch is
+    # MIN_SEED_LOOKAHEAD + 1 after the current one
+    epoch = spec.get_current_epoch(state) + spec.MIN_SEED_LOOKAHEAD + 1
     assert 4 not in spec.get_attesting_candidates(state, epoch)
     assert {1, 2, 3} <= set(spec.get_attesting_candidates(state, epoch))
     assert 4 not in added
     assert all(not state.validators[index].slashed for index in added)
+    # The candidates listed from the registry, not through the spec's helper
+    candidates = [
+        spec.ValidatorIndex(index)
+        for index, validator in enumerate(state.validators)
+        if spec.is_active_validator(validator, epoch) and not validator.slashed
+    ]
+    seed = spec.get_seed(state, epoch, spec.DOMAIN_BEACON_PROPOSER)
+    assert list(added) == list(spec.compute_proposer_indices(state, epoch, seed, candidates))
