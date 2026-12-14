@@ -379,7 +379,7 @@ def test_process_parent_execution_payload__pq_registration_and_consolidation(spe
     requests = spec.ExecutionRequests(
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
             prepare_validator_pq_registration_request(spec, state, 1, b"\x33" * 72),
-            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 72, target_index=1),
+            prepare_validator_pq_registration_request(spec, state, 0, b"\x00" * 72, target_index=1),
         ),
     )
 
@@ -387,7 +387,7 @@ def test_process_parent_execution_payload__pq_registration_and_consolidation(spe
 
     assert get_validator_pq_registrations(state) == [
         (1, 1, b"\x33" * 72, 32),
-        (0, 1, b"\x33" * 72, 32),
+        (0, 1, b"\x00" * 72, 32),
     ]
 
 
@@ -403,7 +403,7 @@ def test_process_parent_execution_payload__pq_consolidation_and_registration(spe
     set_compounding_withdrawal_credential(spec, state, 1)
     requests = spec.ExecutionRequests(
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 72, target_index=1),
+            prepare_validator_pq_registration_request(spec, state, 0, b"\x00" * 72, target_index=1),
             prepare_validator_pq_registration_request(spec, state, 1, b"\x33" * 72),
         ),
     )
@@ -447,7 +447,7 @@ def test_process_parent_execution_payload__consolidation_and_target_pq_consolida
         ),
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
             prepare_validator_pq_registration_request(
-                spec, state, target_index, b"\x33" * 72, target_index=pq_target_index
+                spec, state, target_index, b"\x00" * 72, target_index=pq_target_index
             )
         ),
     )
@@ -500,7 +500,7 @@ def test_process_parent_execution_payload__consolidation_and_pq_consolidation_in
         ),
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
             prepare_validator_pq_registration_request(
-                spec, state, pq_source_index, b"\x33" * 72, target_index=source_index
+                spec, state, pq_source_index, b"\x00" * 72, target_index=source_index
             )
         ),
     )

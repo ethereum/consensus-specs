@@ -142,9 +142,10 @@ class BuilderPQRegistrations(ProgressiveList[BuilderPQRegistration]):
 registers 72 bytes of post-quantum (PQ) material, enough for a new public key
 and a RANDAO commitment. When `target_pubkey` differs from `source_pubkey`, the
 source registers to be consolidated into the target when migrating to
-post-quantum signatures, and `pq_data` is the PQ material of the target. The
-`sweep_threshold` is a custom sweep threshold, which this specification stores
-without validating.
+post-quantum signatures. A consolidation has no PQ material and no sweep
+threshold, so its `pq_data` must be zeroed and its `sweep_threshold` is ignored.
+Otherwise, the `sweep_threshold` is a custom sweep threshold, which this
+specification stores without validating.
 
 ```python
 class ValidatorPQRegistrationRequest(Container):
@@ -222,11 +223,10 @@ class BeaconBlockBody(ProgressiveContainer):
 
 *Note*: This specification gives the PQ material in `validator_pq_registrations`
 and `builder_pq_registrations` no meaning beyond requiring its first 36 bytes to
-be unique, except in validator registrations that are consolidations, which
-repeat the PQ material of their target. A later fork that migrates to
-post-quantum signatures will define how the PQ material, the consolidations and
-the sweep thresholds are used. These fields are temporary and will be removed
-after that migration.
+be unique, except in validator registrations that are consolidations, where it
+is zeroed. A later fork that migrates to post-quantum signatures will define how
+the PQ material, the consolidations and the sweep thresholds are used. These
+fields are temporary and will be removed after that migration.
 
 ```python
 class BeaconState(ProgressiveContainer):
@@ -703,8 +703,9 @@ over them. Because these bytes must be unique, this prevents someone from
 front-running a request by registering the same public key first, which would
 prevent that request from being accepted.
 
-*Note*: A consolidation is ignored unless its target has already registered the
-same PQ data and sweep threshold for itself, so the registration of the target
+*Note*: A consolidation is ignored unless its PQ data is zeroed, and its sweep
+threshold is stored without being used. A consolidation is also ignored unless
+its target has already registered for itself, so the registration of the target
 must be processed first. Because a validator that has registered a consolidation
 cannot be a target, consolidations cannot form a loop. A consolidation is also
 ignored if its source is the target of a pending consolidation. A later request
@@ -712,11 +713,11 @@ replaces the registration of its source, whether or not either is a
 consolidation.
 
 *Note*: A request only changes the registration of its source. If a validator
-changes its PQ data or sweep threshold, registers a consolidation, or initiates
-an exit, the consolidations into it are kept, and this specification does not
-act on them. The fork that migrates to post-quantum signatures is expected to
-apply a consolidation only if its target still has a matching registration for
-itself, and to treat its source as unregistered otherwise.
+registers a consolidation or initiates an exit, the consolidations into it are
+kept, and this specification does not act on them. The fork that migrates to
+post-quantum signatures is expected to apply a consolidation only if its target
+still has a registration for itself, and to treat its source as unregistered
+otherwise.
 
 ```python
 def process_validator_pq_registration_request(
@@ -748,25 +749,28 @@ def process_validator_pq_registration_request(
         for registration in state.validator_pq_registrations:
             if registration.validator_index == source_index:
                 continue
-            # Consolidations repeat the PQ data of their target
+            # Consolidations have no PQ data
             if registration.target_index != registration.validator_index:
                 continue
             if registration.pq_data[:36] == request.pq_data[:36]:
                 return
     else:
+        # Verify the PQ data is zeroed
+        if request.pq_data != Bytes72():
+            return
+
         # Verify the source is not the target of a pending consolidation
         for pending_consolidation in state.pending_consolidations:
             if pending_consolidation.target_index == source_index:
                 return
 
-        # Verify the target has registered the same PQ data and sweep threshold
-        target_registration = ValidatorPQRegistration(
-            validator_index=target_index,
-            target_index=target_index,
-            pq_data=request.pq_data,
-            sweep_threshold=request.sweep_threshold,
-        )
-        if target_registration not in state.validator_pq_registrations:
+        # Verify the target has registered for itself
+        registered_indices = [
+            registration.validator_index
+            for registration in state.validator_pq_registrations
+            if registration.target_index == registration.validator_index
+        ]
+        if target_index not in registered_indices:
             return
 
     # Overwrite an existing registration for the source
