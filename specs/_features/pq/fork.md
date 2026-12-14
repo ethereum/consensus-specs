@@ -527,7 +527,7 @@ The fork is triggered at epoch `PQ_FORK_EPOCH`.
 
 ### Upgrading the state
 
-*[New in PQ:EIP8205:EIP8530:EIP8558]*
+*[New in PQ:EIP8205:EIP8390:EIP8530:EIP8558]*
 
 If `state.slot % SLOTS_PER_EPOCH == 0` and
 `compute_epoch_at_slot(state.slot) == PQ_FORK_EPOCH`, an irregular state change
