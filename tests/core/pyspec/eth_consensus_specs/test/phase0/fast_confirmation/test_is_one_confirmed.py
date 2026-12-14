@@ -19,9 +19,11 @@ from eth_consensus_specs.test.helpers.deposits import (
 )
 from eth_consensus_specs.test.helpers.fast_confirmation import (
     FCRTest,
-    get_fork_choice_voter_epoch,
     is_fork_choice_voter,
+    run_to_slot_before_voter_epoch,
     Slashing,
+    wait_for_committee_slot,
+    wait_for_fork_choice_voter,
 )
 from eth_consensus_specs.test.helpers.forks import is_post_pq
 from eth_consensus_specs.test.helpers.registry import get_validators
@@ -1182,15 +1184,11 @@ def test_is_one_confirmed_fails_recently_activated_validator_voting_in_empty_slo
     assert len(store.block_states[fcr.head_root()].validators) > new_val_index
 
     # Run to the activation epoch
-    while fcr.current_epoch() < get_fork_choice_voter_epoch(
-        spec, store.block_states[fcr.head_root()], new_val_index
-    ):
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
+    wait_for_fork_choice_voter(spec, fcr, store, new_val_index)
     assert is_fork_choice_voter(spec, spec.get_pulled_up_head_state(store), new_val_index)
 
     # Run to a slot where new_val_index is assigned as attester
-    while new_val_index not in spec.get_slot_committee(store, fcr.current_slot()):
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
+    wait_for_committee_slot(spec, fcr, store, new_val_index, participation_rate=100)
 
     # Leave that slot empty and attest by all validators
     attesters = spec.get_slot_committee(store, fcr.current_slot())
@@ -1232,8 +1230,7 @@ def test_is_one_confirmed_fails_recently_activated_validator_voting_in_empty_slo
     next_epoch = fcr.current_epoch() + 1
     while fcr.current_epoch() < next_epoch:
         fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
-    while new_val_index not in spec.get_slot_committee(store, fcr.current_slot()):
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
+    wait_for_committee_slot(spec, fcr, store, new_val_index, participation_rate=100)
 
     # Leave that slot empty again and attest by all validators
     attesters = spec.get_slot_committee(store, fcr.current_slot())
@@ -1683,15 +1680,11 @@ def test_is_one_confirmed_fails_inactive_attester_not_in_balance_source(spec, st
     assert len(store.block_states[fcr.head_root()].validators) > new_val_index
 
     # Run to the activation epoch
-    while fcr.current_epoch() < get_fork_choice_voter_epoch(
-        spec, store.block_states[fcr.head_root()], new_val_index
-    ):
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
+    wait_for_fork_choice_voter(spec, fcr, store, new_val_index)
     assert is_fork_choice_voter(spec, spec.get_pulled_up_head_state(store), new_val_index)
 
     # Find a slot in the current epoch where the new validator is in the committee
-    while new_val_index not in spec.get_slot_committee(store, fcr.current_slot()):
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
+    wait_for_committee_slot(spec, fcr, store, new_val_index, participation_rate=100)
 
     # Build block B at this slot
     block_b = fcr.add_and_apply_block()
@@ -1777,15 +1770,11 @@ def test_is_one_confirmed_passes_inactive_non_attester_not_in_balance_source(spe
     assert len(store.block_states[fcr.head_root()].validators) > new_val_index
 
     # Run to the activation epoch
-    while fcr.current_epoch() < get_fork_choice_voter_epoch(
-        spec, store.block_states[fcr.head_root()], new_val_index
-    ):
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
+    wait_for_fork_choice_voter(spec, fcr, store, new_val_index)
     assert is_fork_choice_voter(spec, spec.get_pulled_up_head_state(store), new_val_index)
 
     # Find a slot in the current epoch where the new validator is in the committee
-    while new_val_index not in spec.get_slot_committee(store, fcr.current_slot()):
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
+    wait_for_committee_slot(spec, fcr, store, new_val_index, participation_rate=100)
 
     # Build block B at this slot
     block_b = fcr.add_and_apply_block(graffiti="target")
@@ -2026,16 +2015,7 @@ def test_compute_committee_weight_between_slots_matches_fork_choice_weight_inact
     assert len(store.block_states[fcr.head_root()].validators) > new_val_index
 
     # Run to the last slot before the activation epoch
-    while True:
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
-        activation_epoch = get_fork_choice_voter_epoch(
-            spec, store.block_states[fcr.head_root()], new_val_index
-        )
-        if (
-            activation_epoch != spec.FAR_FUTURE_EPOCH
-            and fcr.current_slot() + 1 == spec.compute_start_slot_at_epoch(activation_epoch)
-        ):
-            break
+    activation_epoch = run_to_slot_before_voter_epoch(spec, fcr, store, new_val_index)
 
     # Find the slot the new validator is assigned to in the activation epoch
     activation_start_slot = spec.compute_start_slot_at_epoch(activation_epoch)

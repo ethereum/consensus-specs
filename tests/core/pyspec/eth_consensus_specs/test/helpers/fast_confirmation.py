@@ -110,6 +110,52 @@ def get_fork_choice_voter_epoch(spec, state, index):
     return get_validators(spec, state)[index].activation_epoch
 
 
+# Epochs a test waits for fork choice to count a new validator's votes before
+# it fails, rather than running on when the validator is never admitted
+MAX_ADMISSION_EPOCHS = 16
+
+
+def wait_for_fork_choice_voter(spec, fcr, store, index):
+    """
+    Advance with fully attested blocks to the first epoch from which fork
+    choice counts the votes of validator ``index``.
+    """
+    for _ in range(MAX_ADMISSION_EPOCHS * spec.SLOTS_PER_EPOCH):
+        voter_epoch = get_fork_choice_voter_epoch(spec, store.block_states[fcr.head_root()], index)
+        if voter_epoch != spec.FAR_FUTURE_EPOCH and fcr.current_epoch() >= voter_epoch:
+            return
+        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
+    raise AssertionError(f"validator {index} is not a voter after {MAX_ADMISSION_EPOCHS} epochs")
+
+
+def run_to_slot_before_voter_epoch(spec, fcr, store, index):
+    """
+    Advance with fully attested blocks, at least one slot, to the last slot
+    before the epoch from which fork choice counts the votes of validator
+    ``index``, and return that epoch.
+    """
+    for _ in range(MAX_ADMISSION_EPOCHS * spec.SLOTS_PER_EPOCH):
+        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
+        voter_epoch = get_fork_choice_voter_epoch(spec, store.block_states[fcr.head_root()], index)
+        if voter_epoch != spec.FAR_FUTURE_EPOCH and fcr.current_slot() + 1 == (
+            spec.compute_start_slot_at_epoch(voter_epoch)
+        ):
+            return voter_epoch
+    raise AssertionError(f"validator {index} is not a voter after {MAX_ADMISSION_EPOCHS} epochs")
+
+
+def wait_for_committee_slot(spec, fcr, store, index, participation_rate):
+    """
+    Advance with blocks to a slot whose committee holds validator ``index``,
+    which a voter reaches within two epochs.
+    """
+    for _ in range(2 * spec.SLOTS_PER_EPOCH):
+        if index in spec.get_slot_committee(store, fcr.current_slot()):
+            return
+        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=participation_rate)
+    raise AssertionError(f"validator {index} is in no committee for two epochs")
+
+
 def str_to_graffiti(graffiti: str) -> bytes:
     return bytes(graffiti, "ascii").ljust(32, b"\x00")
 

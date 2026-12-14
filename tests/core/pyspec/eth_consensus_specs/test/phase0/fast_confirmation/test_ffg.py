@@ -18,8 +18,10 @@ from eth_consensus_specs.test.helpers.deposits import (
 from eth_consensus_specs.test.helpers.fast_confirmation import (
     Attesting,
     FCRTest,
-    get_fork_choice_voter_epoch,
     is_fork_choice_voter,
+    run_to_slot_before_voter_epoch,
+    wait_for_committee_slot,
+    wait_for_fork_choice_voter,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
     is_ancestor,
@@ -171,16 +173,7 @@ def test_will_no_conflicting_checkpoint_be_justified_fails_with_new_validator_ac
     assert len(store.block_states[fcr.head_root()].validators) > new_val_index
 
     # Run to the last slot of the BEFORE activation epoch with full participation
-    while True:
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
-        activation_epoch = get_fork_choice_voter_epoch(
-            spec, store.block_states[fcr.head_root()], new_val_index
-        )
-        if (
-            activation_epoch != spec.FAR_FUTURE_EPOCH
-            and fcr.current_slot() + 1 == spec.compute_start_slot_at_epoch(activation_epoch)
-        ):
-            break
+    run_to_slot_before_voter_epoch(spec, fcr, store, new_val_index)
 
     # Create a block with support enough for reconfirmation to pass but still delay a confirmation
     # of that block
@@ -355,14 +348,10 @@ def test_will_current_target_be_justified_fails_with_new_validator_activated_in_
     assert len(store.block_states[fcr.head_root()].validators) > new_val_index
 
     # Run to the activation epoch
-    while fcr.current_epoch() < get_fork_choice_voter_epoch(
-        spec, store.block_states[fcr.head_root()], new_val_index
-    ):
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
+    wait_for_fork_choice_voter(spec, fcr, store, new_val_index)
 
     # Run to a slot where a new validator is attesting with 0 participation
-    while new_val_index not in spec.get_slot_committee(store, fcr.current_slot()):
-        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=0)
+    wait_for_committee_slot(spec, fcr, store, new_val_index, participation_rate=0)
 
     # Propose and attest with all validators except for the new_val_index
     attesters = spec.get_slot_committee(store, fcr.current_slot())
