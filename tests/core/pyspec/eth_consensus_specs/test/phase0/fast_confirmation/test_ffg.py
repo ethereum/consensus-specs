@@ -18,11 +18,12 @@ from eth_consensus_specs.test.helpers.deposits import (
 from eth_consensus_specs.test.helpers.fast_confirmation import (
     Attesting,
     FCRTest,
+    get_fork_choice_voter_epoch,
+    is_fork_choice_voter,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
     is_ancestor,
 )
-from eth_consensus_specs.test.helpers.registry import get_validators
 
 """
 Test will_no_conflicting_checkpoint_be_justified
@@ -172,9 +173,9 @@ def test_will_no_conflicting_checkpoint_be_justified_fails_with_new_validator_ac
     # Run to the last slot of the BEFORE activation epoch with full participation
     while True:
         fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
-        activation_epoch = get_validators(spec, store.block_states[fcr.head_root()])[
-            new_val_index
-        ].activation_epoch
+        activation_epoch = get_fork_choice_voter_epoch(
+            spec, store.block_states[fcr.head_root()], new_val_index
+        )
         if (
             activation_epoch != spec.FAR_FUTURE_EPOCH
             and fcr.current_slot() + 1 == spec.compute_start_slot_at_epoch(activation_epoch)
@@ -217,13 +218,9 @@ def test_will_no_conflicting_checkpoint_be_justified_fails_with_new_validator_ac
     balance_source = spec.get_current_balance_source(fcr_store)
     head_state = spec.get_pulled_up_head_state(store)
     # New validator is not yet active in the balance source
-    assert not spec.is_active_validator(
-        get_validators(spec, balance_source)[new_val_index], spec.get_current_epoch(balance_source)
-    )
+    assert not is_fork_choice_voter(spec, balance_source, new_val_index)
     # But it is already active in the head state
-    assert spec.is_active_validator(
-        get_validators(spec, head_state)[new_val_index], spec.get_current_epoch(head_state)
-    )
+    assert is_fork_choice_voter(spec, head_state, new_val_index)
     # Ensure that is_one_confirmed passes
     assert spec.is_one_confirmed(store, balance_source, b_root)
     # But will_no_conflicting_checkpoint_be_justified fails
@@ -358,9 +355,8 @@ def test_will_current_target_be_justified_fails_with_new_validator_activated_in_
     assert len(store.block_states[fcr.head_root()].validators) > new_val_index
 
     # Run to the activation epoch
-    while (
-        fcr.current_epoch()
-        < get_validators(spec, store.block_states[fcr.head_root()])[new_val_index].activation_epoch
+    while fcr.current_epoch() < get_fork_choice_voter_epoch(
+        spec, store.block_states[fcr.head_root()], new_val_index
     ):
         fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
 
@@ -386,13 +382,9 @@ def test_will_current_target_be_justified_fails_with_new_validator_activated_in_
     balance_source = spec.get_current_balance_source(fcr_store)
     head_state = spec.get_pulled_up_head_state(store)
     # New validator is not yet active in the balance source
-    assert not spec.is_active_validator(
-        get_validators(spec, balance_source)[new_val_index], spec.get_current_epoch(balance_source)
-    )
+    assert not is_fork_choice_voter(spec, balance_source, new_val_index)
     # But it is already active in the head state
-    assert spec.is_active_validator(
-        get_validators(spec, head_state)[new_val_index], spec.get_current_epoch(head_state)
-    )
+    assert is_fork_choice_voter(spec, head_state, new_val_index)
     # Ensure that is_one_confirmed passes
     assert spec.is_one_confirmed(store, balance_source, b_root)
     # But will_current_target_be_justified fails

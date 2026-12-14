@@ -34,6 +34,7 @@ from eth_consensus_specs.test.helpers.genesis import (
     GENESIS_ETH1_BLOCK_HASH,
     get_sample_genesis_execution_payload,
 )
+from eth_consensus_specs.test.helpers.registry import get_validators
 from eth_consensus_specs.test.helpers.state import (
     state_transition_and_sign_block,
     transition_to,
@@ -78,6 +79,35 @@ def output_fast_confirmation_checks(spec, fcr_store, test_steps):
 def on_fast_confirmation_and_append_step(spec, fcr_store, test_steps):
     spec.on_fast_confirmation(fcr_store)
     output_fast_confirmation_checks(spec, fcr_store, test_steps)
+
+
+def is_fork_choice_voter(spec, state, index):
+    """
+    Return whether fork choice counts the votes of validator ``index`` when it
+    weighs them with ``state``: an active validator, post-PQ a validator of the
+    core of the epoch of ``state``.
+    """
+    if is_post_pq(spec):
+        return index in spec.get_fork_choice_indices(state)
+    return spec.is_active_validator(
+        get_validators(spec, state)[index], spec.get_current_epoch(state)
+    )
+
+
+def get_fork_choice_voter_epoch(spec, state, index):
+    """
+    Return the epoch from which fork choice counts the votes of validator
+    ``index``, as far as ``state`` knows it, or ``FAR_FUTURE_EPOCH``: the
+    activation epoch, post-PQ the first of the current and next epochs whose
+    core holds the validator.
+    """
+    if is_post_pq(spec):
+        current_epoch = spec.get_current_epoch(state)
+        for epoch in (current_epoch, current_epoch + 1):
+            if index in spec.get_attesting_set(state, epoch).core:
+                return epoch
+        return spec.FAR_FUTURE_EPOCH
+    return get_validators(spec, state)[index].activation_epoch
 
 
 def str_to_graffiti(graffiti: str) -> bytes:
