@@ -1,8 +1,8 @@
 """
-Tests of rules that every other PQ test also passes with a one-line client
-mistake: the keys derived from BLS public keys, the registrations of a derived
-key at the upgrade, requests named by a BLS key after the upgrade, and gossip
-validation while the head is still a Heze block. No test yields a vector.
+Tests of the keys derived from BLS public keys: their definitions, the
+registrations of a derived key at the upgrade, and requests named by a BLS key
+after the upgrade. Also tests gossip validation while the head is still a Heze
+block. No test yields a vector.
 """
 
 from hashlib import shake_256
@@ -46,6 +46,12 @@ def expected_legacy_pubkey(bls_pubkey):
     return shake_256(bytes(bls_pubkey) + b"\x00").digest(36)
 
 
+def expected_deposit_pubkey(bls_pubkey, withdrawal_credentials):
+    # SHAKE256 of the BLS key, the withdrawal credentials and
+    # LEGACY_DEPOSIT_PUBKEY_DOMAIN (0x02), first 36 bytes
+    return shake_256(bytes(bls_pubkey) + bytes(withdrawal_credentials) + b"\x02").digest(36)
+
+
 def expected_legacy_vrf_root(bls_pubkey):
     # SHAKE256 of the BLS key followed by LEGACY_VRF_ROOT_DOMAIN (0x01), first 36 bytes
     return shake_256(bytes(bls_pubkey) + b"\x01").digest(36)
@@ -57,15 +63,29 @@ def test_legacy_derivations_match_their_definition(spec, state):
     """
     The derived XMSS public key and VRF root of a BLS public key are the first
     36 bytes of SHAKE256 of the key followed by the domain byte, 0x00 for the
-    public key and 0x01 for the VRF root. The expected values are computed with
-    hashlib, not with the spec functions.
+    public key and 0x01 for the VRF root. A deposit named by a BLS key is for
+    the first 36 bytes of SHAKE256 of the key, the deposit's withdrawal
+    credentials and 0x02, so two credentials give two keys. The expected values
+    are computed with hashlib, not with the spec functions.
     """
+    credentials = [
+        spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS,
+        spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x33" * 20,
+    ]
     for bls_pubkey in (pubkeys[0], pubkeys[7], builder_pubkeys[0]):
         expected_pubkey = expected_legacy_pubkey(bls_pubkey)
         expected_vrf_root = expected_legacy_vrf_root(bls_pubkey)
         assert expected_pubkey != expected_vrf_root
         assert bytes(spec.compute_legacy_xmss_pubkey(bls_pubkey)) == expected_pubkey
         assert bytes(spec.compute_legacy_vrf_root(bls_pubkey)) == expected_vrf_root
+        deposit_pubkeys = [expected_deposit_pubkey(bls_pubkey, c) for c in credentials]
+        assert deposit_pubkeys[0] != deposit_pubkeys[1]
+        assert expected_pubkey not in deposit_pubkeys
+        for withdrawal_credentials, expected in zip(credentials, deposit_pubkeys, strict=True):
+            deposit_pubkey = spec.compute_validator_deposit_pubkey(
+                bls_pubkey, withdrawal_credentials
+            )
+            assert bytes(deposit_pubkey) == expected
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
@@ -152,26 +172,30 @@ def test_fork_builder_registration_of_another_builders_derived_key_ignored(spec,
 def test_preregistration_of_key_with_pending_bls_named_deposit_ignored(spec, state):
     """
     A deposit named by a BLS key is pending; it is for the key derived from
-    that BLS key. A preregistration of the derived key is ignored, as for any
-    key with a pending deposit, while the same request for a key with no
-    pending deposit is accepted.
+    that BLS key and its withdrawal credentials. A preregistration of that key
+    is ignored, as for any key with a pending deposit. A preregistration of the
+    key derived from the BLS key alone, which no pending deposit is for, is
+    accepted.
     """
     bls_pubkey = pubkeys[len(state.validators)]
+    withdrawal_credentials = spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
     state.pending_deposits.append(
         spec.PendingDeposit(
             pubkey=bls_pubkey,
-            withdrawal_credentials=spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS,
+            withdrawal_credentials=withdrawal_credentials,
             amount=spec.MIN_ACTIVATION_BALANCE,
             signature=spec.Bytes96(),
             slot=state.slot,
         )
     )
+    bound_pubkey = expected_deposit_pubkey(bls_pubkey, withdrawal_credentials)
+    unbound_pubkey = expected_legacy_pubkey(bls_pubkey)
 
-    def preregister(bls_key):
+    def preregister(xmss_pubkey):
         spec.process_validator_preregistration_request(
             state,
             spec.ValidatorPreregistrationRequest(
-                pubkey=expected_legacy_pubkey(bls_key),
+                pubkey=xmss_pubkey,
                 withdrawal_credentials=spec.COMPOUNDING_WITHDRAWAL_PREFIX
                 + b"\x00" * 11
                 + b"\x33" * 20,
@@ -179,14 +203,11 @@ def test_preregistration_of_key_with_pending_bls_named_deposit_ignored(spec, sta
             ),
         )
 
-    preregister(bls_pubkey)
+    preregister(bound_pubkey)
     assert len(state.validator_preregistrations) == 0
 
-    other_pubkey = pubkeys[len(state.validators) + 1]
-    preregister(other_pubkey)
-    assert [bytes(p.pubkey) for p in state.validator_preregistrations] == [
-        expected_legacy_pubkey(other_pubkey)
-    ]
+    preregister(unbound_pubkey)
+    assert [bytes(p.pubkey) for p in state.validator_preregistrations] == [unbound_pubkey]
 
 
 @with_phases([PQ])
