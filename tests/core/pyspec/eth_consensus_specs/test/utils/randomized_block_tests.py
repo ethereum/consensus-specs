@@ -12,15 +12,20 @@ from eth_consensus_specs.test.context import (
     get_copy_of_spec,
     spec_with_config_overrides,
 )
+from eth_consensus_specs.test.helpers.attester_slashings import (
+    get_max_attester_slashings,
+    get_valid_attester_slashing_by_indices,
+)
 from eth_consensus_specs.test.helpers.blob import (
     get_max_blob_count,
     get_sample_blob_tx,
 )
+from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.execution_payload import (
     build_randomized_execution_payload,
     compute_el_block_hash_for_block,
 )
-from eth_consensus_specs.test.helpers.forks import is_post_fulu, is_post_gloas
+from eth_consensus_specs.test.helpers.forks import is_post_fulu, is_post_gloas, is_post_pq
 from eth_consensus_specs.test.helpers.genesis import build_mock_builder
 from eth_consensus_specs.test.helpers.inactivity_scores import (
     randomize_inactivity_scores,
@@ -28,8 +33,10 @@ from eth_consensus_specs.test.helpers.inactivity_scores import (
 from eth_consensus_specs.test.helpers.keys import builder_privkeys
 from eth_consensus_specs.test.helpers.multi_operations import (
     build_random_block_from_state_for_next_slot,
+    get_random_attestations,
     get_random_bls_to_execution_changes,
     get_random_execution_requests,
+    get_random_proposer_slashings,
     get_random_sync_aggregate,
     prepare_state_and_get_random_deposits,
 )
@@ -162,6 +169,41 @@ def randomize_state_heze(spec, state, stats, exit_fraction=0.1, slash_fraction=0
     return scenario_state
 
 
+def randomize_state_pq(spec, state, stats, exit_fraction=0.1, slash_fraction=0.1):
+    # The scenario setup skips epochs without processing them, so the state
+    # holds the attesting sets of the epochs it started in. Keep the set of
+    # the first epoch, as ``set_slot_without_processing`` keeps the set of the
+    # epoch it leaves, for the previous, current and next epochs, so that
+    # committees draw before the first processed epoch.
+    epoch = spec.get_current_epoch(state)
+    attesting_set = spec.get_attesting_set(state, spec.GENESIS_EPOCH)
+    for held_epoch in (epoch - 1, epoch, epoch + 1):
+        state.attesting_sets[held_epoch % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
+            epoch=held_epoch,
+            core=attesting_set.core,
+            orbit=attesting_set.orbit,
+            orbit_candidate_count=attesting_set.orbit_candidate_count,
+        )
+
+    builder_count = len(state.builders)
+    scenario_state = randomize_state_heze(
+        spec,
+        state,
+        stats,
+        exit_fraction=exit_fraction,
+        slash_fraction=slash_fraction,
+    )
+    # ``_add_random_builders`` keys each builder it adds as if the list
+    # started at zero, so an appended builder repeats the XMSS key of a
+    # genesis builder. From PQ a builder signs its bid with the fixture key
+    # at its own position in the list, so rebuild each appended builder
+    # there.
+    for i in range(builder_count, len(state.builders)):
+        state.builders[i] = build_mock_builder(spec, i, state.builders[i].balance)
+    assert len({builder.pubkey for builder in state.builders}) == len(state.builders)
+    return scenario_state
+
+
 # epochs
 
 
@@ -206,7 +248,7 @@ def no_block(_spec, _pre_state, _signed_blocks, _scenario_state):
 BLOCK_ATTEMPTS = 32
 
 
-def _warn_if_empty_operations(block):
+def _warn_if_empty_operations(spec, block):
     """
     NOTE: a block may be missing deposits depending on how many were created
     and already inserted into existing blocks in a given scenario.
@@ -219,6 +261,10 @@ def _warn_if_empty_operations(block):
 
     if len(block.body.attestations) == 0:
         warnings.warn(f"attestations missing in block at slot {block.slot}", stacklevel=2)
+
+    # Validators exit through execution requests after PQ
+    if is_post_pq(spec):
+        return
 
     if len(block.body.voluntary_exits) == 0:
         warnings.warn(f"voluntary exits missing in block at slot {block.slot}", stacklevel=2)
@@ -261,7 +307,7 @@ def random_block(spec, state, signed_blocks, scenario_state):
             block = build_random_block_from_state_for_next_slot(
                 spec, state, deposits=deposits_for_block
             )
-            _warn_if_empty_operations(block)
+            _warn_if_empty_operations(spec, block)
             return block
     raise AssertionError("could not find a block with an unslashed proposer, check ``state`` input")
 
@@ -378,6 +424,85 @@ def random_block_heze(spec, state, signed_blocks, scenario_state, rng=None):
     block = random_block_gloas(spec, state, signed_blocks, scenario_state, rng=rng)
 
     return block
+
+
+def random_block_pq(spec, state, signed_blocks, scenario_state, rng=None):
+    if rng is None:
+        rng = Random(3456)
+    # NOTE: like ``random_block``, this helper may mutate ``state``, as it
+    # attempts to produce a block over ``BLOCK_ATTEMPTS`` slots in order
+    # to find a valid block in the event that the proposer has already been slashed.
+    temp_state = state.copy()
+    next_slot(spec, temp_state)
+    for _ in range(BLOCK_ATTEMPTS):
+        proposer_index = spec.get_beacon_proposer_index(temp_state)
+        proposer = state.validators[proposer_index]
+        if proposer.slashed:
+            next_slot(spec, state)
+            next_slot(spec, temp_state)
+        else:
+            # From PQ the block body drops the sync aggregate, the BLS to
+            # execution changes and the payload attestations, and voluntary
+            # exits moved to execution requests, which an empty payload has
+            # none of.
+            block = build_empty_block_for_next_slot(spec, state)
+            block.body.proposer_slashings = spec.ProposerSlashings(
+                data=get_random_proposer_slashings(spec, state, rng)
+            )
+            slashed_indices = [
+                slashing.signed_header_1.message.proposer_index
+                for slashing in block.body.proposer_slashings
+            ]
+            block.body.attester_slashings = spec.AttesterSlashings(
+                data=_random_pq_attester_slashings(spec, state, rng, slashed_indices)
+            )
+            block.body.attestations = spec.Attestations(
+                data=get_random_attestations(spec, state, rng)
+            )
+            block.body.signed_execution_payload_bid = _build_random_signed_bid(
+                spec, state, block, rng
+            )
+            return block
+    raise AssertionError("could not find a block with an unslashed proposer, check ``state`` input")
+
+
+def _random_pq_attester_slashings(spec, state, rng, excluded_indices):
+    """
+    Random attester slashings, like ``get_random_attester_slashings``, but the
+    slashings attest in the previous or current epoch: the state holds the
+    attesting sets of three epochs, so the committees of older slots do not
+    draw.
+    """
+    num_slashings = rng.randint(0, get_max_attester_slashings(spec))
+    active_indices = spec.get_active_validator_indices(state, spec.get_current_epoch(state)).copy()
+    indices = [
+        index
+        for index in active_indices
+        if (not state.validators[index].slashed and index not in excluded_indices)
+    ]
+    sample_upper_bound = 4
+    max_slashed_count = num_slashings * sample_upper_bound - 1
+    if len(indices) < max_slashed_count:
+        return []
+
+    first_slot = spec.compute_start_slot_at_epoch(spec.get_previous_epoch(state))
+    slots = list(range(first_slot, state.slot + 1))
+    return [
+        get_valid_attester_slashing_by_indices(
+            spec,
+            state,
+            sorted(
+                [
+                    indices.pop(rng.randrange(len(indices)))
+                    for _ in range(rng.randrange(1, sample_upper_bound))
+                ]
+            ),
+            slot=slots[rng.randrange(len(slots))],
+            signed_1=True,
+            signed_2=True,
+        )
+        for _ in range(num_slashings)
+    ]
 
 
 # validations
