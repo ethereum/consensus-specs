@@ -2,6 +2,7 @@
 
 import pytest
 import snappy
+from eth_utils import encode_hex
 from ssz.exceptions import SSZValueError, ValueFault
 
 from eth_consensus_specs.test.context import get_copy_of_spec, spec_with_config_overrides
@@ -12,6 +13,7 @@ from eth_consensus_specs.test.utils.dumper import Dumper
 from eth_consensus_specs.utils import bls
 
 from . import fork_choice, state_transition
+from .config import load_spec
 from .discovery import VectorCase
 
 
@@ -189,7 +191,7 @@ def test_state_transition_case_config_is_isolated(configured_exit_case, full_con
     spec, configured, output_config, overrides, post, case = configured_exit_case
     original_config = spec.config
     Dumper().dump_cfg(case.test_dir, "config", output_config if full_config else overrides)
-    loaded = state_transition.load_spec(case.preset, case.fork, case.test_dir)
+    loaded = load_spec(case.preset, case.fork, case.test_dir)
     assert loaded.config == configured.config
     assert hash(loaded.config) == hash(configured.config)
     if corrupt_post:
@@ -205,6 +207,50 @@ def test_state_transition_case_config_is_isolated(configured_exit_case, full_con
     (case.test_dir / "config.yaml").unlink()
     with pytest.raises(AssertionError):
         state_transition.run_test(case)
+
+
+def test_fork_choice_uses_case_fork_epoch(tmp_path):
+    spec = spec_targets["minimal"]["gloas"]
+    original_config = spec.config
+    active, _ = spec_with_config_overrides(get_copy_of_spec(spec), {"GLOAS_FORK_EPOCH": 0})
+    state = create_genesis_state(
+        active, [active.MAX_EFFECTIVE_BALANCE] * 64, active.MAX_EFFECTIVE_BALANCE
+    )
+    block = active.BeaconBlock(state_root=state.hash_tree_root())
+    ptc = active.get_ptc(state, state.slot)
+    message = active.PayloadAttestationMessage(
+        validator_index=ptc[0],
+        data=active.PayloadAttestationData(
+            beacon_block_root=block.hash_tree_root(), slot=state.slot, payload_present=True
+        ),
+    )
+    dumper = Dumper()
+    dumper.dump_ssz(tmp_path, "anchor_state", state.encode_bytes())
+    dumper.dump_ssz(tmp_path, "anchor_block", block.encode_bytes())
+    dumper.dump_ssz(tmp_path, "payload_attestation_message_0", message.encode_bytes())
+    vote_check = {
+        "block_root": encode_hex(block.hash_tree_root()),
+        "votes": [True if index == ptc[0] else None for index in ptc],
+    }
+    steps = [
+        {"payload_attestation_message": "payload_attestation_message_0"},
+        {"checks": {"payload_timeliness_vote": vote_check}},
+    ]
+    dumper.dump_data(tmp_path, "steps", steps)
+    case = VectorCase(
+        "minimal", "gloas", "fork_choice", "on_payload_attestation_message", "main", tmp_path
+    )
+
+    # The slot-zero message requires Gloas to be active at genesis.
+    dumper.dump_cfg(tmp_path, "config", {"GLOAS_FORK_EPOCH": 0})
+    fork_choice.run_test(case)
+    dumper.dump_cfg(tmp_path, "config", {"GLOAS_FORK_EPOCH": 1})
+    with pytest.raises(AssertionError):
+        fork_choice.run_test(case)
+    (tmp_path / "config.yaml").unlink()
+    with pytest.raises(AssertionError):
+        fork_choice.run_test(case)
+    assert spec.config is original_config
 
 
 def test_case_config_prevents_unrelated_negative_pass(configured_exit_case):

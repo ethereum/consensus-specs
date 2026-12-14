@@ -5,18 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from frozendict import deepfreeze
 from ssz.exceptions import SSZValueError, ValueFault
 
-from eth_consensus_specs.test.context import (
-    expect_assertion_error,
-    get_copy_of_spec,
-    spec_with_config_overrides,
-)
+from eth_consensus_specs.test.context import expect_assertion_error
 from eth_consensus_specs.test.helpers.forks import is_post_gloas
-from eth_consensus_specs.test.helpers.specs import spec_targets
 from eth_consensus_specs.utils import bls
 
+from .config import load_spec
 from .formats import OPERATION_INPUTS
 from .io import read_meta, read_ssz_snappy, read_yaml
 
@@ -128,31 +123,6 @@ def decode_optional_post(spec, test_dir: Path):
     if not post_path.exists():
         return None
     return spec.BeaconState.decode_bytes(read_ssz_snappy(post_path))
-
-
-def load_spec(preset: str, fork: str, test_dir: Path):
-    return with_case_config(spec_targets[preset][fork], test_dir)
-
-
-def with_case_config(spec, test_dir: Path):
-    """Apply case configuration without mutating the shared preset/fork spec."""
-    config_path = test_dir / "config.yaml"
-    if not config_path.exists():
-        return spec
-    overrides = read_yaml(config_path)
-    if not isinstance(overrides, dict):
-        raise ValueError("config.yaml must contain a configuration mapping")
-    for name, default in spec.config._asdict().items():
-        if name not in overrides:
-            continue
-        value = overrides[name]
-        # YAML reads unquoted hex byte fields as integers, dropping leading zeros.
-        if isinstance(default, bytes) and isinstance(value, int):
-            value = value.to_bytes(len(default), "big")
-        # Configuration schedules are immutable tuples of immutable records.
-        overrides[name] = deepfreeze(value)
-    spec, _ = spec_with_config_overrides(get_copy_of_spec(spec), overrides)
-    return spec
 
 
 def run_test(test_info: VectorCase):

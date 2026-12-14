@@ -5,17 +5,13 @@ from pathlib import Path
 
 from eth_utils import decode_hex, encode_hex
 
-from eth_consensus_specs.test.context import (
-    expect_assertion_error,
-    get_copy_of_spec,
-    spec_with_config_overrides,
-)
+from eth_consensus_specs.test.context import expect_assertion_error
 from eth_consensus_specs.test.helpers.fork_choice import get_viable_for_head_checks
 from eth_consensus_specs.test.helpers.forks import is_post_gloas
-from eth_consensus_specs.test.helpers.specs import spec_targets
 from eth_consensus_specs.utils import bls
 from eth_consensus_specs.utils.kzg import load_trusted_setup
 
+from .config import load_spec
 from .io import read_meta, read_ssz_snappy, read_yaml
 from .payload_attestation import payload_attestation_to_messages
 
@@ -56,9 +52,7 @@ def get_test_case(spec, td):
 def run_test(test_info):
     preset, fork, test_dir = test_info.preset, test_info.fork, test_info.test_dir
     load_trusted_setup()
-    spec = spec_targets[preset][fork]
-    if is_post_gloas(spec):
-        spec, _ = spec_with_config_overrides(get_copy_of_spec(spec), {"GLOAS_FORK_EPOCH": 0})
+    spec = load_spec(preset, fork, test_dir)
     meta, anchor_block, anchor_state, blocks, atts, slashings, envelopes, payload_atts, steps = (
         get_test_case(spec, test_dir)
     )
@@ -162,7 +156,8 @@ def run_test(test_info):
                         }
                     elif check in ("payload_timeliness_vote", "payload_data_availability_vote"):
                         target_root = spec.Root(decode_hex(value["block_root"]))
-                        assert list(getattr(store, check)[target_root]) == value["votes"]
+                        votes = getattr(store, check)[target_root]
+                        assert [None if v is None else bool(v) for v in votes] == value["votes"]
                     else:
                         raise AssertionError
             else:

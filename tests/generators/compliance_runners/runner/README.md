@@ -18,6 +18,7 @@ slice the discovered cases after format filtering. An empty selection is an
 error.
 
 - `discovery.py` identifies cases by preset, fork, runner, handler, and suite.
+- `config.py` loads the preset and fork configuration for both runners.
 - `io.py` reads YAML and compressed SSZ files.
 - `state_transition.py` replays operations, epoch processing, and sanity
   vectors.
@@ -28,8 +29,8 @@ The reusable replay modules do not import generator implementations or pytest
 entry points. Generators share the operation schema in `formats.py` and the
 payload-attestation conversion in `payload_attestation.py` with replay.
 
-State-transition replay applies `config.yaml`, when present, to an isolated copy
-of the case's preset/fork spec. Cases without it use the default configuration.
+Both runners apply `config.yaml`, when present, to an isolated copy of the
+case's preset/fork spec. Cases without it use the default configuration.
 Execution-payload operation vectors use `body.ssz_snappy` and the
 `execution_valid` result in `execution.yaml` to simulate the execution engine.
 
