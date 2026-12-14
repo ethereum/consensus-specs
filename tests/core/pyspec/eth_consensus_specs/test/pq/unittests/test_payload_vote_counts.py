@@ -13,7 +13,7 @@ here.
   yes minus no above ``len(votes) * PROPOSER_SCORE_BOOST // 100``, again over
   the full list. With ``PROPOSER_SCORE_BOOST = 40`` it needs 13 of 32 on mainnet
   and 4 of 8 on minimal.
-- ``should_extend_payload`` (specs/_features/pq/fork-choice.md:300-318) needs
+- ``should_extend_payload`` (specs/_features/pq/fork-choice.md:300-320) needs
   all three against a timely proposer that built on the empty payload.
 """
 
