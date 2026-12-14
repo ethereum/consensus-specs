@@ -179,7 +179,7 @@ def get_head_state(store: Store) -> BeaconState:
 
 ## MetaData
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8390:EIP8558]*
 
 The `MetaData` stored locally by clients is updated to remove the `syncnets`
 field, because sync committees are removed.
@@ -199,7 +199,7 @@ bit 0 only.
 
 ### Topics and messages
 
-*[Modified in PQ:EIP8530:EIP8531:EIP8558]*
+*[Modified in PQ:EIP8390:EIP8530:EIP8531:EIP8558]*
 
 The `beacon_aggregate_and_proof`, `sync_committee_contribution_and_proof`,
 `sync_committee_{subnet_id}`, `bls_to_execution_change`, `voluntary_exit` and
@@ -949,7 +949,7 @@ def verify_backfilled_execution_payload_envelope_signature(
 
 #### GetMetaData v4
 
-*[New in PQ:EIP8530]*
+*[New in PQ:EIP8390]*
 
 **Protocol ID:** `/eth2/beacon_chain/req/metadata/4/`
 
@@ -973,7 +973,7 @@ unchanged from the Altair p2p networking document.
 
 #### Sync committee bitfield
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ:EIP8390]*
 
 Sync committees are removed in PQ, so nodes no longer include the `syncnets`
 field in their ENR after `PQ_FORK_EPOCH`.

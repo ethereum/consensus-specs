@@ -151,7 +151,8 @@ def apply_upgrade_consolidation(
 def settle_consolidation_target(pre: heze.BeaconState, target: ValidatorIndex) -> None:
     """
     Set ``target``'s effective balance from its balance, raising its stored cap
-    to ``MAX_EFFECTIVE_BALANCE_PQ`` when above ``MAX_EFFECTIVE_BALANCE_ELECTRA``.
+    to ``MAX_EFFECTIVE_BALANCE_PQ`` when above
+    ``MAX_EFFECTIVE_BALANCE_ELECTRA``.
     """
     balance = pre.balances[target]
     target_validator = pre.validators[target]
@@ -389,13 +390,15 @@ def compute_builders(pre: heze.BeaconState) -> Builders:
 
 *Note*: A pending deposit for a validator that does not exist yet keeps its BLS
 public key. The validator it creates after the upgrade is exited at once, so the
-deposit is refunded.
+deposit is refunded. One that names an XMSS public key is not valid before the
+upgrade and is removed, as it could otherwise create the validator that a
+deposit behind it is refunded through.
 
 ```python
 def compute_pending_deposits(pre: heze.BeaconState, validators: Validators) -> PendingDeposits:
     """
     Return the pending deposits, with those for existing validators updated to
-    their XMSS public keys.
+    their XMSS public keys and the others that name an XMSS public key removed.
     """
     validator_pubkeys = [validator.pubkey for validator in pre.validators]
     pending_deposits = PendingDeposits()
@@ -403,8 +406,10 @@ def compute_pending_deposits(pre: heze.BeaconState, validators: Validators) -> P
         if deposit.pubkey in validator_pubkeys:
             validator = validators[validator_pubkeys.index(deposit.pubkey)]
             pubkey = Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey)
-        else:
+        elif is_legacy_pubkey(deposit.pubkey):
             pubkey = deposit.pubkey
+        else:
+            continue
         pending_deposits.append(
             PendingDeposit(
                 pubkey=pubkey,
@@ -563,9 +568,9 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         current_justified_checkpoint=pre.current_justified_checkpoint,
         finalized_checkpoint=pre.finalized_checkpoint,
         inactivity_scores=pre.inactivity_scores,
-        # [Modified in PQ:EIP8530]
+        # [Modified in PQ:EIP8390]
         # Removed `current_sync_committee`
-        # [Modified in PQ:EIP8530]
+        # [Modified in PQ:EIP8390]
         # Removed `next_sync_committee`
         latest_block_hash=pre.latest_block_hash,
         next_withdrawal_index=pre.next_withdrawal_index,
@@ -619,6 +624,7 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
         lookahead.extend(get_beacon_proposer_indices(post, Epoch(epoch + i)))
     post.proposer_lookahead = ProposerLookahead(data=lookahead)
 
+    # [New in PQ:EIP8558]
     # Redraw the PTC of the upgrade epoch and the next from the upgraded state
     for offset in range(SLOTS_PER_EPOCH, len(post.ptc_window)):
         slot = Slot(compute_start_slot_at_epoch(epoch) + offset - SLOTS_PER_EPOCH)

@@ -99,10 +99,11 @@ def test_xmss_deposit_request_mismatched_vrf_root(spec, state):
 
 @with_phases([PQ])
 @spec_state_test
-def test_bls_deposit_request_ignores_preregistration(spec, state):
+def test_bls_deposit_request_is_ignored(spec, state):
     """
-    A deposit named by a BLS public key is not checked against a
-    preregistration, even one of the last 32 bytes of its public key.
+    A deposit request named by a BLS public key is ignored after the upgrade,
+    even with execution withdrawal credentials and a preregistration of the
+    last 32 bytes of its public key.
     """
     validator_index = len(state.validators)
     deposit_request = prepare_deposit_request(
@@ -116,6 +117,6 @@ def test_bls_deposit_request_ignores_preregistration(spec, state):
 
     pre_state = state.copy()
     yield from run_deposit_request_processing(spec, state, deposit_request)
-    assert_process_deposit_request(spec, state, pre_state, deposit_request=deposit_request)
 
+    assert state.pending_deposits == pre_state.pending_deposits
     assert state.validator_preregistrations == pre_state.validator_preregistrations
