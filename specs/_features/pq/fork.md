@@ -128,7 +128,9 @@ def get_consolidation_targets(
 
 ```python
 def apply_upgrade_consolidation(
-    pre: heze.BeaconState, source: ValidatorIndex, target: ValidatorIndex
+    pre: heze.BeaconState,
+    source: ValidatorIndex,
+    target: ValidatorIndex,
 ) -> None:
     """
     Move ``source``'s balance into ``target`` and exit ``source`` at the
@@ -169,7 +171,8 @@ def settle_consolidation_target(pre: heze.BeaconState, target: ValidatorIndex) -
 
 ```python
 def retarget_pending_operations(
-    pre: heze.BeaconState, target_of: dict[ValidatorIndex, ValidatorIndex]
+    pre: heze.BeaconState,
+    target_of: dict[ValidatorIndex, ValidatorIndex],
 ) -> None:
     """
     Move pending consolidations into a merged source and pending partial
@@ -527,6 +530,8 @@ def initialize_attesting_sets(state: BeaconState) -> None:
 The fork is triggered at epoch `PQ_FORK_EPOCH`.
 
 ### Upgrading the state
+
+*[New in PQ:EIP8205:EIP8390:EIP8530:EIP8558]*
 
 If `state.slot % SLOTS_PER_EPOCH == 0` and
 `compute_epoch_at_slot(state.slot) == PQ_FORK_EPOCH`, an irregular state change

@@ -1208,7 +1208,8 @@ top up.
 
 ```python
 def compute_validator_deposit_pubkey(
-    pubkey: Bytes48, withdrawal_credentials: Bytes32
+    pubkey: Bytes48,
+    withdrawal_credentials: Bytes32,
 ) -> XMSSPubkey:
     """
     Return the XMSS public key that a validator deposit naming ``pubkey`` with
@@ -1353,7 +1354,8 @@ def is_pending_validator(
 
 ```python
 def is_valid_indexed_attestation(
-    state: BeaconState, indexed_attestation: IndexedAttestation
+    state: BeaconState,
+    indexed_attestation: IndexedAttestation,
 ) -> bool:
     """
     Check if ``indexed_attestation`` is not empty, has sorted and unique indices
@@ -1535,7 +1537,9 @@ validators rotate through the core.
 
 ```python
 def get_core_rank(
-    state: BeaconState, epoch: Epoch, index: ValidatorIndex
+    state: BeaconState,
+    epoch: Epoch,
+    index: ValidatorIndex,
 ) -> tuple[Gwei, Uint64, ValidatorIndex]:
     """
     Return the rank of validator ``index`` for the core of ``epoch``, lowest
@@ -1664,7 +1668,8 @@ def get_attester_base_reward(state: BeaconState, index: ValidatorIndex, epoch: E
 
 ```python
 def get_validator_preregistration(
-    state: BeaconState, pubkey: XMSSPubkey
+    state: BeaconState,
+    pubkey: XMSSPubkey,
 ) -> ValidatorPreregistration | None:
     """
     Return the validator preregistration of ``pubkey``, if any.
@@ -1681,7 +1686,8 @@ def get_validator_preregistration(
 
 ```python
 def get_builder_preregistration(
-    state: BeaconState, pubkey: XMSSPubkey
+    state: BeaconState,
+    pubkey: XMSSPubkey,
 ) -> BuilderPreregistration | None:
     """
     Return the builder preregistration of ``pubkey``, if any.
@@ -1797,7 +1803,8 @@ departures up to `MAX_EFFECTIVE_BALANCE_PQ`.
 
 ```python
 def compute_core_indices_and_update_churn(
-    state: BeaconState, epoch: Epoch
+    state: BeaconState,
+    epoch: Epoch,
 ) -> Sequence[ValidatorIndex]:
     """
     Update ``state.core_entry_balance`` and return the core of ``epoch``.
@@ -1843,7 +1850,9 @@ def compute_core_indices_and_update_churn(
 
 ```python
 def compute_orbit_indices(
-    state: BeaconState, epoch: Epoch, orbit_candidates: Sequence[ValidatorIndex]
+    state: BeaconState,
+    epoch: Epoch,
+    orbit_candidates: Sequence[ValidatorIndex],
 ) -> Sequence[ValidatorIndex]:
     """
     Return ``ORBIT_SIZE`` validators of ``orbit_candidates``, the candidates
@@ -1976,7 +1985,8 @@ penalties are not.
 
 ```python
 def get_flag_index_deltas(
-    state: BeaconState, flag_index: int
+    state: BeaconState,
+    flag_index: int,
 ) -> tuple[Sequence[Gwei], Sequence[Gwei]]:
     """
     Return the deltas for a given ``flag_index`` by scanning through the
@@ -2391,7 +2401,8 @@ def verify_execution_payload_bid_signature(
 
 ```python
 def process_execution_payload_bid(
-    state: BeaconState, signed_bid: SignedExecutionPayloadBid
+    state: BeaconState,
+    signed_bid: SignedExecutionPayloadBid,
 ) -> None:
     bid = signed_bid.message
     builder_index = bid.builder_index

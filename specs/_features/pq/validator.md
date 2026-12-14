@@ -322,7 +322,8 @@ not only the key and the message.
 
 ```python
 def is_valid_single_attestation_for_block(
-    state: BeaconState, single_attestation: SingleAttestation
+    state: BeaconState,
+    single_attestation: SingleAttestation,
 ) -> bool:
     """
     Check that the attester of ``single_attestation`` is in its committee in
@@ -388,7 +389,8 @@ def group_single_attestations(
 
 ```python
 def compute_attestation_from_group(
-    state: BeaconState, group: Sequence[SingleAttestation]
+    state: BeaconState,
+    group: Sequence[SingleAttestation],
 ) -> Attestation:
     """
     Return the attestation that ``group``, single attestations with the same
