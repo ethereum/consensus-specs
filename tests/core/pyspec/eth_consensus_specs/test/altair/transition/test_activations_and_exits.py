@@ -32,9 +32,8 @@ from eth_consensus_specs.test.helpers.random import (
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in ALL_PRE_POST_FORKS
-        if not is_post_fork(
-            post, PQ
-        )  # PQ removes sync committees and exits unregistered validators at the fork.
+        # PQ removes sync committees and exits unregistered validators at the fork
+        if not is_post_fork(post, PQ)
     ],
     earlier_forks_at_genesis=True,
 )
@@ -102,9 +101,8 @@ def test_transition_with_one_fourth_exiting_validators_exit_post_fork(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in ALL_PRE_POST_FORKS
-        if not is_post_fork(
-            post, PQ
-        )  # PQ has no carried sync committee whose exited membership can be checked.
+        # PQ has no carried sync committee whose exited membership can be checked
+        if not is_post_fork(post, PQ)
     ],
     earlier_forks_at_genesis=True,
 )

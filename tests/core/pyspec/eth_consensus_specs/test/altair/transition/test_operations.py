@@ -198,9 +198,8 @@ def test_transition_with_deposit_right_before_fork(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=66)
         for pre, post in ALL_PRE_POST_FORKS
-        if not is_post_fork(
-            post, PQ
-        )  # PQ blocks have no BLS voluntary exits; exits use execution requests.
+        # PQ blocks have no BLS voluntary exits; exits use execution requests
+        if not is_post_fork(post, PQ)
     ],
     earlier_forks_at_genesis=True,
 )

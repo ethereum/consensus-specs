@@ -25,9 +25,8 @@ from eth_consensus_specs.test.helpers.random import (
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=1)
         for pre, post in ALL_PRE_POST_FORKS
-        if not is_post_fork(
-            post, PQ
-        )  # PQ removes sync committees and exits the unregistered slashed validators.
+        # PQ removes sync committees and exits the unregistered slashed validators
+        if not is_post_fork(post, PQ)
     ],
     earlier_forks_at_genesis=True,
 )
