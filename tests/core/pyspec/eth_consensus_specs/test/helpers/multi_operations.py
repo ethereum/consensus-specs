@@ -90,10 +90,8 @@ def get_random_attester_slashings(spec, state, rng, slashed_indices=None):
         slashed_indices = []
     sample_upper_bound = 4
     max_slashings = get_max_attester_slashings(spec)
+    first_slot = state.slot - spec.SLOTS_PER_HISTORICAL_ROOT + 1
     if is_post_pq(spec):
-        # The state holds the attesting sets of three epochs, so the
-        # committees of slots before the previous epoch do not draw
-        first_slot = spec.compute_start_slot_at_epoch(spec.get_previous_epoch(state))
         # Each slashing carries up to two signatures per index, within the
         # block's attester slashing signature budget, and takes its own slot
         max_slashings = min(
@@ -101,8 +99,6 @@ def get_random_attester_slashings(spec, state, rng, slashed_indices=None):
             spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK // (2 * (sample_upper_bound - 1)),
             state.slot - first_slot,
         )
-    else:
-        first_slot = state.slot - spec.SLOTS_PER_HISTORICAL_ROOT + 1
     num_slashings = rng.randint(0, max_slashings)
     active_indices = spec.get_active_validator_indices(state, spec.get_current_epoch(state)).copy()
     indices = [
