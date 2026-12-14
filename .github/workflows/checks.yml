@@ -4,10 +4,13 @@ on:
   push:
     branches:
       - master
+      - pq-orbit
+      - "work/**"
   pull_request:
     types: [opened, edited, reopened, synchronize]
     branches:
       - master
+      - pq-orbit
 
 jobs:
   lint:
@@ -102,6 +105,7 @@ jobs:
           - eip8025
           - eip8148
           - eip8205
+          - pq
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
