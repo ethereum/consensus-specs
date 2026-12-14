@@ -1281,8 +1281,9 @@ def test_is_one_confirmed_fails_recently_activated_validator_voting_in_empty_slo
 
 def _consecutive_slots_validator_and_slot(spec):
     """
-    Return a validator and the last slot of an epoch such that the validator, when it is
-    the large validator of the state, is assigned to that slot and to the next one.
+    Return a validator and the last slot of an epoch such that the validator,
+    when it is the large validator of the state, is assigned to that slot and to
+    the next one.
     """
     # Post-PQ the RANDAO mix takes the proposer's VRF output, so the shuffling differs
     if is_post_pq(spec):
