@@ -22,6 +22,7 @@ from eth_consensus_specs.test.helpers.fast_confirmation import (
     is_fork_choice_voter,
     run_to_slot_before_voter_epoch,
     Slashing,
+    steer_voter_epoch_committee_slot,
     wait_for_committee_slot,
     wait_for_fork_choice_voter,
 )
@@ -1183,6 +1184,10 @@ def test_is_one_confirmed_fails_recently_activated_validator_voting_in_empty_slo
         fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
     assert len(store.block_states[fcr.head_root()].validators) > new_val_index
 
+    # Steer the new validator to a slot of the activation epoch that leaves room
+    # for an empty slot and a block before the balance source holds the validator
+    steer_voter_epoch_committee_slot(spec, fcr, store, new_val_index, slots_after=2)
+
     # Run to the activation epoch
     wait_for_fork_choice_voter(spec, fcr, store, new_val_index)
     assert is_fork_choice_voter(spec, spec.get_pulled_up_head_state(store), new_val_index)
@@ -1680,6 +1685,10 @@ def test_is_one_confirmed_fails_inactive_attester_not_in_balance_source(spec, st
         fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
     assert len(store.block_states[fcr.head_root()].validators) > new_val_index
 
+    # Steer the new validator to a slot of the activation epoch that leaves room
+    # for the next slot before the balance source holds the validator
+    steer_voter_epoch_committee_slot(spec, fcr, store, new_val_index, slots_after=1)
+
     # Run to the activation epoch
     wait_for_fork_choice_voter(spec, fcr, store, new_val_index)
     assert is_fork_choice_voter(spec, spec.get_pulled_up_head_state(store), new_val_index)
@@ -1769,6 +1778,10 @@ def test_is_one_confirmed_passes_inactive_non_attester_not_in_balance_source(spe
     while fcr.current_slot() < 10 * spec.SLOTS_PER_EPOCH:
         fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
     assert len(store.block_states[fcr.head_root()].validators) > new_val_index
+
+    # Steer the new validator to a slot of the activation epoch that leaves room
+    # for the next slot before the balance source holds the validator
+    steer_voter_epoch_committee_slot(spec, fcr, store, new_val_index, slots_after=1)
 
     # Run to the activation epoch
     wait_for_fork_choice_voter(spec, fcr, store, new_val_index)
@@ -2014,6 +2027,10 @@ def test_compute_committee_weight_between_slots_matches_fork_choice_weight_inact
     while fcr.current_slot() < 10 * spec.SLOTS_PER_EPOCH:
         fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
     assert len(store.block_states[fcr.head_root()].validators) > new_val_index
+
+    # Steer the new validator to a slot of the activation epoch that leaves room
+    # for the slot after it before the balance source holds the validator
+    steer_voter_epoch_committee_slot(spec, fcr, store, new_val_index, slots_after=1)
 
     # Run to the last slot before the activation epoch
     activation_epoch = run_to_slot_before_voter_epoch(spec, fcr, store, new_val_index)
