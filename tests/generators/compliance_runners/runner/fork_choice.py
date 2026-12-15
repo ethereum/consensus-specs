@@ -216,9 +216,9 @@ def run_test(test_info):
                         votes = getattr(store, check)[target_root]
                         assert [None if v is None else bool(v) for v in votes] == value["votes"]
                     else:
-                        raise AssertionError
+                        raise ValueError(f"Unsupported check: {check}")
             else:
-                raise AssertionError
+                raise ValueError(f"Unsupported step: {step}")
 
     finally:
         bls.bls_active = old_bls_active
