@@ -533,8 +533,8 @@ validator each, which carry two signatures.
 
 | Name         | Value                         |
 | ------------ | ----------------------------- |
-| `CORE_SIZE`  | `Uint64(6 * 2**10)` (= 6,144) |
-| `ORBIT_SIZE` | `Uint64(2 * 2**10)` (= 2,048) |
+| `CORE_SIZE`  | `Uint64(7 * 2**10)` (= 7,168) |
+| `ORBIT_SIZE` | `Uint64(2**10)` (= 1,024)     |
 
 ## Containers
 
