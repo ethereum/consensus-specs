@@ -34,11 +34,11 @@ case's preset/fork spec. Cases without it use the default configuration.
 Execution-payload operation vectors use `body.ssz_snappy` and the
 `execution_valid` result in `execution.yaml` to simulate the execution engine.
 
-Fork-choice replay reads `blobs` and `proofs` from Deneb and Electra block
-steps and `columns` from Fulu onward. An empty `columns` array simulates
-unavailable data. Omitting the field returns no sidecars. From Gloas onward,
-replay keeps the columns by block root for the payload envelope check.
-Missing referenced files fail replay even for steps marked `valid: false`.
+Fork-choice replay reads `blobs` and `proofs` from Deneb and Electra block steps
+and `columns` from Fulu onward. An empty `columns` array simulates unavailable
+data. Omitting the field returns no sidecars. From Gloas onward, replay keeps
+the columns by block root for the payload envelope check. Missing referenced
+files fail replay even for steps marked `valid: false`.
 
 Run the runner's regression tests without supplying vector directories:
 
