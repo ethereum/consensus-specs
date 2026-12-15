@@ -136,15 +136,11 @@ class BuilderPQRegistrations(ProgressiveList[BuilderPQRegistration]):
 #### `ValidatorPQRegistrationRequest`
 
 *Note*: The SSZ serialization of `ValidatorPQRegistrationRequest` is the
-150-byte record returned by the validator predeploy contract. A validator
-registers 80 bytes of post-quantum (PQ) material, enough for a new public key
-and a RANDAO commitment. When the first 32 bytes of `pq_data` are zero, the
-request is a consolidation instead: its last 48 bytes are the public key of a
-target, and the validator registers to be consolidated into that target when
-migrating to post-quantum signatures. A consolidation has no PQ material and no
-sweep threshold, so its `sweep_threshold` must be zero. Otherwise, the
-`sweep_threshold` is a custom sweep threshold, which this specification stores
-without validating.
+150-byte record returned by the validator predeploy contract. Its `pq_data` is
+post-quantum (PQ) material, enough for a new public key and a RANDAO commitment.
+If the first 32 bytes of `pq_data` are zero, the request is instead a
+consolidation into the validator whose public key is the last 48 bytes, to be
+applied when migrating to post-quantum signatures.
 
 ```python
 class ValidatorPQRegistrationRequest(Container):
