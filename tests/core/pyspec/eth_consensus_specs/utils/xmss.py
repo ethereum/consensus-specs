@@ -11,8 +11,8 @@ import py_lean_pq as leanpq
 # Constants
 ################################################################################
 
-PUBKEY_SIZE = 36
-SIGNATURE_SIZE = 1894
+PUBKEY_SIZE = 40
+SIGNATURE_SIZE = 2264
 SEED_SIZE = 32
 
 # A full key hashes all 2**32 one-time keys, which takes hours, so test keys are

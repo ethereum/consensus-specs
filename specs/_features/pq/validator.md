@@ -192,15 +192,15 @@ and nobody can predict them before they are revealed.
 *[New in PQ:EIP8530]*
 
 ```python
-def compute_vrf_secret(vrf_seed: Bytes32, index: Uint64) -> Bytes36:
+def compute_vrf_secret(vrf_seed: Bytes32, index: Uint64) -> Bytes40:
     """
     Return the secret for ``index`` of the VRF tree derived from ``vrf_seed``.
     """
     batch = index // VRF_SECRET_BATCH_SIZE
-    offset = 36 * (index % VRF_SECRET_BATCH_SIZE)
+    offset = 40 * (index % VRF_SECRET_BATCH_SIZE)
     data = VRF_SECRET_DOMAIN + vrf_seed + uint_to_bytes(batch)
-    secrets = shake256_hash(data).digest(offset + 36)
-    return Bytes36(secrets[offset:])
+    secrets = shake256_hash(data).digest(offset + 40)
+    return Bytes40(secrets[offset:])
 ```
 
 ##### New `compute_vrf_node`
@@ -208,7 +208,7 @@ def compute_vrf_secret(vrf_seed: Bytes32, index: Uint64) -> Bytes36:
 *[New in PQ:EIP8530]*
 
 ```python
-def compute_vrf_node(vrf_seed: Bytes32, height: Uint64, index: Uint64) -> Bytes36:
+def compute_vrf_node(vrf_seed: Bytes32, height: Uint64, index: Uint64) -> Bytes40:
     """
     Return the node at ``index`` among the nodes ``height`` levels above the
     leaves of the VRF tree derived from ``vrf_seed``.
@@ -284,13 +284,13 @@ anyone can resubmit the old binding once it expires.
 *[Modified in PQ:EIP8530]*
 
 After the upgrade, a deposit carries no signature. Its `pubkey` is
-`XMSS_DEPOSIT_PREFIX`, 12 zero bytes, followed by the validator's XMSS public
-key, and its `signature` holds the validator's VRF root followed by 60 zero
+`XMSS_DEPOSIT_PREFIX`, 8 zero bytes, followed by the validator's XMSS public
+key, and its `signature` holds the validator's VRF root followed by 56 zero
 bytes. A deposit whose XMSS public key is already in `state.validators` tops up
 that validator. While the key has a validator preregistration, a deposit for it
 is discarded unless its withdrawal credentials and VRF root match the binding.
 
-*Note*: A deposit whose `pubkey` does not start with 12 zero bytes is treated as
+*Note*: A deposit whose `pubkey` does not start with 8 zero bytes is treated as
 a legacy deposit, so the validator it creates is exited at once.
 
 ## Validator assignments

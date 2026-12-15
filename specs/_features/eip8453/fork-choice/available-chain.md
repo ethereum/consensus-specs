@@ -141,7 +141,7 @@ class ACVote:
     slot: Slot
     pubkey: XMSSPubkey
     supported_node: ForkChoiceNode
-    ticket_openings: frozenset[tuple[VRFRoot, Bytes36]] = field(compare=False)
+    ticket_openings: frozenset[tuple[VRFRoot, Bytes40]] = field(compare=False)
 ```
 
 #### New `get_ac_vote`
@@ -196,7 +196,7 @@ def get_ac_vote_validator_index(
 
 ```python
 def compute_ac_opening_weight(
-    state: BeaconState, pubkey: XMSSPubkey, slot: Slot, vrf_root: VRFRoot, secret: Bytes36
+    state: BeaconState, pubkey: XMSSPubkey, slot: Slot, vrf_root: VRFRoot, secret: Bytes40
 ) -> Uint64:
     index = get_ac_vote_validator_index(state, pubkey, vrf_root)
     if index is None:

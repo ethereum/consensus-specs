@@ -259,7 +259,7 @@ class PayloadTimelinessCommittee(Vector[ValidatorIndex]):
 *[New in PQ:EIP8530]*
 
 ```python
-class VRFRoot(Bytes36):
+class VRFRoot(Bytes40):
     """
     The root of a validator's VRF tree.
     """
@@ -270,7 +270,7 @@ class VRFRoot(Bytes36):
 *[New in PQ:EIP8530]*
 
 ```python
-class VRFProof(Vector[Bytes36]):
+class VRFProof(Vector[Bytes40]):
     """
     A secret committed to by a leaf of the tree under a validator's VRF root,
     followed by the leaf's Merkle branch.
@@ -297,7 +297,7 @@ class AttestationProof(ByteList):
 *[New in PQ:EIP8530]*
 
 ```python
-class XMSSPubkey(Bytes36):
+class XMSSPubkey(Bytes40):
     """
     A leanXMSS public key, the Merkle root followed by the public parameter.
     """
@@ -441,7 +441,7 @@ class AggregationCommitteeWindow(Vector[AggregationCommittees]):
 
 | Name                  | Value          |
 | --------------------- | -------------- |
-| `XMSS_SIGNATURE_SIZE` | `Uint64(1894)` |
+| `XMSS_SIGNATURE_SIZE` | `Uint64(2264)` |
 
 ### VRF
 
@@ -456,9 +456,9 @@ class AggregationCommitteeWindow(Vector[AggregationCommittees]):
 
 *[New in PQ:EIP8530]*
 
-| Name                  | Value       |
-| --------------------- | ----------- |
-| `XMSS_DEPOSIT_PREFIX` | `Bytes12()` |
+| Name                  | Value      |
+| --------------------- | ---------- |
+| `XMSS_DEPOSIT_PREFIX` | `Bytes8()` |
 
 ### Legacy domains
 
@@ -1076,7 +1076,7 @@ class VoluntaryExitRequest(Container):
 @dataclass
 class XMSSAggregateStatement:
     pubkeys: Sequence[XMSSPubkey]
-    message: Bytes36
+    message: Bytes40
 ```
 
 ## Helpers
@@ -1088,11 +1088,11 @@ class XMSSAggregateStatement:
 *[New in PQ:EIP8530]*
 
 ```python
-def shake256(data: bytes) -> Bytes36:
+def shake256(data: bytes) -> Bytes40:
     """
-    Return the first 36 bytes of the SHAKE256 output of ``data``.
+    Return the first 40 bytes of the SHAKE256 output of ``data``.
     """
-    return Bytes36(shake256_hash(data).digest(36))
+    return Bytes40(shake256_hash(data).digest(40))
 ```
 
 #### New `xmss_sign`
@@ -1100,7 +1100,7 @@ def shake256(data: bytes) -> Bytes36:
 *[New in PQ:EIP8530]*
 
 ```python
-def xmss_sign(privkey: Bytes32, leaf_index: Uint64, message: Bytes36) -> XMSSSignature:
+def xmss_sign(privkey: Bytes32, leaf_index: Uint64, message: Bytes40) -> XMSSSignature:
     """
     Return the signature of ``message`` at ``leaf_index``.
     """
@@ -1112,7 +1112,7 @@ def xmss_sign(privkey: Bytes32, leaf_index: Uint64, message: Bytes36) -> XMSSSig
 *[New in PQ:EIP8530]*
 
 ```python
-def xmss_verify(pubkey: XMSSPubkey, message: Bytes36, signature: XMSSSignature) -> bool:
+def xmss_verify(pubkey: XMSSPubkey, message: Bytes40, signature: XMSSSignature) -> bool:
     """
     Return ``True`` only if ``signature`` is a signature of ``message`` by
     ``pubkey`` at the leaf that ``signature`` carries.
@@ -1174,10 +1174,10 @@ def stark_verify_aggregates(
 *[Modified in PQ:EIP8530]*
 
 ```python
-def compute_signing_root(ssz_object: SSZObject, domain: Domain) -> Bytes36:
+def compute_signing_root(ssz_object: SSZObject, domain: Domain) -> Bytes40:
     """
     Return the signing root for the corresponding signing data, padded with
-    zero bytes to the 36 bytes that leanXMSS signs.
+    zero bytes to the 40 bytes that leanXMSS signs.
     """
     signing_root = hash_tree_root(
         SigningData(
@@ -1186,7 +1186,7 @@ def compute_signing_root(ssz_object: SSZObject, domain: Domain) -> Bytes36:
         )
     )
     # [Modified in PQ:EIP8530]
-    return Bytes36(signing_root + Bytes4())
+    return Bytes40(signing_root + Bytes8())
 ```
 
 #### Modified `compute_ptc`
@@ -1253,7 +1253,7 @@ def compute_deposit_pubkey(pubkey: Bytes48) -> XMSSPubkey:
     """
     if is_legacy_pubkey(pubkey):
         return compute_legacy_xmss_pubkey(pubkey)
-    return XMSSPubkey(pubkey[12:])
+    return XMSSPubkey(pubkey[8:])
 ```
 
 #### New `compute_vrf_leaf`
@@ -1261,7 +1261,7 @@ def compute_deposit_pubkey(pubkey: Bytes48) -> XMSSPubkey:
 *[New in PQ:EIP8530]*
 
 ```python
-def compute_vrf_leaf(secret: Bytes36, index: Uint64) -> Bytes36:
+def compute_vrf_leaf(secret: Bytes40, index: Uint64) -> Bytes40:
     """
     Return the leaf at ``index`` of a VRF tree, which commits to ``secret``.
     """
@@ -1279,7 +1279,7 @@ def compute_deposit_vrf_root(deposit: PendingDeposit) -> VRFRoot:
     """
     if is_legacy_pubkey(deposit.pubkey):
         return compute_legacy_vrf_root(deposit.pubkey)
-    return VRFRoot(deposit.signature[:36])
+    return VRFRoot(deposit.signature[:40])
 ```
 
 #### New `compute_aggregation_committee`
@@ -1372,7 +1372,7 @@ def is_legacy_pubkey(pubkey: Bytes48) -> bool:
     """
     Check if ``pubkey`` is a BLS public key rather than an XMSS public key.
     """
-    return pubkey[:12] != XMSS_DEPOSIT_PREFIX
+    return pubkey[:8] != XMSS_DEPOSIT_PREFIX
 ```
 
 #### New `is_valid_vrf_proof`
@@ -2396,7 +2396,7 @@ def process_deposit_request(state: BeaconState, deposit_request: DepositRequest)
     if preregistration is not None:
         if deposit_request.withdrawal_credentials != preregistration.withdrawal_credentials:
             return
-        if VRFRoot(deposit_request.signature[:36]) != preregistration.vrf_root:
+        if VRFRoot(deposit_request.signature[:40]) != preregistration.vrf_root:
             return
         remove_validator_preregistration(state, pubkey)
 
@@ -2555,7 +2555,7 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
 ```python
 def process_builder_exit_request(state: BeaconState, request: BuilderExitRequest) -> None:
     # [New in PQ:EIP8530]
-    pubkey = XMSSPubkey(request.pubkey[12:])
+    pubkey = XMSSPubkey(request.pubkey[8:])
     builder_pubkeys = [builder.pubkey for builder in state.builders]
     # [Modified in PQ:EIP8530]
     if pubkey not in builder_pubkeys:
@@ -2598,7 +2598,7 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
 
     validator_pubkeys = [validator.pubkey for validator in state.validators]
     # [Modified in PQ:EIP8530]
-    request_pubkey = XMSSPubkey(withdrawal_request.validator_pubkey[12:])
+    request_pubkey = XMSSPubkey(withdrawal_request.validator_pubkey[8:])
     if request_pubkey not in validator_pubkeys:
         return
     index = ValidatorIndex(validator_pubkeys.index(request_pubkey))
@@ -2663,7 +2663,7 @@ def is_valid_switch_to_compounding_request(
         return False
 
     # [Modified in PQ:EIP8530]
-    source_pubkey = XMSSPubkey(consolidation_request.source_pubkey[12:])
+    source_pubkey = XMSSPubkey(consolidation_request.source_pubkey[8:])
     validator_pubkeys = [validator.pubkey for validator in state.validators]
     if source_pubkey not in validator_pubkeys:
         return False
@@ -2704,7 +2704,7 @@ def process_consolidation_request(
     if is_valid_switch_to_compounding_request(state, consolidation_request):
         validator_pubkeys = [validator.pubkey for validator in state.validators]
         # [Modified in PQ:EIP8530]
-        request_source_pubkey = XMSSPubkey(consolidation_request.source_pubkey[12:])
+        request_source_pubkey = XMSSPubkey(consolidation_request.source_pubkey[8:])
         source_index = ValidatorIndex(validator_pubkeys.index(request_source_pubkey))
         switch_to_compounding_validator(state, source_index)
         return
@@ -2718,8 +2718,8 @@ def process_consolidation_request(
 
     validator_pubkeys = [validator.pubkey for validator in state.validators]
     # [Modified in PQ:EIP8530]
-    request_source_pubkey = XMSSPubkey(consolidation_request.source_pubkey[12:])
-    request_target_pubkey = XMSSPubkey(consolidation_request.target_pubkey[12:])
+    request_source_pubkey = XMSSPubkey(consolidation_request.source_pubkey[8:])
+    request_target_pubkey = XMSSPubkey(consolidation_request.target_pubkey[8:])
     if request_source_pubkey not in validator_pubkeys:
         return
     if request_target_pubkey not in validator_pubkeys:
