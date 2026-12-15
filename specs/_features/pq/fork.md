@@ -184,9 +184,10 @@ def compute_builders(pre: heze.BeaconState) -> Builders:
 
 *Note*: A pending deposit for a validator that does not exist yet keeps its BLS
 public key. The validator it creates after the upgrade is exited at once, so the
-deposit is refunded. One that names an XMSS public key is not valid before the
-upgrade and is removed, as it could otherwise create the validator that a
-deposit behind it is refunded through.
+deposit is refunded if its withdrawal credentials are ones the sweep pays. One
+that names an XMSS public key is not valid before the upgrade and is removed, as
+it could otherwise create the validator that a deposit behind it is refunded
+through.
 
 ```python
 def compute_pending_deposits(pre: heze.BeaconState, validators: Validators) -> PendingDeposits:
