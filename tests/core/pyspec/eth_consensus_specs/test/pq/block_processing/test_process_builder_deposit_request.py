@@ -24,7 +24,7 @@ def fresh_key(state, offset=0):
 
 
 def builder_index_of(state, request):
-    return [builder.pubkey for builder in state.builders].index(request.pubkey[12:])
+    return [builder.pubkey for builder in state.builders].index(request.pubkey[8:])
 
 
 def run_builder_deposit_request(spec, state, request):
@@ -122,7 +122,7 @@ def test_builder_deposit_mismatching_preregistration_discarded(spec, state):
     yield from run_builder_deposit_request(spec, state, request)
 
     assert len(state.builders) == pre_builder_count
-    assert request.pubkey[12:] not in [builder.pubkey for builder in state.builders]
+    assert request.pubkey[8:] not in [builder.pubkey for builder in state.builders]
     assert spec.get_builder_preregistration(state, pubkey) is not None
 
 
@@ -144,14 +144,14 @@ def test_returning_builder_preregisters_against_front_run(spec, state):
     state.builders[first].balance = 0
     state.builders[first].withdrawable_epoch = spec.get_current_epoch(state)
     spec.process_builder_deposit_request(state, prepare_xmss_builder_deposit_request(spec, other))
-    assert request.pubkey[12:] not in [builder.pubkey for builder in state.builders]
+    assert request.pubkey[8:] not in [builder.pubkey for builder in state.builders]
 
     preregister_builder(spec, state, key)
     assert spec.get_builder_preregistration(state, key) is not None
     # Someone else deposits under the name first
     front_run = prepare_xmss_builder_deposit_request(spec, key, OTHER_ADDRESS)
     spec.process_builder_deposit_request(state, front_run)
-    assert request.pubkey[12:] not in [builder.pubkey for builder in state.builders]
+    assert request.pubkey[8:] not in [builder.pubkey for builder in state.builders]
 
     yield from run_builder_deposit_request(spec, state, request)
 

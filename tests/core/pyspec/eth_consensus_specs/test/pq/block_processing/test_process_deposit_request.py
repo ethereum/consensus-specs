@@ -25,7 +25,7 @@ def prepare_xmss_deposit_request(spec, key_index, withdrawal_credentials=None, v
         pubkey=spec.XMSS_DEPOSIT_PREFIX + xmss_pubkeys[key_index],
         withdrawal_credentials=withdrawal_credentials,
         amount=spec.MIN_ACTIVATION_BALANCE,
-        signature=vrf_root + b"\x00" * 60,
+        signature=vrf_root + b"\x00" * 56,
         index=0,
     )
 
@@ -90,7 +90,7 @@ def test_xmss_deposit_request_mismatched_withdrawal_credentials(spec, state):
 def test_xmss_deposit_request_mismatched_vrf_root(spec, state):
     key_index = len(state.validators)
     preregister(spec, state, xmss_pubkeys[key_index], get_vrf_root(key_index))
-    deposit_request = prepare_xmss_deposit_request(spec, key_index, vrf_root=b"\x44" * 36)
+    deposit_request = prepare_xmss_deposit_request(spec, key_index, vrf_root=b"\x44" * 40)
 
     pre_state = state.copy()
     yield from run_deposit_request_processing(spec, state, deposit_request)
@@ -113,7 +113,7 @@ def test_bls_deposit_request_is_ignored(spec, state):
         withdrawal_credentials=OTHER_WITHDRAWAL_CREDENTIALS,
     )
     deposit_request.pubkey = pubkeys[validator_index]
-    preregister(spec, state, spec.XMSSPubkey(deposit_request.pubkey[12:]), b"\x44" * 36)
+    preregister(spec, state, spec.XMSSPubkey(deposit_request.pubkey[8:]), b"\x44" * 40)
 
     pre_state = state.copy()
     yield from run_deposit_request_processing(spec, state, deposit_request)

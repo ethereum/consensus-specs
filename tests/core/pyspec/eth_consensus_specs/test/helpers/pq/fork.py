@@ -235,8 +235,8 @@ def run_fork_test(post_spec, pre_state):
         # Its XMSS public key and VRF root are those it registered, if it did,
         # and otherwise derived from its BLS public key
         if index in registered:
-            assert post_validator.pubkey == registered[index][:36]
-            assert post_validator.vrf_root == registered[index][36:]
+            assert post_validator.pubkey == registered[index][:40]
+            assert post_validator.vrf_root == registered[index][40:]
         else:
             assert post_validator.pubkey == post_spec.compute_legacy_xmss_pubkey(
                 pre_validator.pubkey

@@ -11,8 +11,8 @@ import py_lean_pq as leanpq
 # Constants
 ################################################################################
 
-PUBKEY_SIZE = 36
-SIGNATURE_SIZE = 1894
+PUBKEY_SIZE = 40
+SIGNATURE_SIZE = 2264
 SEED_SIZE = 32
 
 STUB_SIGNATURE = b"\x11" * SIGNATURE_SIZE

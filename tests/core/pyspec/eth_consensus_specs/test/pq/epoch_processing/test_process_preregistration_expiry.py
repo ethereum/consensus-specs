@@ -15,7 +15,7 @@ def add_preregistrations(spec, state, expiry_epochs):
     for index, expiry_epoch in enumerate(expiry_epochs):
         state.validator_preregistrations.append(
             spec.ValidatorPreregistration(
-                pubkey=index.to_bytes(36, "little"),
+                pubkey=index.to_bytes(40, "little"),
                 expiry_epoch=expiry_epoch,
             )
         )
@@ -25,7 +25,7 @@ def add_builder_preregistrations(spec, state, expiry_epochs):
     for index, expiry_epoch in enumerate(expiry_epochs):
         state.builder_preregistrations.append(
             spec.BuilderPreregistration(
-                pubkey=index.to_bytes(36, "big"),
+                pubkey=index.to_bytes(40, "big"),
                 withdrawal_credentials=builder_credentials(spec),
                 expiry_epoch=expiry_epoch,
             )

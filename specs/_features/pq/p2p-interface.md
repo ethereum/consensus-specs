@@ -680,7 +680,7 @@ def validate_execution_payload_bid_gossip(
         envelope = store.payloads[bid.parent_block_root]
         for request in envelope.execution_requests.builder_exits:
             # [Modified in PQ:EIP8530]
-            if XMSSPubkey(request.pubkey[12:]) == builder.pubkey:
+            if XMSSPubkey(request.pubkey[8:]) == builder.pubkey:
                 if request.source_address == builder.execution_address:
                     raise GossipIgnore("builder may exit")
 

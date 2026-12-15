@@ -47,34 +47,34 @@ def run_builder_pq_registration_request_processing(spec, state, request, valid=T
 @with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_builder_pq_registration_request__success(spec, state):
-    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 36)
+    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
 
     yield from run_builder_pq_registration_request_processing(spec, state, request)
 
     assert len(state.builder_pq_registrations) == 1
     assert state.builder_pq_registrations[0].builder_pubkey == state.builders[0].pubkey
-    assert state.builder_pq_registrations[0].pq_data == b"\x22" * 36
+    assert state.builder_pq_registrations[0].pq_data == b"\x22" * 40
 
 
 @with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_builder_pq_registration_request__overwrites_registration(spec, state):
     spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 36)
+        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
     )
-    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 36)
+    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 40)
 
     yield from run_builder_pq_registration_request_processing(spec, state, request)
 
     assert len(state.builder_pq_registrations) == 1
-    assert state.builder_pq_registrations[0].pq_data == b"\x33" * 36
+    assert state.builder_pq_registrations[0].pq_data == b"\x33" * 40
 
 
 @with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_builder_pq_registration_request__records_slot(spec, state):
     state.slot += 3
-    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 36)
+    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
 
     yield from run_builder_pq_registration_request_processing(spec, state, request)
 
@@ -85,14 +85,14 @@ def test_process_builder_pq_registration_request__records_slot(spec, state):
 @spec_state_test
 def test_process_builder_pq_registration_request__overwrite_updates_slot(spec, state):
     spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 36)
+        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
     )
     state.slot += 3
-    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 36)
+    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 40)
 
     yield from run_builder_pq_registration_request_processing(spec, state, request)
 
-    assert state.builder_pq_registrations[0].pq_data == b"\x33" * 36
+    assert state.builder_pq_registrations[0].pq_data == b"\x33" * 40
     assert state.builder_pq_registrations[0].slot == state.slot
 
 
@@ -100,11 +100,11 @@ def test_process_builder_pq_registration_request__overwrite_updates_slot(spec, s
 @spec_state_test
 def test_process_builder_pq_registration_request__resubmission_keeps_slot(spec, state):
     spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 36)
+        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
     )
     registered_slot = state.slot
     state.slot += 3
-    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 36)
+    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
 
     yield from run_builder_pq_registration_request_processing(spec, state, request, valid=False)
 
@@ -115,9 +115,9 @@ def test_process_builder_pq_registration_request__resubmission_keeps_slot(spec, 
 @spec_state_test
 def test_process_builder_pq_registration_request__registrations_for_two_builders(spec, state):
     spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 1, b"\x22" * 36)
+        state, prepare_builder_pq_registration_request(spec, state, 1, b"\x22" * 40)
     )
-    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 36)
+    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 40)
 
     yield from run_builder_pq_registration_request_processing(spec, state, request)
 
@@ -133,7 +133,7 @@ def test_process_builder_pq_registration_request__unknown_pubkey(spec, state):
     request = spec.BuilderPQRegistrationRequest(
         source_address=b"\x11" * 20,
         builder_pubkey=state.validators[0].pubkey,
-        pq_data=b"\x22" * 36,
+        pq_data=b"\x22" * 40,
     )
     assert request.builder_pubkey not in [builder.pubkey for builder in state.builders]
 
@@ -144,7 +144,7 @@ def test_process_builder_pq_registration_request__unknown_pubkey(spec, state):
 @spec_state_test
 def test_process_builder_pq_registration_request__wrong_source_address(spec, state):
     request = prepare_builder_pq_registration_request(
-        spec, state, 0, b"\x22" * 36, source_address=b"\x99" * 20
+        spec, state, 0, b"\x22" * 40, source_address=b"\x99" * 20
     )
 
     yield from run_builder_pq_registration_request_processing(spec, state, request, valid=False)
@@ -154,9 +154,9 @@ def test_process_builder_pq_registration_request__wrong_source_address(spec, sta
 @spec_state_test
 def test_process_builder_pq_registration_request__pq_data_already_registered(spec, state):
     spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 36)
+        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
     )
-    request = prepare_builder_pq_registration_request(spec, state, 1, b"\x22" * 36)
+    request = prepare_builder_pq_registration_request(spec, state, 1, b"\x22" * 40)
 
     yield from run_builder_pq_registration_request_processing(spec, state, request, valid=False)
 
@@ -165,9 +165,9 @@ def test_process_builder_pq_registration_request__pq_data_already_registered(spe
 @spec_state_test
 def test_process_builder_pq_registration_request__pq_data_registered_by_validator(spec, state):
     state.validator_pq_registrations.append(
-        spec.ValidatorPQRegistration(validator_index=0, pq_data=b"\x22" * 36 + b"\x33" * 36)
+        spec.ValidatorPQRegistration(validator_index=0, pq_data=b"\x22" * 40 + b"\x33" * 40)
     )
-    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 36)
+    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
 
     yield from run_builder_pq_registration_request_processing(spec, state, request)
 
@@ -179,9 +179,9 @@ def test_process_builder_pq_registration_request__pq_data_registered_by_validato
 def test_process_builder_pq_registration_request__builder_shares_validator_pubkey(spec, state):
     state.builders[0].pubkey = state.validators[0].pubkey
     state.validator_pq_registrations.append(
-        spec.ValidatorPQRegistration(validator_index=0, pq_data=b"\x22" * 72)
+        spec.ValidatorPQRegistration(validator_index=0, pq_data=b"\x22" * 80)
     )
-    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 36)
+    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 40)
 
     yield from run_builder_pq_registration_request_processing(spec, state, request)
 
@@ -194,6 +194,6 @@ def test_process_builder_pq_registration_request__builder_shares_validator_pubke
 @spec_state_test
 def test_process_builder_pq_registration_request__exited_builder(spec, state):
     spec.initiate_builder_exit(state, 0)
-    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 36)
+    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
 
     yield from run_builder_pq_registration_request_processing(spec, state, request, valid=False)
