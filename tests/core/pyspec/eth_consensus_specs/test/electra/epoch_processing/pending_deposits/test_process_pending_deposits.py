@@ -372,6 +372,44 @@ def test_process_pending_deposits_multiple_for_new_validator(spec, state):
     assert state.pending_deposits == spec.PendingDeposits()
 
 
+# PQ verifies no deposit signature
+@with_all_phases_from_except(ELECTRA, [PQ])
+@spec_state_test
+@always_bls
+def test_process_pending_deposits_invalid_signature_consumes_churn(spec, state):
+    """
+    - There are two pending deposits in the state.
+    - The first pending deposit is for a new public key and has an invalid signature.
+      It should be ignored, but it should still consume churn.
+    - The second pending deposit does not fit in the remaining churn and should stay in the queue.
+    """
+    # A new validator, pubkey doesn't exist in the state
+    new_validator_index = len(state.validators)
+    top_up_index = 0
+    increment = spec.EFFECTIVE_BALANCE_INCREMENT
+    churn_limit = get_activation_churn_limit(spec, state)
+
+    # The first deposit leaves one increment of churn, the second needs two
+    invalid_deposit = prepare_pending_deposit(
+        spec, new_validator_index, churn_limit - increment, signed=False
+    )
+    blocked_deposit = prepare_pending_deposit(spec, top_up_index, 2 * increment)
+    state.pending_deposits.append(invalid_deposit)
+    state.pending_deposits.append(blocked_deposit)
+    pre_balance = state.balances[top_up_index]
+
+    yield from run_process_pending_deposits(spec, state)
+
+    # The first deposit did not create a validator
+    assert len(state.validators) == new_validator_index
+    # The second deposit was not applied
+    assert state.balances[top_up_index] == pre_balance
+    # The first deposit consumed churn, leaving one increment
+    assert state.deposit_balance_to_consume == increment
+    # The second deposit is still in the queue
+    assert list(state.pending_deposits) == [blocked_deposit]
+
+
 @with_electra_and_later
 @spec_state_test
 def test_process_pending_deposits_skipped_deposit_exiting_validator(spec, state):
