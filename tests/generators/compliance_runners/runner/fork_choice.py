@@ -16,13 +16,18 @@ from .io import read_meta, read_ssz_snappy, read_yaml
 from .payload_attestation import payload_attestation_to_messages
 
 
+def _read_part(test_dir: Path, name: str, prefix: str, typ):
+    """Read a named SSZ part from the current case directory."""
+    if not isinstance(name, str) or not name.startswith(prefix) or Path(name).name != name:
+        raise ValueError(f"Invalid {prefix} reference: {name!r}")
+    path = test_dir / f"{name}.ssz_snappy"
+    if path.resolve().parent != test_dir.resolve():
+        raise ValueError(f"Invalid {prefix} reference: {name!r}")
+    return typ.decode_bytes(read_ssz_snappy(path))
+
+
 def _read_block_data(spec, test_dir, step):
     """Decode vector inputs before an expected rejection can mask a bad fixture."""
-
-    def read_part(name, prefix, typ):
-        if not isinstance(name, str) or not name.startswith(prefix) or Path(name).name != name:
-            raise ValueError(f"Invalid {prefix} reference: {name!r}")
-        return typ.decode_bytes(read_ssz_snappy(test_dir / f"{name}.ssz_snappy"))
 
     if "blobs" in step or "proofs" in step:
         if "columns" in step:
@@ -31,13 +36,16 @@ def _read_block_data(spec, test_dir, step):
             raise ValueError(f"Unexpected blobs or proofs for {spec.fork}")
         if "blobs" not in step or not isinstance(step.get("proofs"), list):
             raise ValueError("Block data requires both a blobs reference and a proofs array")
-        blobs = read_part(step["blobs"], "blobs_", spec.Blobs)
+        blobs = _read_part(test_dir, step["blobs"], "blobs_", spec.Blobs)
         proofs = [spec.KZGProof(decode_hex(proof)) for proof in step["proofs"]]
         return blobs, proofs
     if "columns" in step:
         if not is_post_fulu(spec) or not isinstance(step["columns"], list):
             raise ValueError(f"Invalid columns for {spec.fork}")
-        return [read_part(name, "column_", spec.DataColumnSidecar) for name in step["columns"]]
+        return [
+            _read_part(test_dir, name, "column_", spec.DataColumnSidecar)
+            for name in step["columns"]
+        ]
     return None
 
 
@@ -102,7 +110,8 @@ def run_test(test_info):
     load_trusted_setup()
     steps = read_yaml(test_dir / "steps.yaml")
     has_block_data = any({"blobs", "proofs", "columns"}.intersection(step) for step in steps)
-    spec = load_spec(preset, fork, test_dir, isolate=has_block_data)
+    has_pow_blocks = any("pow_block" in step for step in steps)
+    spec = load_spec(preset, fork, test_dir, isolate=has_block_data or has_pow_blocks)
     meta, anchor_block, anchor_state, blocks, atts, slashings, envelopes, payload_atts = (
         get_test_case(spec, test_dir)
     )
@@ -113,10 +122,16 @@ def run_test(test_info):
         if has_block_data:
             block_data = {}
             _install_data_retrieval(spec, store, block_data)
+        pow_blocks = {}
+        if has_pow_blocks:
+            spec.get_pow_block = pow_blocks.get
         for step in steps:
             if "tick" in step:
                 time_ms = spec.seconds_to_milliseconds(step["tick"])
                 spec.on_tick(store, time_ms)
+            elif "pow_block" in step:
+                pow_block = _read_part(test_dir, step["pow_block"], "pow_block_", spec.PowBlock)
+                pow_blocks[pow_block.block_hash] = pow_block
             elif "block" in step:
                 block_id = step["block"]
                 valid = step.get("valid", True)
@@ -189,12 +204,20 @@ def run_test(test_info):
                     if check == "time":
                         expected_time = value
                         assert spec.milliseconds_to_seconds(store.time_ms) == expected_time
+                    elif check == "genesis_time":
+                        assert spec.milliseconds_to_seconds(store.genesis_time_ms) == value
                     elif check == "head":
                         head = spec.get_head(store)
                         assert store.blocks[head.root].slot == value["slot"]
                         assert encode_hex(head.root) == value["root"]
                         if is_post_gloas(spec):
                             assert head.payload_status == value["payload_status"]
+                    elif check == "get_proposer_head":
+                        head = spec.get_head(store)
+                        proposer_head = spec.get_proposer_head(
+                            store, head, spec.get_current_slot(store)
+                        )
+                        assert encode_hex(proposer_head.root) == value
                     elif check == "proposer_boost_root":
                         assert encode_hex(store.proposer_boost_root) == value
                     elif check == "justified_checkpoint":

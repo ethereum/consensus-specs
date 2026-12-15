@@ -150,6 +150,32 @@ def test_fork_choice_replay_restores_bls(tmp_path, steps, expected_error):
     assert bls.bls_active == original
 
 
+@pytest.mark.parametrize("reference", [None, "unrelated", "../pow_block_1", "pow_block_dir/file"])
+def test_replay_rejects_invalid_pow_block_reference(tmp_path, reference):
+    spec = spec_targets["minimal"]["bellatrix"]
+    state = create_genesis_state(
+        spec, [spec.MAX_EFFECTIVE_BALANCE] * 64, spec.MAX_EFFECTIVE_BALANCE
+    )
+    _, anchor = get_genesis_forkchoice_store_and_block(spec, state)
+    dumper = Dumper()
+    dumper.dump_ssz(tmp_path, "anchor_state", state.encode_bytes())
+    dumper.dump_ssz(tmp_path, "anchor_block", anchor.encode_bytes())
+    dumper.dump_data(tmp_path, "steps", [{"pow_block": reference}])
+    case = VectorCase("minimal", "bellatrix", "fork_choice", "on_merge_block", "main", tmp_path)
+    with pytest.raises(ValueError, match="Invalid pow_block_ reference"):
+        fork_choice.run_test(case)
+
+
+def test_rejects_part_symlink_outside_case(tmp_path):
+    case_dir = tmp_path / "case"
+    case_dir.mkdir()
+    spec = spec_targets["minimal"]["bellatrix"]
+    Dumper().dump_ssz(tmp_path, "pow_block_1", spec.PowBlock().encode_bytes())
+    (case_dir / "pow_block_1.ssz_snappy").symlink_to(tmp_path / "pow_block_1.ssz_snappy")
+    with pytest.raises(ValueError, match="Invalid pow_block_ reference"):
+        fork_choice._read_part(case_dir, "pow_block_1", "pow_block_", spec.PowBlock)
+
+
 def _blob_case(tmp_path, fork):
     kzg.load_trusted_setup()
     spec = spec_targets["minimal"][fork]
