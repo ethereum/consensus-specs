@@ -20,6 +20,7 @@ from eth_consensus_specs.test.helpers.fast_confirmation import (
     FCRTest,
     is_fork_choice_voter,
     run_to_slot_before_voter_epoch,
+    steer_voter_epoch_committee_slot,
     wait_for_committee_slot,
     wait_for_fork_choice_voter,
 )
@@ -346,6 +347,10 @@ def test_will_current_target_be_justified_fails_with_new_validator_activated_in_
     while fcr.current_slot() < 10 * spec.SLOTS_PER_EPOCH:
         fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
     assert len(store.block_states[fcr.head_root()].validators) > new_val_index
+
+    # Steer the new validator to a slot of the activation epoch that leaves room
+    # for the next slot before the balance source holds the validator
+    steer_voter_epoch_committee_slot(spec, fcr, store, new_val_index, slots_after=1)
 
     # Run to the activation epoch
     wait_for_fork_choice_voter(spec, fcr, store, new_val_index)

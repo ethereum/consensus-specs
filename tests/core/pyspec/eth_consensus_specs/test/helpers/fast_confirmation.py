@@ -11,6 +11,7 @@ from eth_consensus_specs.test.helpers.attester_slashings import (
     get_valid_attester_slashing_by_indices,
 )
 from eth_consensus_specs.test.helpers.block import (
+    apply_randao_reveal,
     build_block_and_payload,
 )
 from eth_consensus_specs.test.helpers.execution_payload import (
@@ -141,6 +142,69 @@ def run_to_slot_before_voter_epoch(spec, fcr, store, index):
             spec.compute_start_slot_at_epoch(voter_epoch)
         ):
             return voter_epoch
+    raise AssertionError(f"validator {index} is not a voter after {MAX_ADMISSION_EPOCHS} epochs")
+
+
+def get_committee_slot(spec, state, epoch, index):
+    """
+    Return the slot of ``epoch`` whose committees hold validator ``index`` in
+    the shuffling of ``state``, or ``None``.
+    """
+    start_slot = spec.compute_start_slot_at_epoch(epoch)
+    for slot in range(start_slot, start_slot + spec.SLOTS_PER_EPOCH):
+        for i in range(spec.get_committee_count_per_slot(state, epoch)):
+            if index in spec.get_beacon_committee(state, spec.Slot(slot), spec.CommitteeIndex(i)):
+                return spec.Slot(slot)
+    return None
+
+
+def steer_voter_epoch_committee_slot(spec, fcr, store, index, slots_after):
+    """
+    Advance with fully attested blocks through the epoch two before the epoch
+    from which fork choice counts the votes of validator ``index``, so that
+    the slot of ``index`` in that voter epoch is followed by at least
+    ``slots_after`` slots of it, and return the voter epoch.
+
+    The voter epoch is the only epoch in which the head counts the votes of
+    ``index`` and the balance source, the justified checkpoint state of the
+    epoch before, does not. Its committees are seeded by the RANDAO mix at the
+    end of the epoch two before it, so the last slot of that epoch is left
+    empty when a block there would assign ``index`` to a slot too late.
+    """
+
+    def get_next_epoch_state(with_block):
+        state = store.block_states[fcr.head_root()].copy()
+        if with_block:
+            # Only the RANDAO reveal of the block seeds the committees
+            spec.process_slots(state, fcr.current_slot())
+            block = spec.BeaconBlock(slot=fcr.current_slot())
+            apply_randao_reveal(spec, state, block, spec.get_beacon_proposer_index(state))
+            spec.process_randao(state, block.body)
+        spec.process_slots(state, spec.compute_start_slot_at_epoch(fcr.current_epoch() + 1))
+        return state
+
+    def leaves_room(state, voter_epoch):
+        slot = get_committee_slot(spec, state, voter_epoch, index)
+        end_slot = spec.compute_start_slot_at_epoch(voter_epoch + 1) - 1
+        return slot is not None and slot + slots_after <= end_slot
+
+    for _ in range(MAX_ADMISSION_EPOCHS * spec.SLOTS_PER_EPOCH):
+        if (fcr.current_slot() + 1) % spec.SLOTS_PER_EPOCH == 0:
+            state_without_block = get_next_epoch_state(with_block=False)
+            voter_epoch = get_fork_choice_voter_epoch(spec, state_without_block, index)
+            assert voter_epoch == spec.FAR_FUTURE_EPOCH or voter_epoch >= fcr.current_epoch() + 2, (
+                f"voter epoch {voter_epoch} of validator {index} is already seeded"
+            )
+            if voter_epoch == fcr.current_epoch() + 2:
+                if leaves_room(get_next_epoch_state(with_block=True), voter_epoch):
+                    fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
+                else:
+                    assert leaves_room(state_without_block, voter_epoch), (
+                        f"validator {index} is too late in epoch {voter_epoch} either way"
+                    )
+                    fcr.attest_and_next_slot_with_fast_confirmation(participation_rate=100)
+                return voter_epoch
+        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
     raise AssertionError(f"validator {index} is not a voter after {MAX_ADMISSION_EPOCHS} epochs")
 
 
