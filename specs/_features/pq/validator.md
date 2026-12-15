@@ -89,9 +89,10 @@ class XMSSLeafCounter:
 
 *Note*: This function is a minimal example of leaf management. Validator clients
 must make sure a leaf is never used twice, even across restarts, crashes,
-concurrent signing requests, and migrations between clients. Leaf 0 signs the
-proof of possession of the key's EIP-8483 registration, so a counter for a
-registered key starts at leaf 1.
+concurrent signing requests, and migrations between clients. A registered key's
+counter must start past every leaf used for an EIP-8483 proof of possession. The
+registration contract takes the leaf index in big-endian order in its calldata.
+Consensus signatures keep the little-endian index.
 
 *Note*: Once all `XMSS_KEY_LEAVES` leaves are used, the validator must rotate
 its key.
@@ -131,15 +132,15 @@ for a slot is `compute_vrf_proof(vrf_seed, slot)`.
 *[New in PQ:EIP8530]*
 
 ```python
-def compute_vrf_secret(vrf_seed: Bytes32, index: Uint64) -> Bytes36:
+def compute_vrf_secret(vrf_seed: Bytes32, index: Uint64) -> Bytes40:
     """
     Return the secret for ``index`` of the VRF tree derived from ``vrf_seed``.
     """
     batch = index // VRF_SECRET_BATCH_SIZE
-    offset = 36 * (index % VRF_SECRET_BATCH_SIZE)
+    offset = 40 * (index % VRF_SECRET_BATCH_SIZE)
     data = VRF_SECRET_DOMAIN + vrf_seed + uint_to_bytes(batch)
-    secrets = shake256_hash(data).digest(offset + 36)
-    return Bytes36(secrets[offset:])
+    secrets = shake256_hash(data).digest(offset + 40)
+    return Bytes40(secrets[offset:])
 ```
 
 ##### New `compute_vrf_node`
@@ -147,7 +148,7 @@ def compute_vrf_secret(vrf_seed: Bytes32, index: Uint64) -> Bytes36:
 *[New in PQ:EIP8530]*
 
 ```python
-def compute_vrf_node(vrf_seed: Bytes32, height: Uint64, index: Uint64) -> Bytes36:
+def compute_vrf_node(vrf_seed: Bytes32, height: Uint64, index: Uint64) -> Bytes40:
     """
     Return the node at ``index`` among the nodes ``height`` levels above the
     leaves of the VRF tree derived from ``vrf_seed``.
@@ -228,8 +229,8 @@ since it is drawn into the orbit and gets proposer slots without acting.
 *[New in PQ:EIP8205:EIP8530]*
 
 A new validator deposits with `XMSS_DEPOSIT_PREFIX` followed by its XMSS public
-key as the public key, and its VRF root as the first 36 bytes of the signature,
-followed by 60 zero bytes. Its withdrawal credentials must have the `0x01` or
+key as the public key, and its VRF root as the first 40 bytes of the signature,
+followed by 56 zero bytes. Its withdrawal credentials must have the `0x01` or
 `0x02` prefix. Execution layer requests name the validator the same way.
 
 The deposit is not signed, so another deposit for the same key that is applied

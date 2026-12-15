@@ -49,9 +49,9 @@ VRF_SUBTREE_DEPTH = 16
 
 def vrf_hash(data):
     """
-    The first 36 bytes of the SHAKE256 output of ``data``, as VRF trees hash.
+    The first 40 bytes of the SHAKE256 output of ``data``, as VRF trees hash.
     """
-    return shake_256(data).digest(36)
+    return shake_256(data).digest(40)
 
 
 def get_vrf_secret(slot):
@@ -134,7 +134,7 @@ def get_pubkey_from_request(spec, request_pubkey):
     The public key of the validator or builder that ``request_pubkey`` names.
     """
     if is_post_pq(spec):
-        return spec.XMSSPubkey(request_pubkey[12:])
+        return spec.XMSSPubkey(request_pubkey[8:])
     return request_pubkey
 
 
