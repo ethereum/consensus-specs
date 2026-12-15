@@ -18,9 +18,9 @@ BEYOND_KEY_LEAF = LAST_LEAF + 1
 KEY = 1
 OTHER_KEY = 2
 
-# leanXMSS signs 36-byte messages, the signing roots.
-MESSAGE = b"\x22" * 36
-OTHER_MESSAGE = b"\x33" * 36
+# leanXMSS signs 40-byte messages, the signing roots.
+MESSAGE = b"\x22" * 40
+OTHER_MESSAGE = b"\x33" * 40
 
 
 def _run_verify(spec, pubkey, message, signature, expected_result):

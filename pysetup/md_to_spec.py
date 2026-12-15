@@ -35,7 +35,7 @@ SCALAR_BASE_CLASSES = (
     "Bytes20",
     "Bytes31",
     "Bytes32",
-    "Bytes36",
+    "Bytes40",
     "Bytes48",
     "Bytes96",
     "Uint8",

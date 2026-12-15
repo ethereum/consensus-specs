@@ -252,7 +252,7 @@ def test_process_parent_execution_payload__full_parent_with_execution_requests(s
     deposit_pubkey = spec.BLSPubkey(b"\x01" * 48)
     if is_post_pq(spec):
         # Deposit requests named by a BLS public key are ignored from PQ
-        deposit_pubkey = spec.BLSPubkey(spec.XMSS_DEPOSIT_PREFIX + b"\x01" * 36)
+        deposit_pubkey = spec.BLSPubkey(spec.XMSS_DEPOSIT_PREFIX + b"\x01" * 40)
     requests = spec.ExecutionRequests(
         deposits=spec.DepositRequests.of(
             spec.DepositRequest(

@@ -145,7 +145,7 @@ def test_transition_full_last_pre_fork_payload_with_pq_key_change(
             spec.ValidatorPQRegistrationRequest(
                 source_address=ADDRESS,
                 validator_pubkey=state.validators[validator_index].pubkey,
-                pq_data=new_pubkey + b"\x33" * 36,
+                pq_data=new_pubkey + b"\x33" * 40,
             )
         ]
     )
@@ -171,7 +171,7 @@ def test_transition_full_last_pre_fork_payload_with_pq_key_change(
     # Its deposit request names a BLS public key, so it is ignored
     assert len(state.pending_deposits) == pre_pending_deposits_len
     assert state.validators[validator_index].pubkey == (xmss_pubkeys[validator_index])
-    assert state.validators[validator_index].vrf_root != b"\x33" * 36
+    assert state.validators[validator_index].vrf_root != b"\x33" * 40
 
     yield "blocks", blocks
     yield "post", state

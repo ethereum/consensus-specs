@@ -45,19 +45,19 @@ FORK_EPOCH = 2
 
 
 def expected_legacy_pubkey(bls_pubkey):
-    # SHAKE256 of the BLS key followed by LEGACY_XMSS_PUBKEY_DOMAIN (0x00), first 36 bytes
-    return shake_256(bytes(bls_pubkey) + b"\x00").digest(36)
+    # SHAKE256 of the BLS key followed by LEGACY_XMSS_PUBKEY_DOMAIN (0x00), first 40 bytes
+    return shake_256(bytes(bls_pubkey) + b"\x00").digest(40)
 
 
 def expected_deposit_pubkey(bls_pubkey, withdrawal_credentials):
     # SHAKE256 of the BLS key, the withdrawal credentials and
-    # LEGACY_DEPOSIT_PUBKEY_DOMAIN (0x02), first 36 bytes
-    return shake_256(bytes(bls_pubkey) + bytes(withdrawal_credentials) + b"\x02").digest(36)
+    # LEGACY_DEPOSIT_PUBKEY_DOMAIN (0x02), first 40 bytes
+    return shake_256(bytes(bls_pubkey) + bytes(withdrawal_credentials) + b"\x02").digest(40)
 
 
 def expected_legacy_vrf_root(bls_pubkey):
-    # SHAKE256 of the BLS key followed by LEGACY_VRF_ROOT_DOMAIN (0x01), first 36 bytes
-    return shake_256(bytes(bls_pubkey) + b"\x01").digest(36)
+    # SHAKE256 of the BLS key followed by LEGACY_VRF_ROOT_DOMAIN (0x01), first 40 bytes
+    return shake_256(bytes(bls_pubkey) + b"\x01").digest(40)
 
 
 @with_phases([PQ])
@@ -65,9 +65,9 @@ def expected_legacy_vrf_root(bls_pubkey):
 def test_legacy_derivations_match_their_definition(spec, state):
     """
     The derived XMSS public key and VRF root of a BLS public key are the first
-    36 bytes of SHAKE256 of the key followed by the domain byte, 0x00 for the
+    40 bytes of SHAKE256 of the key followed by the domain byte, 0x00 for the
     public key and 0x01 for the VRF root. A deposit named by a BLS key is for
-    the first 36 bytes of SHAKE256 of the key, the deposit's withdrawal
+    the first 40 bytes of SHAKE256 of the key, the deposit's withdrawal
     credentials and 0x02, so two credentials give two keys. The expected values
     are computed with hashlib, not with the spec functions.
     """
@@ -118,7 +118,7 @@ def test_fork_registration_of_another_validators_derived_key_ignored(spec, phase
     )
     registration = state.validator_pq_registrations[-1]
     assert registration.validator_index == 1
-    assert bytes(registration.pq_data[:36]) == derived_2
+    assert bytes(registration.pq_data[:40]) == derived_2
 
     post = post_spec.upgrade_to_pq(state.copy())
 

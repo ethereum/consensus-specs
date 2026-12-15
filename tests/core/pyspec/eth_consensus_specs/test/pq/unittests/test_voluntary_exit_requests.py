@@ -11,7 +11,7 @@ def test_voluntary_exit_requests_serialization_round_trip(spec):
             data=[spec.ValidatorPQRegistrationRequest()]
         ),
         voluntary_exits=spec.VoluntaryExitRequests(
-            data=[spec.VoluntaryExitRequest(pubkey=b"\x11" * 36)]
+            data=[spec.VoluntaryExitRequest(pubkey=b"\x11" * 40)]
         ),
     )
 
@@ -21,5 +21,5 @@ def test_voluntary_exit_requests_serialization_round_trip(spec):
         spec.VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
         spec.VOLUNTARY_EXIT_REQUEST_TYPE,
     ]
-    assert serialized[-1] == b"\x09" + b"\x11" * 36
+    assert serialized[-1] == b"\x09" + b"\x11" * 40
     assert spec.get_execution_requests(serialized) == requests
