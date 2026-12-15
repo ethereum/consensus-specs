@@ -122,7 +122,10 @@ def apply_upgrade_consolidation(
 *[New in PQ]*
 
 *Note*: Consolidations consume no churn. One is not applied if its target does
-not hold a registration for itself, and its source is then unregistered. A
+not hold a registration for itself, or if it would leave its target more than
+`EFFECTIVE_BALANCE_INCREMENT` above `MAX_EFFECTIVE_BALANCE_ELECTRA`, an excess
+that the sweep would withdraw at once. Its source is then unregistered.
+Consolidations are considered in the order of `validator_pq_registrations`. A
 target gets compounding withdrawal credentials, so that the balance it receives
 is not swept. The sweep thresholds registered in Heze are not used.
 
@@ -141,11 +144,15 @@ def process_validator_pq_registrations(pre: heze.BeaconState) -> None:
     Consolidate each validator that registered a consolidation into its target,
     and give each target compounding withdrawal credentials.
     """
-    target_of = get_consolidation_targets(pre)
-    for source, target in target_of.items():
+    targets: set[ValidatorIndex] = set()
+    for source, target in get_consolidation_targets(pre).items():
+        consolidated_balance = pre.balances[source] + pre.balances[target]
+        if consolidated_balance > MAX_EFFECTIVE_BALANCE_ELECTRA + EFFECTIVE_BALANCE_INCREMENT:
+            continue
         apply_upgrade_consolidation(pre, source, target)
+        targets.add(target)
 
-    for target in sorted(set(target_of.values())):
+    for target in sorted(targets):
         target_validator = pre.validators[target]
         if heze.has_eth1_withdrawal_credential(target_validator):
             target_validator.withdrawal_credentials = Bytes32(
