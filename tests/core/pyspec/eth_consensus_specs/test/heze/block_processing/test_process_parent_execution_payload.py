@@ -61,7 +61,7 @@ def test_process_parent_execution_payload__full_exit_and_pq_registration(spec, s
     requests = spec.ExecutionRequests(
         withdrawals=spec.WithdrawalRequests.of(prepare_withdrawal_request(spec, state, 0)),
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 72)
+            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80)
         ),
     )
 
@@ -103,7 +103,7 @@ def test_process_parent_execution_payload__consolidation_and_source_pq_registrat
             )
         ),
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, source_index, b"\x33" * 72)
+            prepare_validator_pq_registration_request(spec, state, source_index, b"\x33" * 80)
         ),
     )
 
@@ -137,7 +137,7 @@ def test_process_parent_execution_payload__deposit_and_pq_registration(spec, sta
             spec.ValidatorPQRegistrationRequest(
                 source_address=address,
                 validator_pubkey=pubkeys[validator_index],
-                pq_data=b"\x33" * 72,
+                pq_data=b"\x33" * 80,
             )
         ),
     )
@@ -161,8 +161,8 @@ def test_process_parent_execution_payload__pq_registrations_with_same_pq_data(sp
     set_compounding_withdrawal_credential(spec, state, 1)
     requests = spec.ExecutionRequests(
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, 1, b"\x33" * 72),
-            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 72),
+            prepare_validator_pq_registration_request(spec, state, 1, b"\x33" * 80),
+            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80),
         ),
     )
 
@@ -189,7 +189,7 @@ def test_process_parent_execution_payload__builder_deposit_and_pq_registration(s
             spec.BuilderPQRegistrationRequest(
                 source_address=deposit_request.withdrawal_credentials[12:],
                 builder_pubkey=deposit_request.pubkey,
-                pq_data=b"\x33" * 36,
+                pq_data=b"\x33" * 40,
             )
         ),
     )
@@ -221,7 +221,7 @@ def test_process_parent_execution_payload__builder_exit_and_pq_registration(spec
             )
         ),
         builder_pq_registrations=spec.BuilderPQRegistrationRequests.of(
-            prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 36)
+            prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 40)
         ),
     )
 
@@ -247,7 +247,7 @@ def test_process_parent_execution_payload__full_exits_remove_pq_registrations(sp
         spec.process_validator_pq_registration_request(
             state,
             prepare_validator_pq_registration_request(
-                spec, state, validator_index, bytes([validator_index + 1]) * 72
+                spec, state, validator_index, bytes([validator_index + 1]) * 80
             ),
         )
     requests = spec.ExecutionRequests(
@@ -258,7 +258,7 @@ def test_process_parent_execution_payload__full_exits_remove_pq_registrations(sp
             prepare_withdrawal_request(spec, state, 2),
         ),
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, 6, b"\x33" * 72)
+            prepare_validator_pq_registration_request(spec, state, 6, b"\x33" * 80)
         ),
     )
 
@@ -299,7 +299,7 @@ def test_process_parent_execution_payload__exit_and_consolidation_remove_pq_regi
         spec.process_validator_pq_registration_request(
             state,
             prepare_validator_pq_registration_request(
-                spec, state, validator_index, bytes([i + 1]) * 72
+                spec, state, validator_index, bytes([i + 1]) * 80
             ),
         )
     source_index = indices[3]
@@ -339,7 +339,7 @@ def test_process_parent_execution_payload__builder_exits_remove_pq_registrations
         spec.process_builder_pq_registration_request(
             state,
             prepare_builder_pq_registration_request(
-                spec, state, builder_index, bytes([builder_index + 1]) * 36
+                spec, state, builder_index, bytes([builder_index + 1]) * 40
             ),
         )
     requests = spec.ExecutionRequests(

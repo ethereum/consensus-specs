@@ -18,10 +18,10 @@ def test_process_withdrawal_request__full_exit_removes_pq_registration(spec, sta
     set_compounding_withdrawal_credential(spec, state, 0, address=address)
     set_compounding_withdrawal_credential(spec, state, 1, address=address)
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 72)
+        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80)
     )
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x44" * 72)
+        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x44" * 80)
     )
     withdrawal_request = spec.WithdrawalRequest(
         source_address=address,
@@ -45,13 +45,13 @@ def test_process_withdrawal_request__full_exit_swaps_last_pq_registration(spec, 
     for validator_index in (0, 1, 2):
         set_compounding_withdrawal_credential(spec, state, validator_index, address=address)
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 72)
+        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80)
     )
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x44" * 72)
+        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x44" * 80)
     )
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 2, b"\x55" * 72)
+        state, prepare_validator_pq_registration_request(spec, state, 2, b"\x55" * 80)
     )
     withdrawal_request = spec.WithdrawalRequest(
         source_address=address,
@@ -76,13 +76,13 @@ def test_process_withdrawal_request__full_exit_removes_last_pq_registration(spec
     for validator_index in (0, 1, 2):
         set_compounding_withdrawal_credential(spec, state, validator_index, address=address)
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 72)
+        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80)
     )
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x44" * 72)
+        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x44" * 80)
     )
     spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 2, b"\x55" * 72)
+        state, prepare_validator_pq_registration_request(spec, state, 2, b"\x55" * 80)
     )
     withdrawal_request = spec.WithdrawalRequest(
         source_address=address,

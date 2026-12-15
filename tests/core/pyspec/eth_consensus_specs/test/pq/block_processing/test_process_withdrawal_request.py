@@ -58,7 +58,7 @@ def test_full_exit_request_legacy_pubkey_ignored(spec, state):
         validator_index,
         address,
         spec.FULL_EXIT_REQUEST_AMOUNT,
-        prefix=b"\xff" * 12,
+        prefix=b"\xff" * 8,
     )
     pre_state = state.copy()
 
@@ -75,7 +75,7 @@ def test_full_exit_request_unknown_pubkey(spec, state):
     set_eth1_withdrawal_credential_with_balance(spec, state, 0, address=address)
     withdrawal_request = spec.WithdrawalRequest(
         source_address=address,
-        validator_pubkey=spec.Bytes48(spec.XMSS_DEPOSIT_PREFIX + b"\x11" * 36),
+        validator_pubkey=spec.Bytes48(spec.XMSS_DEPOSIT_PREFIX + b"\x11" * 40),
         amount=spec.FULL_EXIT_REQUEST_AMOUNT,
     )
     pre_state = state.copy()
