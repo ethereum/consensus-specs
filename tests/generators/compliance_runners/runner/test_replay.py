@@ -60,6 +60,46 @@ def test_execution_payload_replay_uses_engine_result(tmp_path, fork):
         state_transition.run_test(case)
 
 
+@pytest.mark.parametrize(
+    "handler", ["validator_pq_registration_request", "builder_pq_registration_request"]
+)
+def test_replay_heze_pq_registration(tmp_path, handler):
+    spec = spec_targets["minimal"]["heze"]
+    pre = create_genesis_state(spec, [spec.MAX_EFFECTIVE_BALANCE] * 64, spec.MAX_EFFECTIVE_BALANCE)
+    if handler == "validator_pq_registration_request":
+        address = b"\x11" * 20
+        pre.validators[0].withdrawal_credentials = (
+            spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + address
+        )
+        request = spec.ValidatorPQRegistrationRequest(
+            source_address=address, validator_pubkey=pre.validators[0].pubkey, pq_data=b"\x22" * 72
+        )
+        post = pre.copy()
+        post.validator_pq_registrations.append(
+            spec.ValidatorPQRegistration(validator_index=0, pq_data=request.pq_data, slot=pre.slot)
+        )
+    else:
+        builder = pre.builders[0]
+        request = spec.BuilderPQRegistrationRequest(
+            source_address=builder.execution_address,
+            builder_pubkey=builder.pubkey,
+            pq_data=b"\x33" * 36,
+        )
+        post = pre.copy()
+        post.builder_pq_registrations.append(
+            spec.BuilderPQRegistration(
+                builder_pubkey=builder.pubkey, pq_data=request.pq_data, slot=pre.slot
+            )
+        )
+
+    dumper = Dumper()
+    for name, value in (("pre", pre), (handler, request), ("post", post)):
+        dumper.dump_ssz(tmp_path, name, value.encode_bytes())
+    state_transition.run_test(
+        VectorCase("minimal", "heze", "operations", handler, "main", tmp_path)
+    )
+
+
 @pytest.mark.parametrize("case_type", ["processing", "blocks"])
 @pytest.mark.parametrize("direction", ["overflow", "underflow"])
 def test_invalid_transition_accepts_uint64_range_error(case_type, direction):
