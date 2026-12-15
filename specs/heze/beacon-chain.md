@@ -230,7 +230,7 @@ class BeaconBlockBody(ProgressiveContainer):
 and `builder_pq_registrations` no meaning beyond requiring its first 40 bytes to
 be unique, except in validator registrations that are consolidations, where it
 is zeroed. A later fork that migrates to post-quantum signatures will define how
-the PQ material, the consolidations and the sweep thresholds are used. These
+the PQ material, the consolidations, and the sweep thresholds are used. These
 fields are temporary and will be removed after that migration.
 
 ```python
