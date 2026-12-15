@@ -424,9 +424,8 @@ def test_process_parent_execution_payload__pq_consolidation_and_registration(spe
 @with_matching_spec_config()
 def test_process_parent_execution_payload__consolidation_and_target_pq_consolidation(spec, state):
     """
-    Test that the target of a consolidation cannot register a PQ consolidation
-    in the same payload, because consolidation requests are processed before
-    validator PQ registration requests.
+    Test that the target of a consolidation can register a PQ consolidation in
+    the same payload.
     """
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
@@ -459,7 +458,8 @@ def test_process_parent_execution_payload__consolidation_and_target_pq_consolida
         for pending_consolidation in state.pending_consolidations
     ] == [(source_index, target_index)]
     assert get_validator_pq_registrations(state) == [
-        (pq_target_index, pq_target_index, b"\x33" * 80, 32)
+        (pq_target_index, pq_target_index, b"\x33" * 80, 32),
+        (target_index, pq_target_index, b"\x00" * 80, 0),
     ]
 
 

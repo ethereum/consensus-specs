@@ -429,7 +429,6 @@ def test_process_validator_pq_registration_request__overwrites_sweep_threshold(s
 @with_heze_and_later
 @spec_state_test
 def test_process_validator_pq_registration_request__pending_consolidation_target(spec, state):
-    # Only a consolidation is ignored for the target of a pending consolidation
     set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
     state.pending_consolidations.append(spec.PendingConsolidation(source_index=1, target_index=0))
     request = prepare_validator_pq_registration_request(spec, state, 0, b"\x22" * 80)
@@ -594,6 +593,75 @@ def test_process_validator_pq_registration_request__consolidation_exited_target(
 
 @with_heze_and_later
 @spec_state_test
+def test_process_validator_pq_registration_request__inactive_validator(spec, state):
+    # A validator that is not active yet can register for itself
+    set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
+    state.validators[0].activation_epoch = spec.FAR_FUTURE_EPOCH
+    request = prepare_validator_pq_registration_request(spec, state, 0, b"\x22" * 80)
+
+    yield from run_validator_pq_registration_request_processing(spec, state, request)
+
+    assert get_validator_pq_registrations(state) == [(0, 0, b"\x22" * 80, 32)]
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_validator_pq_registration_request__consolidation_inactive_target(spec, state):
+    # The target has registered for itself, but it is not active yet
+    set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
+    set_compounding_withdrawal_address(spec, state, 1, b"\x11" * 20)
+    state.validators[1].activation_epoch = spec.FAR_FUTURE_EPOCH
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
+    )
+    request = prepare_validator_pq_registration_request(
+        spec, state, 0, b"\x00" * 80, target_index=1
+    )
+
+    yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_validator_pq_registration_request__consolidation_target_activating(spec, state):
+    # The target is active from the next epoch
+    set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
+    set_compounding_withdrawal_address(spec, state, 1, b"\x11" * 20)
+    state.validators[1].activation_epoch = spec.get_current_epoch(state) + 1
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
+    )
+    request = prepare_validator_pq_registration_request(
+        spec, state, 0, b"\x00" * 80, target_index=1
+    )
+
+    yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_validator_pq_registration_request__consolidation_inactive_source(spec, state):
+    # Only the target has to be active
+    set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
+    set_compounding_withdrawal_address(spec, state, 1, b"\x11" * 20)
+    state.validators[0].activation_epoch = spec.FAR_FUTURE_EPOCH
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
+    )
+    request = prepare_validator_pq_registration_request(
+        spec, state, 0, b"\x00" * 80, target_index=1
+    )
+
+    yield from run_validator_pq_registration_request_processing(spec, state, request)
+
+    assert get_validator_pq_registrations(state) == [
+        (1, 1, b"\x22" * 80, 32),
+        (0, 1, b"\x00" * 80, 0),
+    ]
+
+
+@with_heze_and_later
+@spec_state_test
 def test_process_validator_pq_registration_request__consolidation_pq_data_of_target(spec, state):
     set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
     set_compounding_withdrawal_address(spec, state, 1, b"\x11" * 20)
@@ -739,7 +807,7 @@ def test_process_validator_pq_registration_request__consolidation_loop(spec, sta
 
 @with_heze_and_later
 @spec_state_test
-def test_process_validator_pq_registration_request__consolidation_pending_consolidation_target(
+def test_process_validator_pq_registration_request__consolidation_of_pending_consolidation_target(
     spec, state
 ):
     # The source is the target of a pending consolidation
@@ -753,15 +821,20 @@ def test_process_validator_pq_registration_request__consolidation_pending_consol
         spec, state, 0, b"\x00" * 80, target_index=1
     )
 
-    yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
+    yield from run_validator_pq_registration_request_processing(spec, state, request)
+
+    assert get_validator_pq_registrations(state) == [
+        (1, 1, b"\x22" * 80, 32),
+        (0, 1, b"\x00" * 80, 0),
+    ]
 
 
 @with_heze_and_later
 @spec_state_test
-def test_process_validator_pq_registration_request__consolidation_pending_consolidation_source(
+def test_process_validator_pq_registration_request__consolidation_into_pending_consolidation_target(
     spec, state
 ):
-    # The target, not the source, is the target of a pending consolidation
+    # The target is also the target of a pending consolidation
     set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
     set_compounding_withdrawal_address(spec, state, 1, b"\x11" * 20)
     spec.process_validator_pq_registration_request(

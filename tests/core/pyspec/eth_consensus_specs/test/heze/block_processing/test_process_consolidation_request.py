@@ -183,8 +183,8 @@ def test_process_consolidation_request__keeps_pq_consolidations_into_source(spec
 @single_phase
 def test_process_consolidation_request__target_registered_pq_consolidation(spec, state):
     """
-    Test that a consolidation request is ignored if its target has registered
-    a PQ consolidation into another validator.
+    Test that a consolidation request is processed if its target has registered
+    a PQ consolidation into another validator, and that the target keeps it.
     """
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
@@ -211,4 +211,9 @@ def test_process_consolidation_request__target_registered_pq_consolidation(spec,
         target_pubkey=state.validators[target_index].pubkey,
     )
 
-    yield from run_consolidation_processing(spec, state, consolidation, success=False)
+    yield from run_consolidation_processing(spec, state, consolidation)
+
+    assert get_validator_pq_registrations(state) == [
+        (pq_target_index, pq_target_index, b"\x33" * 80, 32),
+        (target_index, pq_target_index, b"\x00" * 80, 0),
+    ]
