@@ -10,12 +10,12 @@ from eth_consensus_specs.test.helpers.specs import spec_targets
 from .io import read_yaml
 
 
-def load_spec(preset: str, fork: str, test_dir: Path):
-    """Apply case configuration without mutating the shared preset/fork spec."""
+def load_spec(preset: str, fork: str, test_dir: Path, *, isolate: bool = False):
+    """Apply case configuration and isolate callers that install case-specific hooks."""
     spec = spec_targets[preset][fork]
     config_path = test_dir / "config.yaml"
     if not config_path.exists():
-        return spec
+        return get_copy_of_spec(spec) if isolate else spec
     overrides = read_yaml(config_path)
     if not isinstance(overrides, dict):
         raise ValueError("config.yaml must contain a configuration mapping")

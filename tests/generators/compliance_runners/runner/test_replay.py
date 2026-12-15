@@ -6,11 +6,21 @@ from eth_utils import encode_hex
 from ssz.exceptions import SSZValueError, ValueFault
 
 from eth_consensus_specs.test.context import get_copy_of_spec, spec_with_config_overrides
+from eth_consensus_specs.test.helpers.blob import (
+    build_block_with_blobs_for_next_slot,
+    get_data_column_sidecars,
+)
+from eth_consensus_specs.test.helpers.execution_payload import (
+    build_signed_execution_payload_envelope,
+    commit_bid_to_execution_payload,
+)
+from eth_consensus_specs.test.helpers.fork_choice import get_genesis_forkchoice_store_and_block
 from eth_consensus_specs.test.helpers.genesis import create_genesis_state
 from eth_consensus_specs.test.helpers.specs import spec_targets
+from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 from eth_consensus_specs.test.helpers.voluntary_exits import prepare_signed_exits
 from eth_consensus_specs.test.utils.dumper import Dumper
-from eth_consensus_specs.utils import bls
+from eth_consensus_specs.utils import bls, kzg
 
 from . import fork_choice, state_transition
 from .config import load_spec
@@ -130,6 +140,96 @@ def test_fork_choice_replay_restores_bls(tmp_path, invalid):
     else:
         fork_choice.run_test(case)
     assert bls.bls_active == original
+
+
+def _blob_case(tmp_path, fork):
+    kzg.load_trusted_setup()
+    spec = spec_targets["minimal"][fork]
+    dumper = Dumper()
+    if fork == "gloas":
+        # With the preset's longer slots the block would arrive too early.
+        overrides = {"SLOT_DURATION_MS": 3000, "GLOAS_FORK_EPOCH": 0}
+        spec, _ = spec_with_config_overrides(get_copy_of_spec(spec), overrides)
+        dumper.dump_cfg(tmp_path, "config", overrides)
+    state = create_genesis_state(
+        spec, [spec.MAX_EFFECTIVE_BALANCE] * 64, spec.MAX_EFFECTIVE_BALANCE
+    )
+    _, anchor = get_genesis_forkchoice_store_and_block(spec, state)
+    dumper.dump_ssz(tmp_path, "anchor_state", state.encode_bytes())
+    dumper.dump_ssz(tmp_path, "anchor_block", anchor.encode_bytes())
+    block, blobs, _, proofs = build_block_with_blobs_for_next_slot(spec, state)
+    if fork == "gloas":
+        commit_bid_to_execution_payload(spec, state, block)
+    signed = state_transition_and_sign_block(spec, state, block)
+    dumper.dump_ssz(tmp_path, "block_1", signed.encode_bytes())
+    steps = [
+        {"tick": int(spec.compute_time_at_slot(state.genesis_time, block.slot))},
+        {"block": "block_1"},
+    ]
+    if fork == "gloas":
+        envelope = build_signed_execution_payload_envelope(
+            spec, state, signed.message.hash_tree_root(), signed
+        )
+        dumper.dump_ssz(tmp_path, "execution_payload_envelope_1", envelope.encode_bytes())
+        steps.append({"execution_payload": "execution_payload_envelope_1"})
+    case = VectorCase("minimal", fork, "fork_choice", "on_block", "main", tmp_path)
+    return case, steps, signed, blobs, proofs
+
+
+@pytest.mark.parametrize("fork", ["deneb", "electra"])
+def test_replay_uses_serialized_blob_proofs(tmp_path, fork):
+    case, steps, _, blobs, proofs = _blob_case(tmp_path, fork)
+    spec = spec_targets["minimal"][fork]
+    original = spec.retrieve_blobs_and_proofs
+    dumper = Dumper()
+    dumper.dump_ssz(tmp_path, "blobs_1", spec.Blobs(data=blobs).encode_bytes())
+    steps[1].update(blobs="blobs_1", proofs=[encode_hex(proofs[0])])
+    dumper.dump_data(tmp_path, "steps", steps)
+    fork_choice.run_test(case)
+
+    # A correct proof must not pass a negative vector through an unrelated rejection.
+    steps[1]["valid"] = False
+    dumper.dump_data(tmp_path, "steps", steps)
+    with pytest.raises(AssertionError, match="expected an assertion error, but got none"):
+        fork_choice.run_test(case)
+    steps[1]["proofs"] = [encode_hex(spec.KZGProof())]
+    dumper.dump_data(tmp_path, "steps", steps)
+    fork_choice.run_test(case)
+    steps[1]["proofs"] = ["0x01"]
+    dumper.dump_data(tmp_path, "steps", steps)
+    with pytest.raises(SSZValueError):
+        fork_choice.run_test(case)
+    assert spec.retrieve_blobs_and_proofs is original
+
+
+@pytest.mark.parametrize("fork", ["fulu", "gloas"])
+def test_replay_uses_serialized_columns(tmp_path, fork):
+    case, steps, signed, blobs, _ = _blob_case(tmp_path, fork)
+    spec = spec_targets["minimal"][fork]
+    sidecar = get_data_column_sidecars(spec, signed, blobs)[0]
+    dumper = Dumper()
+    steps[1]["columns"] = ["column_1"]
+    dumper.dump_data(tmp_path, "steps", steps)
+    with pytest.raises(FileNotFoundError, match="column_1"):
+        fork_choice.run_test(case)
+    dumper.dump_ssz(tmp_path, "column_1", sidecar.encode_bytes())
+    fork_choice.run_test(case)
+
+    # Availability is checked on the block in Fulu and on the envelope in Gloas.
+    steps[-1]["valid"] = False
+    dumper.dump_data(tmp_path, "steps", steps)
+    with pytest.raises(AssertionError, match="expected an assertion error, but got none"):
+        fork_choice.run_test(case)
+    sidecar.kzg_proofs[0] = spec.KZGProof()
+    dumper.dump_ssz(tmp_path, "column_1", sidecar.encode_bytes())
+    fork_choice.run_test(case)
+    steps[1]["columns"] = []
+    dumper.dump_data(tmp_path, "steps", steps)
+    fork_choice.run_test(case)
+    del steps[1]["columns"]
+    dumper.dump_data(tmp_path, "steps", steps)
+    with pytest.raises(AssertionError, match="expected an assertion error, but got none"):
+        fork_choice.run_test(case)
 
 
 @pytest.mark.parametrize("initial_bls_active", [False, True])

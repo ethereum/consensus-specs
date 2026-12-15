@@ -7,13 +7,62 @@ from eth_utils import decode_hex, encode_hex
 
 from eth_consensus_specs.test.context import expect_assertion_error
 from eth_consensus_specs.test.helpers.fork_choice import get_viable_for_head_checks
-from eth_consensus_specs.test.helpers.forks import is_post_gloas
+from eth_consensus_specs.test.helpers.forks import is_post_deneb, is_post_fulu, is_post_gloas
 from eth_consensus_specs.utils import bls
 from eth_consensus_specs.utils.kzg import load_trusted_setup
 
 from .config import load_spec
 from .io import read_meta, read_ssz_snappy, read_yaml
 from .payload_attestation import payload_attestation_to_messages
+
+
+def _read_block_data(spec, test_dir, step):
+    """Decode vector inputs before an expected rejection can mask a bad fixture."""
+
+    def read_part(name, prefix, typ):
+        if not isinstance(name, str) or not name.startswith(prefix) or Path(name).name != name:
+            raise ValueError(f"Invalid {prefix} reference: {name!r}")
+        return typ.decode_bytes(read_ssz_snappy(test_dir / f"{name}.ssz_snappy"))
+
+    if "blobs" in step or "proofs" in step:
+        if "columns" in step:
+            raise ValueError("A block step cannot combine columns with blobs or proofs")
+        if not is_post_deneb(spec) or is_post_fulu(spec):
+            raise ValueError(f"Unexpected blobs or proofs for {spec.fork}")
+        if "blobs" not in step or not isinstance(step.get("proofs"), list):
+            raise ValueError("Block data requires both a blobs reference and a proofs array")
+        blobs = read_part(step["blobs"], "blobs_", spec.Blobs)
+        proofs = [spec.KZGProof(decode_hex(proof)) for proof in step["proofs"]]
+        return blobs, proofs
+    if "columns" in step:
+        if not is_post_fulu(spec) or not isinstance(step["columns"], list):
+            raise ValueError(f"Invalid columns for {spec.fork}")
+        return [read_part(name, "column_", spec.DataColumnSidecar) for name in step["columns"]]
+    return None
+
+
+def _install_data_retrieval(spec, store, block_data):
+    """Install retrieval hooks on the case's private spec."""
+
+    def retrieve_columns(root):
+        columns = block_data.get(root)
+        if columns is None:
+            return []
+        if not columns:
+            raise AssertionError("Not all required columns have been sampled")
+        return columns
+
+    def retrieve_columns_and_commitments(root):
+        # From Gloas, availability is checked later, when the envelope arrives.
+        bid = store.blocks[root].body.signed_execution_payload_bid.message
+        return retrieve_columns(root), bid.blob_kzg_commitments
+
+    if is_post_gloas(spec):
+        spec.retrieve_column_sidecars_and_kzg_commitments = retrieve_columns_and_commitments
+    elif is_post_fulu(spec):
+        spec.retrieve_column_sidecars = retrieve_columns
+    elif is_post_deneb(spec):
+        spec.retrieve_blobs_and_proofs = lambda root: block_data.get(root) or ([], [])
 
 
 def get_test_case(spec, td):
@@ -45,21 +94,25 @@ def get_test_case(spec, td):
             get_prefix(b): spec.PayloadAttestationMessage.decode_bytes(read_ssz_snappy(b))
             for b in td_path.glob("payload_attestation_message_*.ssz_snappy")
         },
-        read_yaml(td_path / "steps.yaml"),
     )
 
 
 def run_test(test_info):
     preset, fork, test_dir = test_info.preset, test_info.fork, test_info.test_dir
     load_trusted_setup()
-    spec = load_spec(preset, fork, test_dir)
-    meta, anchor_block, anchor_state, blocks, atts, slashings, envelopes, payload_atts, steps = (
+    steps = read_yaml(test_dir / "steps.yaml")
+    has_block_data = any({"blobs", "proofs", "columns"}.intersection(step) for step in steps)
+    spec = load_spec(preset, fork, test_dir, isolate=has_block_data)
+    meta, anchor_block, anchor_state, blocks, atts, slashings, envelopes, payload_atts = (
         get_test_case(spec, test_dir)
     )
     old_bls_active = bls.bls_active
     bls.bls_active = meta.get("bls_setting", 0) == 1
     try:
         store = spec.get_forkchoice_store(anchor_state, anchor_block)
+        if has_block_data:
+            block_data = {}
+            _install_data_retrieval(spec, store, block_data)
         for step in steps:
             if "tick" in step:
                 time_ms = spec.seconds_to_milliseconds(step["tick"])
@@ -68,6 +121,10 @@ def run_test(test_info):
                 block_id = step["block"]
                 valid = step.get("valid", True)
                 signed_block = blocks[block_id]
+                if has_block_data:
+                    block_data[signed_block.message.hash_tree_root()] = _read_block_data(
+                        spec, test_dir, step
+                    )
                 if valid:
                     spec.on_block(store, signed_block)
                     for block_att in signed_block.message.body.attestations:
