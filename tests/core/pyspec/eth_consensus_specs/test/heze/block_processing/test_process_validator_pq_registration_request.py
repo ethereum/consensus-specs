@@ -9,31 +9,36 @@ def set_compounding_withdrawal_address(spec, state, validator_index, address):
 
 
 def prepare_validator_pq_registration_request(
-    spec,
-    state,
-    validator_index,
-    pq_data,
-    source_address=None,
-    target_index=None,
-    sweep_threshold=None,
+    spec, state, validator_index, pq_data, source_address=None, sweep_threshold=32
 ):
     """
     Prepare a request from the validator with index ``validator_index``. It is
-    a consolidation if ``target_index`` is another validator, and its sweep
-    threshold then defaults to zero.
+    a consolidation if the first 32 bytes of ``pq_data`` are zero.
     """
     validator = state.validators[validator_index]
     if source_address is None:
         source_address = validator.withdrawal_credentials[12:]
-    if target_index is None:
-        target_index = validator_index
-    if sweep_threshold is None:
-        sweep_threshold = 32 if target_index == validator_index else 0
     return spec.ValidatorPQRegistrationRequest(
         source_address=source_address,
         validator_pubkey=validator.pubkey,
         pq_data=pq_data,
-        target_pubkey=state.validators[target_index].pubkey,
+        sweep_threshold=sweep_threshold,
+    )
+
+
+def prepare_validator_pq_consolidation_request(
+    spec, state, validator_index, target_index, source_address=None, sweep_threshold=0
+):
+    """
+    Prepare a consolidation of the validator with index ``validator_index``
+    into the validator with index ``target_index``.
+    """
+    return prepare_validator_pq_registration_request(
+        spec,
+        state,
+        validator_index,
+        b"\x00" * 32 + state.validators[target_index].pubkey,
+        source_address=source_address,
         sweep_threshold=sweep_threshold,
     )
 
@@ -188,7 +193,6 @@ def test_process_validator_pq_registration_request__unknown_pubkey(spec, state):
         source_address=b"\x11" * 20,
         validator_pubkey=pubkeys[len(state.validators)],
         pq_data=b"\x22" * 80,
-        target_pubkey=pubkeys[len(state.validators)],
         sweep_threshold=32,
     )
 
@@ -362,7 +366,6 @@ def test_process_validator_pq_registration_request__builder_pubkey(spec, state):
         source_address=builder.execution_address,
         validator_pubkey=builder.pubkey,
         pq_data=b"\x22" * 80,
-        target_pubkey=builder.pubkey,
         sweep_threshold=32,
     )
 
@@ -446,9 +449,7 @@ def test_process_validator_pq_registration_request__consolidation(spec, state):
     spec.process_validator_pq_registration_request(
         state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
     )
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x00" * 80, target_index=1
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 0, 1)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request)
 
@@ -468,11 +469,9 @@ def test_process_validator_pq_registration_request__consolidation_shared_target(
     )
     spec.process_validator_pq_registration_request(
         state,
-        prepare_validator_pq_registration_request(spec, state, 0, b"\x00" * 80, target_index=2),
+        prepare_validator_pq_consolidation_request(spec, state, 0, 2),
     )
-    request = prepare_validator_pq_registration_request(
-        spec, state, 1, b"\x00" * 80, target_index=2
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 1, 2)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request)
 
@@ -493,9 +492,7 @@ def test_process_validator_pq_registration_request__consolidation_different_with
     spec.process_validator_pq_registration_request(
         state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
     )
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x00" * 80, target_index=1
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 0, 1)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request)
 
@@ -517,9 +514,7 @@ def test_process_validator_pq_registration_request__consolidation_eth1_withdrawa
     spec.process_validator_pq_registration_request(
         state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
     )
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x00" * 80, target_index=1
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 0, 1)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request)
 
@@ -540,8 +535,8 @@ def test_process_validator_pq_registration_request__consolidation_target_withdra
     spec.process_validator_pq_registration_request(
         state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
     )
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x00" * 80, source_address=b"\x44" * 20, target_index=1
+    request = prepare_validator_pq_consolidation_request(
+        spec, state, 0, 1, source_address=b"\x44" * 20
     )
 
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
@@ -554,8 +549,7 @@ def test_process_validator_pq_registration_request__consolidation_unknown_target
     request = spec.ValidatorPQRegistrationRequest(
         source_address=b"\x11" * 20,
         validator_pubkey=state.validators[0].pubkey,
-        pq_data=b"\x00" * 80,
-        target_pubkey=pubkeys[len(state.validators)],
+        pq_data=b"\x00" * 32 + pubkeys[len(state.validators)],
         sweep_threshold=0,
     )
 
@@ -567,9 +561,7 @@ def test_process_validator_pq_registration_request__consolidation_unknown_target
 def test_process_validator_pq_registration_request__consolidation_unregistered_target(spec, state):
     set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
     set_compounding_withdrawal_address(spec, state, 1, b"\x11" * 20)
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x00" * 80, target_index=1
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 0, 1)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
 
@@ -584,9 +576,7 @@ def test_process_validator_pq_registration_request__consolidation_exited_target(
         state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
     )
     spec.initiate_validator_exit(state, 1)
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x00" * 80, target_index=1
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 0, 1)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
 
@@ -614,9 +604,7 @@ def test_process_validator_pq_registration_request__consolidation_inactive_targe
     spec.process_validator_pq_registration_request(
         state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
     )
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x00" * 80, target_index=1
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 0, 1)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
 
@@ -631,9 +619,7 @@ def test_process_validator_pq_registration_request__consolidation_target_activat
     spec.process_validator_pq_registration_request(
         state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
     )
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x00" * 80, target_index=1
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 0, 1)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
 
@@ -648,9 +634,7 @@ def test_process_validator_pq_registration_request__consolidation_inactive_sourc
     spec.process_validator_pq_registration_request(
         state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
     )
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x00" * 80, target_index=1
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 0, 1)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request)
 
@@ -662,14 +646,11 @@ def test_process_validator_pq_registration_request__consolidation_inactive_sourc
 
 @with_heze_and_later
 @spec_state_test
-def test_process_validator_pq_registration_request__consolidation_pq_data_of_target(spec, state):
+def test_process_validator_pq_registration_request__zero_pq_data(spec, state):
+    # A consolidation into the public key of 48 zero bytes, which is unknown
     set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
-    set_compounding_withdrawal_address(spec, state, 1, b"\x11" * 20)
-    spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
-    )
     request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x22" * 80, target_index=1
+        spec, state, 0, b"\x00" * 80, sweep_threshold=0
     )
 
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
@@ -677,53 +658,53 @@ def test_process_validator_pq_registration_request__consolidation_pq_data_of_tar
 
 @with_heze_and_later
 @spec_state_test
-def test_process_validator_pq_registration_request__consolidation_nonzero_first_part(spec, state):
+def test_process_validator_pq_registration_request__zero_first_31_bytes(spec, state):
+    # A registration, even though its last 48 bytes are a public key
     set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
     set_compounding_withdrawal_address(spec, state, 1, b"\x11" * 20)
     spec.process_validator_pq_registration_request(
         state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
     )
-    # Only the second part is zeroed
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x33" * 40 + b"\x00" * 40, target_index=1
-    )
+    pq_data = b"\x00" * 31 + b"\x01" + state.validators[1].pubkey
+    request = prepare_validator_pq_registration_request(spec, state, 0, pq_data)
 
-    yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
+    yield from run_validator_pq_registration_request_processing(spec, state, request)
+
+    assert get_validator_pq_registrations(state) == [
+        (1, 1, b"\x22" * 80, 32),
+        (0, 0, pq_data, 32),
+    ]
 
 
 @with_heze_and_later
 @spec_state_test
-def test_process_validator_pq_registration_request__consolidation_nonzero_second_part(spec, state):
+def test_process_validator_pq_registration_request__zero_first_32_bytes(spec, state):
+    # A consolidation, with a public key that starts with a zero byte as target
     set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
     set_compounding_withdrawal_address(spec, state, 1, b"\x11" * 20)
+    state.validators[1].pubkey = b"\x00" + state.validators[1].pubkey[1:]
     spec.process_validator_pq_registration_request(
         state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
     )
-    # Only the first part is zeroed
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x00" * 40 + b"\x33" * 40, target_index=1
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 0, 1)
 
-    yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
+    yield from run_validator_pq_registration_request_processing(spec, state, request)
+
+    assert get_validator_pq_registrations(state) == [
+        (1, 1, b"\x22" * 80, 32),
+        (0, 1, b"\x00" * 80, 0),
+    ]
 
 
 @with_heze_and_later
 @spec_state_test
-def test_process_validator_pq_registration_request__consolidation_nonzero_pq_data_keeps_registration(
-    spec, state
-):
+def test_process_validator_pq_registration_request__consolidation_into_itself(spec, state):
+    # The validator keeps the registration it has for itself
     set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
-    set_compounding_withdrawal_address(spec, state, 1, b"\x11" * 20)
-    spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
-    )
     spec.process_validator_pq_registration_request(
         state, prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80)
     )
-    # The PQ data that the source has registered for itself
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x33" * 80, target_index=1
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 0, 0)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
 
@@ -738,9 +719,7 @@ def test_process_validator_pq_registration_request__consolidation_sweep_threshol
     spec.process_validator_pq_registration_request(
         state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
     )
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x00" * 80, target_index=1, sweep_threshold=32
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 0, 1, sweep_threshold=32)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
 
@@ -755,9 +734,7 @@ def test_process_validator_pq_registration_request__consolidation_nonzero_sweep_
     spec.process_validator_pq_registration_request(
         state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
     )
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x00" * 80, target_index=1, sweep_threshold=64
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 0, 1, sweep_threshold=64)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
 
@@ -773,11 +750,9 @@ def test_process_validator_pq_registration_request__consolidation_target_consoli
     )
     spec.process_validator_pq_registration_request(
         state,
-        prepare_validator_pq_registration_request(spec, state, 1, b"\x00" * 80, target_index=2),
+        prepare_validator_pq_consolidation_request(spec, state, 1, 2),
     )
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x00" * 80, target_index=1
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 0, 1)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
 
@@ -795,12 +770,10 @@ def test_process_validator_pq_registration_request__consolidation_loop(spec, sta
     )
     spec.process_validator_pq_registration_request(
         state,
-        prepare_validator_pq_registration_request(spec, state, 0, b"\x00" * 80, target_index=1),
+        prepare_validator_pq_consolidation_request(spec, state, 0, 1),
     )
     # The target has registered a consolidation into the source
-    request = prepare_validator_pq_registration_request(
-        spec, state, 1, b"\x00" * 80, target_index=0
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 1, 0)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
 
@@ -817,9 +790,7 @@ def test_process_validator_pq_registration_request__consolidation_of_pending_con
         state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
     )
     state.pending_consolidations.append(spec.PendingConsolidation(source_index=2, target_index=0))
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x00" * 80, target_index=1
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 0, 1)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request)
 
@@ -841,9 +812,7 @@ def test_process_validator_pq_registration_request__consolidation_into_pending_c
         state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
     )
     state.pending_consolidations.append(spec.PendingConsolidation(source_index=2, target_index=1))
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x00" * 80, target_index=1
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 0, 1)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request)
 
@@ -866,9 +835,7 @@ def test_process_validator_pq_registration_request__overwrites_registration_with
     spec.process_validator_pq_registration_request(
         state, prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80)
     )
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x00" * 80, target_index=1
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 0, 1)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request)
 
@@ -890,7 +857,7 @@ def test_process_validator_pq_registration_request__overwrites_consolidation_wit
     )
     spec.process_validator_pq_registration_request(
         state,
-        prepare_validator_pq_registration_request(spec, state, 0, b"\x00" * 80, target_index=1),
+        prepare_validator_pq_consolidation_request(spec, state, 0, 1),
     )
     request = prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80)
 
@@ -915,11 +882,9 @@ def test_process_validator_pq_registration_request__overwrites_consolidation_tar
     )
     spec.process_validator_pq_registration_request(
         state,
-        prepare_validator_pq_registration_request(spec, state, 0, b"\x00" * 80, target_index=1),
+        prepare_validator_pq_consolidation_request(spec, state, 0, 1),
     )
-    request = prepare_validator_pq_registration_request(
-        spec, state, 0, b"\x00" * 80, target_index=2
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 0, 2)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request)
 
@@ -946,11 +911,9 @@ def test_process_validator_pq_registration_request__consolidation_target_registe
     )
     spec.process_validator_pq_registration_request(
         state,
-        prepare_validator_pq_registration_request(spec, state, 0, b"\x00" * 80, target_index=1),
+        prepare_validator_pq_consolidation_request(spec, state, 0, 1),
     )
-    request = prepare_validator_pq_registration_request(
-        spec, state, 1, b"\x00" * 80, target_index=2
-    )
+    request = prepare_validator_pq_consolidation_request(spec, state, 1, 2)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request)
 
@@ -974,7 +937,7 @@ def test_process_validator_pq_registration_request__consolidation_target_changes
     )
     spec.process_validator_pq_registration_request(
         state,
-        prepare_validator_pq_registration_request(spec, state, 0, b"\x00" * 80, target_index=1),
+        prepare_validator_pq_consolidation_request(spec, state, 0, 1),
     )
     request = prepare_validator_pq_registration_request(spec, state, 1, b"\x33" * 80)
 
@@ -1000,7 +963,7 @@ def test_process_validator_pq_registration_request__consolidation_target_changes
     )
     spec.process_validator_pq_registration_request(
         state,
-        prepare_validator_pq_registration_request(spec, state, 0, b"\x00" * 80, target_index=1),
+        prepare_validator_pq_consolidation_request(spec, state, 0, 1),
     )
     request = prepare_validator_pq_registration_request(
         spec, state, 1, b"\x22" * 80, sweep_threshold=64
@@ -1011,30 +974,4 @@ def test_process_validator_pq_registration_request__consolidation_target_changes
     assert get_validator_pq_registrations(state) == [
         (1, 1, b"\x22" * 80, 64),
         (0, 1, b"\x00" * 80, 0),
-    ]
-
-
-@with_heze_and_later
-@spec_state_test
-def test_process_validator_pq_registration_request__pq_data_registered_by_consolidation(
-    spec, state
-):
-    # The zeroed PQ data of a consolidation does not count as registered
-    for validator_index in (0, 1, 2):
-        set_compounding_withdrawal_address(spec, state, validator_index, b"\x11" * 20)
-    spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
-    )
-    spec.process_validator_pq_registration_request(
-        state,
-        prepare_validator_pq_registration_request(spec, state, 0, b"\x00" * 80, target_index=1),
-    )
-    request = prepare_validator_pq_registration_request(spec, state, 2, b"\x00" * 80)
-
-    yield from run_validator_pq_registration_request_processing(spec, state, request)
-
-    assert get_validator_pq_registrations(state) == [
-        (1, 1, b"\x22" * 80, 32),
-        (0, 1, b"\x00" * 80, 0),
-        (2, 2, b"\x00" * 80, 32),
     ]

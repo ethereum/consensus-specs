@@ -5,6 +5,7 @@ from eth_consensus_specs.test.electra.block_processing.test_process_withdrawal_r
 from eth_consensus_specs.test.helpers.withdrawals import set_compounding_withdrawal_credential
 from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_registration_request import (
     get_validator_pq_registrations,
+    prepare_validator_pq_consolidation_request,
     prepare_validator_pq_registration_request,
 )
 
@@ -140,7 +141,7 @@ def test_process_withdrawal_request__full_exit_keeps_pq_consolidations_into_vali
     )
     spec.process_validator_pq_registration_request(
         state,
-        prepare_validator_pq_registration_request(spec, state, 1, b"\x00" * 80, target_index=0),
+        prepare_validator_pq_consolidation_request(spec, state, 1, 0),
     )
     withdrawal_request = spec.WithdrawalRequest(
         source_address=address,
