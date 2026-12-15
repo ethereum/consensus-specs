@@ -7,6 +7,7 @@
 - [Introduction](#introduction)
 - [Configs](#configs)
 - [Helpers](#helpers)
+  - [New `remove_unfinalized_pq_registrations`](#new-remove_unfinalized_pq_registrations)
   - [New `get_validator_pq_registrations`](#new-get_validator_pq_registrations)
   - [New `get_builder_pq_registrations`](#new-get_builder_pq_registrations)
   - [New `compute_validators`](#new-compute_validators)
@@ -40,6 +41,32 @@ Warning: this configuration is not definitive.
 | `PQ_FORK_EPOCH`   | `Epoch(18446744073709551615)` **TBD** |
 
 ## Helpers
+
+### New `remove_unfinalized_pq_registrations`
+
+*[New in PQ:EIP8558]*
+
+*Note*: A validator or builder registration counts only once finalized, as a
+pending deposit is processed only once finalized. Branches that agree on
+finality then give each validator or builder the same key, or the derived key on
+one of them, never two keys anyone can sign with. A registration last written
+after the finalized slot is dropped, even if an earlier version of it was
+finalized.
+
+```python
+def remove_unfinalized_pq_registrations(pre: heze.BeaconState) -> None:
+    """
+    Remove every validator and builder registration last written after the
+    finalized slot of ``pre``.
+    """
+    finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
+    pre.validator_pq_registrations = heze.ValidatorPQRegistrations(
+        data=[r for r in pre.validator_pq_registrations if r.slot <= finalized_slot]
+    )
+    pre.builder_pq_registrations = heze.BuilderPQRegistrations(
+        data=[r for r in pre.builder_pq_registrations if r.slot <= finalized_slot]
+    )
+```
 
 ### New `get_validator_pq_registrations`
 
@@ -339,25 +366,11 @@ its first `PTC_SIZE_PQ` members, assuming `PTC_SIZE_PQ <= PTC_SIZE`. Those of
 the upgrade epoch and the next are redrawn from the upgraded state, as the
 proposer lookahead is.
 
-*Note*: A validator or builder registration counts only once finalized, as a
-pending deposit is processed only once finalized. Branches that agree on
-finality then give each validator or builder the same key, or the derived key on
-one of them, never two keys anyone can sign with. A registration last written
-after the finalized slot is dropped, even if an earlier version of it was
-finalized.
-
 ```python
 def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
     epoch = heze.get_current_epoch(pre)
     # [New in PQ:EIP8558]
-    # Drop the registrations last written after the finalized slot
-    finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
-    pre.validator_pq_registrations = heze.ValidatorPQRegistrations(
-        data=[r for r in pre.validator_pq_registrations if r.slot <= finalized_slot]
-    )
-    pre.builder_pq_registrations = heze.BuilderPQRegistrations(
-        data=[r for r in pre.builder_pq_registrations if r.slot <= finalized_slot]
-    )
+    remove_unfinalized_pq_registrations(pre)
     # [Modified in PQ:EIP8530]
     validators = compute_validators(pre)
 
