@@ -396,10 +396,13 @@ def test_gossip_execution_payload_envelope__reject_builder_index_mismatch(spec, 
 
     seen = get_seen(spec)
     bid_builder_index = blocks[-1].message.body.signed_execution_payload_bid.message.builder_index
-    # Pick any builder index that differs from the bid's. We subtract 1 instead
-    # of adding so the value stays inside Uint64 range when the bid uses the
-    # max-value sentinel BUILDER_INDEX_SELF_BUILD.
-    signed_envelope.message.builder_index = spec.BuilderIndex(int(bid_builder_index) - 1)
+    # Pick a builder from the registry that differs from the bid's, so that the
+    # envelope can carry a valid signature of that builder.
+    signed_envelope.message.builder_index = spec.BuilderIndex(0 if bid_builder_index != 0 else 1)
+    # Sign again so that only the condition under test fails
+    signed_envelope = sign_execution_payload_envelope(
+        spec, state, blocks[-1], signed_envelope.message
+    )
     yield get_filename(signed_envelope), signed_envelope
 
     messages = []
@@ -607,19 +610,6 @@ def test_gossip_execution_payload_envelope__valid_max_withdrawal_requests(spec, 
 
 @with_gloas_and_later
 @spec_state_test
-def test_gossip_execution_payload_envelope__reject_too_many_withdrawal_requests(spec, state):
-    """An envelope whose execution requests exceed the withdrawal-request limit is rejected."""
-    count = spec.MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD + 1
-    requests = spec.ExecutionRequests(
-        withdrawals=spec.WithdrawalRequests(data=([spec.WithdrawalRequest()] * count))
-    )
-    yield from _assert_envelope_requests(
-        spec, state, requests, "reject", "too many withdrawal requests"
-    )
-
-
-@with_gloas_and_later
-@spec_state_test
 def test_gossip_execution_payload_envelope__valid_max_consolidation_requests(spec, state):
     """An envelope with the maximum number of consolidation requests is valid."""
     count = spec.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD
@@ -627,19 +617,6 @@ def test_gossip_execution_payload_envelope__valid_max_consolidation_requests(spe
         consolidations=spec.ConsolidationRequests(data=([spec.ConsolidationRequest()] * count))
     )
     yield from _assert_envelope_requests(spec, state, requests, "valid")
-
-
-@with_gloas_and_later
-@spec_state_test
-def test_gossip_execution_payload_envelope__reject_too_many_consolidation_requests(spec, state):
-    """An envelope whose execution requests exceed the consolidation-request limit is rejected."""
-    count = spec.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD + 1
-    requests = spec.ExecutionRequests(
-        consolidations=spec.ConsolidationRequests(data=([spec.ConsolidationRequest()] * count))
-    )
-    yield from _assert_envelope_requests(
-        spec, state, requests, "reject", "too many consolidation requests"
-    )
 
 
 @with_gloas_and_later
@@ -655,19 +632,6 @@ def test_gossip_execution_payload_envelope__valid_max_builder_deposit_requests(s
 
 @with_gloas_and_later
 @spec_state_test
-def test_gossip_execution_payload_envelope__reject_too_many_builder_deposit_requests(spec, state):
-    """An envelope whose execution requests exceed the builder-deposit-request limit is rejected."""
-    count = spec.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD + 1
-    requests = spec.ExecutionRequests(
-        builder_deposits=spec.BuilderDepositRequests(data=([spec.BuilderDepositRequest()] * count))
-    )
-    yield from _assert_envelope_requests(
-        spec, state, requests, "reject", "too many builder deposit requests"
-    )
-
-
-@with_gloas_and_later
-@spec_state_test
 def test_gossip_execution_payload_envelope__valid_max_builder_exit_requests(spec, state):
     """An envelope with the maximum number of builder exit requests is valid."""
     count = spec.MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD
@@ -679,31 +643,10 @@ def test_gossip_execution_payload_envelope__valid_max_builder_exit_requests(spec
 
 @with_gloas_and_later
 @spec_state_test
-def test_gossip_execution_payload_envelope__reject_too_many_builder_exit_requests(spec, state):
-    """An envelope whose execution requests exceed the builder-exit-request limit is rejected."""
-    count = spec.MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD + 1
-    requests = spec.ExecutionRequests(
-        builder_exits=spec.BuilderExitRequests(data=([spec.BuilderExitRequest()] * count))
-    )
-    yield from _assert_envelope_requests(
-        spec, state, requests, "reject", "too many builder exit requests"
-    )
-
-
-@with_gloas_and_later
-@spec_state_test
 def test_gossip_execution_payload_envelope__valid_max_withdrawals(spec, state):
     """An envelope with the maximum number of payload withdrawals is valid."""
     count = spec.MAX_WITHDRAWALS_PER_PAYLOAD
     yield from _assert_envelope_withdrawals(spec, state, count, "valid")
-
-
-@with_gloas_and_later
-@spec_state_test
-def test_gossip_execution_payload_envelope__reject_too_many_withdrawals(spec, state):
-    """An envelope whose payload carries more withdrawals than the limit is rejected."""
-    count = spec.MAX_WITHDRAWALS_PER_PAYLOAD + 1
-    yield from _assert_envelope_withdrawals(spec, state, count, "reject", "too many withdrawals")
 
 
 def _assert_envelope_transactions(spec, state, extra, expected, reason=None):

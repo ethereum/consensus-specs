@@ -7,10 +7,6 @@ from eth_consensus_specs.test.helpers.forks import (
 )
 
 
-def get_max_withdrawals(spec):
-    return spec.MAX_WITHDRAWALS_PER_PAYLOAD
-
-
 def set_validator_fully_withdrawable(spec, state, index, withdrawable_epoch=None):
     if withdrawable_epoch is None:
         withdrawable_epoch = spec.get_current_epoch(state)

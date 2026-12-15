@@ -43,7 +43,6 @@
     - [Execution payload](#execution-payload)
       - [Modified `get_execution_requests_list`](#modified-get_execution_requests_list)
     - [Operations](#operations)
-      - [Modified `process_operations`](#modified-process_operations)
       - [Validator PQ registration requests](#validator-pq-registration-requests)
         - [New `process_validator_pq_registration_request`](#new-process_validator_pq_registration_request)
       - [Builder PQ registration requests](#builder-pq-registration-requests)
@@ -59,7 +58,7 @@ Heze is a consensus-layer upgrade containing a number of features. Including:
   Remove `deposit` and `eth1data` fields
 - [EIP-8365](https://github.com/ethereum/EIPs/blob/718595d75a86eafcf6f005c2b79e23ef941381e5/EIPS/eip-8365.md):
   Disallow new `0x00` validators
-- [EIP-8483](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8483.md):
+- [EIP-8483](https://github.com/ethereum/EIPs/blob/03b1c726e1f3c8a2a3ad3a9793e7253c110bb811/EIPS/eip-8483.md):
   Post-Quantum Material Registration
 
 *Note*: These EIPs are in draft and may change or be removed. Each link above
@@ -75,6 +74,8 @@ class ValidatorPQRegistrationRequests(ProgressiveList[ValidatorPQRegistrationReq
     """
     The validator PQ registration requests pertaining to a single execution payload.
     """
+
+    LIMIT = MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
 ```
 
 ### New `ValidatorPQRegistrations`
@@ -84,6 +85,8 @@ class ValidatorPQRegistrations(ProgressiveList[ValidatorPQRegistration]):
     """
     The registered validator PQ material, at most one entry per validator.
     """
+
+    LIMIT = None
 ```
 
 ### New `BuilderPQRegistrationRequests`
@@ -93,6 +96,8 @@ class BuilderPQRegistrationRequests(ProgressiveList[BuilderPQRegistrationRequest
     """
     The builder PQ registration requests pertaining to a single execution payload.
     """
+
+    LIMIT = MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
 ```
 
 ### New `BuilderPQRegistrations`
@@ -102,6 +107,8 @@ class BuilderPQRegistrations(ProgressiveList[BuilderPQRegistration]):
     """
     The registered builder PQ material, at most one entry per builder.
     """
+
+    LIMIT = None
 ```
 
 ## Constants
@@ -129,29 +136,34 @@ class BuilderPQRegistrations(ProgressiveList[BuilderPQRegistration]):
 #### `ValidatorPQRegistrationRequest`
 
 *Note*: The SSZ serialization of `ValidatorPQRegistrationRequest` is the
-132-byte record returned by the validator predeploy contract. A validator
-registers 64 bytes of post-quantum (PQ) material, enough for a new public key
+140-byte record returned by the validator predeploy contract. A validator
+registers 72 bytes of post-quantum (PQ) material, enough for a new public key
 and a RANDAO commitment.
 
 ```python
 class ValidatorPQRegistrationRequest(Container):
     source_address: ExecutionAddress
     validator_pubkey: BLSPubkey
-    pq_data: Bytes64
+    pq_data: Bytes72
 ```
 
 #### `ValidatorPQRegistration`
 
+*Note*: `slot` is the slot of the latest write to the registration, so a later
+fork that uses the registered material can count only registrations written at
+or before a finalized slot.
+
 ```python
 class ValidatorPQRegistration(Container):
     validator_index: ValidatorIndex
-    pq_data: Bytes64
+    pq_data: Bytes72
+    slot: Slot
 ```
 
 #### `BuilderPQRegistrationRequest`
 
-*Note*: The SSZ serialization of `BuilderPQRegistrationRequest` is the 100-byte
-record returned by the builder predeploy contract. A builder registers only 32
+*Note*: The SSZ serialization of `BuilderPQRegistrationRequest` is the 104-byte
+record returned by the builder predeploy contract. A builder registers only 36
 bytes of PQ material, enough for a new public key, since builders do not
 contribute to RANDAO.
 
@@ -159,18 +171,20 @@ contribute to RANDAO.
 class BuilderPQRegistrationRequest(Container):
     source_address: ExecutionAddress
     builder_pubkey: BLSPubkey
-    pq_data: Bytes32
+    pq_data: Bytes36
 ```
 
 #### `BuilderPQRegistration`
 
 *Note*: Builder registrations are keyed by public key rather than index, because
-a builder index is reused once its builder has withdrawn.
+a builder index is reused once its builder has withdrawn. As for validators,
+`slot` is the slot of the latest write to the registration.
 
 ```python
 class BuilderPQRegistration(Container):
     builder_pubkey: BLSPubkey
-    pq_data: Bytes32
+    pq_data: Bytes36
+    slot: Slot
 ```
 
 ### Modified containers
@@ -201,7 +215,7 @@ class BeaconBlockBody(ProgressiveContainer):
 #### `BeaconState`
 
 *Note*: This specification gives the PQ material in `validator_pq_registrations`
-and `builder_pq_registrations` no meaning beyond requiring its first 32 bytes to
+and `builder_pq_registrations` no meaning beyond requiring its first 36 bytes to
 be unique. A later fork that migrates to post-quantum signatures will define how
 it is used. These fields are temporary and will be removed after that migration.
 
@@ -290,26 +304,24 @@ class ExecutionRequests(ProgressiveContainer):
 
 ```python
 def remove_validator_pq_registration(state: BeaconState, validator_index: ValidatorIndex) -> None:
-    state.validator_pq_registrations = ValidatorPQRegistrations(
-        data=[
-            registration
-            for registration in state.validator_pq_registrations
-            if registration.validator_index != validator_index
-        ]
-    )
+    registrations = state.validator_pq_registrations
+    for i, registration in enumerate(registrations):
+        if registration.validator_index == validator_index:
+            registrations[i] = registrations[len(registrations) - 1]
+            registrations.pop()
+            return
 ```
 
 #### New `remove_builder_pq_registration`
 
 ```python
 def remove_builder_pq_registration(state: BeaconState, builder_pubkey: BLSPubkey) -> None:
-    state.builder_pq_registrations = BuilderPQRegistrations(
-        data=[
-            registration
-            for registration in state.builder_pq_registrations
-            if registration.builder_pubkey != builder_pubkey
-        ]
-    )
+    registrations = state.builder_pq_registrations
+    for i, registration in enumerate(registrations):
+        if registration.builder_pubkey == builder_pubkey:
+            registrations[i] = registrations[len(registrations) - 1]
+            registrations.pop()
+            return
 ```
 
 #### Modified `initiate_validator_exit`
@@ -473,20 +485,6 @@ def apply_parent_execution_payload(
     parent_slot = state.latest_block_header.slot
     parent_epoch = compute_epoch_at_slot(parent_slot)
 
-    assert len(requests.withdrawals) <= MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD
-    assert len(requests.consolidations) <= MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD
-    assert len(requests.builder_deposits) <= MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD
-    assert len(requests.builder_exits) <= MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD
-    # [New in Heze:EIP8483]
-    assert (
-        len(requests.validator_pq_registrations)
-        <= MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
-    )
-    # [New in Heze:EIP8483]
-    assert (
-        len(requests.builder_pq_registrations) <= MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
-    )
-
     # Settle the builder payment before the requests so that a builder exit
     # request is rejected while the payment is pending
     if parent_epoch == get_current_epoch(state):
@@ -595,42 +593,18 @@ def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequen
 
 #### Operations
 
-##### Modified `process_operations`
-
-*Note*: `process_operations` removes the check that `body.deposits` is empty.
-
-```python
-def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: Slot) -> None:
-    def for_ops(operations: Sequence[Any], fn: Callable[..., None], *args: Any) -> None:
-        for operation in operations:
-            fn(state, operation, *args)
-
-    assert len(body.proposer_slashings) <= MAX_PROPOSER_SLASHINGS
-    assert len(body.attester_slashings) <= MAX_ATTESTER_SLASHINGS_ELECTRA
-    assert len(body.attestations) <= MAX_ATTESTATIONS_ELECTRA
-    assert len(body.voluntary_exits) <= MAX_VOLUNTARY_EXITS
-    assert len(body.bls_to_execution_changes) <= MAX_BLS_TO_EXECUTION_CHANGES
-    assert len(body.payload_attestations) <= MAX_PAYLOAD_ATTESTATIONS
-
-    for_ops(body.proposer_slashings, process_proposer_slashing)
-    for_ops(body.attester_slashings, process_attester_slashing)
-    for_ops(body.attestations, process_attestation, parent_slot)
-    for_ops(body.voluntary_exits, process_voluntary_exit)
-    for_ops(body.bls_to_execution_changes, process_bls_to_execution_change)
-    for_ops(body.payload_attestations, process_payload_attestation)
-```
-
 ##### Validator PQ registration requests
 
 ###### New `process_validator_pq_registration_request`
 
-*Note*: Invalid requests are ignored. Validators with `0x00` or `0x01`
-withdrawal credentials cannot register, and must switch to `0x02` credentials
+*Note*: Invalid requests are ignored. Validators with `0x00` withdrawal
+credentials cannot register, and must switch to `0x01` or `0x02` credentials
 before registering. Pending and active validators can register PQ material, as
-long as the request comes from their withdrawal address and the first 32 bytes
-of its PQ data are not already registered. Exited validators cannot register.
+long as the request comes from their withdrawal address and the first 36 bytes
+of its PQ data are not registered by another validator. Exited validators cannot
+register.
 
-*Note*: The first 32 bytes of the PQ data are intended for a PQ public key.
+*Note*: The first 36 bytes of the PQ data are intended for a PQ public key.
 Before accepting a request, the predeploy contract checks a proof of possession
 over them. Because these bytes must be unique, this prevents someone from
 front-running a request by registering the same public key first, which would
@@ -650,29 +624,33 @@ def process_validator_pq_registration_request(
     if validator.exit_epoch != FAR_FUTURE_EPOCH:
         return
 
-    # Verify the validator has compounding withdrawal credentials
-    if not has_compounding_withdrawal_credential(validator):
+    # Verify the validator has execution withdrawal credentials
+    if not has_execution_withdrawal_credential(validator):
         return
 
     # Verify the request comes from the validator's withdrawal address
     if validator.withdrawal_credentials[12:] != request.source_address:
         return
 
-    # Verify the first 32 bytes of the PQ data are not already registered
+    # Verify the first 36 bytes of the PQ data are not already registered
     for registration in state.validator_pq_registrations:
-        if registration.pq_data[:32] == request.pq_data[:32]:
+        if registration.validator_index == validator_index:
+            continue
+        if registration.pq_data[:36] == request.pq_data[:36]:
             return
 
     # Overwrite an existing registration for this validator
     for registration in state.validator_pq_registrations:
         if registration.validator_index == validator_index:
             registration.pq_data = request.pq_data
+            registration.slot = state.slot
             return
 
     state.validator_pq_registrations.append(
         ValidatorPQRegistration(
             validator_index=validator_index,
             pq_data=request.pq_data,
+            slot=state.slot,
         )
     )
 ```
@@ -683,7 +661,7 @@ def process_validator_pq_registration_request(
 
 *Note*: Invalid requests are ignored. Pending and active builders can register
 PQ material, as long as the request comes from their execution address and its
-PQ data is not already registered. Exited builders cannot register.
+PQ data is not registered by another builder. Exited builders cannot register.
 
 ```python
 def process_builder_pq_registration_request(
@@ -712,12 +690,14 @@ def process_builder_pq_registration_request(
     for registration in state.builder_pq_registrations:
         if registration.builder_pubkey == request.builder_pubkey:
             registration.pq_data = request.pq_data
+            registration.slot = state.slot
             return
 
     state.builder_pq_registrations.append(
         BuilderPQRegistration(
             builder_pubkey=request.builder_pubkey,
             pq_data=request.pq_data,
+            slot=state.slot,
         )
     )
 ```

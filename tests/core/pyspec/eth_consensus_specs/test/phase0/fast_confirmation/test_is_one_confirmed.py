@@ -11,6 +11,7 @@ from eth_consensus_specs.test.context import (
     with_altair_and_later,
     with_custom_state,
     with_electra_and_later,
+    with_matching_spec_config,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.deposits import (
@@ -887,6 +888,7 @@ def _balances_with_large_validators(spec, large_val_indices, custom_balance=None
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_is_one_confirmed_passes_large_validator_supporting(spec, state):
     """
@@ -927,6 +929,7 @@ def test_is_one_confirmed_passes_large_validator_supporting(spec, state):
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_is_one_confirmed_fails_large_validator_not_supporting(spec, state):
     """
@@ -976,6 +979,7 @@ def test_is_one_confirmed_fails_large_validator_not_supporting(spec, state):
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_is_one_confirmed_fails_large_validator_slashed(spec, state):
     """
@@ -1027,6 +1031,7 @@ def test_is_one_confirmed_fails_large_validator_slashed(spec, state):
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_is_one_confirmed_passes_large_validator_slashed(spec, state):
     """
@@ -1078,6 +1083,7 @@ def test_is_one_confirmed_passes_large_validator_slashed(spec, state):
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_is_one_confirmed_large_validator_voting_in_empty_slot(spec, state):
     """
@@ -1132,6 +1138,7 @@ def test_is_one_confirmed_large_validator_voting_in_empty_slot(spec, state):
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_is_one_confirmed_fails_recently_activated_validator_voting_in_empty_slot(spec, state):
     """
@@ -1296,6 +1303,7 @@ _consecutive_slots_val_idx = 35
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_is_one_confirmed_with_empty_slot_and_attester_in_two_consecutive_slots_1(spec, state):
     """
@@ -1364,6 +1372,7 @@ def test_is_one_confirmed_with_empty_slot_and_attester_in_two_consecutive_slots_
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_is_one_confirmed_with_empty_slot_and_attester_in_two_consecutive_slots_2(spec, state):
     """
@@ -1436,6 +1445,7 @@ def test_is_one_confirmed_with_empty_slot_and_attester_in_two_consecutive_slots_
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_is_one_confirmed_passes_with_precise_committee_weight(spec, state):
     """
@@ -1526,6 +1536,7 @@ def test_is_one_confirmed_passes_with_precise_committee_weight(spec, state):
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_is_one_confirmed_fails_with_precise_committee_weight(spec, state):
     """
@@ -1616,6 +1627,7 @@ def test_is_one_confirmed_fails_with_precise_committee_weight(spec, state):
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_is_one_confirmed_fails_inactive_attester_not_in_balance_source(spec, state):
     """
@@ -1716,6 +1728,7 @@ def test_is_one_confirmed_fails_inactive_attester_not_in_balance_source(spec, st
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_is_one_confirmed_passes_inactive_non_attester_not_in_balance_source(spec, state):
     """
@@ -1885,6 +1898,7 @@ def _run_committee_weight_matches_fork_choice_weight(
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_compute_committee_weight_between_slots_matches_fork_choice_weight_within_epoch(
     spec, state
@@ -1908,6 +1922,7 @@ def test_compute_committee_weight_between_slots_matches_fork_choice_weight_withi
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_compute_committee_weight_between_slots_matches_fork_choice_weight_across_epoch_boundary(
     spec, state
@@ -1936,6 +1951,7 @@ def test_compute_committee_weight_between_slots_matches_fork_choice_weight_acros
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_compute_committee_weight_between_slots_matches_fork_choice_weight_full_epoch(spec, state):
     """
@@ -1956,6 +1972,7 @@ def test_compute_committee_weight_between_slots_matches_fork_choice_weight_full_
 )
 @spec_test
 @single_phase
+@with_matching_spec_config()
 @never_bls
 def test_compute_committee_weight_between_slots_matches_fork_choice_weight_inactive_in_balance_source(
     spec, state
