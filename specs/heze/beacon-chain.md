@@ -611,42 +611,22 @@ def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequen
 
 ###### New `process_validator_pq_registration_request`
 
-*Note*: Invalid requests are ignored. Validators with `0x00` withdrawal
-credentials cannot register, and must switch to `0x01` or `0x02` credentials
-before registering. Pending and active validators can register PQ material, as
-long as the request comes from their withdrawal address and the first 40 bytes
-of its PQ data are not registered by another validator. Exited validators cannot
-register.
+*Note*: The first 40 bytes of the PQ data of a registration are a PQ public key,
+and the predeploy contract checks a proof of possession over them. Since they
+must be unique, this stops anyone from blocking a registration by registering
+its public key first.
 
-*Note*: The first 40 bytes of the PQ data of a registration are intended for a
-PQ public key. Before accepting a registration, the predeploy contract checks a
-proof of possession over them. Because these bytes must be unique, this prevents
-someone from front-running a request by registering the same public key first,
-which would prevent that request from being accepted.
+*Note*: Initiating an exit, or becoming the source of a pending consolidation,
+removes the registration of a validator. The target of a consolidation therefore
+stays active for as long as it is registered for itself. Because a target must
+be registered for itself, consolidations cannot form a loop.
 
-*Note*: A request is a consolidation if the first 32 bytes of its PQ data are
-zero, and a registration otherwise. The last 48 bytes of the PQ data of a
-consolidation are the public key of its target, which must be another validator.
-A consolidation is ignored unless its sweep threshold is zero. A consolidation
-is also ignored unless its target is active and has already registered for
-itself, so the registration of the target must be processed first. Because a
-validator that has registered a consolidation cannot be a target, consolidations
-cannot form a loop. A later request replaces the registration of its source,
-whether or not either is a consolidation.
-
-*Note*: A registered validator has not initiated an exit, so the target of a
-consolidation remains active for as long as it holds its registration. A
-consolidation therefore cannot move the balance of an active validator to one
-that is not active.
-
-*Note*: A request only changes the registration of its source. If a validator
-registers a consolidation or initiates an exit, the consolidations into it are
-kept, and this specification does not act on them. The fork that migrates to
-post-quantum signatures is expected to apply a consolidation only if its target
-still has a registration for itself, and to treat its source as unregistered
-otherwise. A validator that has registered a consolidation can also be the
-target of a pending consolidation, whose balance may reach it only after that
-fork.
+*Note*: Consolidations into a validator are kept when it stops being registered
+for itself. The fork that migrates to post-quantum signatures is expected to
+apply a consolidation only if its target is still registered for itself, and to
+treat its source as unregistered otherwise. A pending consolidation can also
+target a validator that has registered a consolidation, so its balance may reach
+that validator only after that fork.
 
 ```python
 def process_validator_pq_registration_request(
