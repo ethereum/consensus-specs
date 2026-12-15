@@ -230,8 +230,9 @@ since it is drawn into the orbit and gets proposer slots without acting.
 
 A new validator deposits with `XMSS_DEPOSIT_PREFIX` followed by its XMSS public
 key as the public key, and its VRF root as the first 40 bytes of the signature,
-followed by 56 zero bytes. Its withdrawal credentials must have the `0x01` or
-`0x02` prefix. Execution layer requests name the validator the same way.
+followed by 56 zero bytes. The last 20 bytes of its withdrawal credentials
+become its execution address. A deposit with the `0x00` prefix creates no
+validator. Execution layer requests name the validator the same way.
 
 The deposit is not signed, so another deposit for the same key that is applied
 first creates the validator with its own withdrawal credentials. To prevent
