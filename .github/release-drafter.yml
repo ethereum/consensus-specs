@@ -30,6 +30,10 @@ categories:
     when:
       labels:
         - heze
+  - title: Izar
+    when:
+      labels:
+        - izar
 
   # Features
   - title: EIP-7716

@@ -12,6 +12,7 @@ from .electra import ElectraSpecBuilder
 from .fulu import FuluSpecBuilder
 from .gloas import GloasSpecBuilder
 from .heze import HezeSpecBuilder
+from .izar import IzarSpecBuilder
 from .phase0 import Phase0SpecBuilder
 
 spec_builders = {
@@ -26,6 +27,7 @@ spec_builders = {
         FuluSpecBuilder,
         GloasSpecBuilder,
         HezeSpecBuilder,
+        IzarSpecBuilder,
         EIP7716SpecBuilder,
         EIP7805SpecBuilder,
         EIP8025SpecBuilder,
