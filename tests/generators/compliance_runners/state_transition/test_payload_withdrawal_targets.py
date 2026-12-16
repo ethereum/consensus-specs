@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from eth_consensus_specs.test.helpers.specs import spec_targets
+from tests.generators.compliance_runners.state_transition.case_format import decode
 from tests.generators.compliance_runners.state_transition.declaration_validation import (
     recover_record,
     validate_record,
@@ -14,12 +15,12 @@ from tests.generators.compliance_runners.state_transition.evaluation.coverage_ds
     load_observations,
 )
 from tests.generators.compliance_runners.state_transition.provider import (
-    decode,
-    load_provider,
+    load_materializer,
+    load_target,
     materialize_handler,
 )
 
-aggregate_provider = load_provider("withdrawal_processing")
+aggregate_provider = load_target("withdrawal_processing")
 
 MODULES = {
     "parent_execution_payload": "parent_execution_payload",
@@ -28,7 +29,7 @@ MODULES = {
 
 
 def provider_module(provider):
-    return load_provider(MODULES[provider])
+    return load_target(MODULES[provider])
 
 
 def vector(module, spec, materializer, record):
@@ -59,7 +60,7 @@ def test_max_vectors_and_profile_coverage(preset, provider, count):
     target = module.TARGET.for_spec(spec, backend="minizinc")
     records = module.build_profile("max", spec=spec)
     assert len(records) == count
-    materializer = module.MATERIALIZER(spec, preset_name=preset, seed=124)
+    materializer = load_materializer(MODULES[provider])(spec, preset_name=preset, seed=124)
     materializer.test_provider = provider
     observed = []
     for record in records:
@@ -119,7 +120,7 @@ def test_mainnet_aggregate_can_place_eligible_validator_outside_sweep(tmp_path):
             and not r["partial_validator_sweep_withdrawal"]
         )
     )
-    materializer = aggregate_provider.MATERIALIZER(spec, preset_name="mainnet", seed=7)
+    materializer = load_materializer("withdrawal_processing")(spec, preset_name="mainnet", seed=7)
     materializer.test_provider = "withdrawal_processing"
     solution = SimpleNamespace(**record)
     materializer.materialize_reps(tmp_path, [solution])
@@ -155,7 +156,7 @@ def test_effects_are_observed_from_the_post_state(provider, effect):
     module = provider_module(provider)
     spec = spec_targets["minimal"]["gloas"]
     record = next(r for r in module.build_profile("max", spec=spec) if r[effect])
-    materializer = module.MATERIALIZER(spec, seed=7)
+    materializer = load_materializer(MODULES[provider])(spec, seed=7)
     materializer.test_provider = provider
     _, ctx = vector(module, spec, materializer, record)
     assert all(check.status == "ok" for check in validate_record(module.TARGET, ctx, record))

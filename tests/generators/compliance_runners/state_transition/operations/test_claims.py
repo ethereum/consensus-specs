@@ -12,12 +12,12 @@ from tests.generators.compliance_runners.state_transition.evaluation.declaration
     BoundFormula,
     fix,
 )
-from tests.generators.compliance_runners.state_transition.provider import load_provider
+from tests.generators.compliance_runners.state_transition.provider import load_target
 
 from .materializer import OperationsMaterializer
 from .target import TARGET
 
-validate_case = load_provider("operations").validate_case
+validate_case = load_target("operations").validate_case
 
 
 def _write_case(tmp_path, **obligation):
@@ -64,7 +64,7 @@ def test_zero_tail_signature_predicts_rejection(tmp_path):
 
 def test_smoke_requires_expected_acceptance():
     target = TARGET.for_spec(spec)
-    cases = load_provider("operations").build_profile("smoke", spec=spec)
+    cases = load_target("operations").build_profile("smoke", spec=spec)
     formula = target.profiles["smoke"]
     accepted = [dict(case, accepted=True) for case in cases]
     rejected = [dict(case, accepted=False) for case in cases]

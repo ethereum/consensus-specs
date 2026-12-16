@@ -5,20 +5,20 @@ from pathlib import Path
 import pytest
 
 from eth_consensus_specs.test.helpers.specs import spec_targets
+from tests.generators.compliance_runners.state_transition.case_format import decode
 from tests.generators.compliance_runners.state_transition.evaluation.coverage_dsl import (
     load_observations,
     score,
 )
 from tests.generators.compliance_runners.state_transition.provider import (
-    decode,
-    load_provider,
+    load_target,
     materialize_handler,
 )
 
 from .observation import FIELDS, signature_owner
 from .target import TARGET
 
-build_profile = load_provider("operations").build_profile
+build_profile = load_target("operations").build_profile
 
 
 @pytest.mark.parametrize("preset", ["minimal", "mainnet"])

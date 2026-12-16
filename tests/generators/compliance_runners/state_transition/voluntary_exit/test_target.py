@@ -12,7 +12,7 @@ from tests.generators.compliance_runners.state_transition.evaluation.coverage_ds
     NA,
     score,
 )
-from tests.generators.compliance_runners.state_transition.provider import load_provider
+from tests.generators.compliance_runners.state_transition.provider import load_target
 from tests.generators.compliance_runners.state_transition.validation_helpers import bls_enabled
 from tests.generators.compliance_runners.tools.conditional_factors import Model
 
@@ -20,8 +20,8 @@ from .materializer import VoluntaryExitMaterializer
 from .target import TARGET
 from .test_utils import CHURN_CASES
 
-validation = load_provider("voluntary_exit")
-build_profile = load_provider("voluntary_exit").build_profile
+validation = load_target("voluntary_exit")
+build_profile = load_target("voluntary_exit").build_profile
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -94,7 +94,7 @@ def test_provider_uses_native_configuration_generation(monkeypatch):
 
 def test_all_profile_witnesses_materialize_exact_dimensions(profiles, monkeypatch):
     preset, spec, target, profiles = profiles
-    validation = load_provider("voluntary_exit", spec=spec)
+    validation = load_target("voluntary_exit", spec=spec)
     # Signature verification and processing must work even with BLS disabled
     # globally, without changing that global setting after each case.
     monkeypatch.setattr(bls, "bls_active", False)
@@ -131,7 +131,7 @@ def test_all_profile_witnesses_materialize_exact_dimensions(profiles, monkeypatc
 
 def test_canonical_dimensions_validate_saved_case(profiles, monkeypatch, tmp_path):
     preset, spec, _, profiles = profiles
-    validation = load_provider("voluntary_exit", spec=spec)
+    validation = load_target("voluntary_exit", spec=spec)
     records = profiles["normal"]
     materializer = VoluntaryExitMaterializer(spec, preset_name=preset)
     materializer.test_provider = "voluntary_exit"

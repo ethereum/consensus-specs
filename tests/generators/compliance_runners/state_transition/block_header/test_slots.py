@@ -14,13 +14,13 @@ from tests.generators.compliance_runners.state_transition.evaluation.coverage_ds
     Context,
     score,
 )
-from tests.generators.compliance_runners.state_transition.provider import load_provider
+from tests.generators.compliance_runners.state_transition.provider import load_target
 
 from .materializer import BlockHeaderMaterializer
 from .target import HEADER, TARGET
 from .witness import BUCKET_DELTAS
 
-build_profile = load_provider("block_header").build_profile
+build_profile = load_target("block_header").build_profile
 
 BUCKETS = tuple(BUCKET_DELTAS)
 REACHABLE_PAIRS = [(match, newer) for i, match in enumerate(BUCKETS) for newer in BUCKETS[i:]]
@@ -55,7 +55,7 @@ def test_standard_block_filename_end_to_end(tmp_path, accepted):
         "proposer_not_slashed": True,
         "accepted": accepted,
     }
-    provider = load_provider("block_header", spec=spec)
+    provider = load_target("block_header", spec=spec)
     materializer = BlockHeaderMaterializer(spec)
     materializer.test_provider = "block_header"
     materializer.materialize_reps(tmp_path, [SimpleNamespace(**assignment)])

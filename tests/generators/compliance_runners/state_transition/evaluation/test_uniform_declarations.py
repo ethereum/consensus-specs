@@ -41,7 +41,7 @@ from tests.generators.compliance_runners.state_transition.evaluation.declaration
     present,
 )
 from tests.generators.compliance_runners.state_transition.materializer import Materializer
-from tests.generators.compliance_runners.state_transition.provider import load_provider
+from tests.generators.compliance_runners.state_transition.provider import load_target
 from tests.generators.compliance_runners.tools.coverage_model import expression
 
 
@@ -392,7 +392,7 @@ def test_generic_materializer_rejects_unknown_fault_count():
     ],
 )
 def test_nonrejecting_declaration_providers_share_the_empty_exceptional_profile(provider):
-    module = load_provider(provider)
+    module = load_target(provider)
     assert module.build_profile("exceptional", spec=object()) == []
 
 

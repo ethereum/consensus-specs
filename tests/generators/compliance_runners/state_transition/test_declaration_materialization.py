@@ -11,7 +11,10 @@ from tests.generators.compliance_runners.state_transition.evaluation.coverage_ds
     NA,
     score,
 )
-from tests.generators.compliance_runners.state_transition.provider import load_provider
+from tests.generators.compliance_runners.state_transition.provider import (
+    load_materializer,
+    load_target,
+)
 
 
 @pytest.mark.parametrize(
@@ -29,11 +32,11 @@ from tests.generators.compliance_runners.state_transition.provider import load_p
     ],
 )
 def test_complete_max_witnesses_match_materialized_observations(provider):
-    module = load_provider(provider)
+    module = load_target(provider)
     target = module.TARGET.for_spec(spec)
     formula = target.profiles["max"]
     records = [dict(witness) for witness in formula.generation_obligations()]
-    materializer = module.MATERIALIZER(spec)
+    materializer = load_materializer(provider)(spec)
     materializer.rng = Random(0)
     observed = []
     for record in records:

@@ -9,13 +9,13 @@ from tests.generators.compliance_runners.state_transition.evaluation.invariant_s
     entry_condition_violations,
     state_invariant_violations,
 )
-from tests.generators.compliance_runners.state_transition.provider import load_provider
+from tests.generators.compliance_runners.state_transition.provider import load_target
 
 from .cases import constants, representatives, signature
 from .materializer import MATERIALIZER
 from .target import COMPARISONS, PROFILES, TARGET
 
-build_profile = load_provider("effective_balance_updates").build_profile
+build_profile = load_target("effective_balance_updates").build_profile
 
 
 def test_balance_update_changes_only_the_selected_validator():

@@ -14,7 +14,11 @@ from tests.generators.compliance_runners.state_transition.evaluation.coverage_ds
     Context,
     score,
 )
-from tests.generators.compliance_runners.state_transition.provider import load_provider, PROFILES
+from tests.generators.compliance_runners.state_transition.provider import (
+    load_materializer,
+    load_target,
+    PROFILES,
+)
 
 
 @pytest.mark.parametrize("preset", ["minimal", "mainnet"])
@@ -25,12 +29,12 @@ from tests.generators.compliance_runners.state_transition.provider import load_p
 def test_complete_builder_witnesses_match_vectors_and_cover_profiles(
     preset, provider, configuration_count
 ):
-    module = load_provider(provider)
+    module = load_target(provider)
     spec = spec_targets[preset]["gloas"]
     target = module.TARGET.for_spec(spec)
     records = module.build_profile("max", spec=spec)
     assert len(records) == configuration_count
-    materializer = module.MATERIALIZER(spec, preset_name=preset, seed=124)
+    materializer = load_materializer(provider)(spec, preset_name=preset, seed=124)
     materializer.rng = Random(124)
     observed = []
     for record in records:
@@ -70,10 +74,10 @@ def test_complete_builder_witnesses_match_vectors_and_cover_profiles(
 
 @pytest.mark.parametrize("provider", ["builder_deposit_request", "builder_pending_payments"])
 def test_case_validator_rejects_missing_post_and_changed_claim(provider, tmp_path):
-    module = load_provider(provider)
+    module = load_target(provider)
     spec = spec_targets["minimal"]["gloas"]
     records = module.build_profile("smoke", spec=spec)
-    materializer = module.MATERIALIZER(spec, seed=7)
+    materializer = load_materializer(provider)(spec, seed=7)
     materializer.test_provider = provider
     materializer.materialize_reps(tmp_path, [SimpleNamespace(**records[0])])
     case = next(tmp_path.rglob("case_*"))

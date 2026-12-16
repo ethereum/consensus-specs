@@ -12,7 +12,7 @@ from tests.generators.compliance_runners.state_transition.evaluation.coverage_ds
 from tests.generators.compliance_runners.state_transition.evaluation.invariant_scan import (
     entry_condition_violations,
 )
-from tests.generators.compliance_runners.state_transition.provider import load_provider
+from tests.generators.compliance_runners.state_transition.provider import load_target
 
 from .materializer import MATERIALIZER
 
@@ -28,7 +28,7 @@ def test_recover_current_only_rule_4_from_reference_case():
     assert post.finalized_checkpoint == pre.current_justified_checkpoint
     assert post.finalized_checkpoint != pre.finalized_checkpoint
 
-    provider = load_provider("justification_and_finalization", spec=spec)
+    provider = load_target("justification_and_finalization", spec=spec)
     record = provider.recover(pre, None)
     assert record == {
         "past_initial_epochs": True,
@@ -48,7 +48,7 @@ def _materialize(**record):
 
 
 def test_max_vectors_start_after_slot_processing():
-    provider = load_provider("justification_and_finalization", spec=spec)
+    provider = load_target("justification_and_finalization", spec=spec)
     profile = provider.TARGET.for_spec(spec).profiles["max"]
     for record in profile.generation_obligations():
         pre = _materialize(**dict(record))["pre"]
@@ -105,7 +105,7 @@ def test_fresh_support_vectors_require_previous_epoch_votes(rule):
 
 @pytest.mark.parametrize("rule", [1, 2])
 def test_carried_justification_after_a_supporter_is_slashed(rule):
-    provider = load_provider("justification_and_finalization", spec=spec)
+    provider = load_target("justification_and_finalization", spec=spec)
     target = provider.TARGET.for_spec(spec)
     profile = target.profiles["max"]
     cases = [

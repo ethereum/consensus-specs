@@ -18,6 +18,7 @@ from tests.generators.compliance_runners.gen_base.gen_typing import (
     TestCaseResult,
 )
 from tests.generators.compliance_runners.gen_base.output import dump_test_case_result
+from tests.generators.compliance_runners.state_transition.case_format import SUITE_NAME
 from tests.generators.compliance_runners.state_transition.concretization import (
     ConcretizationStrategy,
     concretize,
@@ -28,9 +29,6 @@ from tests.generators.compliance_runners.state_transition.declaration_coverage i
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-
-SUITE_NAME = "pyspec_tests"
 
 
 def materialize_operation_block(spec, pre, block, *, valid_block=None):

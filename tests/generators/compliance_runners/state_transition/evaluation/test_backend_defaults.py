@@ -6,7 +6,7 @@ import pytest
 
 from eth_consensus_specs.test.helpers.specs import spec_targets
 from tests.generators.compliance_runners.state_transition import declaration_coverage
-from tests.generators.compliance_runners.state_transition.provider import load_provider
+from tests.generators.compliance_runners.state_transition.provider import load_target
 
 from .backend_config import DEFAULT_BACKEND, DEFAULT_SOLVER
 from .coverage_dsl import parse_args, TARGETS
@@ -36,7 +36,7 @@ PYTHON_PROVIDERS = frozenset(
 @pytest.mark.parametrize("preset", ["minimal", "mainnet"])
 def test_provider_backend_policy(name, preset, monkeypatch):
     target_module = import_module(TARGETS[name])
-    provider = load_provider(target_module.__package__.rsplit(".", 1)[1])
+    provider = load_target(target_module.__package__.rsplit(".", 1)[1])
     spec = spec_targets[preset]["gloas"]
     expected = "python" if name in PYTHON_PROVIDERS else DEFAULT_BACKEND
     assert DEFAULT_BACKEND == "minizinc"

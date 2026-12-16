@@ -4,8 +4,8 @@ from ruamel.yaml import YAML
 
 from tests.generators.compliance_runners.runner.state_transition import with_case_config
 
+from .case_format import Check, check_dimensions, decode
 from .evaluation.coverage_dsl import Context, NA
-from .provider import Check, check_dimensions, decode
 
 
 def recover_record(target, ctx):

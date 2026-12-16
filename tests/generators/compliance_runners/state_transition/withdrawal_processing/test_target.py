@@ -26,15 +26,15 @@ from tests.generators.compliance_runners.state_transition.evaluation.coverage_ds
     score,
 )
 from tests.generators.compliance_runners.state_transition.provider import (
-    load_provider,
+    load_target,
     materialize_handler,
 )
 
 from .materializer import MATERIALIZER
 from .target import ASPECTS, TARGET
 
-pending_provider = load_provider("builder_pending_withdrawal_processing")
-validate_case = load_provider("withdrawal_processing").validate_case
+pending_provider = load_target("builder_pending_withdrawal_processing")
+validate_case = load_target("withdrawal_processing").validate_case
 
 
 @lru_cache

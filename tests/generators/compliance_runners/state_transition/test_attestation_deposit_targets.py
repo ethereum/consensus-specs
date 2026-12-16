@@ -14,7 +14,8 @@ from tests.generators.compliance_runners.state_transition.evaluation.coverage_ds
     Context,
 )
 from tests.generators.compliance_runners.state_transition.provider import (
-    load_provider,
+    load_materializer,
+    load_target,
     materialize_handler,
 )
 
@@ -38,12 +39,12 @@ def case_context(module, spec, materializer, record):
 @pytest.mark.parametrize("preset", ["minimal", "mainnet"])
 @pytest.mark.parametrize(("provider", "count"), [("attestation", 111), ("pending_deposits", 74)])
 def test_max_vectors_and_profile_obligations(preset, provider, count, monkeypatch):
-    module = load_provider(provider)
+    module = load_target(provider)
     spec = spec_targets[preset]["gloas"]
     target = module.TARGET.for_spec(spec, backend="minizinc")
     records = module.build_profile("max", spec=spec)
     assert len(records) == count
-    materializer = module.MATERIALIZER(spec, preset_name=preset, seed=124)
+    materializer = load_materializer(provider)(spec, preset_name=preset, seed=124)
     materializer.test_provider = provider
     # Generation and observation must perform real BLS work even when another
     # runner has disabled it globally, and restore that caller's setting.
@@ -92,12 +93,12 @@ def test_smoke_provider_pipeline(provider, preset, tmp_path):
 
 @pytest.mark.parametrize("provider", ["attestation", "pending_deposits"])
 def test_effect_observation_uses_post_state(provider):
-    module = load_provider(provider)
+    module = load_target(provider)
     spec = spec_targets["minimal"]["gloas"]
     effect = "payment_weight_increased" if provider == "attestation" else "churn_effect"
     expected = True if provider == "attestation" else "CHURN_RETAINED"
     record = next(r for r in module.build_profile("max", spec=spec) if r[effect] == expected)
-    materializer = module.MATERIALIZER(spec, seed=7)
+    materializer = load_materializer(provider)(spec, seed=7)
     materializer.test_provider = provider
     _, ctx = case_context(module, spec, materializer, record)
     assert all(check.status == "ok" for check in validate_record(module.TARGET, ctx, record))

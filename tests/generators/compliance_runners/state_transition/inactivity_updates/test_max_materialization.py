@@ -27,7 +27,7 @@ from tests.generators.compliance_runners.state_transition.inactivity_updates_loo
     TARGET as LOOP_TARGET,
 )
 from tests.generators.compliance_runners.state_transition.provider import (
-    load_provider,
+    load_target,
     materialize_handler,
 )
 from tests.generators.compliance_runners.state_transition.validation_helpers import bls_enabled
@@ -183,7 +183,7 @@ def test_mainnet_aged_checkpoint_at_withdrawal_boundary():
 def test_coverage_loader_selects_each_provider_in_the_shared_suite(tmp_path):
     materialize_handler("inactivity_updates", "smoke", tmp_path, spec=spec, seed=124)
     for name in ("inactivity_updates", "inactivity_updates_loop"):
-        provider = load_provider(name)
+        provider = load_target(name)
         bound = provider.TARGET.for_spec(spec)
         observations = load_observations([tmp_path], bound, "minimal")
         assert len(observations) == len(provider.build_profile("smoke", spec=spec))

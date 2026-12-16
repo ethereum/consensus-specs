@@ -7,7 +7,7 @@ import pytest
 
 from eth_consensus_specs.test.helpers.specs import spec_targets
 from tests.generators.compliance_runners.state_transition.evaluation.coverage_dsl import Context
-from tests.generators.compliance_runners.state_transition.provider import load_provider
+from tests.generators.compliance_runners.state_transition.provider import load_target
 from tests.generators.compliance_runners.state_transition.validation_helpers import bls_enabled
 
 from .materializer import VoluntaryExitMaterializer
@@ -15,7 +15,7 @@ from .target import EPOCHS, TARGET
 from .test_utils import make_record
 from .witness import BUCKET_DELTAS
 
-validation = load_provider("voluntary_exit")
+validation = load_target("voluntary_exit")
 
 
 @pytest.mark.parametrize("preset", ["minimal", "mainnet"])
@@ -23,7 +23,7 @@ validation = load_provider("voluntary_exit")
 @pytest.mark.parametrize("seasoned_bucket", list(BUCKET_DELTAS))
 def test_signed_exit_epoch_boundaries(preset, message_bucket, seasoned_bucket, monkeypatch):
     spec = spec_targets[preset]["gloas"]
-    validation = load_provider("voluntary_exit", spec=spec)
+    validation = load_target("voluntary_exit", spec=spec)
     period = int(spec.config.SHARD_COMMITTEE_PERIOD)
     record = make_record(
         spec, current_ge_message_epoch=message_bucket, current_ge_seasoned=seasoned_bucket

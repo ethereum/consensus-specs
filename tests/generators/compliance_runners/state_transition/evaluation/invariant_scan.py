@@ -12,8 +12,8 @@ from pathlib import Path
 
 from tests.generators.compliance_runners.runner.io import read_yaml
 from tests.generators.compliance_runners.runner.state_transition import decode_file, load_spec
+from tests.generators.compliance_runners.state_transition.case_format import SUITE_NAME
 from tests.generators.compliance_runners.state_transition.catalog import PROVIDERS
-from tests.generators.compliance_runners.state_transition.materializer import SUITE_NAME
 
 
 def entry_condition_violations(spec, state, runner, *, handler=None):

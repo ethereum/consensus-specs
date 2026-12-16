@@ -12,7 +12,8 @@ from tests.generators.compliance_runners.runner.discovery import gather_tests
 from tests.generators.compliance_runners.runner.io import read_yaml
 from tests.generators.compliance_runners.state_transition import provider as runner
 from tests.generators.compliance_runners.state_transition.provider import (
-    load_provider,
+    load_materializer,
+    load_target,
     materialize_handler,
     PROFILES,
     PROVIDERS,
@@ -36,8 +37,7 @@ def test_generation_with_fork_config_replays_all_cases(tmp_path, monkeypatch, ca
         if provider in ("process_operations", "process_operations_dispatch", "payload_attestation"):
             assert read_yaml(case.test_dir / "config.yaml")["GLOAS_FORK_EPOCH"] == 0
             assert all(
-                check.status == "ok"
-                for check in load_provider(provider).validate_case(case.test_dir)
+                check.status == "ok" for check in load_target(provider).validate_case(case.test_dir)
             )
         replay.run_test(case)
         if case_handler == "blocks" and not (case.test_dir / "post.ssz_snappy").exists():
@@ -72,10 +72,11 @@ def test_all_is_not_a_generation_profile(tmp_path):
 def test_catalog_providers_expose_all_public_profiles():
     required = {"smoke", "normal", "standard", "max"}
     for provider in PROVIDERS:
-        module = load_provider(provider.name)
-        assert module.MATERIALIZER.runner_name == provider.runner, provider.name
-        assert module.MATERIALIZER.handler_name == provider.handler, provider.name
-        assert module.TARGET is load_provider(provider.module).TARGET
+        module = load_target(provider.name)
+        materializer = load_materializer(provider.name)
+        assert materializer.runner_name == provider.runner, provider.name
+        assert materializer.handler_name == provider.handler, provider.name
+        assert module.TARGET is load_target(provider.module).TARGET
         assert callable(module.build_profile), provider.name
         profiles = set(module.TARGET.profiles)
         assert required <= profiles, provider.name
@@ -84,9 +85,11 @@ def test_catalog_providers_expose_all_public_profiles():
 
 
 def test_shared_withdrawals_materializer_keeps_distinct_targets():
-    pending = load_provider("builder_pending_withdrawal_processing")
-    aggregate = load_provider("withdrawal_processing")
-    assert pending.MATERIALIZER is aggregate.MATERIALIZER
+    pending = load_target("builder_pending_withdrawal_processing")
+    aggregate = load_target("withdrawal_processing")
+    assert load_materializer("builder_pending_withdrawal_processing") is load_materializer(
+        "withdrawal_processing"
+    )
     assert pending.TARGET is not aggregate.TARGET
     assert pending.TARGET.backend == "python"
     assert aggregate.TARGET.backend == "minizinc"
@@ -94,7 +97,9 @@ def test_shared_withdrawals_materializer_keeps_distinct_targets():
 
 def test_unknown_provider_fails_explicitly():
     with pytest.raises(ValueError, match="unknown provider: missing"):
-        load_provider("missing")
+        load_target("missing")
+    with pytest.raises(ValueError, match="unknown provider: missing"):
+        load_materializer("missing")
 
 
 def test_materialization_runner_consumes_case_lists(monkeypatch, tmp_path):
@@ -122,12 +127,9 @@ def test_materialization_runner_consumes_case_lists(monkeypatch, tmp_path):
             assert kwargs == {"case_offset": 7, "clean": False}
             return len(representatives)
 
-    module = SimpleNamespace(
-        build_profile=build,
-        MATERIALIZER=Materializer,
-        validate_case=object(),
-    )
-    monkeypatch.setattr(runner, "load_provider", lambda *args: module)
+    module = SimpleNamespace(build_profile=build, validate_case=object())
+    monkeypatch.setattr(runner, "load_target", lambda *args: module)
+    monkeypatch.setattr(runner, "load_materializer", lambda *args: Materializer)
     provider = runner.Provider("example", "example", "epoch_processing", "example")
     assert runner._materialize_provider(
         provider,

@@ -7,14 +7,13 @@ from importlib import import_module
 from types import SimpleNamespace
 from typing import Any, TYPE_CHECKING
 
-import snappy
 from ruamel.yaml import YAML
 
 from tests.generators.compliance_runners.runner.formats import OPERATION_INPUTS
 from tests.generators.compliance_runners.runner.state_transition import load_spec
 
+from .case_format import SUITE_NAME
 from .catalog import HANDLERS, Provider, PROVIDERS, RUNNERS
-from .materializer import SUITE_NAME
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -26,31 +25,34 @@ _YAML = YAML(typ="safe")
 
 
 @dataclass(frozen=True)
-class LoadedProvider:
-    """The uniform provider interface assembled from declarations and catalog data."""
+class LoadedTarget:
+    """A provider's coverage side: its target plus profile and validation adapters."""
 
     TARGET: Any
-    MATERIALIZER: Any
     build_profile: Callable
     recover: Callable
     validate_case: Callable
 
 
-def load_provider(name: str, *, spec=None) -> LoadedProvider:
-    """Load a catalog provider by its name or module, without package re-exports.
+def _catalog_provider(name: str) -> Provider:
+    provider = next((p for p in PROVIDERS if name in (p.name, p.module)), None)
+    if provider is None:
+        raise ValueError(f"unknown provider: {name}")
+    return provider
 
-    ``spec`` supplies the default for direct recovery/validation calls. Generation
-    and on-disk validation continue to use their explicitly selected preset.
+
+def load_target(name: str, *, spec=None) -> LoadedTarget:
+    """Load a catalog provider's target by its name or module.
+
+    This never imports a materializer. ``spec`` supplies the default for direct
+    recovery/validation calls. Generation and on-disk validation continue to use
+    their explicitly selected preset.
     """
     from .declaration_coverage import coverage_profiles  # noqa: PLC0415
     from .declaration_validation import target_validator  # noqa: PLC0415
 
-    provider = next((p for p in PROVIDERS if name in (p.name, p.module)), None)
-    if provider is None:
-        raise ValueError(f"unknown provider: {name}")
+    provider = _catalog_provider(name)
     target = import_module(f".{provider.module}.target", __package__).TARGET
-    materializer_module = provider.materializer_module or provider.module
-    materializer = import_module(f".{materializer_module}.materializer", __package__).MATERIALIZER
     if spec is None:
         spec = import_module("eth_consensus_specs.gloas.minimal")
     if provider.runner == "sanity":
@@ -66,31 +68,14 @@ def load_provider(name: str, *, spec=None) -> LoadedProvider:
         spec=lambda: spec,
         require_post=provider.require_post,
     )
-    return LoadedProvider(target, materializer, coverage_profiles(target), recover, validate_case)
+    return LoadedTarget(target, coverage_profiles(target), recover, validate_case)
 
 
-@dataclass
-class Check:
-    dimension: str
-    claimed: Any
-    actual: Any
-    status: str
-
-
-def check_dimensions(claimed: dict, actual: dict) -> list[Check]:
-    return [
-        Check(
-            name,
-            value,
-            actual.get(name, "<none>"),
-            "ok" if actual.get(name, "<none>") == value else "mismatch",
-        )
-        for name, value in claimed.items()
-    ]
-
-
-def decode(path: Path, sedes: Any) -> Any:
-    return sedes.decode_bytes(snappy.decompress(path.read_bytes()))
+def load_materializer(name: str) -> Any:
+    """Load the materializer class for a catalog provider's name or module."""
+    provider = _catalog_provider(name)
+    module = provider.materializer_module or provider.module
+    return import_module(f".{module}.materializer", __package__).MATERIALIZER
 
 
 RUNNER_BY_HANDLER = {
@@ -186,8 +171,8 @@ def _materialize_provider(
     preset_name: str,
     seed: int,
 ) -> tuple[Any, int, str]:
-    module = load_provider(provider.name)
-    materializer = module.MATERIALIZER(spec, preset_name=preset_name, seed=seed)
+    module = load_target(provider.name)
+    materializer = load_materializer(provider.name)(spec, preset_name=preset_name, seed=seed)
     chosen = module.build_profile(profile, spec=materializer.spec)
     reps = [SimpleNamespace(**record) for record in chosen]
     materializer.test_provider = provider.name
@@ -248,8 +233,7 @@ def validate_handler(
     """Validate all providers registered for ``handler``."""
     validators = {}
     for provider in providers_for(handler):
-        module = load_provider(provider.name)
-        validators[provider.name] = module.validate_case
+        validators[provider.name] = load_target(provider.name).validate_case
     return validate_cases(test_dir, handler, validators, selected_cases)
 
 

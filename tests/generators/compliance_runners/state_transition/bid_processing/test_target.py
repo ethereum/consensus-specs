@@ -28,7 +28,7 @@ from tests.generators.compliance_runners.state_transition.evaluation.coverage_ds
     score,
 )
 from tests.generators.compliance_runners.state_transition.provider import (
-    load_provider,
+    load_target,
     materialize_handler,
 )
 
@@ -36,7 +36,7 @@ from .concretization import _pick_balance_and_bid_value
 from .materializer import MATERIALIZER
 from .target import INPUT_ASPECTS, TARGET
 
-validate_case = load_provider("bid_processing").validate_case
+validate_case = load_target("bid_processing").validate_case
 
 
 @lru_cache

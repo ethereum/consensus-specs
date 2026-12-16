@@ -17,15 +17,15 @@ from tests.generators.compliance_runners.state_transition.evaluation.coverage_ds
     load_observations,
 )
 from tests.generators.compliance_runners.state_transition.provider import (
-    load_provider,
+    load_target,
     materialize_handler,
 )
 
 from .materializer import MATERIALIZER
 from .target import TARGET
 
-build_profile = load_provider("withdrawal_request").build_profile
-validate_case = load_provider("withdrawal_request").validate_case
+build_profile = load_target("withdrawal_request").build_profile
+validate_case = load_target("withdrawal_request").validate_case
 
 
 @lru_cache

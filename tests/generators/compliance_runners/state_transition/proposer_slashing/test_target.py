@@ -19,15 +19,15 @@ from tests.generators.compliance_runners.state_transition.evaluation.coverage_ds
     NA,
     score,
 )
-from tests.generators.compliance_runners.state_transition.provider import load_provider
+from tests.generators.compliance_runners.state_transition.provider import load_target
 from tests.generators.compliance_runners.state_transition.validation_helpers import bls_enabled
 from tests.generators.compliance_runners.tools.conditional_factors import Model
 
 from .materializer import ProposerSlashingMaterializer
 from .target import TARGET
 
-validation = load_provider("proposer_slashing")
-build_profile = load_provider("proposer_slashing").build_profile
+validation = load_target("proposer_slashing")
+build_profile = load_target("proposer_slashing").build_profile
 
 _DIMS = tuple(f.name for f in TARGET.factors)
 
@@ -112,7 +112,7 @@ def test_all_generated_profiles_match_observed_assertions_and_cover_obligations(
     preset, monkeypatch, minizinc_available
 ):
     spec = spec_targets[preset]["gloas"]
-    validation = load_provider("proposer_slashing", spec=spec)
+    validation = load_target("proposer_slashing", spec=spec)
     target = TARGET.for_spec(spec)
     materializer = ProposerSlashingMaterializer(spec)
     materializer.rng = Random(124)
@@ -149,7 +149,7 @@ def test_all_generated_profiles_match_observed_assertions_and_cover_obligations(
 
 def test_mismatched_proposers_use_first_proposer_key_for_both_signatures(monkeypatch):
     spec = spec_targets["minimal"]["gloas"]
-    validation = load_provider("proposer_slashing", spec=spec)
+    validation = load_target("proposer_slashing", spec=spec)
 
     target = TARGET.for_spec(spec)
     configuration = next(
@@ -213,7 +213,7 @@ def test_case_validation_checks_observed_outcome_and_fault_count(
 
     spec = spec_targets["minimal"]["gloas"]
 
-    validation = load_provider("proposer_slashing", spec=spec)
+    validation = load_target("proposer_slashing", spec=spec)
     representatives = build_profile("normal", spec=spec)
     materializer = ProposerSlashingMaterializer(spec)
     materializer.test_provider = "proposer_slashing"
