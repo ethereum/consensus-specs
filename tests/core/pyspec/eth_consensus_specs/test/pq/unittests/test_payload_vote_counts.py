@@ -2,7 +2,7 @@
 The payload vote thresholds at PQ, with the vote counts written out per preset.
 
 The other threshold tests derive their counts from the formulas they test. These
-tests state the counts, so a change to ``PTC_SIZE_PQ`` or to a denominator fails
+tests state the counts, so a change to ``PTC_SIZE_IZAR`` or to a denominator fails
 here.
 
 - ``payload_timeliness`` and ``payload_data_availability`` (Gloas, unchanged in
@@ -38,7 +38,7 @@ from eth_consensus_specs.test.helpers.state import state_transition_and_sign_blo
 
 
 class Counts(NamedTuple):
-    # PTC_SIZE_PQ
+    # PTC_SIZE_IZAR
     size: int
     # The fewest votes in favor for a majority
     majority: int
@@ -55,10 +55,10 @@ COUNTS = {
 
 
 def pinned_counts(spec):
-    """Check ``PTC_SIZE_PQ`` against the pinned value, then return the pinned counts."""
+    """Check ``PTC_SIZE_IZAR`` against the pinned value, then return the pinned counts."""
     counts = COUNTS[spec.config.PRESET_BASE]
-    assert counts.size == spec.PTC_SIZE_PQ, (
-        f"PTC_SIZE_PQ is {spec.PTC_SIZE_PQ} on {spec.config.PRESET_BASE}, but these "
+    assert counts.size == spec.PTC_SIZE_IZAR, (
+        f"PTC_SIZE_IZAR is {spec.PTC_SIZE_IZAR} on {spec.config.PRESET_BASE}, but these "
         f"tests pin {counts.size}: update COUNTS for the new size"
     )
     assert spec.config.PROPOSER_SCORE_BOOST == 40
@@ -92,7 +92,7 @@ def setup_boosted_empty_child(spec, state):
 @spec_test
 @single_phase
 def test_ptc_size_pq_is_pinned(spec):
-    """``PTC_SIZE_PQ`` is 32 on mainnet and 8 on minimal."""
+    """``PTC_SIZE_IZAR`` is 32 on mainnet and 8 on minimal."""
     pinned_counts(spec)
 
 

@@ -6,35 +6,27 @@
 
 - [Introduction](#introduction)
 - [Configs](#configs)
-- [Containers](#containers)
-  - [Modified `SignedProposerPreferences`](#modified-signedproposerpreferences)
 - [Helpers](#helpers)
   - [Modified `compute_fork_version`](#modified-compute_fork_version)
   - [Modified `compute_attestation_subnet_prefix_bits`](#modified-compute_attestation_subnet_prefix_bits)
   - [Modified `compute_subscribed_subnet`](#modified-compute_subscribed_subnet)
   - [Modified `compute_subscribed_subnets`](#modified-compute_subscribed_subnets)
-  - [New `get_head_state`](#new-get_head_state)
+  - [Modified `get_head_state`](#modified-get_head_state)
 - [MetaData](#metadata)
 - [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
   - [Topics and messages](#topics-and-messages)
     - [Global topics](#global-topics)
       - [Modified `beacon_block`](#modified-beacon_block)
-      - [Removed `voluntary_exit`](#removed-voluntary_exit)
       - [Modified `attester_slashing`](#modified-attester_slashing)
-      - [Modified `proposer_slashing`](#modified-proposer_slashing)
-      - [Modified `payload_attestation_message`](#modified-payload_attestation_message)
-      - [Modified `execution_payload_bid`](#modified-execution_payload_bid)
       - [Modified `proposer_preferences`](#modified-proposer_preferences)
     - [Attestation subnets](#attestation-subnets)
       - [Modified `beacon_attestation_{subnet_id}`](#modified-beacon_attestation_subnet_id)
 - [The Req/Resp domain](#the-reqresp-domain)
   - [Messages](#messages)
+    - [BeaconBlocksByRange v2](#beaconblocksbyrange-v2)
+    - [BeaconBlocksByRoot v2](#beaconblocksbyroot-v2)
+    - [BeaconBlocksByHead v1](#beaconblocksbyhead-v1)
     - [ExecutionPayloadEnvelopesByRange v1](#executionpayloadenvelopesbyrange-v1)
-      - [Modified `verify_backfilled_execution_payload_envelope_signature`](#modified-verify_backfilled_execution_payload_envelope_signature)
-    - [GetMetaData v4](#getmetadata-v4)
-- [The discovery domain: discv5](#the-discovery-domain-discv5)
-  - [ENR structure](#enr-structure)
-    - [Sync committee bitfield](#sync-committee-bitfield)
 
 <!-- mdformat-toc end -->
 
@@ -45,13 +37,8 @@ This document contains the consensus-layer networking specifications for PQ.
 The specification of these changes continues in the same format as the network
 specifications of previous upgrades, and assumes them as pre-requisite.
 
-Every topic whose message carries a validator or builder signature carries an
-XMSS signature, verified against the signer's XMSS public key. Aggregation is
-removed: the `beacon_aggregate_and_proof` topic is no longer used, and a
-proposer builds the attestations of its block from the `SingleAttestation`
-messages of the one attestation subnet. Sync committees are removed, and with
-them the sync committee topics and the light client protocol. The
-`bls_to_execution_change` and `voluntary_exit` topics are no longer used.
+A proposer builds the attestations of its block from the `SingleAttestation`
+messages of the one attestation subnet, which every node subscribes to.
 
 ## Configs
 
@@ -65,33 +52,22 @@ them the sync committee topics and the light client protocol. The
 *Note*: There is one attestation subnet, `beacon_attestation_0`, which every
 node subscribes to (see [attestation subnets](#attestation-subnets)).
 
-## Containers
-
-### Modified `SignedProposerPreferences`
-
-*[Modified in PQ:EIP8530]*
-
-```python
-class SignedProposerPreferences(Container):
-    message: ProposerPreferences
-    # [Modified in PQ:EIP8530]
-    signature: XMSSSignature
-```
-
 ## Helpers
 
 ### Modified `compute_fork_version`
 
-*[Modified in PQ:EIP8530]*
+*[Modified in PQ]*
 
 ```python
 def compute_fork_version(epoch: Epoch) -> Version:
     """
     Return the fork version at the given ``epoch``.
     """
-    # [New in PQ:EIP8530]
+    # [New in PQ]
     if epoch >= PQ_FORK_EPOCH:
         return PQ_FORK_VERSION
+    if epoch >= IZAR_FORK_EPOCH:
+        return IZAR_FORK_VERSION
     if epoch >= HEZE_FORK_EPOCH:
         return HEZE_FORK_VERSION
     if epoch >= GLOAS_FORK_EPOCH:
@@ -157,19 +133,24 @@ def compute_subscribed_subnets(node_id: NodeID, epoch: Epoch) -> Sequence[Subnet
     ]
 ```
 
-### New `get_head_state`
+### Modified `get_head_state`
 
-*[New in PQ:EIP8558]*
+*[Modified in PQ:EIP8558]*
 
 *Note*: While the head block is still from before the upgrade, its state has no
-XMSS keys and holds the pre-upgrade fork version. Advancing it through
+attesting sets and holds the pre-upgrade fork version. Advancing it through
 `get_checkpoint_state` caches the upgraded state at `(PQ_FORK_EPOCH, head_root)`
 once, until the first PQ block becomes head.
 
 ```python
 def get_head_state(store: Store) -> BeaconState:
+    """
+    Return the state of the head, processed to ``PQ_FORK_EPOCH`` if the head is
+    from before the upgrade.
+    """
     head_root = get_head(store).root
     state = store.block_states[head_root]
+    # [Modified in PQ:EIP8558]
     if get_current_epoch(state) < PQ_FORK_EPOCH:
         return get_checkpoint_state(
             store, Checkpoint(epoch=get_current_epoch(state), root=head_root)
@@ -179,18 +160,7 @@ def get_head_state(store: Store) -> BeaconState:
 
 ## MetaData
 
-*[Modified in PQ:EIP8390:EIP8558]*
-
-The `MetaData` stored locally by clients is updated to remove the `syncnets`
-field, because sync committees are removed.
-
-```
-(
-  seq_number: Uint64
-  attnets: Attnets
-  custody_group_count: Uint64 # cgc
-)
-```
+*[Modified in PQ:EIP8558]*
 
 `Attnets` keeps its length of `ATTESTATION_SUBNET_COUNT` bits, and a node sets
 bit 0 only.
@@ -199,13 +169,6 @@ bit 0 only.
 
 ### Topics and messages
 
-*[Modified in PQ:EIP8390:EIP8530:EIP8531:EIP8558]*
-
-The `beacon_aggregate_and_proof`, `sync_committee_contribution_and_proof`,
-`sync_committee_{subnet_id}`, `bls_to_execution_change`, `voluntary_exit` and
-light client topics are removed. The other topics follow the same specification
-as in prior upgrades, with the modified types and validations below.
-
 *Note*: A node validates PQ gossip messages once the store reaches
 `PQ_FORK_EPOCH`, and MAY queue early messages until then.
 
@@ -213,7 +176,7 @@ as in prior upgrades, with the modified types and validations below.
 
 ##### Modified `beacon_block`
 
-*[Modified in PQ:EIP8530:EIP8558]*
+*[Modified in PQ:EIP8558]*
 
 *Note*: No SSZ type bounds the signatures of a block, so the topic checks them
 after decoding with `has_valid_signature_counts`, as block processing does.
@@ -224,8 +187,6 @@ def validate_beacon_block_gossip(
     store: Store,
     signed_beacon_block: SignedBeaconBlock,
     current_time_ms: Uint64,
-    # [Modified in Gloas:EIP7732]
-    # Removed `block_payload_statuses`
 ) -> None:
     """
     Validate a SignedBeaconBlock for gossip propagation.
@@ -265,14 +226,12 @@ def validate_beacon_block_gossip(
     if block.parent_root not in store.block_states:
         raise GossipReject("block's parent is invalid")
 
-    # [Modified in PQ:EIP8558]
     state = get_head_state(store)
 
     # [REJECT] The proposer index is a valid validator index
     if block.proposer_index >= len(state.validators):
         raise GossipReject("proposer index out of range")
 
-    # [Modified in PQ:EIP8530]
     # [REJECT] The proposer signature is valid
     proposer = state.validators[block.proposer_index]
     domain = get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))
@@ -280,7 +239,6 @@ def validate_beacon_block_gossip(
     if not xmss_verify(proposer.pubkey, signing_root, signed_beacon_block.signature):
         raise GossipReject("invalid proposer signature")
 
-    # [New in Gloas:EIP7732]
     # [IGNORE] If the parent block is full, the parent payload is valid
     # (MAY be queued until the parent payload is verified)
     if is_parent_node_full(store, block):
@@ -297,13 +255,11 @@ def validate_beacon_block_gossip(
     if finalized_checkpoint_block != store.finalized_checkpoint.root:
         raise GossipReject("finalized checkpoint is not an ancestor of block")
 
-    # [Modified in Gloas:EIP7732]
     # [REJECT] The bid's blob KZG commitment count is within the per-epoch limit
     max_blobs = get_blob_parameters(compute_epoch_at_slot(block.slot)).max_blobs_per_block
     if len(bid.blob_kzg_commitments) > max_blobs:
         raise GossipReject("too many blob kzg commitments")
 
-    # [Modified in Gloas:EIP7732]
     # [REJECT] The bid's parent equals the block's parent
     if bid.parent_block_root != block.parent_root:
         raise GossipReject("bid's parent does not equal block's parent")
@@ -315,7 +271,6 @@ def validate_beacon_block_gossip(
     if block.proposer_index != expected_proposer:
         raise GossipReject("block proposer_index does not match expected proposer")
 
-    # [New in Gloas:EIP7732]
     # [REJECT] If the parent is not full, the bid builds on the parent's execution head
     if not is_parent_node_full(store, block):
         if bid.parent_block_hash != parent_state.latest_block_hash:
@@ -325,14 +280,9 @@ def validate_beacon_block_gossip(
     seen.proposer_slots.add(proposer_slot_key)
 ```
 
-##### Removed `voluntary_exit`
-
-Voluntary exits are execution layer requests in PQ, so this topic is no longer
-used.
-
 ##### Modified `attester_slashing`
 
-*[Modified in PQ:EIP8530:EIP8558]*
+*[Modified in PQ:EIP8558]*
 
 *Note*: The topic rejects an attester slashing with more than
 `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures, which no block could
@@ -386,12 +336,12 @@ def validate_attester_slashing_gossip(
     for number, indexed_attestation in enumerate((attestation_1, attestation_2), start=1):
         indices = indexed_attestation.attesting_indices
 
-        # [New in PQ:EIP8530]
+        # [New in PQ:EIP8558]
         # [REJECT] The indexed attestation has at least one index
         if len(indices) == 0:
             raise GossipReject(f"indexed attestation {number} has no indices")
 
-        # [New in PQ:EIP8530]
+        # [New in PQ:EIP8558]
         # [REJECT] The indexed attestation indices are sorted and unique
         if list(indices) != sorted(set(indices)):
             raise GossipReject(f"indexed attestation {number} indices are not sorted and unique")
@@ -411,7 +361,7 @@ def validate_attester_slashing_gossip(
     if not slashable_any:
         raise GossipReject("no slashable validators in intersection")
 
-    # [Modified in PQ:EIP8530]
+    # [Modified in PQ:EIP8558]
     # [REJECT] Both indexed attestations have valid signatures
     if not is_valid_indexed_attestation(state, attestation_1):
         raise GossipReject("invalid indexed attestation 1")
@@ -422,279 +372,9 @@ def validate_attester_slashing_gossip(
     seen.attester_slashing_indices.update(slashable_indices)
 ```
 
-##### Modified `proposer_slashing`
-
-*[Modified in PQ:EIP8530:EIP8558]*
-
-```python
-def validate_proposer_slashing_gossip(
-    seen: Seen,
-    store: Store,
-    proposer_slashing: ProposerSlashing,
-) -> None:
-    """
-    Validate a ProposerSlashing for gossip propagation.
-    Raises GossipIgnore or GossipReject on validation failure.
-    """
-    header_1 = proposer_slashing.signed_header_1.message
-    header_2 = proposer_slashing.signed_header_2.message
-    proposer_index = header_1.proposer_index
-
-    # [IGNORE] The proposer slashing is the first valid proposer slashing received for this proposer
-    if proposer_index in seen.proposer_slashing_indices:
-        raise GossipIgnore("already seen proposer slashing for this proposer")
-
-    # [REJECT] The header slots match
-    if header_1.slot != header_2.slot:
-        raise GossipReject("header slots do not match")
-
-    # [REJECT] The header proposer indices match
-    if header_1.proposer_index != header_2.proposer_index:
-        raise GossipReject("header proposer indices do not match")
-
-    # [REJECT] The headers are different
-    if header_1 == header_2:
-        raise GossipReject("headers are not different")
-
-    # [Modified in PQ:EIP8558]
-    state = get_head_state(store)
-
-    # [REJECT] The proposer index is a valid validator index
-    if proposer_index >= len(state.validators):
-        raise GossipReject("proposer index out of range")
-
-    # [REJECT] The proposer is slashable
-    proposer = state.validators[proposer_index]
-    if not is_slashable_validator(proposer, get_current_epoch(state)):
-        raise GossipReject("proposer is not slashable")
-
-    # [Modified in PQ:EIP8530]
-    # [REJECT] The signatures are valid
-    for signed_header in (proposer_slashing.signed_header_1, proposer_slashing.signed_header_2):
-        domain = get_domain(
-            state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(signed_header.message.slot)
-        )
-        signing_root = compute_signing_root(signed_header.message, domain)
-        if not xmss_verify(proposer.pubkey, signing_root, signed_header.signature):
-            raise GossipReject("invalid proposer slashing signature")
-
-    # Mark this proposer slashing as seen
-    seen.proposer_slashing_indices.add(proposer_index)
-```
-
-##### Modified `payload_attestation_message`
-
-*[Modified in PQ:EIP8530:EIP8558]*
-
-```python
-def validate_payload_attestation_message_gossip(
-    seen: Seen,
-    store: Store,
-    payload_attestation_message: PayloadAttestationMessage,
-    current_time_ms: Uint64,
-) -> None:
-    """
-    Validate a PayloadAttestationMessage for gossip propagation.
-    Raises GossipIgnore or GossipReject on validation failure.
-    """
-    data = payload_attestation_message.data
-    validator_index = payload_attestation_message.validator_index
-
-    # [Modified in PQ:EIP8558]
-    # [REJECT] The payload attestation's slot is at or after the PQ fork
-    if compute_epoch_at_slot(data.slot) < PQ_FORK_EPOCH:
-        raise GossipReject("payload attestation's slot is pre-pq")
-
-    # [IGNORE] This is the first valid payload attestation from this validator index
-    payload_attestation_key = (data.slot, validator_index)
-    if payload_attestation_key in seen.payload_attestation_validators:
-        raise GossipIgnore("already seen payload attestation from this validator")
-
-    # [IGNORE] The payload attestation's slot is for the current slot
-    if not is_current_slot(store, data.slot, current_time_ms):
-        raise GossipIgnore("payload attestation is not for the current slot")
-
-    # [IGNORE] The payload attestation's block has been seen (via gossip or non-gossip sources)
-    # (MAY be queued until block is retrieved)
-    if data.beacon_block_root not in store.blocks:
-        raise GossipIgnore("payload attestation's block has not been seen")
-
-    # [REJECT] The payload attestation's block passes validation
-    if data.beacon_block_root not in store.block_states:
-        raise GossipReject("payload attestation's block failed validation")
-
-    # [IGNORE] The payload attestation's block is at the assigned slot
-    if store.blocks[data.beacon_block_root].slot != data.slot:
-        raise GossipIgnore("payload attestation's block is not at the assigned slot")
-
-    # [Modified in PQ:EIP8558]
-    state = get_head_state(store)
-
-    # [REJECT] The validator index is valid
-    if validator_index >= len(state.validators):
-        raise GossipReject("validator index out of range")
-
-    # [REJECT] The validator is a member of the payload timeliness committee
-    if validator_index not in get_ptc(state, data.slot):
-        raise GossipReject("validator is not in the payload timeliness committee")
-
-    # [Modified in PQ:EIP8530]
-    # [REJECT] The signature is valid
-    validator = state.validators[validator_index]
-    domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(data.slot))
-    signing_root = compute_signing_root(data, domain)
-    if not xmss_verify(validator.pubkey, signing_root, payload_attestation_message.signature):
-        raise GossipReject("invalid payload attestation signature")
-
-    # Mark this payload_attestation as seen
-    seen.payload_attestation_validators.add(payload_attestation_key)
-```
-
-##### Modified `execution_payload_bid`
-
-*[Modified in PQ:EIP8530]*
-
-```python
-def validate_execution_payload_bid_gossip(
-    seen: Seen,
-    store: Store,
-    signed_execution_payload_bid: SignedExecutionPayloadBid,
-    current_time_ms: Uint64,
-) -> None:
-    """
-    Validate a SignedExecutionPayloadBid for gossip propagation.
-    Raises GossipIgnore or GossipReject on validation failure.
-    """
-    bid = signed_execution_payload_bid.message
-
-    # [IGNORE] This is the highest value bid seen for the slot and parent
-    best_bid_key = (bid.slot, bid.parent_block_hash, bid.parent_block_root)
-    if best_bid_key in seen.best_execution_payload_bid:
-        if bid.value <= seen.best_execution_payload_bid[best_bid_key]:
-            raise GossipIgnore("bid is not the highest value bid seen for this slot and parent")
-
-    # [IGNORE] The bid's slot is the current slot or the next slot
-    if not is_current_or_next_slot(store, bid.slot, current_time_ms):
-        raise GossipIgnore("bid's slot is not the current or next slot")
-
-    # [IGNORE] The bid is received after the payload attestation deadline of the previous slot
-    previous_slot_time_ms = compute_time_at_slot_ms(store.genesis_time_ms, bid.slot - 1)
-    payload_attestation_due_time_ms = previous_slot_time_ms + get_payload_attestation_due_ms()
-    if current_time_ms < payload_attestation_due_time_ms:
-        raise GossipIgnore("bid is received before the payload attestation deadline")
-
-    # [REJECT] The bid's execution payment is zero
-    if bid.execution_payment != 0:
-        raise GossipReject("bid's execution payment must be zero")
-
-    # [REJECT] The bid's block hash is not equal to its parent block hash
-    if bid.block_hash == bid.parent_block_hash:
-        raise GossipReject("bid's block hash equals its parent block hash")
-
-    # [REJECT] The bid's blob KZG commitment count is within the per-epoch limit
-    proposal_epoch = compute_epoch_at_slot(bid.slot)
-    max_blobs = get_blob_parameters(proposal_epoch).max_blobs_per_block
-    if len(bid.blob_kzg_commitments) > max_blobs:
-        raise GossipReject("too many blob kzg commitments")
-
-    # [IGNORE] The bid's parent block root is a known beacon block
-    # (MAY be queued until parent is retrieved)
-    if bid.parent_block_root not in store.blocks:
-        raise GossipIgnore("bid's parent block root is not a known beacon block")
-
-    # [REJECT] The bid is for a higher slot than its parent block
-    if bid.slot <= store.blocks[bid.parent_block_root].slot:
-        raise GossipReject("bid's slot is not higher than its parent's slot")
-
-    # [IGNORE] The bid's parent block has been imported
-    # (MAY be queued until parent is imported)
-    if bid.parent_block_root not in store.block_states:
-        raise GossipIgnore("bid's parent block post-state is unavailable")
-
-    state = store.block_states[bid.parent_block_root]
-
-    # [IGNORE] The bid's slot is within the parent's proposer lookahead
-    if proposal_epoch > get_current_epoch(state) + MIN_SEED_LOOKAHEAD:
-        raise GossipIgnore("bid's slot is past the parent's proposer lookahead")
-
-    # [IGNORE] The matching proposer preferences have been seen
-    dependent_root = get_shuffling_dependent_root(store, bid.parent_block_root, proposal_epoch)
-    prefs_key = (bid.slot, dependent_root)
-    if prefs_key not in seen.proposer_preferences:
-        raise GossipIgnore("matching proposer preferences have not been seen")
-
-    proposer_preferences = seen.proposer_preferences[prefs_key]
-
-    # [IGNORE] The bid's fee recipient matches the proposer's preference
-    if bid.fee_recipient != proposer_preferences.fee_recipient:
-        raise GossipIgnore("bid's fee recipient does not match the proposer's preference")
-
-    # [IGNORE] The bid's parent block hash is the hash of a known execution payload
-    if bid.parent_block_hash not in seen.execution_payloads:
-        raise GossipIgnore("bid's parent block hash is not a known execution payload")
-
-    # [IGNORE] The bid's gas limit is compatible with the proposer's target gas limit
-    parent_gas_limit = seen.execution_payloads[bid.parent_block_hash].gas_limit
-    if not is_gas_limit_target_compatible(
-        parent_gas_limit, bid.gas_limit, proposer_preferences.target_gas_limit
-    ):
-        raise GossipIgnore("bid's gas limit is not compatible with the proposer's target")
-
-    # [IGNORE] The bid is compatible with the current head branch
-    if not is_bid_compatible_with_head(store, bid):
-        raise GossipIgnore("bid is not compatible with the current head branch")
-
-    # [REJECT] The bid's previous randao is correct
-    if bid.prev_randao != get_randao_mix(state, get_current_epoch(state)):
-        raise GossipReject("bid's previous randao is incorrect")
-
-    state = state.copy()
-    process_slots(state, bid.slot)
-
-    # [REJECT] The builder index is valid
-    if bid.builder_index >= len(state.builders):
-        raise GossipReject("builder index out of range")
-
-    builder = state.builders[bid.builder_index]
-
-    # [REJECT] The builder is a payload builder
-    if builder.version != PAYLOAD_BUILDER_VERSION:
-        raise GossipReject("builder is not a payload builder")
-
-    # [REJECT] The builder is active
-    if not is_active_builder(state, bid.builder_index):
-        raise GossipReject("builder is not active")
-
-    # [IGNORE] The builder has not reached its bid limit for this slot and parent
-    bid_key = (bid.slot, bid.parent_block_hash, bid.parent_block_root, bid.builder_index)
-    bid_limit = get_builder_bid_limit(state, bid.builder_index)
-    if seen.execution_payload_bid_counts[bid_key] >= bid_limit:
-        raise GossipIgnore("builder has reached its bid limit for this slot and parent")
-
-    # [IGNORE] The builder can cover the bid
-    if not can_builder_cover_bid(state, bid.builder_index, bid.value):
-        raise GossipIgnore("builder cannot cover bid value")
-
-    # [IGNORE] The parent's payload does not try to exit the builder
-    if bid.parent_block_hash == state.latest_execution_payload_bid.block_hash:
-        envelope = store.payloads[bid.parent_block_root]
-        for request in envelope.execution_requests.builder_exits:
-            # [Modified in PQ:EIP8530]
-            if XMSSPubkey(request.pubkey[8:]) == builder.pubkey:
-                if request.source_address == builder.execution_address:
-                    raise GossipIgnore("builder may exit")
-
-    # [REJECT] The bid signature is valid
-    if not verify_execution_payload_bid_signature(state, signed_execution_payload_bid):
-        raise GossipReject("invalid bid signature")
-
-    seen.execution_payload_bid_counts[bid_key] += 1
-    seen.best_execution_payload_bid[best_bid_key] = bid.value
-```
-
 ##### Modified `proposer_preferences`
 
-*[Modified in PQ:EIP8530:EIP8558]*
+*[Modified in PQ:EIP8558]*
 
 ```python
 def validate_proposer_preferences_gossip(
@@ -719,9 +399,8 @@ def validate_proposer_preferences_gossip(
     if proposal_epoch < GLOAS_FORK_EPOCH:
         raise GossipIgnore("proposal epoch is pre-gloas")
 
-    # [New in PQ:EIP8558]
-    # [IGNORE] The proposal epoch is not the upgrade epoch, whose proposers the
-    # upgrade draws again from the state at its start
+    # [Modified in PQ:EIP8558]
+    # [IGNORE] The proposal epoch is not the upgrade epoch
     if proposal_epoch == PQ_FORK_EPOCH and PQ_FORK_EPOCH != GENESIS_EPOCH:
         raise GossipIgnore("proposal epoch is the upgrade epoch")
 
@@ -761,7 +440,6 @@ def validate_proposer_preferences_gossip(
     if state.proposer_lookahead[lookahead_index] != preferences.validator_index:
         raise GossipReject("validator is not the proposer for the given slot")
 
-    # [Modified in PQ:EIP8530]
     # [REJECT] The signature is valid
     validator = state.validators[preferences.validator_index]
     domain = compute_domain(
@@ -781,10 +459,7 @@ def validate_proposer_preferences_gossip(
 
 ##### Modified `beacon_attestation_{subnet_id}`
 
-*[Modified in PQ:EIP8530:EIP8558]*
-
-There are no aggregators, so every node subscribes to the one attestation subnet
-and receives every `SingleAttestation`.
+*[Modified in PQ:EIP8558]*
 
 Committees are read from the head state processed to the target epoch, since a
 state holds only three epochs of attesting sets.
@@ -796,7 +471,6 @@ def validate_beacon_attestation_gossip(
     attestation: SingleAttestation,
     current_time_ms: Uint64,
     subnet_id: SubnetID,
-    # [New in Gloas:EIP7732]
     block_payload_statuses: dict[Root, PayloadValidationStatus],
 ) -> None:
     """
@@ -813,7 +487,6 @@ def validate_beacon_attestation_gossip(
     if attestation_epoch_key in seen.attestation_validator_epochs:
         raise GossipIgnore("already seen attestation for this epoch and validator")
 
-    # [New in Gloas:EIP7732]
     # [REJECT] The attestation's data index is 0 or 1
     if data.index > 1:
         raise GossipReject("attestation data index must be 0 or 1")
@@ -844,7 +517,7 @@ def validate_beacon_attestation_gossip(
     if target_epoch != compute_epoch_at_slot(data.slot):
         raise GossipReject("attestation epoch does not match target epoch")
 
-    # [New in PQ:EIP8558]
+    # [Modified in PQ:EIP8558]
     # [IGNORE] The attestation is for the upgrade epoch or later
     if target_epoch < PQ_FORK_EPOCH:
         raise GossipIgnore("attestation epoch is before the PQ upgrade")
@@ -877,7 +550,6 @@ def validate_beacon_attestation_gossip(
     if attester_index not in committee:
         raise GossipReject("attester is not a member of the committee")
 
-    # [Modified in PQ:EIP8530]
     # [REJECT] The attestation signature is valid
     attester = state.validators[attester_index]
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, target_epoch)
@@ -896,7 +568,6 @@ def validate_beacon_attestation_gossip(
     if finalized_checkpoint_block != store.finalized_checkpoint.root:
         raise GossipIgnore("finalized checkpoint is not an ancestor of block")
 
-    # [New in Gloas:EIP7732]
     # The attested payload status is consistent with the block's execution payload
     verify_attestation_payload_status(store, data, block_payload_statuses)
 
@@ -908,72 +579,87 @@ def validate_beacon_attestation_gossip(
 
 ### Messages
 
+#### BeaconBlocksByRange v2
+
+**Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_range/2/`
+
+The PQ fork-digest is introduced to the `context` enum to specify PQ beacon
+block type.
+
+<!-- eth_consensus_specs: skip -->
+
+| `fork_version`           | Chunk SSZ type                |
+| ------------------------ | ----------------------------- |
+| `GENESIS_FORK_VERSION`   | `phase0.SignedBeaconBlock`    |
+| `ALTAIR_FORK_VERSION`    | `altair.SignedBeaconBlock`    |
+| `BELLATRIX_FORK_VERSION` | `bellatrix.SignedBeaconBlock` |
+| `CAPELLA_FORK_VERSION`   | `capella.SignedBeaconBlock`   |
+| `DENEB_FORK_VERSION`     | `deneb.SignedBeaconBlock`     |
+| `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
+| `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
+| `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
+| `HEZE_FORK_VERSION`      | `heze.SignedBeaconBlock`      |
+| `IZAR_FORK_VERSION`      | `izar.SignedBeaconBlock`      |
+| `PQ_FORK_VERSION`        | `pq.SignedBeaconBlock`        |
+
+#### BeaconBlocksByRoot v2
+
+**Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_root/2/`
+
+The PQ fork-digest is introduced to the `context` enum to specify PQ beacon
+block type.
+
+<!-- eth_consensus_specs: skip -->
+
+| `fork_version`           | Chunk SSZ type                |
+| ------------------------ | ----------------------------- |
+| `GENESIS_FORK_VERSION`   | `phase0.SignedBeaconBlock`    |
+| `ALTAIR_FORK_VERSION`    | `altair.SignedBeaconBlock`    |
+| `BELLATRIX_FORK_VERSION` | `bellatrix.SignedBeaconBlock` |
+| `CAPELLA_FORK_VERSION`   | `capella.SignedBeaconBlock`   |
+| `DENEB_FORK_VERSION`     | `deneb.SignedBeaconBlock`     |
+| `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
+| `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
+| `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
+| `HEZE_FORK_VERSION`      | `heze.SignedBeaconBlock`      |
+| `IZAR_FORK_VERSION`      | `izar.SignedBeaconBlock`      |
+| `PQ_FORK_VERSION`        | `pq.SignedBeaconBlock`        |
+
+#### BeaconBlocksByHead v1
+
+**Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_head/1/`
+
+The PQ fork-digest is introduced to the `context` enum to specify PQ beacon
+block type.
+
+<!-- eth_consensus_specs: skip -->
+
+| `fork_version`           | Chunk SSZ type                |
+| ------------------------ | ----------------------------- |
+| `GENESIS_FORK_VERSION`   | `phase0.SignedBeaconBlock`    |
+| `ALTAIR_FORK_VERSION`    | `altair.SignedBeaconBlock`    |
+| `BELLATRIX_FORK_VERSION` | `bellatrix.SignedBeaconBlock` |
+| `CAPELLA_FORK_VERSION`   | `capella.SignedBeaconBlock`   |
+| `DENEB_FORK_VERSION`     | `deneb.SignedBeaconBlock`     |
+| `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
+| `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
+| `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
+| `HEZE_FORK_VERSION`      | `heze.SignedBeaconBlock`      |
+| `IZAR_FORK_VERSION`      | `izar.SignedBeaconBlock`      |
+| `PQ_FORK_VERSION`        | `pq.SignedBeaconBlock`        |
+
 #### ExecutionPayloadEnvelopesByRange v1
 
-##### Modified `verify_backfilled_execution_payload_envelope_signature`
+**Protocol ID:**
+`/eth2/beacon_chain/req/execution_payload_envelopes_by_range/1/`
 
-*[Modified in PQ:EIP8530]*
+Per `fork_version = compute_fork_version(epoch)`:
 
-*Note*: The envelopes of blocks before the upgrade are signed with BLS keys,
-which the state no longer holds, so their signatures are not verified.
+<!-- eth_consensus_specs: skip -->
 
-```python
-def verify_backfilled_execution_payload_envelope_signature(
-    state: BeaconState,
-    block: BeaconBlock,
-    signed_envelope: SignedExecutionPayloadEnvelope,
-) -> None:
-    """
-    Verify the signature of the backfilled ``signed_envelope`` of ``block`` when
-    the signer's public key is known. ``state`` may be any state at or after
-    ``block``.
-    """
-    # [New in PQ:EIP8530]
-    if compute_epoch_at_slot(block.slot) < PQ_FORK_EPOCH:
-        return
-
-    envelope = signed_envelope.message
-    if envelope.builder_index == BUILDER_INDEX_SELF_BUILD:
-        pubkey = state.validators[block.proposer_index].pubkey
-    elif is_original_builder(state, envelope.builder_index, block.slot):
-        pubkey = state.builders[envelope.builder_index].pubkey
-    else:
-        return
-
-    fork_version = compute_fork_version(compute_epoch_at_slot(block.slot))
-    domain = compute_domain(DOMAIN_BEACON_BUILDER, fork_version, state.genesis_validators_root)
-    signing_root = compute_signing_root(envelope, domain)
-    # [Modified in PQ:EIP8530]
-    assert xmss_verify(pubkey, signing_root, signed_envelope.signature)
-```
-
-#### GetMetaData v4
-
-*[New in PQ:EIP8390]*
-
-**Protocol ID:** `/eth2/beacon_chain/req/metadata/4/`
-
-No Request Content.
-
-Response Content:
-
-```
-(
-  MetaData
-)
-```
-
-Requests the MetaData of a peer, using the new `MetaData` definition given above
-that removes `syncnets`. Other conditions for the `GetMetaData` protocol are
-unchanged from the Altair p2p networking document.
-
-## The discovery domain: discv5
-
-### ENR structure
-
-#### Sync committee bitfield
-
-*[Modified in PQ:EIP8390]*
-
-Sync committees are removed in PQ, so nodes no longer include the `syncnets`
-field in their ENR after `PQ_FORK_EPOCH`.
+| `fork_version`       | Chunk SSZ type                         |
+| -------------------- | -------------------------------------- |
+| `GLOAS_FORK_VERSION` | `gloas.SignedExecutionPayloadEnvelope` |
+| `HEZE_FORK_VERSION`  | `heze.SignedExecutionPayloadEnvelope`  |
+| `IZAR_FORK_VERSION`  | `izar.SignedExecutionPayloadEnvelope`  |
+| `PQ_FORK_VERSION`    | `pq.SignedExecutionPayloadEnvelope`    |

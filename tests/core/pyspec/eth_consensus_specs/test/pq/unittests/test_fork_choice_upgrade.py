@@ -30,6 +30,7 @@ from eth_consensus_specs.test.helpers.pq.fork import (
 from eth_consensus_specs.test.helpers.pq.registrations import (
     register_xmss_pubkeys,
 )
+from eth_consensus_specs.test.helpers.pq.upgrade import upgrade_to_pq
 from eth_consensus_specs.test.helpers.signatures import sign
 
 # Every validator registers, and the cap leaves the rest outside the core. It is at
@@ -41,7 +42,9 @@ FORK_EPOCH = 2
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
+@with_config_overrides(
+    {**NO_ORBIT, "CORE_SIZE": CAP, "IZAR_FORK_EPOCH": FORK_EPOCH, "PQ_FORK_EPOCH": FORK_EPOCH}
+)
 @with_state
 def test_fork_choice_weighs_lazily_upgraded_justified_state(spec, phases, state):
     """
@@ -94,7 +97,9 @@ def test_fork_choice_weighs_lazily_upgraded_justified_state(spec, phases, state)
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
+@with_config_overrides(
+    {**NO_ORBIT, "CORE_SIZE": CAP, "IZAR_FORK_EPOCH": FORK_EPOCH, "PQ_FORK_EPOCH": FORK_EPOCH}
+)
 @with_state
 def test_target_checkpoint_states_across_the_upgrade(spec, phases, state):
     """
@@ -127,7 +132,9 @@ def test_target_checkpoint_states_across_the_upgrade(spec, phases, state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
+@with_config_overrides(
+    {**NO_ORBIT, "CORE_SIZE": CAP, "IZAR_FORK_EPOCH": FORK_EPOCH, "PQ_FORK_EPOCH": FORK_EPOCH}
+)
 @with_state
 def test_fast_confirmation_helpers_across_the_upgrade(spec, phases, state):
     """
@@ -171,7 +178,9 @@ def test_fast_confirmation_helpers_across_the_upgrade(spec, phases, state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
+@with_config_overrides(
+    {**NO_ORBIT, "CORE_SIZE": CAP, "IZAR_FORK_EPOCH": FORK_EPOCH, "PQ_FORK_EPOCH": FORK_EPOCH}
+)
 @with_state
 @never_bls
 def test_on_attester_slashing_with_pre_upgrade_justified_checkpoint(spec, phases, state):
@@ -216,7 +225,9 @@ def test_on_attester_slashing_with_pre_upgrade_justified_checkpoint(spec, phases
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
+@with_config_overrides(
+    {**NO_ORBIT, "CORE_SIZE": CAP, "IZAR_FORK_EPOCH": FORK_EPOCH, "PQ_FORK_EPOCH": FORK_EPOCH}
+)
 @with_state
 @never_bls
 def test_get_head_state_across_the_upgrade(spec, phases, state):
@@ -241,7 +252,7 @@ def test_get_head_state_across_the_upgrade(spec, phases, state):
     fork_slot = post_spec.compute_start_slot_at_epoch(FORK_EPOCH)
     chain_state = state.copy()
     spec.process_slots(chain_state, fork_slot)
-    chain_state = post_spec.upgrade_to_pq(chain_state)
+    chain_state = upgrade_to_pq(post_spec, chain_state)
     signed = _state_transition_and_sign_block_at_slot(post_spec, chain_state)
     post_spec.on_block(store, signed)
     pq_root = signed.message.hash_tree_root()
@@ -257,6 +268,7 @@ def test_get_head_state_across_the_upgrade(spec, phases, state):
         "CORE_SIZE": CAP,
         "GLOAS_FORK_EPOCH": 0,
         "HEZE_FORK_EPOCH": 0,
+        "IZAR_FORK_EPOCH": FORK_EPOCH,
         "PQ_FORK_EPOCH": FORK_EPOCH,
     }
 )
@@ -292,7 +304,7 @@ def test_payload_attestation_message_gossip_across_the_upgrade(spec, phases, sta
         current_time_ms=fork_time_ms,
     )
     assert result == "reject"
-    assert reason == "payload attestation's slot is pre-pq"
+    assert reason == "payload attestation's slot is pre-izar"
 
     # Import a Heze block at fork_slot - 1 and a sibling PQ block at fork_slot,
     # with core weight keeping the Heze block as head.
@@ -304,7 +316,7 @@ def test_payload_attestation_message_gossip_across_the_upgrade(spec, phases, sta
 
     upgraded_heze = heze_state.copy()
     spec.process_slots(upgraded_heze, fork_slot)
-    upgraded_heze = post_spec.upgrade_to_pq(upgraded_heze)
+    upgraded_heze = upgrade_to_pq(post_spec, upgraded_heze)
     core = list(post_spec.get_fork_choice_indices(upgraded_heze))
     for index in core[:3]:
         store.latest_messages[index] = post_spec.LatestMessage(
@@ -312,7 +324,7 @@ def test_payload_attestation_message_gossip_across_the_upgrade(spec, phases, sta
         )
     chain_state = state.copy()
     spec.process_slots(chain_state, fork_slot)
-    chain_state = post_spec.upgrade_to_pq(chain_state)
+    chain_state = upgrade_to_pq(post_spec, chain_state)
     signed = _state_transition_and_sign_block_at_slot(post_spec, chain_state)
     post_spec.on_block(store, signed)
     pq_root = signed.message.hash_tree_root()
@@ -348,7 +360,9 @@ def test_payload_attestation_message_gossip_across_the_upgrade(spec, phases, sta
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
+@with_config_overrides(
+    {**NO_ORBIT, "CORE_SIZE": CAP, "IZAR_FORK_EPOCH": FORK_EPOCH, "PQ_FORK_EPOCH": FORK_EPOCH}
+)
 @with_state
 def test_beacon_attestation_gossip_across_the_upgrade(spec, phases, state):
     """
@@ -426,7 +440,9 @@ def test_beacon_attestation_gossip_across_the_upgrade(spec, phases, state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "PQ_FORK_EPOCH": FORK_EPOCH})
+@with_config_overrides(
+    {**NO_ORBIT, "CORE_SIZE": CAP, "IZAR_FORK_EPOCH": FORK_EPOCH, "PQ_FORK_EPOCH": FORK_EPOCH}
+)
 @with_state
 @never_bls
 def test_fast_confirmation_end_to_end_across_upgrade(spec, phases, state):
@@ -456,7 +472,7 @@ def test_fast_confirmation_end_to_end_across_upgrade(spec, phases, state):
 
     # Transition state to PQ at fork_slot
     spec.process_slots(state, fork_slot)
-    state = post_spec.upgrade_to_pq(state)
+    state = upgrade_to_pq(post_spec, state)
 
     # Start FCR store at the end of F-1 and step through F and into F+1
     fcr_store = post_spec.get_fast_confirmation_store(store)

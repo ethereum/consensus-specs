@@ -137,7 +137,7 @@ def test_process_withdrawal_request__full_exit_removes_last_pq_registration(spec
     ]
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_withdrawal_request__full_exit_keeps_pq_consolidations_into_validator(spec, state):
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit

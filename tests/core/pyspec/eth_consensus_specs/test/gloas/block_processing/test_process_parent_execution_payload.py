@@ -1,12 +1,14 @@
 from eth_consensus_specs.test.context import (
     expect_assertion_error,
     spec_state_test,
+    with_all_phases_from_except,
     with_gloas_and_later,
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.builder_deposit_requests import (
     prepare_process_builder_deposit_request,
 )
+from eth_consensus_specs.test.helpers.constants import GLOAS, PQ
 from eth_consensus_specs.test.helpers.deposits import (
     make_withdrawal_credentials,
     prepare_deposit_request,
@@ -240,7 +242,7 @@ def test_process_parent_execution_payload__full_parent_self_build_zero_value(spe
     assert state.latest_block_hash == parent_bid.block_hash
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 def test_process_parent_execution_payload__full_parent_with_execution_requests(spec, state):
     """
@@ -606,7 +608,9 @@ def test_process_parent_execution_payload__new_builder_does_not_reuse_topped_up_
 
     new_builder_index = None
     for i, builder in enumerate(state.builders):
-        if builder.pubkey == get_deposit_pubkey(spec, builder_deposit_request_2.pubkey):
+        if builder.pubkey == get_deposit_pubkey(
+            spec, builder_deposit_request_2.pubkey, builder_deposit_request_2.withdrawal_credentials
+        ):
             new_builder_index = i
             break
 
@@ -645,7 +649,9 @@ def test_process_parent_execution_payload__duplicate_new_builder_after_slot_reus
         amount=amount,
         signed=True,
     )
-    new_pubkey = get_deposit_pubkey(spec, builder_deposit_request_1.pubkey)
+    new_pubkey = get_deposit_pubkey(
+        spec, builder_deposit_request_1.pubkey, builder_deposit_request_1.withdrawal_credentials
+    )
     assert new_pubkey != reused_pubkey
     builder_deposit_request_2 = prepare_process_builder_deposit_request(
         spec,

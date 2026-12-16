@@ -25,6 +25,7 @@ from eth_consensus_specs.test.helpers.pq.registrations import (
     get_registration_pq_data,
     register_xmss_pubkeys,
 )
+from eth_consensus_specs.test.helpers.pq.upgrade import upgrade_to_pq
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 from eth_consensus_specs.test.helpers.withdrawals import set_parent_block_full
 
@@ -104,7 +105,7 @@ def upgrade(spec, post_spec, state):
     spec.process_slots(pre, spec.compute_start_slot_at_epoch(F))
     finalized = int(pre.finalized_checkpoint.epoch)
     justified = int(pre.current_justified_checkpoint.epoch)
-    return post_spec.upgrade_to_pq(pre), finalized, justified
+    return upgrade_to_pq(post_spec, pre), finalized, justified
 
 
 def legacy(post_spec, state, i):
@@ -284,7 +285,7 @@ def test_checkpoint_synced_nodes_agree(spec, phases, state):
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
-@with_config_overrides({**fork_epochs_at_genesis(HEZE), "PQ_FORK_EPOCH": 1})
+@with_config_overrides({**fork_epochs_at_genesis(HEZE), "IZAR_FORK_EPOCH": 1, "PQ_FORK_EPOCH": 1})
 @with_state
 @never_bls
 def test_registration_in_block_after_finalized_slot_on_any_preset(spec, phases, state):
@@ -310,7 +311,7 @@ def test_registration_in_block_after_finalized_slot_on_any_preset(spec, phases, 
     spec.process_slots(state, spec.compute_start_slot_at_epoch(fork_epoch))
     assert state.finalized_checkpoint.epoch == spec.GENESIS_EPOCH
 
-    post = post_spec.upgrade_to_pq(state.copy())
+    post = upgrade_to_pq(post_spec, state.copy())
     assert post.validators[1].pubkey == legacy(post_spec, state, 1)
     assert post.validators[1].exit_epoch == fork_epoch
     for i in (0, 2):

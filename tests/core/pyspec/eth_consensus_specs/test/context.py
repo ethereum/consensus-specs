@@ -33,6 +33,7 @@ from .helpers.constants import (
     PHASE0,
     POST_FORK_OF,
     PQ,
+    PREVIOUS_FORK_OF,
 )
 from .helpers.forks import is_post_electra, is_post_fork, is_post_gloas
 from .helpers.genesis import create_genesis_state
@@ -415,7 +416,7 @@ def config_fork_epoch_overrides(spec, state):
     for fork in ALL_PHASES:
         if fork != PHASE0 and _check_current_version(spec, state, fork):
             overrides = {}
-            for f in ALL_PHASES:
+            for f in PREVIOUS_FORK_OF:
                 if f != PHASE0 and is_post_fork(fork, f):
                     overrides[f.upper() + "_FORK_EPOCH"] = spec.GENESIS_EPOCH
             return overrides
@@ -919,7 +920,9 @@ def fork_epochs_at_genesis(fork):
     before ``with_state`` builds the state, so the state is built under the emitted config.
     """
     return {
-        f"{f.upper()}_FORK_EPOCH": 0 for f in ALL_PHASES if f != PHASE0 and is_post_fork(fork, f)
+        f"{f.upper()}_FORK_EPOCH": 0
+        for f in PREVIOUS_FORK_OF
+        if f != PHASE0 and is_post_fork(fork, f)
     }
 
 
@@ -1020,6 +1023,7 @@ def yield_fork_meta(fork_metas: Sequence[ForkMeta], earlier_forks_at_genesis: bo
                 # Use the advertised transition schedule in both module copies
                 overrides = {
                     **fork_epochs_at_genesis(spec.fork),
+                    "IZAR_FORK_EPOCH": fork_meta.fork_epoch,
                     "PQ_FORK_EPOCH": fork_meta.fork_epoch,
                 }
                 spec, _ = spec_with_config_overrides(get_copy_of_spec(spec), overrides)

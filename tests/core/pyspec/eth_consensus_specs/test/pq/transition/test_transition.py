@@ -24,6 +24,7 @@ from eth_consensus_specs.test.helpers.pq.attestations import next_epoch_with_att
 from eth_consensus_specs.test.helpers.pq.registrations import (
     register_xmss_pubkeys,
 )
+from eth_consensus_specs.test.helpers.pq.upgrade import upgrade_to_pq
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
 ADDRESS = b"\x22" * 20
@@ -49,7 +50,7 @@ def _transition_to_pq_after_full_payload(spec, post_spec, state, fork_epoch, pre
     assert state.slot == last_pre_fork_slot
 
     spec.process_slots(state, state.slot + 1)
-    state = post_spec.upgrade_to_pq(state)
+    state = upgrade_to_pq(post_spec, state)
 
     return blocks, state
 
@@ -87,7 +88,7 @@ def test_transition_full_last_pre_fork_payload(
     ignores its deposit requests, which name BLS public keys.
     """
     post_spec, _ = spec_with_config_overrides(
-        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
+        get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch, "PQ_FORK_EPOCH": fork_epoch}
     )
     register_xmss_pubkeys(spec, state)
     yield "pre", state
@@ -129,7 +130,7 @@ def test_transition_full_last_pre_fork_payload_with_pq_key_change(
     starts from is ignored.
     """
     post_spec, _ = spec_with_config_overrides(
-        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
+        get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch, "PQ_FORK_EPOCH": fork_epoch}
     )
     validator_index = 0
     state.validators[validator_index].withdrawal_credentials = (
@@ -186,7 +187,7 @@ def test_transition_full_last_pre_fork_payload_with_voluntary_exit(
     requests of a full pre-fork parent, since its bid does not commit to them.
     """
     post_spec, _ = spec_with_config_overrides(
-        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
+        get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch, "PQ_FORK_EPOCH": fork_epoch}
     )
     register_xmss_pubkeys(spec, state)
     yield "pre", state
@@ -219,7 +220,7 @@ def test_transition_with_unregistered(state, fork_epoch, spec, post_spec, pre_ta
     the registered ones attest.
     """
     post_spec, _ = spec_with_config_overrides(
-        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
+        get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch, "PQ_FORK_EPOCH": fork_epoch}
     )
     count = len(state.validators)
     for index in range(count):
@@ -236,7 +237,7 @@ def test_transition_with_unregistered(state, fork_epoch, spec, post_spec, pre_ta
 
     blocks = [pre_tag(block) for block in state_transition_across_slots(spec, state, fork_slot - 1)]
     spec.process_slots(state, fork_slot)
-    state = post_spec.upgrade_to_pq(state)
+    state = upgrade_to_pq(post_spec, state)
     for index in unregistered:
         assert state.validators[index].exit_epoch == fork_epoch
     pre_balances = [int(balance) for balance in state.balances]
@@ -265,7 +266,7 @@ def test_transition_full_last_pre_fork_payload_registration_ignored(
     block: the upgrade exited the validator, and registration ends at it.
     """
     post_spec, _ = spec_with_config_overrides(
-        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
+        get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch, "PQ_FORK_EPOCH": fork_epoch}
     )
     validator_index = 0
     for validator in state.validators:
@@ -324,7 +325,7 @@ def test_transition_invalid_attestation_targeting_epoch_before_upgrade(
     that epoch's attesting set, so its committees are empty after it.
     """
     post_spec, _ = spec_with_config_overrides(
-        get_copy_of_spec(post_spec), {"PQ_FORK_EPOCH": fork_epoch}
+        get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch, "PQ_FORK_EPOCH": fork_epoch}
     )
     register_xmss_pubkeys(spec, state)
     yield "pre", state
@@ -338,7 +339,7 @@ def test_transition_invalid_attestation_targeting_epoch_before_upgrade(
     assert len(committee) > 0
 
     spec.process_slots(state, fork_slot)
-    state = post_spec.upgrade_to_pq(state)
+    state = upgrade_to_pq(post_spec, state)
     assert len(post_spec.get_beacon_committee(state, slot, post_spec.CommitteeIndex(0))) == 0
 
     post_data = post_spec.AttestationData.decode_bytes(data.encode_bytes())
@@ -399,7 +400,7 @@ def test_transition_earlier_forks_at_genesis(state, fork_epoch, spec, post_spec,
     fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
     blocks = [pre_tag(block) for block in state_transition_across_slots(spec, state, fork_slot - 1)]
     spec.process_slots(state, fork_slot)
-    state = post_spec.upgrade_to_pq(state)
+    state = upgrade_to_pq(post_spec, state)
     # The upgrade leaves the attesting set of the epoch before it empty, so the
     # first epoch's blocks carry votes of their own epoch only
     new_blocks = next_epoch_with_attestations(

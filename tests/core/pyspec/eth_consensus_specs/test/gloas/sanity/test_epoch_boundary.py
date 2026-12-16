@@ -1,13 +1,13 @@
 from eth_consensus_specs.test.context import (
     spec_state_test,
-    with_gloas_and_later,
+    with_all_phases_from_except,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block
 from eth_consensus_specs.test.helpers.consolidations import (
     prepare_switch_to_compounding_request,
 )
-from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.constants import GLOAS, MINIMAL, PQ
 from eth_consensus_specs.test.helpers.deposits import (
     prepare_deposit_request,
 )
@@ -290,7 +290,10 @@ def _run_epoch_boundary_full_parent(spec, state, gap_epochs):
     # excess was drained by block_1's partial-withdrawal sweep, so
     # queue_excess_active_balance is a no-op and no consolidation entry is
     # appended.
-    pending_pubkeys = [get_deposit_pubkey(spec, pd.pubkey) for pd in state.pending_deposits]
+    pending_pubkeys = [
+        get_deposit_pubkey(spec, pd.pubkey, pd.withdrawal_credentials)
+        for pd in state.pending_deposits
+    ]
     assert deposit_target_pubkey in pending_pubkeys
     assert consolidation_pubkey not in pending_pubkeys
     assert len(state.pending_deposits) >= pre_pending_deposits + 1
@@ -384,7 +387,10 @@ def _run_epoch_boundary_empty_parent(spec, state, gap_epochs):
         == pre_deposit_target_exit_epoch
     )
 
-    pending_pubkeys = [get_deposit_pubkey(spec, pd.pubkey) for pd in state.pending_deposits]
+    pending_pubkeys = [
+        get_deposit_pubkey(spec, pd.pubkey, pd.withdrawal_credentials)
+        for pd in state.pending_deposits
+    ]
     assert consolidation_pubkey not in pending_pubkeys
     assert deposit_target_pubkey not in pending_pubkeys
     # Queues can only shrink (drained by epoch processing in the gap),
@@ -397,7 +403,7 @@ def _run_epoch_boundary_empty_parent(spec, state, gap_epochs):
     _assert_registry_integrity(spec, state, pre_state)
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 @with_presets([MINIMAL], reason="long gap requires many empty slots")
 def test_epoch_boundary_full_parent_gap_1_epoch(spec, state):
@@ -408,7 +414,7 @@ def test_epoch_boundary_full_parent_gap_1_epoch(spec, state):
     yield from _run_epoch_boundary_full_parent(spec, state, gap_epochs=1)
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 @with_presets([MINIMAL], reason="long gap requires many empty slots")
 def test_epoch_boundary_full_parent_gap_2_epochs(spec, state):
@@ -419,7 +425,7 @@ def test_epoch_boundary_full_parent_gap_2_epochs(spec, state):
     yield from _run_epoch_boundary_full_parent(spec, state, gap_epochs=2)
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 @with_presets([MINIMAL], reason="long gap requires many empty slots")
 def test_epoch_boundary_full_parent_gap_5_epochs(spec, state):
@@ -430,7 +436,7 @@ def test_epoch_boundary_full_parent_gap_5_epochs(spec, state):
     yield from _run_epoch_boundary_full_parent(spec, state, gap_epochs=5)
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 @with_presets([MINIMAL], reason="long gap requires many empty slots")
 def test_epoch_boundary_empty_parent_gap_1_epoch(spec, state):
@@ -441,7 +447,7 @@ def test_epoch_boundary_empty_parent_gap_1_epoch(spec, state):
     yield from _run_epoch_boundary_empty_parent(spec, state, gap_epochs=1)
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 @with_presets([MINIMAL], reason="long gap requires many empty slots")
 def test_epoch_boundary_empty_parent_gap_2_epochs(spec, state):
@@ -452,7 +458,7 @@ def test_epoch_boundary_empty_parent_gap_2_epochs(spec, state):
     yield from _run_epoch_boundary_empty_parent(spec, state, gap_epochs=2)
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 @with_presets([MINIMAL], reason="long gap requires many empty slots")
 def test_epoch_boundary_empty_parent_gap_5_epochs(spec, state):
@@ -463,7 +469,7 @@ def test_epoch_boundary_empty_parent_gap_5_epochs(spec, state):
     yield from _run_epoch_boundary_empty_parent(spec, state, gap_epochs=5)
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 @with_presets([MINIMAL], reason="epoch boundary timing requires controlled slots")
 def test_switch_to_compounding_across_epoch_boundary(spec, state):
@@ -586,7 +592,7 @@ def test_switch_to_compounding_across_epoch_boundary(spec, state):
     assert state.slot == last_slot + 1
 
 
-@with_gloas_and_later
+@with_all_phases_from_except(GLOAS, [PQ])
 @spec_state_test
 @with_presets([MINIMAL], reason="long gap and SHARD_COMMITTEE_PERIOD advance")
 def test_epoch_boundary_full_parent_all_requests_gap_5_epochs(spec, state):
@@ -727,7 +733,10 @@ def test_epoch_boundary_full_parent_all_requests_gap_5_epochs(spec, state):
     # excess was drained by block_1's partial-withdrawal sweep, so
     # queue_excess_active_balance is a no-op and no consolidation entry is
     # appended.
-    pending_pubkeys = [get_deposit_pubkey(spec, pd.pubkey) for pd in state.pending_deposits]
+    pending_pubkeys = [
+        get_deposit_pubkey(spec, pd.pubkey, pd.withdrawal_credentials)
+        for pd in state.pending_deposits
+    ]
     assert deposit_target_pubkey in pending_pubkeys
     assert consolidation_pubkey not in pending_pubkeys
     assert len(state.pending_deposits) >= pre_pending_deposits + 1

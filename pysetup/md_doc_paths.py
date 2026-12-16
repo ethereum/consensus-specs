@@ -38,7 +38,7 @@ PREVIOUS_FORK_OF = {
     EIP8148: HEZE,
     EIP8198: HEZE,
     EIP8205: HEZE,
-    PQ: HEZE,
+    PQ: IZAR,
 }
 
 ALL_FORKS = list(PREVIOUS_FORK_OF.keys())

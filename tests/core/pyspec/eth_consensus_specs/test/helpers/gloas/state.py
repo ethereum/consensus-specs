@@ -3,7 +3,7 @@ from eth_consensus_specs.test.helpers.forks import is_post_pq
 
 def get_ptc_size(spec):
     if is_post_pq(spec):
-        return spec.PTC_SIZE_PQ
+        return spec.PTC_SIZE_IZAR
     return spec.PTC_SIZE
 
 

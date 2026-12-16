@@ -38,11 +38,11 @@ def test_new_validator_bls_named_deposit_gets_legacy_key(spec, state):
 
     assert len(state.validators) == index + 1
     validator = state.validators[index]
-    assert validator.pubkey == spec.compute_validator_deposit_pubkey(
+    assert validator.pubkey == spec.compute_deposit_pubkey(
         pubkeys[index], deposit.withdrawal_credentials
     )
     assert validator.vrf_root == spec.compute_legacy_vrf_root(pubkeys[index])
-    assert validator.withdrawal_credentials == deposit.withdrawal_credentials
+    assert validator.execution_address == deposit.withdrawal_credentials[12:]
     epoch = spec.get_current_epoch(state)
     assert validator.activation_epoch == spec.FAR_FUTURE_EPOCH
     assert validator.exit_epoch == epoch
@@ -60,7 +60,7 @@ def test_new_validator_bls_named_deposits_other_credentials(spec, state):
     not top up the first.
     """
     index = len(state.validators)
-    other_credentials = spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x66" * 20
+    other_credentials = b"\x01" + b"\x00" * 11 + b"\x66" * 20
     first = prepare_pending_deposit(
         spec, index, spec.EFFECTIVE_BALANCE_INCREMENT, withdrawal_credentials=other_credentials
     )
@@ -75,7 +75,7 @@ def test_new_validator_bls_named_deposits_other_credentials(spec, state):
     assert len(state.validators) == index + 2
     for offset, deposit in enumerate((first, second)):
         validator = state.validators[index + offset]
-        assert validator.withdrawal_credentials == deposit.withdrawal_credentials
+        assert validator.execution_address == deposit.withdrawal_credentials[12:]
         assert validator.exit_epoch == spec.get_current_epoch(state)
         assert state.balances[index + offset] == deposit.amount
     assert len(state.pending_deposits) == 0
@@ -222,7 +222,9 @@ def setup_replacement(spec, state, smallest=5, smallest_eth=31):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**fork_epochs_at_genesis(HEZE), "CORE_SIZE": CAP, "PQ_FORK_EPOCH": 2})
+@spec_configured_state_test(
+    {**fork_epochs_at_genesis(HEZE), "CORE_SIZE": CAP, "IZAR_FORK_EPOCH": 2, "PQ_FORK_EPOCH": 2}
+)
 def test_xmss_deposit_creates_entrant(spec, state):
     """
     A new validator named by a new XMSS public key, with at least the
@@ -256,7 +258,9 @@ def test_xmss_deposit_creates_entrant(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({**fork_epochs_at_genesis(HEZE), "CORE_SIZE": CAP, "PQ_FORK_EPOCH": 2})
+@spec_configured_state_test(
+    {**fork_epochs_at_genesis(HEZE), "CORE_SIZE": CAP, "IZAR_FORK_EPOCH": 2, "PQ_FORK_EPOCH": 2}
+)
 def test_xmss_deposit_existing_key_tops_up(spec, state):
     """
     A deposit naming the XMSS public key of an existing validator tops it up.

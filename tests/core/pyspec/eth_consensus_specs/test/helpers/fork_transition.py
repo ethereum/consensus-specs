@@ -21,6 +21,7 @@ from eth_consensus_specs.test.helpers.consolidations import (
 from eth_consensus_specs.test.helpers.constants import (
     DENEB,
     POST_FORK_OF,
+    PQ,
 )
 from eth_consensus_specs.test.helpers.deposits import (
     prepare_deposit_request,
@@ -41,9 +42,11 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_gloas,
     is_post_pq,
 )
+from eth_consensus_specs.test.helpers.keys import get_request_pubkey
 from eth_consensus_specs.test.helpers.pq.registrations import (
     register_xmss_pubkeys,
 )
+from eth_consensus_specs.test.helpers.pq.upgrade import upgrade_to_pq
 from eth_consensus_specs.test.helpers.proposer_slashings import (
     get_valid_proposer_slashing,
 )
@@ -216,6 +219,8 @@ def state_transition_across_slots_with_ignoring_proposers(
 def get_upgrade_fn(spec, fork):
     # NOTE: `spec` is used for the `eval` call
     assert fork in POST_FORK_OF.values()
+    if fork == PQ:
+        return lambda state: upgrade_to_pq(spec, state)
     try:
         # TODO: make all upgrade_to_* function names consistent?
         fn = eval(f"spec.upgrade_to_{fork}")
@@ -397,9 +402,11 @@ def run_transition_with_operation(
     """
     # Heze checks whether a parent bid predates the fork, so the post-fork spec
     # must know the fork epoch
-    post_spec, _ = spec_with_config_overrides(
-        get_copy_of_spec(post_spec), {f"{post_spec.fork.upper()}_FORK_EPOCH": fork_epoch}
-    )
+    overrides = {f"{post_spec.fork.upper()}_FORK_EPOCH": fork_epoch}
+    if is_post_pq(post_spec):
+        # A Heze state is upgraded to PQ through Izar at the same epoch
+        overrides["IZAR_FORK_EPOCH"] = fork_epoch
+    post_spec, _ = spec_with_config_overrides(get_copy_of_spec(post_spec), overrides)
 
     is_at_fork = operation_at_slot == spec.Uint64(fork_epoch) * spec.SLOTS_PER_EPOCH
     is_right_before_fork = operation_at_slot == spec.Uint64(fork_epoch) * spec.SLOTS_PER_EPOCH - 1
@@ -428,7 +435,7 @@ def run_transition_with_operation(
             # PQ evidence must be signed with the post-upgrade XMSS key and
             # domain. Prepare it from a copy of the actual fork-slot state.
             target_spec = post_spec
-            target_state = post_spec.upgrade_to_pq(future_state)
+            target_state = upgrade_to_pq(post_spec, future_state)
             future_state = target_state
         proposer_index = target_spec.get_beacon_proposer_index(future_state)
         selected_validator_index = (proposer_index + 1) % len(state.validators)
@@ -492,9 +499,26 @@ def run_transition_with_operation(
         )
     elif operation_type == OperationType.WITHDRAWAL_REQUEST:
         selected_validator_index = 0
-        withdrawal_request = prepare_withdrawal_request(
-            post_spec, state, selected_validator_index, amount=post_spec.FULL_EXIT_REQUEST_AMOUNT
-        )
+        if is_post_pq(post_spec):
+            # The state is before the fork, so its credentials are set by the
+            # spec before it, and the request names the validator's key after it
+            pre_withdrawal_request = prepare_withdrawal_request(
+                spec, state, selected_validator_index, amount=post_spec.FULL_EXIT_REQUEST_AMOUNT
+            )
+            withdrawal_request = post_spec.WithdrawalRequest(
+                source_address=pre_withdrawal_request.source_address,
+                validator_pubkey=get_request_pubkey(
+                    post_spec, state.validators[selected_validator_index].pubkey
+                ),
+                amount=pre_withdrawal_request.amount,
+            )
+        else:
+            withdrawal_request = prepare_withdrawal_request(
+                post_spec,
+                state,
+                selected_validator_index,
+                amount=post_spec.FULL_EXIT_REQUEST_AMOUNT,
+            )
         execution_requests = post_spec.ExecutionRequests(
             withdrawals=post_spec.WithdrawalRequests(data=[withdrawal_request])
         )

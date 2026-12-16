@@ -110,7 +110,7 @@ def test_new_validator_deposit_with_multiple_epoch_transitions(spec, state):
     assert post_state.pending_deposits == spec.PendingDeposits()
     new_validator = get_validators(spec, post_state)[len(post_state.validators) - 1]
     assert post_state.validators[len(post_state.validators) - 1].pubkey == get_deposit_pubkey(
-        spec, pending_deposit.pubkey
+        spec, pending_deposit.pubkey, pending_deposit.withdrawal_credentials
     )
     assert new_validator.withdrawal_credentials == pending_deposit.withdrawal_credentials
 
@@ -139,7 +139,7 @@ def test_new_validator_deposit_with_multiple_epoch_transitions(spec, state):
     assert post_state.pending_deposits == spec.PendingDeposits()
     new_validator = get_validators(spec, post_state)[len(post_state.validators) - 1]
     assert post_state.validators[len(post_state.validators) - 1].pubkey == get_deposit_pubkey(
-        spec, pending_deposit.pubkey
+        spec, pending_deposit.pubkey, pending_deposit.withdrawal_credentials
     )
     assert new_validator.withdrawal_credentials == pending_deposit.withdrawal_credentials
 

@@ -13,6 +13,7 @@ from eth_consensus_specs.test.helpers.pq.registrations import (
     get_registration_pq_data,
     register_xmss_pubkeys,
 )
+from eth_consensus_specs.test.helpers.pq.upgrade import upgrade_to_pq
 from eth_consensus_specs.test.helpers.state import next_epoch
 from eth_consensus_specs.test.utils import with_meta_tags
 
@@ -42,6 +43,7 @@ def register(spec, state, index, slot, key_index=None):
         spec.ValidatorPQRegistration(
             validator_index=index,
             pq_data=get_registration_pq_data(xmss_pubkeys[key_index], get_vrf_root(key_index)),
+            target_index=index,
             slot=slot,
         )
     )
@@ -104,7 +106,7 @@ def test_fork_branches_agreeing_on_finality_share_keys(spec, phases, state):
             registration.slot = finalized_slot + 2
 
     post_spec = phases[PQ]
-    post_a = post_spec.upgrade_to_pq(branch_a.copy())
+    post_a = upgrade_to_pq(post_spec, branch_a.copy())
     post_b = yield from run_fork_test(post_spec, branch_b)
 
     keys_a = [validator.pubkey for validator in post_a.validators]

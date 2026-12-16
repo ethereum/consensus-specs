@@ -3,11 +3,12 @@ import random
 from eth_consensus_specs.test.context import (
     expect_assertion_error,
     spec_state_test,
+    with_all_phases_from_except,
     with_electra_and_later,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.churn import get_exit_churn_limit
-from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.constants import ELECTRA, MINIMAL, PQ
 from eth_consensus_specs.test.helpers.keys import get_pubkey_from_request, get_request_pubkey
 from eth_consensus_specs.test.helpers.registry import get_balances, get_validators
 from eth_consensus_specs.test.helpers.state import (
@@ -220,7 +221,7 @@ def test_incorrect_source_address(spec, state):
     yield from run_withdrawal_request_processing(spec, state, withdrawal_request, success=False)
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_incorrect_withdrawal_credential_prefix(spec, state):
     rng = random.Random(1341)
@@ -760,7 +761,7 @@ def test_partial_withdrawal_incorrect_source_address(spec, state):
     yield from run_withdrawal_request_processing(spec, state, withdrawal_request, success=False)
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_partial_withdrawal_incorrect_withdrawal_credential_prefix(spec, state):
     rng = random.Random(1358)

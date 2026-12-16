@@ -273,8 +273,9 @@ def test_fork_carries_exit_and_consolidation_queues(spec, phases, state):
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_post_upgrade_consolidation_not_swept_while_queued(spec, phases, state):
     """
-    A consolidation pending from before the upgrade, whose source did not
-    register, stays at the head of the carried queue. A consolidation requested
+    A consolidation pending from before the upgrade, whose source and target
+    did not register, is not applied by the upgrade and stays at the head of
+    the carried queue. A consolidation requested
     after the upgrade becomes withdrawable no earlier, so it applies in queue
     order and moves its source's balance, rather than being swept while it
     waits.
@@ -282,7 +283,9 @@ def test_fork_post_upgrade_consolidation_not_swept_while_queued(spec, phases, st
     count = len(state.validators)
     set_credentials(spec, state, range(count), spec.COMPOUNDING_WITHDRAWAL_PREFIX)
     early_source, early_target, source, target = 10, 20, 11, 21
-    register_xmss_pubkeys(spec, state, [index for index in range(count) if index != early_source])
+    register_xmss_pubkeys(
+        spec, state, [index for index in range(count) if index not in (early_source, early_target)]
+    )
     epoch = spec.get_current_epoch(state)
     consolidation_epoch = epoch + 8
     state.validators[early_source].exit_epoch = consolidation_epoch
@@ -301,7 +304,7 @@ def test_fork_post_upgrade_consolidation_not_swept_while_queued(spec, phases, st
     state = post_state
     validator = state.validators[source]
     request = post_spec.ConsolidationRequest(
-        source_address=validator.withdrawal_credentials[12:],
+        source_address=validator.execution_address,
         source_pubkey=post_spec.XMSS_DEPOSIT_PREFIX + validator.pubkey,
         target_pubkey=post_spec.XMSS_DEPOSIT_PREFIX + state.validators[target].pubkey,
     )

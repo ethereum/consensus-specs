@@ -37,7 +37,7 @@ def test_validator_preregistration_requests_serialization_round_trip(spec):
         spec.VALIDATOR_PREREGISTRATION_REQUEST_TYPE,
         spec.VOLUNTARY_EXIT_REQUEST_TYPE,
     ]
-    assert serialized[0] == b"\x05" + bytes(148)
+    assert serialized[0] == b"\x05" + bytes(150)
     assert serialized[1] == b"\x06" + bytes(108)
     assert serialized[2] == b"\x07" + b"\x11" * 40 + b"\x22" * 32 + b"\x33" * 40
     assert spec.get_execution_requests(serialized) == requests
@@ -64,7 +64,7 @@ def test_validator_preregistration_request_ignored_at_limit(spec, state):
         state,
         spec.ValidatorPreregistrationRequest(
             pubkey=xmss_pubkeys[key_index],
-            withdrawal_credentials=spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x22" * 20,
+            withdrawal_credentials=b"\x02" + b"\x00" * 11 + b"\x22" * 20,
             vrf_root=get_vrf_root(key_index),
         ),
     )

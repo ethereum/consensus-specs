@@ -37,6 +37,7 @@ from eth_consensus_specs.test.helpers.pq.attestations import (
 from eth_consensus_specs.test.helpers.pq.registrations import (
     register_xmss_pubkeys,
 )
+from eth_consensus_specs.test.helpers.pq.upgrade import upgrade_to_pq
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
 ADDRESS = b"\x22" * 20
@@ -106,6 +107,7 @@ def test_transition_stake_totals(state, fork_epoch, spec, post_spec, pre_tag, po
     count = len(state.validators)
     overrides = {
         **config_fork_epoch_overrides(spec, state),
+        "IZAR_FORK_EPOCH": fork_epoch,
         "PQ_FORK_EPOCH": fork_epoch,
         "CORE_SIZE": count // 2,
         "ORBIT_SIZE": count // 16,
@@ -125,7 +127,7 @@ def test_transition_stake_totals(state, fork_epoch, spec, post_spec, pre_tag, po
     fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
     blocks = [pre_tag(block) for block in state_transition_across_slots(spec, state, fork_slot - 1)]
     spec.process_slots(state, fork_slot)
-    state = post_spec.upgrade_to_pq(state)
+    state = upgrade_to_pq(post_spec, state)
 
     # Epoch F: the whole attesting set attests, each slot in the next one
     new_blocks = next_epoch_with_attestations(

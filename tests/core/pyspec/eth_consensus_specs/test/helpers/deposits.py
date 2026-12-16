@@ -23,6 +23,7 @@ from eth_consensus_specs.test.helpers.keys import (
     xmss_builder_pubkeys,
 )
 from eth_consensus_specs.test.helpers.state import get_balance
+from eth_consensus_specs.test.helpers.withdrawals import get_max_effective_balance
 from eth_consensus_specs.utils import bls
 from eth_consensus_specs.utils.merkle_minimal import calc_merkle_tree_from_leaves, get_merkle_proof
 from tests.core.pyspec.eth_consensus_specs.test.helpers.churn import get_activation_churn_limit
@@ -595,7 +596,9 @@ def run_pending_deposit_applying(spec, state, pending_deposit, validator_index, 
             assert len(state.validators) == pre_validator_count + 1
             assert len(state.balances) == pre_validator_count + 1
             # effective balance is set correctly
-            max_effective_balace = spec.get_max_effective_balance(state.validators[validator_index])
+            max_effective_balace = get_max_effective_balance(
+                spec, state.validators[validator_index]
+            )
             effective_balance = min(max_effective_balace, pending_deposit.amount)
             effective_balance -= effective_balance % spec.EFFECTIVE_BALANCE_INCREMENT
             assert state.validators[validator_index].effective_balance == effective_balance

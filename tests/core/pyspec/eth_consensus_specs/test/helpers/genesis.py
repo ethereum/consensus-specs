@@ -17,6 +17,7 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_fulu,
     is_post_gloas,
     is_post_heze,
+    is_post_izar,
     is_post_pq,
 )
 from eth_consensus_specs.test.helpers.fulu.state import (
@@ -38,7 +39,7 @@ GENESIS_ETH1_BLOCK_HASH = b"\xda" * 32
 
 def build_mock_builder(spec, i: int, balance: int):
     return spec.Builder(
-        pubkey=xmss_builder_pubkeys[i] if is_post_pq(spec) else builder_pubkeys[i],
+        pubkey=xmss_builder_pubkeys[i] if is_post_izar(spec) else builder_pubkeys[i],
         execution_address=spec.ExecutionAddress(spec.sha256(builder_pubkeys[i])[12:]),
         balance=balance,
         deposit_epoch=0,
@@ -66,21 +67,35 @@ def build_mock_validator(spec, i: int, balance: int):
         withdrawal_credentials = spec.BLS_WITHDRAWAL_PREFIX + spec.sha256(withdrawal_pubkey)[1:]
         max_effective_balance = spec.MAX_EFFECTIVE_BALANCE
 
-    validator = spec.Validator(
-        pubkey=xmss_pubkeys[i] if is_post_pq(spec) else active_pubkey,
+    effective_balance = min(
+        balance - balance % spec.EFFECTIVE_BALANCE_INCREMENT, max_effective_balance
+    )
+    if is_post_izar(spec):
+        # The validator that the Izar upgrade makes of a registered one, with an
+        # execution address even for BLS withdrawal credentials
+        return spec.Validator(
+            pubkey=xmss_pubkeys[i],
+            vrf_root=get_vrf_root(i),
+            execution_address=spec.ExecutionAddress(spec.sha256(withdrawal_pubkey)[12:]),
+            sweep_threshold=max_effective_balance
+            if balance > spec.MIN_ACTIVATION_BALANCE
+            else spec.MIN_ACTIVATION_BALANCE,
+            activation_eligibility_epoch=spec.FAR_FUTURE_EPOCH,
+            activation_epoch=spec.FAR_FUTURE_EPOCH,
+            exit_epoch=spec.FAR_FUTURE_EPOCH,
+            withdrawable_epoch=spec.FAR_FUTURE_EPOCH,
+            effective_balance=effective_balance,
+        )
+
+    return spec.Validator(
+        pubkey=active_pubkey,
         withdrawal_credentials=withdrawal_credentials,
         activation_eligibility_epoch=spec.FAR_FUTURE_EPOCH,
         activation_epoch=spec.FAR_FUTURE_EPOCH,
         exit_epoch=spec.FAR_FUTURE_EPOCH,
         withdrawable_epoch=spec.FAR_FUTURE_EPOCH,
-        effective_balance=min(
-            balance - balance % spec.EFFECTIVE_BALANCE_INCREMENT, max_effective_balance
-        ),
+        effective_balance=effective_balance,
     )
-    if is_post_pq(spec):
-        validator.vrf_root = get_vrf_root(i)
-
-    return validator
 
 
 def get_sample_genesis_execution_payload(spec, eth1_block_hash=None):

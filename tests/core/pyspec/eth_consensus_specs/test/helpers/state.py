@@ -8,7 +8,7 @@ from eth_consensus_specs.test.helpers.block import (
     sign_block,
     transition_unsigned_block,
 )
-from eth_consensus_specs.test.helpers.forks import is_post_altair, is_post_pq
+from eth_consensus_specs.test.helpers.forks import is_post_altair, is_post_izar, is_post_pq
 from eth_consensus_specs.test.helpers.keys import privkeys
 from eth_consensus_specs.test.helpers.voluntary_exits import get_unslashed_exited_validators
 from eth_consensus_specs.utils import bls
@@ -319,7 +319,10 @@ def electra_compute_proposer_index_and_threshold(
         offset = i % 16 * 2
         random_value = spec.bytes_to_uint64(random_bytes[offset : offset + 2])
         effective_balance = state.validators[candidate_index].effective_balance
-        max_effective_balance = spec.MAX_EFFECTIVE_BALANCE_ELECTRA
+        if is_post_izar(spec):
+            max_effective_balance = spec.MAX_EFFECTIVE_BALANCE_IZAR
+        else:
+            max_effective_balance = spec.MAX_EFFECTIVE_BALANCE_ELECTRA
         # [Modified in Electra:EIP7251]
         if effective_balance * MAX_RANDOM_VALUE >= max_effective_balance * random_value:
             return candidate_index, (max_effective_balance * random_value) // MAX_RANDOM_VALUE

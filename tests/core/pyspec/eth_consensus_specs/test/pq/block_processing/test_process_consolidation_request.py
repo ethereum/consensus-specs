@@ -6,29 +6,23 @@ ADDRESS = b"\x22" * 20
 
 @with_phases([PQ])
 @spec_state_test
-def test_switch_from_compounding_is_ignored(spec, state):
+def test_self_consolidation_is_ignored(spec, state):
     """
-    A switch request from a validator that already has compounding withdrawal
-    credentials is ignored, as before the upgrade: its credentials and its
-    default cap stay as they were.
+    A consolidation request whose source is its target is ignored: it neither
+    changes the validator's sweep threshold nor exits it.
     """
     index = 0
-    state.validators[index].withdrawal_credentials = spec.Bytes32(
-        spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
-    )
+    state.validators[index].execution_address = ADDRESS
     state.balances[index] = 3000 * spec.EFFECTIVE_BALANCE_INCREMENT
     pubkey = spec.XMSS_DEPOSIT_PREFIX + state.validators[index].pubkey
     request = spec.ConsolidationRequest(
         source_address=ADDRESS, source_pubkey=pubkey, target_pubkey=pubkey
     )
+    pre_state = state.copy()
 
     yield "pre", state
     yield "consolidation_request", request
     spec.process_consolidation_request(state, request)
     yield "post", state
 
-    validator = state.validators[index]
-    assert spec.get_max_effective_balance(validator) == spec.MAX_EFFECTIVE_BALANCE_ELECTRA
-    assert validator.withdrawal_credentials == spec.Bytes32(
-        spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
-    )
+    assert state == pre_state

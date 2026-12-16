@@ -45,6 +45,7 @@ from eth_consensus_specs.test.helpers.pq.fork import (
 from eth_consensus_specs.test.helpers.pq.registrations import (
     register_xmss_pubkeys,
 )
+from eth_consensus_specs.test.helpers.pq.upgrade import upgrade_to_pq
 from eth_consensus_specs.test.helpers.signatures import get_payload_attestation_message_signature
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
@@ -59,6 +60,7 @@ def setup(spec, post_spec, state, fork_epoch, config_overrides=None):
     """
     overrides = {
         **config_fork_epoch_overrides(spec, state),
+        "IZAR_FORK_EPOCH": fork_epoch,
         "PQ_FORK_EPOCH": fork_epoch,
         **(config_overrides or {}),
     }
@@ -94,7 +96,7 @@ def upgrade_chain_state(spec, post_spec, state, fork_epoch):
     The chain's state at the first slot of the upgrade epoch.
     """
     spec.process_slots(state, spec.compute_start_slot_at_epoch(fork_epoch))
-    return post_spec.upgrade_to_pq(state)
+    return upgrade_to_pq(post_spec, state)
 
 
 @with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=PQ, fork_epoch=FORK_EPOCH)])
@@ -384,7 +386,7 @@ def test_fork_choice_block_at_upgrade_slot(state, fork_epoch, spec, post_spec, p
     parent_root = signed.message.hash_tree_root()
 
     spec.process_slots(state, fork_slot)
-    state = post_spec.upgrade_to_pq(state)
+    state = upgrade_to_pq(post_spec, state)
 
     # Proposer preferences are ignored for the upgrade epoch, whose proposers
     # the upgrade draws again, and accepted for the next epoch
@@ -443,7 +445,7 @@ def test_fork_choice_pre_upgrade_payload_vote_margin(
     """
     The last Heze block's payload is revealed and a majority of its Heze
     payload timeliness committee votes for it, by a margin above
-    ``PROPOSER_SCORE_BOOST`` percent of ``PTC_SIZE_PQ`` but not of its own
+    ``PROPOSER_SCORE_BOOST`` percent of ``PTC_SIZE_IZAR`` but not of its own
     ``PTC_SIZE`` votes. The first PQ block, timely at the first slot of the
     upgrade epoch, builds on the empty payload, and the margin is too small
     to overrule it: the head is that block.
@@ -469,7 +471,7 @@ def test_fork_choice_pre_upgrade_payload_vote_margin(
     yield from add_execution_payload(spec, store, envelope, test_steps)
 
     # Votes in favor exceed those against by more than PROPOSER_SCORE_BOOST
-    # percent of PTC_SIZE_PQ, but not of PTC_SIZE
+    # percent of PTC_SIZE_IZAR, but not of PTC_SIZE
     ptc = list(spec.get_ptc(state, state.slot))
     assert len(ptc) == spec.PTC_SIZE
     positions = {index: ptc.count(index) for index in ptc}
@@ -485,7 +487,7 @@ def test_fork_choice_pre_upgrade_payload_vote_margin(
             votes_against += count
     margin = votes_in_favor - votes_against
     assert votes_in_favor > spec.PTC_SIZE // 2
-    assert margin > post_spec.PTC_SIZE_PQ * spec.config.PROPOSER_SCORE_BOOST // 100
+    assert margin > post_spec.PTC_SIZE_IZAR * spec.config.PROPOSER_SCORE_BOOST // 100
     assert margin <= spec.PTC_SIZE * spec.config.PROPOSER_SCORE_BOOST // 100
     for indices, vote in ((in_favor, True), (against, False)):
         for index in indices:
@@ -502,7 +504,7 @@ def test_fork_choice_pre_upgrade_payload_vote_margin(
 
     tick_to_slot(post_spec, store, fork_slot, test_steps)
     spec.process_slots(state, fork_slot)
-    state = post_spec.upgrade_to_pq(state)
+    state = upgrade_to_pq(post_spec, state)
     signed = post_tag(_state_transition_and_sign_block_at_slot(post_spec, state))
     assert not post_spec.is_parent_node_full(store, signed.message)
     yield from tick_and_add_block(post_spec, store, signed, test_steps)
@@ -542,7 +544,7 @@ def test_fork_choice_ptc_redrawn_at_f_and_f_plus_1(
     """
     The upgrade redraws the PTC of the upgrade epoch F and of F + 1 from the
     committees of the attesting set, in place of Heze's draw for those epochs
-    from all active validators, cut to ``PTC_SIZE_PQ``. The core holds three
+    from all active validators, cut to ``PTC_SIZE_IZAR``. The core holds three
     quarters of the validators and there is no orbit, so the two draws differ.
     Heze blocks run up to the last Heze slot, then a PQ block fills every slot
     of F and F + 1. Every validator registers, so a seat holder of either draw
@@ -575,8 +577,8 @@ def test_fork_choice_ptc_redrawn_at_f_and_f_plus_1(
     heze_cut = {}
     for offset in range(slots_per_epoch, 3 * slots_per_epoch):
         slot = fork_slot + offset - slots_per_epoch
-        heze_cut[slot] = list(state.ptc_window[offset])[: post_spec.PTC_SIZE_PQ]
-    state = post_spec.upgrade_to_pq(state)
+        heze_cut[slot] = list(state.ptc_window[offset])[: post_spec.PTC_SIZE_IZAR]
+    state = upgrade_to_pq(post_spec, state)
 
     epochs = (fork_epoch, fork_epoch + 1)
     differing_slots = dict.fromkeys(epochs, 0)

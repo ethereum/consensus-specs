@@ -358,7 +358,7 @@ def test_fork_pending_new_validator_deposit_xmss_pubkey(spec, phases, state):
     # A deposit ahead of it names the key that the legacy deposit is refunded
     # through, with other withdrawal credentials
     deposit = prepare_pending_deposit(spec, new_index, spec.EFFECTIVE_BALANCE_INCREMENT)
-    deposit.pubkey = post_spec.XMSS_DEPOSIT_PREFIX + post_spec.compute_validator_deposit_pubkey(
+    deposit.pubkey = post_spec.XMSS_DEPOSIT_PREFIX + post_spec.compute_deposit_pubkey(
         legacy_deposit.pubkey, legacy_deposit.withdrawal_credentials
     )
     deposit.withdrawal_credentials = (
@@ -374,7 +374,7 @@ def test_fork_pending_new_validator_deposit_xmss_pubkey(spec, phases, state):
     post_spec.process_pending_deposits(post_state)
     assert len(post_state.validators) == new_index + 1
     validator = post_state.validators[new_index]
-    assert validator.withdrawal_credentials == legacy_deposit.withdrawal_credentials
+    assert validator.execution_address == legacy_deposit.withdrawal_credentials[12:]
     assert validator.exit_epoch == post_spec.get_current_epoch(post_state)
     assert post_state.balances[new_index] == spec.MIN_ACTIVATION_BALANCE
 
@@ -405,15 +405,13 @@ def test_fork_next_epoch_with_block(spec, phases, state):
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_ptc_window_matches_smaller_selection(spec, phases, state):
     """
-    The cut PTC window holds the committees that the pre-fork rule draws with
-    ``PTC_SIZE_PQ`` members. With every validator registered and in the core,
-    the entries redrawn for the upgrade epoch and the next are the prefixes of
-    Heze's draws.
+    The cut PTC window holds, for the epoch before the upgrade, the committees
+    that the pre-fork rule draws with ``PTC_SIZE_IZAR`` members.
     """
     register_xmss_pubkeys(spec, state)
     next_epoch(spec, state)
     post_spec = phases[PQ]
-    assert post_spec.PTC_SIZE_PQ < spec.PTC_SIZE
+    assert post_spec.PTC_SIZE_IZAR < spec.PTC_SIZE
     post_state = yield from run_fork_test(post_spec, state)
 
     # The entries of the epoch before the upgrade are cut from Heze's draw
@@ -428,11 +426,6 @@ def test_fork_ptc_window_matches_smaller_selection(spec, phases, state):
         for index in range(spec.get_committee_count_per_slot(state, epoch)):
             indices.extend(spec.get_beacon_committee(state, slot, spec.CommitteeIndex(index)))
         expected = spec.compute_balance_weighted_selection(
-            state, indices, seed, size=post_spec.PTC_SIZE_PQ, shuffle_indices=False
+            state, indices, seed, size=post_spec.PTC_SIZE_IZAR, shuffle_indices=False
         )
         assert list(post_state.ptc_window[offset]) == list(expected)
-
-    # The redrawn entries of the upgrade epoch and the next are Heze's draws cut
-    for offset in range(spec.SLOTS_PER_EPOCH, 3 * spec.SLOTS_PER_EPOCH):
-        heze_draw = list(state.ptc_window[offset])
-        assert list(post_state.ptc_window[offset]) == heze_draw[: post_spec.PTC_SIZE_PQ]

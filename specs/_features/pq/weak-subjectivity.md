@@ -20,8 +20,8 @@
 
 *Note*: The total is the stake of the core, whose votes justify. A departure
 from the core funds no entry, so exit, activation and consolidation churn keep
-their Gloas weights. Core entry churn already counts a displaced validator's
-balance twice, so it counts at weight 1/3.
+their weights. Core entry churn already counts a displaced validator's balance
+twice, so it counts at weight 1/3.
 
 ```python
 def compute_weak_subjectivity_period(state: BeaconState) -> Epoch:

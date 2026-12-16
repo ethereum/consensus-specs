@@ -1,7 +1,8 @@
 from eth_consensus_specs.test.context import (
     spec_state_test,
-    with_electra_and_later,
+    with_all_phases_from_except,
 )
+from eth_consensus_specs.test.helpers.constants import ELECTRA, PQ
 from eth_consensus_specs.test.helpers.deposits import get_placeholder_deposit_signature
 from eth_consensus_specs.test.helpers.epoch_processing import (
     run_epoch_processing_to,
@@ -22,7 +23,7 @@ from eth_consensus_specs.test.helpers.withdrawals import (
 #  ***********************
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_basic_pending_consolidation(spec, state):
     current_epoch = spec.get_current_epoch(state)
@@ -46,7 +47,7 @@ def test_basic_pending_consolidation(spec, state):
     assert len(state.pending_consolidations) == 0
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_consolidation_not_yet_withdrawable_validator(spec, state):
     current_epoch = spec.get_current_epoch(state)
@@ -75,7 +76,7 @@ def test_consolidation_not_yet_withdrawable_validator(spec, state):
     assert state.pending_consolidations == pre_pending_consolidations
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_skip_consolidation_when_source_slashed(spec, state):
     current_epoch = spec.get_current_epoch(state)
@@ -111,7 +112,7 @@ def test_skip_consolidation_when_source_slashed(spec, state):
     assert get_balances(spec, state)[source1_index] == 0
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_all_consolidation_cases_together(spec, state):
     current_epoch = spec.get_current_epoch(state)
@@ -154,7 +155,7 @@ def test_all_consolidation_cases_together(spec, state):
     state.pending_consolidations = spec.PendingConsolidations(data=pre_pending_consolidations[2:])
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_pending_consolidation_future_epoch(spec, state):
     current_epoch = spec.get_current_epoch(state)
@@ -197,7 +198,7 @@ def test_pending_consolidation_future_epoch(spec, state):
     assert len(state.pending_consolidations) == 0
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_pending_consolidation_compounding_creds(spec, state):
     current_epoch = spec.get_current_epoch(state)
@@ -249,7 +250,7 @@ def test_pending_consolidation_compounding_creds(spec, state):
     assert len(state.pending_deposits) == 0
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_pending_consolidation_with_pending_deposit(spec, state):
     current_epoch = spec.get_current_epoch(state)
@@ -307,7 +308,7 @@ def test_pending_consolidation_with_pending_deposit(spec, state):
     assert list(state.pending_deposits) == [pending_deposit]
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_pending_consolidation_source_balance_less_than_max_effective(spec, state):
     current_epoch = spec.get_current_epoch(state)
@@ -343,7 +344,7 @@ def test_pending_consolidation_source_balance_less_than_max_effective(spec, stat
     assert len(state.pending_consolidations) == 0
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_pending_consolidation_source_balance_greater_than_max_effective(spec, state):
     current_epoch = spec.get_current_epoch(state)
@@ -382,7 +383,7 @@ def test_pending_consolidation_source_balance_greater_than_max_effective(spec, s
     assert len(state.pending_consolidations) == 0
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_pending_consolidation_source_balance_less_than_max_effective_compounding(spec, state):
     current_epoch = spec.get_current_epoch(state)
@@ -418,7 +419,7 @@ def test_pending_consolidation_source_balance_less_than_max_effective_compoundin
     assert len(state.pending_consolidations) == 0
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_pending_consolidation_source_balance_greater_than_max_effective_compounding(spec, state):
     current_epoch = spec.get_current_epoch(state)
@@ -552,7 +553,7 @@ def run_balance_computation_test(spec, state, instance_tuples):
         )
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_pending_consolidation_balance_computation_eth1(spec, state):
     instances = []
@@ -563,7 +564,7 @@ def test_pending_consolidation_balance_computation_eth1(spec, state):
     yield from run_balance_computation_test(spec, state, instances)
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_pending_consolidation_balance_computation_compounding(spec, state):
     instances = []

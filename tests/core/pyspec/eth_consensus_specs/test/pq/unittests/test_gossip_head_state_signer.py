@@ -40,6 +40,7 @@ from eth_consensus_specs.test.helpers.pq.slashings import (
     get_double_proposal_slashing,
     get_double_vote_slashing,
 )
+from eth_consensus_specs.test.helpers.pq.upgrade import upgrade_to_pq
 
 # With full participation, a chain finalizes epoch F - 2 at the start of F.
 # The late registrations land in the last slot of epoch F - 3, so the head
@@ -207,6 +208,7 @@ def validate_late_signer_messages(post_spec, store, chain_state, late):
 
 OVERRIDES = {
     **fork_epochs_at_genesis(HEZE),
+    "IZAR_FORK_EPOCH": FORK_EPOCH,
     "PQ_FORK_EPOCH": FORK_EPOCH,
 }
 
@@ -228,7 +230,7 @@ def test_gossip_reads_head_state_with_heze_head(spec, phases, state):
 
     upgraded = chain_state.copy()
     spec.process_slots(upgraded, spec.compute_start_slot_at_epoch(FORK_EPOCH))
-    upgraded = post_spec.upgrade_to_pq(upgraded)
+    upgraded = upgrade_to_pq(post_spec, upgraded)
     validate_late_signer_messages(post_spec, store, upgraded, late)
 
 
@@ -246,7 +248,7 @@ def test_gossip_reads_head_state_with_pq_head(spec, phases, state):
     post_spec, store, chain_state, late = build_heze_store(spec, phases, state)
     fork_slot = spec.compute_start_slot_at_epoch(FORK_EPOCH)
     spec.process_slots(chain_state, fork_slot)
-    chain_state = post_spec.upgrade_to_pq(chain_state)
+    chain_state = upgrade_to_pq(post_spec, chain_state)
     signed = _state_transition_and_sign_block_at_slot(post_spec, chain_state)
     import_block(post_spec, store, signed)
     head_root = signed.message.hash_tree_root()

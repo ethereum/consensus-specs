@@ -49,6 +49,7 @@ def test_genesis_core_holds_at_most_core_size(spec, state):
     {
         "CORE_SIZE": CAP,
         "ORBIT_SIZE": 0,
+        "IZAR_FORK_EPOCH": 2,
         "PQ_FORK_EPOCH": 2,
         **NO_CHURN,
     },

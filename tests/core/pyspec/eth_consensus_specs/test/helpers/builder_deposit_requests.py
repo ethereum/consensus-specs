@@ -72,9 +72,6 @@ def prepare_process_builder_deposit_request(
     # Phase 2: Derive effective values
     index = builder_index if builder_index is not None else len(state.builders)
     effective_pubkey = pubkey if pubkey is not None else builder_pubkeys[index]
-    effective_privkey = builder_pubkey_to_privkey.get(effective_pubkey)
-    if effective_privkey is None:
-        effective_privkey = builder_pubkey_to_privkey[get_deposit_pubkey(spec, effective_pubkey)]
     effective_amount = amount if amount is not None else spec.MIN_ACTIVATION_BALANCE
     if withdrawal_credentials is not None:
         effective_withdrawal_credentials = withdrawal_credentials
@@ -83,6 +80,11 @@ def prepare_process_builder_deposit_request(
         effective_withdrawal_credentials = (
             spec.BUILDER_WITHDRAWAL_PREFIX + b"\x00" * 11 + spec.sha256(effective_pubkey)[12:]
         )
+    effective_privkey = builder_pubkey_to_privkey.get(effective_pubkey)
+    if effective_privkey is None:
+        effective_privkey = builder_pubkey_to_privkey[
+            get_deposit_pubkey(spec, effective_pubkey, effective_withdrawal_credentials)
+        ]
 
     # Phase 3: Apply state overrides (before creating request)
     if builders is not None:
@@ -159,7 +161,9 @@ def assert_process_builder_deposit_request(
     # Find the builder by pubkey
     builder_index = None
     for i, builder in enumerate(state.builders):
-        if builder.pubkey == get_deposit_pubkey(spec, builder_deposit_request.pubkey):
+        if builder.pubkey == get_deposit_pubkey(
+            spec, builder_deposit_request.pubkey, builder_deposit_request.withdrawal_credentials
+        ):
             builder_index = i
             break
 
@@ -170,7 +174,9 @@ def assert_process_builder_deposit_request(
     # Check if this was a new builder or top-up
     pre_builder_index = None
     for i, builder in enumerate(pre_state.builders):
-        if builder.pubkey == get_deposit_pubkey(spec, builder_deposit_request.pubkey):
+        if builder.pubkey == get_deposit_pubkey(
+            spec, builder_deposit_request.pubkey, builder_deposit_request.withdrawal_credentials
+        ):
             pre_builder_index = i
             break
 

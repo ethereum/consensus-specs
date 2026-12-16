@@ -14,6 +14,8 @@ ELECTRA = SpecForkName("electra")
 FULU = SpecForkName("fulu")
 GLOAS = SpecForkName("gloas")
 HEZE = SpecForkName("heze")
+# Izar is not a test target of its own: the PQ tests cover it
+IZAR = SpecForkName("izar")
 
 # Experimental phases (not included in default "ALL_PHASES"):
 EIP7805 = SpecForkName("eip7805")
@@ -62,12 +64,13 @@ PREVIOUS_FORK_OF = {
     FULU: ELECTRA,
     GLOAS: FULU,
     HEZE: GLOAS,
+    IZAR: HEZE,
     # Experimental patches
     EIP7805: HEZE,
     EIP8025: GLOAS,
     EIP8148: HEZE,
     EIP8205: HEZE,
-    PQ: HEZE,
+    PQ: IZAR,
 }
 
 # For fork transition tests
@@ -81,6 +84,7 @@ POST_FORK_OF = {
     ELECTRA: FULU,
     FULU: GLOAS,
     GLOAS: HEZE,
+    # A Heze state is upgraded to PQ through Izar at the same epoch
     HEZE: PQ,
 }
 

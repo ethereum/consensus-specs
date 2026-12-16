@@ -53,7 +53,7 @@ def test_apply_pending_deposit_over_min_activation(spec, state):
     yield from run_pending_deposit_applying(spec, state, pending_deposit, validator_index)
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_apply_pending_deposit_over_min_activation_next_increment(spec, state):
     # fresh deposit = next validator index = validator appended to registry
@@ -160,7 +160,7 @@ def test_apply_pending_deposit_compounding_withdrawal_credentials_over_max(spec,
     yield from run_pending_deposit_applying(spec, state, pending_deposit, validator_index)
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_apply_pending_deposit_compounding_withdrawal_credentials_over_max_next_increment(
     spec, state
@@ -273,7 +273,7 @@ def test_apply_pending_deposit_top_up__min_activation_balance(spec, state):
     assert state.validators[validator_index].effective_balance == spec.MIN_ACTIVATION_BALANCE
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_apply_pending_deposit_top_up__min_activation_balance_compounding(spec, state):
     validator_index = 0
@@ -295,7 +295,7 @@ def test_apply_pending_deposit_top_up__min_activation_balance_compounding(spec, 
     assert state.validators[validator_index].effective_balance == spec.MIN_ACTIVATION_BALANCE
 
 
-@with_electra_and_later
+@with_all_phases_from_except(ELECTRA, [PQ])
 @spec_state_test
 def test_apply_pending_deposit_top_up__max_effective_balance_compounding(spec, state):
     validator_index = 0

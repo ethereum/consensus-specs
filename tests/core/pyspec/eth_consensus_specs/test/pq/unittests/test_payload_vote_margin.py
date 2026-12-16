@@ -25,7 +25,7 @@ def test_pre_fork_votes_use_their_committee_payload_boost(spec, state):
     """
     Against a timely proposer that built on empty, the votes on the last block
     before the fork need a margin of ``PROPOSER_SCORE_BOOST`` percent of their
-    own ``PTC_SIZE`` positions, not of ``PTC_SIZE_PQ``.
+    own ``PTC_SIZE`` positions, not of ``PTC_SIZE_IZAR``.
     """
     store, block_root, block_state, test_steps = yield from setup_verified_parent_with_distinct_ptc(
         spec, state
@@ -41,7 +41,7 @@ def test_pre_fork_votes_use_their_committee_payload_boost(spec, state):
     in_favor = (size + boost) // 2
     margin = 2 * in_favor - size
     assert in_favor > size // 2
-    assert spec.PTC_SIZE_PQ * spec.config.PROPOSER_SCORE_BOOST // 100 < margin <= boost
+    assert spec.PTC_SIZE_IZAR * spec.config.PROPOSER_SCORE_BOOST // 100 < margin <= boost
     votes = [True] * in_favor + [False] * (size - in_favor)
     store.payload_timeliness_vote[block_root] = list(votes)
     store.payload_data_availability_vote[block_root] = list(votes)
@@ -69,7 +69,7 @@ def test_payload_boost_needs_a_majority_on_each_vote(spec, state):
     yield from tick_and_add_block(spec, store, signed_child, test_steps)
     assert store.proposer_boost_root == signed_child.message.hash_tree_root()
 
-    size = spec.PTC_SIZE_PQ
+    size = spec.PTC_SIZE_IZAR
     assert size // 2 > size * spec.config.PROPOSER_SCORE_BOOST // 100
     unanimous = [True] * size
     margin_without_majority = [True] * (size // 2) + [None] * (size - size // 2)

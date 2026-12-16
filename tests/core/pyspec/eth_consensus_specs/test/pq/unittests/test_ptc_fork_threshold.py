@@ -21,12 +21,12 @@ from eth_consensus_specs.test.helpers.payload_attestation import (
 def test_pre_fork_votes_use_their_committee_threshold(spec, state):
     """
     The last block before the fork has a vote list of ``PTC_SIZE`` positions.
-    More than ``PTC_SIZE_PQ // 2`` but at most ``PTC_SIZE // 2`` votes against
+    More than ``PTC_SIZE_IZAR // 2`` but at most ``PTC_SIZE // 2`` votes against
     the payload do not make it untimely, so the payload is timely and not both.
     """
     store, block_root, _, _ = yield from setup_verified_parent_with_distinct_ptc(spec, state)
 
-    against = spec.PTC_SIZE_PQ // 2 + 1
+    against = spec.PTC_SIZE_IZAR // 2 + 1
     assert against <= spec.heze.PTC_SIZE // 2
     votes = [False] * against + [True] * (spec.heze.PTC_SIZE - against)
     store.payload_timeliness_vote[block_root] = list(votes)

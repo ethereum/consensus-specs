@@ -7,11 +7,13 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.constants import (
     AFTER_ELECTRA_PRE_POST_FORKS,
     MINIMAL,
+    PQ,
 )
 from eth_consensus_specs.test.helpers.fork_transition import (
     OperationType,
     run_transition_with_operation,
 )
+from eth_consensus_specs.test.helpers.forks import is_post_fork
 
 #
 # DepositRequest
@@ -85,6 +87,8 @@ def test_transition_with_full_withdrawal_request_right_after_fork(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in AFTER_ELECTRA_PRE_POST_FORKS
+        # PQ has no switch to compounding withdrawal credentials
+        if not is_post_fork(post, PQ)
     ],
     earlier_forks_at_genesis=True,
 )

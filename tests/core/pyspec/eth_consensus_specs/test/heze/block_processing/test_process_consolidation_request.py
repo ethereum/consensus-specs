@@ -4,15 +4,15 @@ from eth_consensus_specs.test.context import (
     single_phase,
     spec_state_test,
     spec_test,
+    with_all_phases_from_except,
     with_custom_state,
-    with_heze_and_later,
     with_presets,
 )
 from eth_consensus_specs.test.electra.block_processing.test_process_consolidation_request import (
     run_consolidation_processing,
     run_switch_to_compounding_processing,
 )
-from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.constants import HEZE, MINIMAL, PQ
 from eth_consensus_specs.test.helpers.withdrawals import (
     set_compounding_withdrawal_credential,
     set_eth1_withdrawal_credential_with_balance,
@@ -24,7 +24,7 @@ from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_re
 )
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
@@ -60,7 +60,7 @@ def test_process_consolidation_request__removes_source_pq_registration(spec, sta
     ]
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @spec_state_test
 def test_process_consolidation_request__switch_to_compounding_keeps_pq_registration(spec, state):
     address = b"\x22" * 20
@@ -83,7 +83,7 @@ def test_process_consolidation_request__switch_to_compounding_keeps_pq_registrat
     ] == [(0, b"\x33" * 80)]
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
@@ -126,7 +126,7 @@ def test_process_consolidation_request__removes_source_pq_consolidation(spec, st
     ]
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
@@ -170,7 +170,7 @@ def test_process_consolidation_request__keeps_pq_consolidations_into_source(spec
     ]
 
 
-@with_heze_and_later
+@with_all_phases_from_except(HEZE, [PQ])
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,

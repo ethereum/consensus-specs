@@ -36,6 +36,7 @@ from eth_consensus_specs.test.helpers.pq.slashings import (
     get_double_proposal_slashing,
     get_double_vote_slashing,
 )
+from eth_consensus_specs.test.helpers.pq.upgrade import upgrade_to_pq
 
 ADDRESS = b"\x22" * 20
 # The gossip tests' core: at least the slots of an epoch on both presets, so
@@ -85,9 +86,7 @@ def test_legacy_derivations_match_their_definition(spec, state):
         assert deposit_pubkeys[0] != deposit_pubkeys[1]
         assert expected_pubkey not in deposit_pubkeys
         for withdrawal_credentials, expected in zip(credentials, deposit_pubkeys, strict=True):
-            deposit_pubkey = spec.compute_validator_deposit_pubkey(
-                bls_pubkey, withdrawal_credentials
-            )
+            deposit_pubkey = spec.compute_deposit_pubkey(bls_pubkey, withdrawal_credentials)
             assert bytes(deposit_pubkey) == expected
 
 
@@ -120,7 +119,7 @@ def test_fork_registration_of_another_validators_derived_key_ignored(spec, phase
     assert registration.validator_index == 1
     assert bytes(registration.pq_data[:40]) == derived_2
 
-    post = post_spec.upgrade_to_pq(state.copy())
+    post = upgrade_to_pq(post_spec, state.copy())
 
     assert bytes(post.validators[2].pubkey) == derived_2
     assert bytes(post.validators[1].pubkey) == expected_legacy_pubkey(state.validators[1].pubkey)
@@ -161,7 +160,7 @@ def test_fork_builder_registration_of_another_builders_derived_key_ignored(spec,
     assert registration.builder_pubkey == state.builders[0].pubkey
     assert bytes(registration.pq_data) == derived_1
 
-    post = post_spec.upgrade_to_pq(state.copy())
+    post = upgrade_to_pq(post_spec, state.copy())
 
     assert bytes(post.builders[1].pubkey) == derived_1
     assert bytes(post.builders[0].pubkey) == expected_legacy_pubkey(state.builders[0].pubkey)
@@ -217,11 +216,11 @@ def test_preregistration_of_key_with_pending_bls_named_deposit_ignored(spec, sta
 @spec_state_test
 def test_bls_named_builder_deposit_creates_exited_builder(spec, state):
     """
-    A builder deposit named by a BLS key creates a builder with the derived key,
-    which nobody can sign with, so the builder is exited at once and its
-    balance can be withdrawn. Builder 0 has exited with no balance, so the new
-    builder reuses its index rather than being appended, and the exit applies
-    to that index.
+    A builder deposit named by a BLS key creates a builder with the key derived
+    from it and the withdrawal credentials, which nobody can sign with, so the
+    builder is exited at once and its balance can be withdrawn. Builder 0 has
+    exited with no balance, so the new builder reuses its index rather than
+    being appended, and the exit applies to that index.
     """
     assert len(state.builders) >= 2
     state.builders[0].balance = 0
@@ -237,7 +236,9 @@ def test_bls_named_builder_deposit_creates_exited_builder(spec, state):
     count = len(state.builders)
     spec.process_builder_deposit_request(state, request)
     assert len(state.builders) == count
-    assert bytes(state.builders[0].pubkey) == expected_legacy_pubkey(request.pubkey)
+    assert bytes(state.builders[0].pubkey) == expected_deposit_pubkey(
+        request.pubkey, request.withdrawal_credentials
+    )
     assert state.builders[0].balance == spec.MIN_DEPOSIT_AMOUNT
     assert state.builders[0].withdrawable_epoch == (
         spec.get_current_epoch(state) + spec.config.MIN_BUILDER_WITHDRAWABILITY_DELAY
@@ -250,6 +251,7 @@ GOSSIP_OVERRIDES = {
     **NO_ORBIT,
     "CORE_SIZE": CAP,
     **fork_epochs_at_genesis(HEZE),
+    "IZAR_FORK_EPOCH": FORK_EPOCH,
     "PQ_FORK_EPOCH": FORK_EPOCH,
 }
 
@@ -270,7 +272,7 @@ def test_first_pq_block_gossip_with_heze_head(spec, phases, state):
     fork_time_ms = post_spec.compute_time_at_slot_ms(store.genesis_time_ms, fork_slot)
     chain_state = state.copy()
     spec.process_slots(chain_state, fork_slot)
-    chain_state = post_spec.upgrade_to_pq(chain_state)
+    chain_state = upgrade_to_pq(post_spec, chain_state)
     signed = _state_transition_and_sign_block_at_slot(post_spec, chain_state)
     assert isinstance(store.block_states[post_spec.get_head(store).root], spec.BeaconState)
 

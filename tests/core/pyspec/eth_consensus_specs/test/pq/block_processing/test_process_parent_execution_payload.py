@@ -67,9 +67,7 @@ def prepare_new_validator_deposit_requests(spec, state):
 
 
 def prepare_validator_pq_registration_requests(spec, state, validator_index):
-    state.validators[validator_index].withdrawal_credentials = (
-        spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
-    )
+    state.validators[validator_index].execution_address = ADDRESS
     return spec.ValidatorPQRegistrationRequests(
         data=[
             spec.ValidatorPQRegistrationRequest(
@@ -205,7 +203,7 @@ def test_parent_payload_validator_preregistration_request(spec, state):
     key_index = len(state.validators)
     request = spec.ValidatorPreregistrationRequest(
         pubkey=xmss_pubkeys[key_index],
-        withdrawal_credentials=spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS,
+        withdrawal_credentials=b"\x02" + b"\x00" * 11 + ADDRESS,
         vrf_root=b"\x44" * 40,
     )
     requests = spec.ExecutionRequests(
@@ -229,14 +227,14 @@ def test_parent_payload_deposit_before_preregistration(spec, state):
     key_index = len(state.validators)
     deposit = spec.DepositRequest(
         pubkey=spec.XMSS_DEPOSIT_PREFIX + xmss_pubkeys[key_index],
-        withdrawal_credentials=spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x33" * 20,
+        withdrawal_credentials=b"\x02" + b"\x00" * 11 + b"\x33" * 20,
         amount=spec.MIN_ACTIVATION_BALANCE,
         signature=get_vrf_root(key_index) + b"\x00" * 56,
         index=0,
     )
     preregistration = spec.ValidatorPreregistrationRequest(
         pubkey=xmss_pubkeys[key_index],
-        withdrawal_credentials=spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS,
+        withdrawal_credentials=b"\x02" + b"\x00" * 11 + ADDRESS,
         vrf_root=get_vrf_root(key_index),
     )
     requests = spec.ExecutionRequests(
@@ -279,7 +277,7 @@ def test_invalid_post_fork_parent_committed_as_heze_type(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({"PQ_FORK_EPOCH": 1}, activate_at_genesis=True)
+@spec_configured_state_test({"IZAR_FORK_EPOCH": 1, "PQ_FORK_EPOCH": 1}, activate_at_genesis=True)
 def test_pre_fork_parent_committed_as_heze_type(spec, state):
     """
     The bid of a full parent from before the fork commits to the Heze
@@ -307,7 +305,7 @@ def test_pre_fork_parent_committed_as_heze_type(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({"PQ_FORK_EPOCH": 1}, activate_at_genesis=True)
+@spec_configured_state_test({"IZAR_FORK_EPOCH": 1, "PQ_FORK_EPOCH": 1}, activate_at_genesis=True)
 def test_invalid_pre_fork_parent_committed_as_pq_type(spec, state):
     """
     The PQ root of a pre-fork parent's requests does not match its bid.
@@ -318,7 +316,7 @@ def test_invalid_pre_fork_parent_committed_as_pq_type(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({"PQ_FORK_EPOCH": 1}, activate_at_genesis=True)
+@spec_configured_state_test({"IZAR_FORK_EPOCH": 1, "PQ_FORK_EPOCH": 1}, activate_at_genesis=True)
 def test_invalid_pre_fork_parent_voluntary_exit_request(spec, state):
     """
     A parent from before the fork cannot have voluntary exit requests, which
@@ -336,7 +334,7 @@ def test_invalid_pre_fork_parent_voluntary_exit_request(spec, state):
 
 
 @with_phases([PQ])
-@spec_configured_state_test({"PQ_FORK_EPOCH": 1}, activate_at_genesis=True)
+@spec_configured_state_test({"IZAR_FORK_EPOCH": 1, "PQ_FORK_EPOCH": 1}, activate_at_genesis=True)
 def test_invalid_pre_fork_parent_validator_preregistration_request(spec, state):
     """
     A parent from before the fork cannot have validator preregistration

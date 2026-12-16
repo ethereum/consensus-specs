@@ -85,7 +85,7 @@ def move_outside_attesting_set(spec, state, index, registered=True):
     never attests.
     """
     validator = state.validators[index]
-    validator.withdrawal_credentials = spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
+    validator.execution_address = ADDRESS
     remove_from_attesting_sets(spec, state, index)
     if not registered:
         validator.pubkey = spec.compute_legacy_xmss_pubkey(pubkeys[index])
@@ -121,18 +121,15 @@ def set_previous_participation(spec, state, participants):
         )
 
 
-def prepare_xmss_deposit(spec, key_index, eth, compounding=True):
+def prepare_xmss_deposit(spec, key_index, eth):
     """
     A pending deposit for a new validator named by ``XMSS_DEPOSIT_PREFIX`` and
     the XMSS public key at ``key_index``, with its VRF root in the first 40
-    bytes of the signature field.
+    bytes of the signature field, and no sweep threshold requested.
     """
-    prefix = (
-        spec.COMPOUNDING_WITHDRAWAL_PREFIX if compounding else spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX
-    )
     return spec.PendingDeposit(
         pubkey=spec.BLSPubkey(spec.XMSS_DEPOSIT_PREFIX + xmss_pubkeys[key_index]),
-        withdrawal_credentials=prefix + b"\x00" * 11 + ADDRESS,
+        withdrawal_credentials=b"\x02" + b"\x00" * 11 + ADDRESS,
         amount=eth * spec.EFFECTIVE_BALANCE_INCREMENT,
         signature=spec.BLSSignature(get_vrf_root(key_index) + b"\x00" * 56),
         slot=spec.GENESIS_SLOT,

@@ -2,8 +2,6 @@
 
 # Misc
 # ---------------------------------------------------------------
-# [customized] 2**3 (= 8) validators
-PTC_SIZE_PQ: 8
 # 3 epochs
 ATTESTING_SET_EPOCHS: 3
 # 2**14 (= 16,384) validators
@@ -21,16 +19,3 @@ MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK: 64
 MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK: 16
 # [customized] 2**5 (= 32) attester slashings
 MAX_ATTESTER_SLASHINGS_PQ: 32
-
-# Execution
-# ---------------------------------------------------------------
-# 2**6 (= 64)
-MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD: 64
-# 2**2 (= 4)
-MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD: 4
-# [customized] 2**6 (= 64)
-PREREGISTRATIONS_LIMIT: 64
-# [customized] 2**3 (= 8) epochs
-PREREGISTRATION_EXPIRY_EPOCHS: 8
-# 2**4 (= 16)
-MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD: 16
