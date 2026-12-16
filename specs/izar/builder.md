@@ -68,7 +68,8 @@ credentials match the binding.
 
 *Note*: A builder deposit whose `pubkey` does not start with 8 zero bytes is
 treated as a legacy deposit, so the builder it creates initiates its exit at
-once.
+once. Its key is derived from its `pubkey` and withdrawal credentials, and it is
+ignored if a builder with another address already holds that key.
 
 ### Exiting
 
