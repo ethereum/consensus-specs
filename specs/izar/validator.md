@@ -241,11 +241,20 @@ public key. It is ignored, and its amount is not credited.
 
 All validator responsibilities remain unchanged other than those noted below.
 
+*Note*: The upgrade draws the proposers and payload timeliness committees of the
+upgrade epoch and the next again, so a validator learns its duties in those
+epochs from its head state processed through `upgrade_to_izar`, not from a state
+before the upgrade.
+
 ### Block and sidecar proposal
 
 #### Broadcasting `SignedProposerPreferences`
 
 *[Modified in Izar:EIP8530]*
+
+*Note*: No proposer preferences are broadcast for the upgrade epoch, whose
+proposers are known only at its start. Its proposers build their own payloads or
+take bids sent to them directly.
 
 ```python
 def get_signed_proposer_preferences(

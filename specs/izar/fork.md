@@ -423,9 +423,12 @@ which may commit to the Heze `ExecutionRequests` type, whose root differs from
 that of the upgraded type even for identical content. The upgrade cannot
 recompute it because the state stores only the commitment.
 
-*Note*: Each committee in `ptc_window` keeps its first `PTC_SIZE_IZAR` members,
-which are the members that `compute_ptc` selects for the smaller committee,
-assuming `PTC_SIZE_IZAR <= PTC_SIZE`.
+*Note*: The proposers and the payload timeliness committees of the upgrade epoch
+and the next are drawn again from the upgraded state, since those drawn before
+the upgrade can include validators that it exits, which cannot sign. Each
+committee of the epoch before the upgrade keeps its first `PTC_SIZE_IZAR`
+members, which are the members that `compute_ptc` selects for the smaller
+committee, assuming `PTC_SIZE_IZAR <= PTC_SIZE`.
 
 ```python
 def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
@@ -478,7 +481,8 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
         pending_deposits=compute_pending_deposits(pre, validators),
         pending_partial_withdrawals=pre.pending_partial_withdrawals,
         pending_consolidations=pre.pending_consolidations,
-        proposer_lookahead=pre.proposer_lookahead,
+        # [Modified in Izar:EIP8530]
+        proposer_lookahead=ProposerLookahead(),
         # [Modified in Izar:EIP8530]
         builders=compute_builders(pre),
         next_withdrawal_builder_index=pre.next_withdrawal_builder_index,
@@ -502,6 +506,17 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
         # [New in Izar:EIP8205]
         builder_preregistrations=BuilderPreregistrations(),
     )
+
+    # [New in Izar:EIP8530]
+    lookahead: list[ValidatorIndex] = []
+    for i in range(MIN_SEED_LOOKAHEAD + 1):
+        lookahead.extend(get_beacon_proposer_indices(post, Epoch(epoch + i)))
+    post.proposer_lookahead = ProposerLookahead(data=lookahead)
+
+    # [New in Izar:EIP8530]
+    for offset in range(SLOTS_PER_EPOCH, len(post.ptc_window)):
+        slot = Slot(compute_start_slot_at_epoch(epoch) + offset - SLOTS_PER_EPOCH)
+        post.ptc_window[offset] = compute_ptc(post, slot)
 
     return post
 ```

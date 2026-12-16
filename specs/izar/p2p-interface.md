@@ -545,6 +545,11 @@ def validate_proposer_preferences_gossip(
     if proposal_epoch < GLOAS_FORK_EPOCH:
         raise GossipIgnore("proposal epoch is pre-gloas")
 
+    # [New in Izar:EIP8530]
+    # [IGNORE] The proposal epoch is not the upgrade epoch
+    if proposal_epoch == IZAR_FORK_EPOCH and IZAR_FORK_EPOCH != GENESIS_EPOCH:
+        raise GossipIgnore("proposal epoch is the upgrade epoch")
+
     # [IGNORE] The proposal slot has not started yet
     if is_past_slot(store, preferences.proposal_slot, current_time_ms):
         raise GossipIgnore("proposal slot has already started")
