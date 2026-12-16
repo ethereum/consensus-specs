@@ -61,6 +61,13 @@ heze:
       - 'presets/*/heze.yaml'
       - 'pysetup/spec_builders/heze.py'
 
+izar:
+  - changed-files:
+    - any-glob-to-any-file:
+      - 'specs/izar/**'
+      - 'presets/*/izar.yaml'
+      - 'pysetup/spec_builders/izar.py'
+
 eip7716:
   - changed-files:
     - any-glob-to-any-file:
