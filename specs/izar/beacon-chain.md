@@ -1961,15 +1961,13 @@ def get_validator_from_deposit(
     amount: Gwei,
 ) -> Validator:
     # [New in Izar:EIP8148:EIP8561]
-    sweep_threshold = MAX_EFFECTIVE_BALANCE_IZAR
-    if is_compounding_withdrawal_credential(withdrawal_credentials):
-        increments = bytes_to_uint16(withdrawal_credentials[1:3])
-        requested_threshold = Gwei(increments) * EFFECTIVE_BALANCE_INCREMENT
-        sweep_threshold = requested_threshold
-        if requested_threshold < MIN_ACTIVATION_BALANCE:
-            sweep_threshold = MAX_EFFECTIVE_BALANCE_IZAR
-        if requested_threshold > MAX_EFFECTIVE_BALANCE_IZAR:
-            sweep_threshold = MAX_EFFECTIVE_BALANCE_IZAR
+    increments = bytes_to_uint16(withdrawal_credentials[1:3])
+    requested_threshold = Gwei(increments) * EFFECTIVE_BALANCE_INCREMENT
+    sweep_threshold = requested_threshold
+    if requested_threshold < MIN_ACTIVATION_BALANCE:
+        sweep_threshold = MAX_EFFECTIVE_BALANCE_IZAR
+    if requested_threshold > MAX_EFFECTIVE_BALANCE_IZAR:
+        sweep_threshold = MAX_EFFECTIVE_BALANCE_IZAR
 
     validator = Validator(
         # [New in Izar]

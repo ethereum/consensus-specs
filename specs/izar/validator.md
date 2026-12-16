@@ -235,8 +235,8 @@ that validator. While the key has a validator preregistration, a deposit for it
 is discarded unless its withdrawal credentials and VRF root match the binding.
 
 The last 20 bytes of the withdrawal credentials of a deposit that creates a
-validator become its execution address. With the `0x02` prefix, bytes 1 and 2
-can set its sweep threshold in ETH, little-endian, which is otherwise
+validator become its execution address, and bytes 1 and 2 can set its sweep
+threshold in ETH, little-endian, which is otherwise
 `MAX_EFFECTIVE_BALANCE_IZAR`. A deposit with the `0x00` prefix creates no
 validator.
 
