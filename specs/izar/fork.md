@@ -85,9 +85,10 @@ def get_consolidation_targets(
 ) -> Sequence[tuple[ValidatorIndex, ValidatorIndex]]:
     """
     Return the source and target of each consolidation into a validator that
-    holds a registration for itself: registered consolidations, then pending
-    consolidations whose source is not slashed.
+    holds a registration for itself: registered consolidations whose source has
+    activated, then pending consolidations whose source is not slashed.
     """
+    epoch = heze.get_current_epoch(pre)
     registered = {
         registration.validator_index for registration in get_validator_pq_registrations(pre)
     }
@@ -96,6 +97,10 @@ def get_consolidation_targets(
         if registration.target_index == registration.validator_index:
             continue
         if registration.target_index not in registered:
+            continue
+        # [Modified in Izar:EIP8530]
+        # A source that has not activated would skip the activation queue
+        if pre.validators[registration.validator_index].activation_epoch > epoch:
             continue
         consolidations.append((registration.validator_index, registration.target_index))
     for pending_consolidation in pre.pending_consolidations:
@@ -116,19 +121,24 @@ def get_consolidation_targets(
 
 ```python
 def apply_upgrade_consolidation(
-    pre: heze.BeaconState, source: ValidatorIndex, target: ValidatorIndex
+    pre: heze.BeaconState, source: ValidatorIndex, target: ValidatorIndex, amount: Gwei
 ) -> None:
     """
-    Move ``source``'s balance into ``target`` and make ``source`` exited and
-    withdrawable by the upgrade epoch.
+    Move ``amount`` of ``source``'s balance into ``target``, lower ``source``'s
+    effective balance to what remains, and make ``source`` exited and
+    withdrawable by the upgrade epoch if nothing remains.
     """
-    epoch = heze.get_current_epoch(pre)
-    heze.increase_balance(pre, target, pre.balances[source])
-    pre.balances[source] = Gwei(0)
+    heze.increase_balance(pre, target, amount)
+    heze.decrease_balance(pre, source, amount)
     source_validator = pre.validators[source]
-    source_validator.effective_balance = Gwei(0)
-    source_validator.exit_epoch = min(source_validator.exit_epoch, epoch)
-    source_validator.withdrawable_epoch = epoch
+    balance = pre.balances[source]
+    source_validator.effective_balance = min(
+        source_validator.effective_balance, balance - balance % EFFECTIVE_BALANCE_INCREMENT
+    )
+    if balance == 0:
+        epoch = heze.get_current_epoch(pre)
+        source_validator.exit_epoch = min(source_validator.exit_epoch, epoch)
+        source_validator.withdrawable_epoch = epoch
 ```
 
 ### New `process_validator_pq_registrations`
@@ -137,11 +147,18 @@ def apply_upgrade_consolidation(
 
 *Note*: Consolidations consume no churn. Registered consolidations are
 considered in the order of `validator_pq_registrations`, then pending
-consolidations in queue order. One is not applied if it would leave its target
-more than `EFFECTIVE_BALANCE_INCREMENT` above `MAX_EFFECTIVE_BALANCE_IZAR`, an
-excess that the sweep would withdraw at once. The source of a registered
-consolidation that is not applied is unregistered, and a pending consolidation
-that is not applied stays in the queue.
+consolidations in queue order. A target's sweep threshold is the one
+`compute_validators` gives it, fixed by its effective balance before any
+consolidation into it, since no consolidation lowers that effective balance. A
+consolidation moves as much of its source's balance as fits below that
+threshold, measured against the target's balance, so the sweep withdraws none of
+it. One is not applied if its target's balance already reaches the threshold. A
+source that keeps a balance is left with it and treated as an unregistered
+validator, and its pending consolidation leaves the queue. A registered
+consolidation is not applied if its source has not activated by the upgrade
+epoch, so that its stake does not skip the activation queue. The source of a
+registered consolidation that is not applied is unregistered, and a pending
+consolidation that is not applied stays in the queue.
 
 *Note*: The source of a pending consolidation has no registration, so it exits
 at the upgrade. Applying the consolidation then keeps its stake from sitting
@@ -158,15 +175,21 @@ since it has exited.
 def process_validator_pq_registrations(pre: heze.BeaconState) -> None:
     """
     Apply registered and pending consolidations into validators that hold a
-    registration for themselves.
+    registration for themselves, each up to the sweep threshold of its target.
     """
+    registrations = {
+        registration.validator_index: registration
+        for registration in get_validator_pq_registrations(pre)
+    }
     sources: set[ValidatorIndex] = set()
     targets: set[ValidatorIndex] = set()
     for source, target in get_consolidation_targets(pre):
-        consolidated_balance = pre.balances[source] + pre.balances[target]
-        if consolidated_balance > MAX_EFFECTIVE_BALANCE_IZAR + EFFECTIVE_BALANCE_INCREMENT:
+        # Effective balances change only after the loop, so this is fixed
+        sweep_threshold = get_upgrade_sweep_threshold(pre, registrations[target])
+        if pre.balances[target] >= sweep_threshold:
             continue
-        apply_upgrade_consolidation(pre, source, target)
+        amount = min(pre.balances[source], sweep_threshold - pre.balances[target])
+        apply_upgrade_consolidation(pre, source, target, amount)
         sources.add(source)
         targets.add(target)
 
@@ -179,12 +202,13 @@ def process_validator_pq_registrations(pre: heze.BeaconState) -> None:
         ]
     )
 
-    # A target counts its consolidated balance at once
+    # A target counts its consolidated balance at once. Its effective balance
+    # does not fall, so its sweep threshold stays as fixed above.
     for target in sorted(targets):
         validator = pre.validators[target]
         balance = pre.balances[target]
         floored_balance = balance - balance % EFFECTIVE_BALANCE_INCREMENT
-        validator.effective_balance = min(floored_balance, MAX_EFFECTIVE_BALANCE_IZAR)
+        validator.effective_balance = max(validator.effective_balance, floored_balance)
 ```
 
 ### New `get_validator_pq_registrations`
