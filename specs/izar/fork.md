@@ -29,18 +29,6 @@
 
 This document describes the process of the Izar upgrade.
 
-Before the fork, validators register their XMSS public key and VRF root, and
-builders their XMSS public key, through [Heze](../heze/beacon-chain.md) PQ
-registrations. At the fork, each takes its registered keys in place of its BLS
-public key, and each without a finalized PQ registration is exited, see
-[`remove_unfinalized_pq_registrations`](#new-remove_unfinalized_pq_registrations).
-A validator that registered a consolidation is first consolidated into its
-target, see
-[`process_validator_pq_registrations`](#new-process_validator_pq_registrations).
-The withdrawal credentials of each validator are replaced by an execution
-address and a sweep threshold, see
-[`compute_validators`](#new-compute_validators).
-
 ## Configs
 
 Warning: this configuration is not definitive.
