@@ -1440,9 +1440,8 @@ def process_preregistration_expiry(state: BeaconState) -> None:
 *[Modified in Izar:EIP8530]*
 
 *Note*: Deposits carry no signature, so a deposit for a new validator is not
-verified. The validator of a legacy deposit is exited at once without consuming
-exit churn, since it was never active, and becomes withdrawable after
-`MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs, as after any exit.
+verified. The validator of a legacy deposit is exited without consuming exit
+churn, since it was never active.
 
 ```python
 def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:

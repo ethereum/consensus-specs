@@ -199,9 +199,6 @@ def get_validator_pq_registrations(
 
 *[New in Izar:EIP8530]*
 
-*Note*: A registration of the key derived from a builder's BLS public key is
-ignored, as in `get_validator_pq_registrations`.
-
 ```python
 def get_builder_pq_registrations(
     pre: heze.BeaconState,

@@ -392,10 +392,6 @@ empty, both for `parent_execution_requests` and for the call to
 
 *[Modified in Izar:EIP8148:EIP8205:EIP8531]*
 
-*Note*: The function `get_execution_requests` is modified to parse validator
-preregistration, builder preregistration, voluntary exit, and set sweep
-threshold requests.
-
 ```python
 def get_execution_requests(execution_requests_list: Sequence[bytes]) -> ExecutionRequests:
     deposits = DepositRequests()
