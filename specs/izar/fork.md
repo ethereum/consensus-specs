@@ -153,9 +153,10 @@ def process_validator_pq_registrations(pre: heze.BeaconState) -> None:
 
     # A target counts its consolidated balance at once
     for target in sorted(targets):
+        validator = pre.validators[target]
         balance = pre.balances[target]
         floored_balance = balance - balance % EFFECTIVE_BALANCE_INCREMENT
-        pre.validators[target].effective_balance = floored_balance
+        validator.effective_balance = min(floored_balance, MAX_EFFECTIVE_BALANCE_IZAR)
 ```
 
 ### New `get_validator_pq_registrations`
@@ -207,9 +208,8 @@ def get_builder_pq_registrations(
 
 *[New in Izar:EIP8148:EIP8561]*
 
-*Note*: A sweep threshold more than `EFFECTIVE_BALANCE_INCREMENT` below the
-balance is raised to the balance, so that a registration cannot be used to
-withdraw without consuming churn.
+*Note*: A sweep threshold below the effective balance is raised to it, so that a
+registration cannot be used to withdraw counted stake without consuming churn.
 
 ```python
 def get_upgrade_sweep_threshold(
@@ -218,17 +218,13 @@ def get_upgrade_sweep_threshold(
     """
     Return the sweep threshold for the validator of ``registration``: the one
     it registered, or its maximum effective balance when that is out of range,
-    raised to its balance when more than one increment below it.
+    raised to its effective balance when below it.
     """
-    index = registration.validator_index
+    validator = pre.validators[registration.validator_index]
     sweep_threshold = Gwei(registration.sweep_threshold) * EFFECTIVE_BALANCE_INCREMENT
     if sweep_threshold < MIN_ACTIVATION_BALANCE or sweep_threshold > MAX_EFFECTIVE_BALANCE_IZAR:
-        sweep_threshold = heze.get_max_effective_balance(pre.validators[index])
-    balance = pre.balances[index]
-    if sweep_threshold + EFFECTIVE_BALANCE_INCREMENT < balance:
-        floored_balance = balance - balance % EFFECTIVE_BALANCE_INCREMENT
-        sweep_threshold = min(floored_balance, MAX_EFFECTIVE_BALANCE_IZAR)
-    return sweep_threshold
+        sweep_threshold = heze.get_max_effective_balance(validator)
+    return max(sweep_threshold, validator.effective_balance)
 ```
 
 ### New `compute_validators`
@@ -282,7 +278,7 @@ def compute_validators(pre: heze.BeaconState) -> Validators:
                 vrf_root=vrf_root,
                 execution_address=execution_address,
                 sweep_threshold=sweep_threshold,
-                effective_balance=min(validator.effective_balance, sweep_threshold),
+                effective_balance=validator.effective_balance,
                 slashed=validator.slashed,
                 activation_eligibility_epoch=validator.activation_eligibility_epoch,
                 activation_epoch=validator.activation_epoch,
