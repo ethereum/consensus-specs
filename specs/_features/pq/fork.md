@@ -8,6 +8,9 @@
 - [Configs](#configs)
 - [Helpers](#helpers)
   - [New `remove_unfinalized_pq_registrations`](#new-remove_unfinalized_pq_registrations)
+  - [New `get_consolidation_targets`](#new-get_consolidation_targets)
+  - [New `apply_upgrade_consolidation`](#new-apply_upgrade_consolidation)
+  - [New `process_validator_pq_registrations`](#new-process_validator_pq_registrations)
   - [New `get_validator_pq_registrations`](#new-get_validator_pq_registrations)
   - [New `get_builder_pq_registrations`](#new-get_builder_pq_registrations)
   - [New `compute_validators`](#new-compute_validators)
@@ -29,7 +32,9 @@ This document describes the process of the PQ upgrade.
 Before the fork, validators register their XMSS public key and VRF root, and
 builders their XMSS public key, through [Heze](../../heze/beacon-chain.md) PQ
 registrations. At the fork, each takes its registered keys in place of its BLS
-public key, and each without a PQ registration is exited.
+public key, and each without a PQ registration is exited. A validator that
+registered a consolidation is first consolidated into its target, see
+[`process_validator_pq_registrations`](#new-process_validator_pq_registrations).
 
 ## Configs
 
@@ -68,6 +73,98 @@ def remove_unfinalized_pq_registrations(pre: heze.BeaconState) -> None:
     )
 ```
 
+### New `get_consolidation_targets`
+
+*[New in PQ]*
+
+```python
+def get_consolidation_targets(pre: heze.BeaconState) -> dict[ValidatorIndex, ValidatorIndex]:
+    """
+    Return the target of each validator that registered a consolidation into a
+    validator that holds a registration for itself.
+    """
+    registered = {
+        registration.validator_index for registration in get_validator_pq_registrations(pre)
+    }
+    target_of: dict[ValidatorIndex, ValidatorIndex] = {}
+    for registration in pre.validator_pq_registrations:
+        if registration.target_index == registration.validator_index:
+            continue
+        if registration.target_index not in registered:
+            continue
+        target_of[registration.validator_index] = registration.target_index
+    return target_of
+```
+
+### New `apply_upgrade_consolidation`
+
+*[New in PQ]*
+
+```python
+def apply_upgrade_consolidation(
+    pre: heze.BeaconState, source: ValidatorIndex, target: ValidatorIndex
+) -> None:
+    """
+    Move ``source``'s balance into ``target`` and exit ``source`` at the
+    upgrade epoch.
+    """
+    epoch = heze.get_current_epoch(pre)
+    heze.increase_balance(pre, target, pre.balances[source])
+    pre.balances[source] = Gwei(0)
+    source_validator = pre.validators[source]
+    source_validator.effective_balance = Gwei(0)
+    source_validator.exit_epoch = epoch
+    source_validator.withdrawable_epoch = epoch
+```
+
+### New `process_validator_pq_registrations`
+
+*[New in PQ]*
+
+*Note*: Consolidations consume no churn. One is not applied if its target does
+not hold a registration for itself, or if it would leave its target more than
+`EFFECTIVE_BALANCE_INCREMENT` above `MAX_EFFECTIVE_BALANCE_ELECTRA`, an excess
+that the sweep would withdraw at once. Its source is then unregistered.
+Consolidations are considered in the order of `validator_pq_registrations`. A
+target gets compounding withdrawal credentials, so that the balance it receives
+is not swept. The sweep thresholds registered in Heze are not used.
+
+*Note*: Heze ensures that a validator that registered a consolidation is not the
+source of a pending consolidation, and that the target of a consolidation is
+active. A validator that registered a consolidation can be the target of a
+pending consolidation: `pending_consolidations` is left as it is, so that
+balance reaches it after the upgrade and is withdrawn to its address. A pending
+deposit for a consolidated source stays on the source to be withdrawn by the
+sweep, and its pending partial withdrawals are not processed, since it has
+exited.
+
+```python
+def process_validator_pq_registrations(pre: heze.BeaconState) -> None:
+    """
+    Consolidate each validator that registered a consolidation into its target,
+    and give each target compounding withdrawal credentials.
+    """
+    targets: set[ValidatorIndex] = set()
+    for source, target in get_consolidation_targets(pre).items():
+        consolidated_balance = pre.balances[source] + pre.balances[target]
+        if consolidated_balance > MAX_EFFECTIVE_BALANCE_ELECTRA + EFFECTIVE_BALANCE_INCREMENT:
+            continue
+        apply_upgrade_consolidation(pre, source, target)
+        targets.add(target)
+
+    for target in sorted(targets):
+        target_validator = pre.validators[target]
+        if heze.has_eth1_withdrawal_credential(target_validator):
+            target_validator.withdrawal_credentials = Bytes32(
+                COMPOUNDING_WITHDRAWAL_PREFIX + target_validator.withdrawal_credentials[1:]
+            )
+        # A target counts its consolidated balance at once
+        balance = pre.balances[target]
+        target_validator.effective_balance = min(
+            balance - balance % EFFECTIVE_BALANCE_INCREMENT, MAX_EFFECTIVE_BALANCE_ELECTRA
+        )
+```
+
 ### New `get_validator_pq_registrations`
 
 *[New in PQ:EIP8530]*
@@ -81,14 +178,15 @@ def get_validator_pq_registrations(
     pre: heze.BeaconState,
 ) -> Sequence[heze.ValidatorPQRegistration]:
     """
-    Return the validator registrations, except those whose XMSS public key is
-    derived from the BLS public key of a validator.
+    Return the registrations of validators for themselves, except those whose
+    XMSS public key is derived from the BLS public key of a validator.
     """
     legacy_pubkeys = [compute_legacy_xmss_pubkey(validator.pubkey) for validator in pre.validators]
     return [
         registration
         for registration in pre.validator_pq_registrations
-        if XMSSPubkey(registration.pq_data[:40]) not in legacy_pubkeys
+        if registration.target_index == registration.validator_index
+        and XMSSPubkey(registration.pq_data[:40]) not in legacy_pubkeys
     ]
 ```
 
@@ -371,6 +469,8 @@ def upgrade_to_pq(pre: heze.BeaconState) -> BeaconState:
     epoch = heze.get_current_epoch(pre)
     # [New in PQ:EIP8558]
     remove_unfinalized_pq_registrations(pre)
+    # [New in PQ]
+    process_validator_pq_registrations(pre)
     # [Modified in PQ:EIP8530]
     validators = compute_validators(pre)
 
