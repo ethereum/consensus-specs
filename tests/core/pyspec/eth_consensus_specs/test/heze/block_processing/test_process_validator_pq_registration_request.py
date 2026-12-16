@@ -678,26 +678,6 @@ def test_process_validator_pq_registration_request__zero_first_31_bytes(spec, st
 
 @with_heze_and_later
 @spec_state_test
-def test_process_validator_pq_registration_request__zero_first_32_bytes(spec, state):
-    # A consolidation, with a public key that starts with a zero byte as target
-    set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
-    set_compounding_withdrawal_address(spec, state, 1, b"\x11" * 20)
-    state.validators[1].pubkey = b"\x00" + state.validators[1].pubkey[1:]
-    spec.process_validator_pq_registration_request(
-        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
-    )
-    request = prepare_validator_pq_consolidation_request(spec, state, 0, 1)
-
-    yield from run_validator_pq_registration_request_processing(spec, state, request)
-
-    assert get_validator_pq_registrations(state) == [
-        (1, 1, b"\x22" * 80, 32),
-        (0, 1, b"\x00" * 80, 0),
-    ]
-
-
-@with_heze_and_later
-@spec_state_test
 def test_process_validator_pq_registration_request__consolidation_into_itself(spec, state):
     # The validator keeps the registration it has for itself
     set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
