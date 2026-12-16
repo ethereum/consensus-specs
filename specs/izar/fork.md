@@ -133,7 +133,7 @@ def apply_upgrade_consolidation(
 
 ### New `get_upgrade_sweep_threshold`
 
-*[New in Izar:EIP8561]*
+*[New in Izar:EIP8148:EIP8561]*
 
 *Note*: A sweep threshold more than `EFFECTIVE_BALANCE_INCREMENT` below the
 balance is raised to the balance, so that a registration cannot be used to
@@ -161,7 +161,7 @@ def get_upgrade_sweep_threshold(
 
 ### New `process_validator_pq_registrations`
 
-*[New in Izar:EIP8530:EIP8561]*
+*[New in Izar:EIP8148:EIP8530:EIP8561]*
 
 *Note*: Consolidations consume no churn. One is not applied if its target does
 not hold a registration for itself, or if it would leave its target more than
@@ -464,15 +464,15 @@ recompute it because the state stores only the commitment.
 and the next are drawn again from the upgraded state, since those drawn before
 the upgrade can include validators that it exits, which cannot sign. Each
 committee of the epoch before the upgrade keeps its first `PTC_SIZE_IZAR`
-members, which are the members that `compute_ptc` selects for the smaller
-committee, assuming `PTC_SIZE_IZAR <= PTC_SIZE`.
+members, which are the members that the Heze `compute_ptc` selects for the
+smaller committee, assuming `PTC_SIZE_IZAR <= PTC_SIZE`.
 
 ```python
 def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
     epoch = heze.get_current_epoch(pre)
     # [New in Izar:EIP8530]
     remove_unfinalized_pq_registrations(pre)
-    # [New in Izar:EIP8530:EIP8561]
+    # [New in Izar:EIP8148:EIP8530:EIP8561]
     process_validator_pq_registrations(pre)
     # [New in Izar:EIP8530]
     validators = compute_validators(pre)
