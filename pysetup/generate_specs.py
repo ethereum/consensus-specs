@@ -77,8 +77,7 @@ def build_spec(
         fork: The fork name (e.g., 'phase0', 'altair', 'bellatrix')
         preset_name: The preset name (e.g., 'minimal', 'mainnet')
         source_files: List of markdown spec files to parse
-        preset_files: List of preset YAML files, of which only those named after
-            this fork or a fork it builds on are loaded
+        preset_files: List of preset YAML files, filtered to the fork's lineage
         config_file: Path to config YAML file
 
     Returns:

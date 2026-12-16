@@ -16,6 +16,7 @@ from .constants import (
     FULU,
     GLOAS,
     HEZE,
+    IZAR,
     PHASE0,
     PQ,
 )
@@ -30,6 +31,7 @@ PREVIOUS_FORK_OF = {
     FULU: ELECTRA,
     GLOAS: FULU,
     HEZE: GLOAS,
+    IZAR: HEZE,
     EIP7716: HEZE,
     EIP7805: HEZE,
     EIP8025: GLOAS,

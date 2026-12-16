@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eth-consensus-specs"
-version = "1.7.0-beta.6"
+version = "1.7.0"
 authors = [{ name = "ethereum" }]
 description = "Ethereum consensus layer specifications package"
 license = "CC0-1.0"
@@ -17,7 +17,7 @@ dependencies = [
   "frozendict==2.5.1",
   "lru-dict==1.4.1",
   "marko==2.2.6",
-  "py-lean-pq==0.24.0b1",
+  "py-lean-pq==0.24.0",
   "py_arkworks_bls12381==0.5.0",
   "ruamel.yaml==0.19.1",
   "setuptools==84.2.1",
@@ -99,6 +99,7 @@ extend-exclude = [
   "tests/core/pyspec/eth_consensus_specs/fulu",
   "tests/core/pyspec/eth_consensus_specs/gloas",
   "tests/core/pyspec/eth_consensus_specs/heze",
+  "tests/core/pyspec/eth_consensus_specs/izar",
   "tests/core/pyspec/eth_consensus_specs/eip*",
 ]
 

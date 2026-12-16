@@ -1,4 +1,5 @@
 from eth_consensus_specs.test.context import (
+    always_bls,
     spec_state_test_with_matching_config,
     with_eip7805_and_later,
 )
@@ -1223,6 +1224,7 @@ def test_gossip_inclusion_list__reject_includer_not_in_committee(spec, state):
 
 @with_eip7805_and_later
 @spec_state_test_with_matching_config
+@always_bls
 def test_gossip_inclusion_list__reject_invalid_signature(spec, state):
     """An inclusion list with an invalid signature is rejected."""
     anchor_state = state.copy()

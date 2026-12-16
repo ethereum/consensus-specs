@@ -1,4 +1,5 @@
 from eth_consensus_specs.test.context import (
+    always_bls,
     spec_state_test_with_matching_config,
     with_gloas_and_later,
 )
@@ -510,6 +511,7 @@ def test_gossip_payload_attestation_message__reject_validator_not_in_ptc(spec, s
 
 @with_gloas_and_later
 @spec_state_test_with_matching_config
+@always_bls
 def test_gossip_payload_attestation_message__reject_invalid_signature(spec, state):
     """A message with an invalid signature is rejected."""
     anchor_state = state.copy()

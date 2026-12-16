@@ -4,7 +4,6 @@ from eth_consensus_specs.test.context import (
     single_phase,
     spec_state_test,
     spec_test,
-    with_all_phases_from_except,
     with_custom_state,
     with_heze_and_later,
     with_matching_spec_config,
@@ -17,12 +16,9 @@ from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_sl
 from eth_consensus_specs.test.helpers.builder_deposit_requests import (
     prepare_process_builder_deposit_request,
 )
-from eth_consensus_specs.test.helpers.constants import HEZE, MINIMAL, PQ
+from eth_consensus_specs.test.helpers.constants import MINIMAL
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
 from eth_consensus_specs.test.helpers.keys import pubkeys
-from eth_consensus_specs.test.helpers.pq.fork import (
-    skip_pq_registrations_ignored,
-)
 from eth_consensus_specs.test.helpers.withdrawals import (
     prepare_withdrawal_request,
     set_compounding_withdrawal_credential,
@@ -32,6 +28,8 @@ from eth_consensus_specs.test.heze.block_processing.test_process_builder_pq_regi
     prepare_builder_pq_registration_request,
 )
 from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_registration_request import (
+    get_validator_pq_registrations,
+    prepare_validator_pq_consolidation_request,
     prepare_validator_pq_registration_request,
 )
 
@@ -59,7 +57,6 @@ def test_process_parent_execution_payload__full_exit_and_pq_registration(spec, s
     full exit, because withdrawal requests are processed before validator PQ
     registration requests.
     """
-    skip_pq_registrations_ignored(spec)
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
     set_compounding_withdrawal_credential(spec, state, 0)
@@ -91,7 +88,6 @@ def test_process_parent_execution_payload__consolidation_and_source_pq_registrat
     payload as its consolidation, because consolidation requests are processed
     before validator PQ registration requests.
     """
-    skip_pq_registrations_ignored(spec)
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
     current_epoch = spec.get_current_epoch(state)
@@ -127,7 +123,6 @@ def test_process_parent_execution_payload__deposit_and_pq_registration(spec, sta
     its deposit, because a deposit request only queues a pending deposit and
     the validator is added to the registry later, during epoch processing.
     """
-    skip_pq_registrations_ignored(spec)
     validator_index = len(state.validators)
     address = b"\x22" * 20
     requests = spec.ExecutionRequests(
@@ -145,6 +140,7 @@ def test_process_parent_execution_payload__deposit_and_pq_registration(spec, sta
                 source_address=address,
                 validator_pubkey=pubkeys[validator_index],
                 pq_data=b"\x33" * 80,
+                sweep_threshold=32,
             )
         ),
     )
@@ -164,7 +160,6 @@ def test_process_parent_execution_payload__pq_registrations_with_same_pq_data(sp
     Test that when two validators register the same PQ data in one payload,
     the earlier request is accepted and the later one is ignored.
     """
-    skip_pq_registrations_ignored(spec)
     set_compounding_withdrawal_credential(spec, state, 0)
     set_compounding_withdrawal_credential(spec, state, 1)
     requests = spec.ExecutionRequests(
@@ -190,7 +185,6 @@ def test_process_parent_execution_payload__builder_deposit_and_pq_registration(s
     immediately and builder deposit requests are processed before builder PQ
     registration requests.
     """
-    skip_pq_registrations_ignored(spec)
     deposit_request = prepare_process_builder_deposit_request(spec, state, signed=True)
     requests = spec.ExecutionRequests(
         builder_deposits=spec.BuilderDepositRequests.of(deposit_request),
@@ -219,7 +213,6 @@ def test_process_parent_execution_payload__builder_exit_and_pq_registration(spec
     exit, because builder exit requests are processed before builder PQ
     registration requests.
     """
-    skip_pq_registrations_ignored(spec)
     # Finalize the builder's deposit epoch so that it is active
     state.finalized_checkpoint.epoch = state.builders[0].deposit_epoch + 1
     builder = state.builders[0]
@@ -241,7 +234,7 @@ def test_process_parent_execution_payload__builder_exit_and_pq_registration(spec
     assert len(state.builder_pq_registrations) == 0
 
 
-@with_all_phases_from_except(HEZE, [PQ])
+@with_heze_and_later
 @spec_state_test
 def test_process_parent_execution_payload__full_exits_remove_pq_registrations(spec, state):
     """
@@ -283,7 +276,7 @@ def test_process_parent_execution_payload__full_exits_remove_pq_registrations(sp
     ]
 
 
-@with_all_phases_from_except(HEZE, [PQ])
+@with_heze_and_later
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
@@ -335,7 +328,7 @@ def test_process_parent_execution_payload__exit_and_consolidation_remove_pq_regi
     ]
 
 
-@with_all_phases_from_except(HEZE, [PQ])
+@with_heze_and_later
 @spec_state_test
 def test_process_parent_execution_payload__builder_exits_remove_pq_registrations(spec, state):
     """
@@ -372,3 +365,143 @@ def test_process_parent_execution_payload__builder_exits_remove_pq_registrations
         state.builders[2].pubkey,
         state.builders[1].pubkey,
     ]
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__pq_registration_and_consolidation(spec, state):
+    """
+    Test that a validator can register a PQ consolidation into a validator
+    whose PQ registration is earlier in the same payload.
+    """
+    set_compounding_withdrawal_credential(spec, state, 0)
+    set_compounding_withdrawal_credential(spec, state, 1)
+    requests = spec.ExecutionRequests(
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
+            prepare_validator_pq_registration_request(spec, state, 1, b"\x33" * 80),
+            prepare_validator_pq_consolidation_request(spec, state, 0, 1),
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(spec, state, requests)
+
+    assert get_validator_pq_registrations(state) == [
+        (1, 1, b"\x33" * 80, 32),
+        (0, 1, b"\x00" * 80, 0),
+    ]
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__pq_consolidation_and_registration(spec, state):
+    """
+    Test that a validator cannot register a PQ consolidation into a validator
+    whose PQ registration is later in the same payload, because the requests
+    are processed in order.
+    """
+    set_compounding_withdrawal_credential(spec, state, 0)
+    set_compounding_withdrawal_credential(spec, state, 1)
+    requests = spec.ExecutionRequests(
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
+            prepare_validator_pq_consolidation_request(spec, state, 0, 1),
+            prepare_validator_pq_registration_request(spec, state, 1, b"\x33" * 80),
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(spec, state, requests)
+
+    assert get_validator_pq_registrations(state) == [(1, 1, b"\x33" * 80, 32)]
+
+
+@with_heze_and_later
+@with_presets([MINIMAL], "need sufficient consolidation churn limit")
+@with_custom_state(
+    balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
+    threshold_fn=default_activation_threshold,
+)
+@spec_test
+@single_phase
+@with_matching_spec_config()
+def test_process_parent_execution_payload__consolidation_and_target_pq_consolidation(spec, state):
+    """
+    Test that the target of a consolidation can register a PQ consolidation in
+    the same payload.
+    """
+    # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    indices = spec.get_active_validator_indices(state, spec.get_current_epoch(state))[:3]
+    source_index, target_index, pq_target_index = indices
+    for validator_index in indices:
+        set_compounding_withdrawal_credential(spec, state, validator_index)
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, pq_target_index, b"\x33" * 80)
+    )
+    requests = spec.ExecutionRequests(
+        consolidations=spec.ConsolidationRequests.of(
+            spec.ConsolidationRequest(
+                source_address=state.validators[source_index].withdrawal_credentials[12:],
+                source_pubkey=state.validators[source_index].pubkey,
+                target_pubkey=state.validators[target_index].pubkey,
+            )
+        ),
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
+            prepare_validator_pq_consolidation_request(spec, state, target_index, pq_target_index)
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(spec, state, requests)
+
+    assert [
+        (pending_consolidation.source_index, pending_consolidation.target_index)
+        for pending_consolidation in state.pending_consolidations
+    ] == [(source_index, target_index)]
+    assert get_validator_pq_registrations(state) == [
+        (pq_target_index, pq_target_index, b"\x33" * 80, 32),
+        (target_index, pq_target_index, b"\x00" * 80, 0),
+    ]
+
+
+@with_heze_and_later
+@with_presets([MINIMAL], "need sufficient consolidation churn limit")
+@with_custom_state(
+    balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
+    threshold_fn=default_activation_threshold,
+)
+@spec_test
+@single_phase
+@with_matching_spec_config()
+def test_process_parent_execution_payload__consolidation_and_pq_consolidation_into_source(
+    spec, state
+):
+    """
+    Test that a validator cannot register a PQ consolidation into the source of
+    a consolidation in the same payload, because consolidation requests are
+    processed before validator PQ registration requests and remove the PQ
+    registration of their source.
+    """
+    # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    indices = spec.get_active_validator_indices(state, spec.get_current_epoch(state))[:3]
+    source_index, target_index, pq_source_index = indices
+    for validator_index in indices:
+        set_compounding_withdrawal_credential(spec, state, validator_index)
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, source_index, b"\x33" * 80)
+    )
+    requests = spec.ExecutionRequests(
+        consolidations=spec.ConsolidationRequests.of(
+            spec.ConsolidationRequest(
+                source_address=state.validators[source_index].withdrawal_credentials[12:],
+                source_pubkey=state.validators[source_index].pubkey,
+                target_pubkey=state.validators[target_index].pubkey,
+            )
+        ),
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
+            prepare_validator_pq_consolidation_request(spec, state, pq_source_index, source_index)
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(spec, state, requests)
+
+    assert state.validators[source_index].exit_epoch != spec.FAR_FUTURE_EPOCH
+    assert len(state.validator_pq_registrations) == 0

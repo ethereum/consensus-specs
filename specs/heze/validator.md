@@ -33,9 +33,7 @@ All validator responsibilities remain unchanged other than those noted below.
 
 *[Modified in Heze:EIP8015]*
 
-*Note*: The `eth1_data` field is removed from `BeaconBlockBody`. The proposer no
-longer casts an `Eth1Data` vote, so the `Eth1Data` polling mechanism is no
-longer needed.
+*Note*: The `eth1_data` field is removed from `BeaconBlockBody`.
 
 ##### Deposits
 
