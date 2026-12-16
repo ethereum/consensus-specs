@@ -7,6 +7,7 @@
 - [Introduction](#introduction)
 - [Configs](#configs)
 - [Helpers](#helpers)
+  - [New `remove_unfinalized_pq_registrations`](#new-remove_unfinalized_pq_registrations)
   - [New `get_consolidation_targets`](#new-get_consolidation_targets)
   - [New `apply_upgrade_consolidation`](#new-apply_upgrade_consolidation)
   - [New `get_upgrade_sweep_threshold`](#new-get_upgrade_sweep_threshold)
@@ -31,10 +32,11 @@ This document describes the process of the Izar upgrade.
 Before the fork, validators register their XMSS public key and VRF root, and
 builders their XMSS public key, through [Heze](../heze/beacon-chain.md) PQ
 registrations. At the fork, each takes its registered keys in place of its BLS
-public key, and each without a PQ registration is exited. A validator that
-registered a consolidation is first consolidated into its target, and each
-registered validator gets compounding withdrawal credentials that hold its sweep
-threshold, see
+public key, and each without a finalized PQ registration is exited, see
+[`remove_unfinalized_pq_registrations`](#new-remove_unfinalized_pq_registrations).
+A validator that registered a consolidation is first consolidated into its
+target, and each registered validator gets compounding withdrawal credentials
+that hold its sweep threshold, see
 [`process_validator_pq_registrations`](#new-process_validator_pq_registrations).
 Every other compounding validator keeps its maximum effective balance as its
 sweep threshold.
@@ -49,6 +51,41 @@ Warning: this configuration is not definitive.
 | `IZAR_FORK_EPOCH`   | `Epoch(18446744073709551615)` **TBD** |
 
 ## Helpers
+
+### New `remove_unfinalized_pq_registrations`
+
+*[New in Izar:EIP8530]*
+
+*Note*: A registration counts only once finalized, as a pending deposit is
+processed only once finalized. Branches that agree on finality then give each
+validator or builder the same key, or the derived key on one of them, never two
+keys anyone can sign with. A registration last written after the finalized slot
+is dropped, even if an earlier version of it was finalized. So a registration
+must be written by the first slot of epoch `IZAR_FORK_EPOCH - 2`, or earlier if
+finality lags.
+
+```python
+def remove_unfinalized_pq_registrations(pre: heze.BeaconState) -> None:
+    """
+    Remove every validator and builder registration last written after the
+    finalized slot of ``pre``.
+    """
+    finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
+    pre.validator_pq_registrations = heze.ValidatorPQRegistrations(
+        data=[
+            registration
+            for registration in pre.validator_pq_registrations
+            if registration.slot <= finalized_slot
+        ]
+    )
+    pre.builder_pq_registrations = heze.BuilderPQRegistrations(
+        data=[
+            registration
+            for registration in pre.builder_pq_registrations
+            if registration.slot <= finalized_slot
+        ]
+    )
+```
 
 ### New `get_consolidation_targets`
 
@@ -433,6 +470,8 @@ committee, assuming `PTC_SIZE_IZAR <= PTC_SIZE`.
 ```python
 def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
     epoch = heze.get_current_epoch(pre)
+    # [New in Izar:EIP8530]
+    remove_unfinalized_pq_registrations(pre)
     # [New in Izar:EIP8530:EIP8561]
     process_validator_pq_registrations(pre)
     # [New in Izar:EIP8530]
