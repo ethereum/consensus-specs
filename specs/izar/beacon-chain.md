@@ -75,19 +75,17 @@
     - [New `compute_deposit_vrf_root`](#new-compute_deposit_vrf_root)
     - [New `compute_pre_fork_execution_requests_root`](#new-compute_pre_fork_execution_requests_root)
   - [Predicates](#predicates)
-    - [Modified `get_max_effective_balance`](#modified-get_max_effective_balance)
     - [New `is_legacy_pubkey`](#new-is_legacy_pubkey)
     - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
     - [Modified `is_pending_validator`](#modified-is_pending_validator)
     - [Modified `is_valid_indexed_attestation`](#modified-is_valid_indexed_attestation)
+    - [Modified `is_fully_withdrawable_validator`](#modified-is_fully_withdrawable_validator)
+    - [Modified `is_partially_withdrawable_validator`](#modified-is_partially_withdrawable_validator)
   - [Beacon state accessors](#beacon-state-accessors)
     - [Modified `get_indexed_attestation`](#modified-get_indexed_attestation)
     - [New `get_validator_preregistration`](#new-get_validator_preregistration)
     - [New `get_builder_preregistration`](#new-get_builder_preregistration)
   - [Beacon state mutators](#beacon-state-mutators)
-    - [New `set_sweep_threshold`](#new-set_sweep_threshold)
-    - [Modified `switch_to_compounding_validator`](#modified-switch_to_compounding_validator)
-    - [Modified `queue_excess_active_balance`](#modified-queue_excess_active_balance)
     - [Modified `initiate_validator_exit`](#modified-initiate_validator_exit)
     - [Modified `initiate_validator_consolidation`](#modified-initiate_validator_consolidation)
     - [Modified `initiate_builder_exit`](#modified-initiate_builder_exit)
@@ -100,9 +98,13 @@
     - [New `process_preregistration_expiry`](#new-process_preregistration_expiry)
     - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
     - [Modified `process_pending_deposits`](#modified-process_pending_deposits)
+    - [Modified `process_effective_balance_updates`](#modified-process_effective_balance_updates)
   - [Block processing](#block-processing)
     - [Modified `process_block`](#modified-process_block)
     - [Modified `process_randao`](#modified-process_randao)
+    - [Withdrawals](#withdrawals)
+      - [Modified `get_pending_partial_withdrawals`](#modified-get_pending_partial_withdrawals)
+      - [Modified `get_validators_sweep_withdrawals`](#modified-get_validators_sweep_withdrawals)
     - [Execution payload](#execution-payload)
       - [Modified `get_execution_requests_list`](#modified-get_execution_requests_list)
       - [Modified `verify_execution_payload_envelope_signature`](#modified-verify_execution_payload_envelope_signature)
@@ -124,7 +126,6 @@
       - [Execution-layer withdrawal requests](#execution-layer-withdrawal-requests)
         - [Modified `process_withdrawal_request`](#modified-process_withdrawal_request)
       - [Execution-layer consolidation requests](#execution-layer-consolidation-requests)
-        - [Modified `is_valid_switch_to_compounding_request`](#modified-is_valid_switch_to_compounding_request)
         - [Modified `process_consolidation_request`](#modified-process_consolidation_request)
       - [Validator preregistration requests](#validator-preregistration-requests)
         - [New `process_validator_preregistration_request`](#new-process_validator_preregistration_request)
@@ -383,9 +384,6 @@ class SweepThresholdRequests(ProgressiveList[SetSweepThresholdRequest]):
 | Name                         | Value                                       |
 | ---------------------------- | ------------------------------------------- |
 | `MAX_EFFECTIVE_BALANCE_IZAR` | `Gwei(2**13 * 10**9)` (= 8,192,000,000,000) |
-
-*Note*: See [`get_max_effective_balance`](#modified-get_max_effective_balance)
-for how a validator sets its maximum effective balance.
 
 ### Execution
 
@@ -731,15 +729,25 @@ class SingleAttestation(Container):
 
 #### `Validator`
 
-*[Modified in Izar:EIP8530]*
+*[Modified in Izar:EIP8148:EIP8530]*
 
 ```python
-class Validator(Container):
+# [Modified in Izar]
+class Validator(ProgressiveContainer):
+    ACTIVE_FIELDS = active_fields(width=11)
+
+    # [New in Izar]
+    version: Uint8
     # [Modified in Izar:EIP8530]
     pubkey: XMSSPubkey
     # [New in Izar:EIP8530]
     vrf_root: VRFRoot
-    withdrawal_credentials: Bytes32
+    # [Modified in Izar]
+    # Removed `withdrawal_credentials`
+    # [New in Izar]
+    execution_address: ExecutionAddress
+    # [New in Izar:EIP8148]
+    sweep_threshold: Gwei
     effective_balance: Gwei
     slashed: Boolean
     activation_eligibility_epoch: Epoch
@@ -1075,28 +1083,6 @@ def compute_pre_fork_execution_requests_root(requests: ExecutionRequests) -> Roo
 
 ### Predicates
 
-#### Modified `get_max_effective_balance`
-
-*[Modified in Izar:EIP8148]*
-
-*Note*: The maximum effective balance of a compounding validator is its sweep
-threshold, which bytes 1 and 2 of its withdrawal credentials hold in ETH,
-little-endian. Every compounding validator has one: it is set at the upgrade, by
-`get_validator_from_deposit`, and by `switch_to_compounding_validator`.
-
-```python
-def get_max_effective_balance(validator: Validator) -> Gwei:
-    """
-    Get max effective balance for ``validator``.
-    """
-    if has_compounding_withdrawal_credential(validator):
-        # [Modified in Izar:EIP8148]
-        increments = bytes_to_uint16(validator.withdrawal_credentials[1:3])
-        return Gwei(increments) * EFFECTIVE_BALANCE_INCREMENT
-    else:
-        return MIN_ACTIVATION_BALANCE
-```
-
 #### New `is_legacy_pubkey`
 
 *[New in Izar:EIP8530]*
@@ -1182,6 +1168,36 @@ def is_valid_indexed_attestation(
     return all(index < len(state.validators) for index in indices)
 ```
 
+#### Modified `is_fully_withdrawable_validator`
+
+*[Modified in Izar]*
+
+```python
+def is_fully_withdrawable_validator(validator: Validator, balance: Gwei, epoch: Epoch) -> bool:
+    """
+    Check if ``validator`` is fully withdrawable.
+    """
+    # [Modified in Izar]
+    return validator.withdrawable_epoch <= epoch and balance > 0
+```
+
+#### Modified `is_partially_withdrawable_validator`
+
+*[Modified in Izar]*
+
+```python
+def is_partially_withdrawable_validator(validator: Validator, balance: Gwei) -> bool:
+    """
+    Check if ``validator`` is partially withdrawable.
+    """
+    # [Modified in Izar]
+    has_max_effective_balance = validator.effective_balance == validator.sweep_threshold
+    # [Modified in Izar]
+    has_excess_balance = balance > validator.sweep_threshold
+    # [Modified in Izar]
+    return has_max_effective_balance and has_excess_balance
+```
+
 ### Beacon state accessors
 
 #### Modified `get_indexed_attestation`
@@ -1240,63 +1256,6 @@ def get_builder_preregistration(
 ```
 
 ### Beacon state mutators
-
-#### New `set_sweep_threshold`
-
-*[New in Izar:EIP8148]*
-
-```python
-def set_sweep_threshold(validator: Validator, sweep_threshold: Gwei) -> None:
-    """
-    Store ``sweep_threshold`` in bytes 1 and 2 of the compounding
-    withdrawal credentials of ``validator``.
-    """
-    validator.withdrawal_credentials = Bytes32(
-        validator.withdrawal_credentials[:1]
-        + uint_to_bytes(Uint16(sweep_threshold // EFFECTIVE_BALANCE_INCREMENT))
-        + validator.withdrawal_credentials[3:]
-    )
-```
-
-#### Modified `switch_to_compounding_validator`
-
-*[Modified in Izar:EIP8148:EIP8561]*
-
-```python
-def switch_to_compounding_validator(state: BeaconState, index: ValidatorIndex) -> None:
-    validator = state.validators[index]
-    validator.withdrawal_credentials = Bytes32(
-        COMPOUNDING_WITHDRAWAL_PREFIX + validator.withdrawal_credentials[1:]
-    )
-    # [New in Izar:EIP8148:EIP8561]
-    set_sweep_threshold(validator, MAX_EFFECTIVE_BALANCE_IZAR)
-    queue_excess_active_balance(state, index)
-```
-
-#### Modified `queue_excess_active_balance`
-
-*[Modified in Izar:EIP8530]*
-
-```python
-def queue_excess_active_balance(state: BeaconState, index: ValidatorIndex) -> None:
-    balance = state.balances[index]
-    if balance > MIN_ACTIVATION_BALANCE:
-        excess_balance = balance - MIN_ACTIVATION_BALANCE
-        state.balances[index] = MIN_ACTIVATION_BALANCE
-        validator = state.validators[index]
-        # Use GENESIS_SLOT to distinguish from a pending deposit request
-        state.pending_deposits.append(
-            PendingDeposit(
-                # [Modified in Izar:EIP8530]
-                pubkey=Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey),
-                withdrawal_credentials=validator.withdrawal_credentials,
-                amount=excess_balance,
-                # [Modified in Izar:EIP8530]
-                signature=Bytes96(),
-                slot=GENESIS_SLOT,
-            )
-        )
-```
 
 #### Modified `initiate_validator_exit`
 
@@ -1585,6 +1544,30 @@ def process_pending_deposits(state: BeaconState) -> None:
         state.deposit_balance_to_consume = Gwei(0)
 ```
 
+#### Modified `process_effective_balance_updates`
+
+*[Modified in Izar]*
+
+```python
+def process_effective_balance_updates(state: BeaconState) -> None:
+    # Update effective balances with hysteresis
+    for index, validator in enumerate(state.validators):
+        balance = state.balances[index]
+        HYSTERESIS_INCREMENT = Uint64(EFFECTIVE_BALANCE_INCREMENT // HYSTERESIS_QUOTIENT)
+        DOWNWARD_THRESHOLD = HYSTERESIS_INCREMENT * HYSTERESIS_DOWNWARD_MULTIPLIER
+        UPWARD_THRESHOLD = HYSTERESIS_INCREMENT * HYSTERESIS_UPWARD_MULTIPLIER
+
+        if (
+            balance + DOWNWARD_THRESHOLD < validator.effective_balance
+            or validator.effective_balance + UPWARD_THRESHOLD < balance
+        ):
+            validator.effective_balance = min(
+                balance - balance % EFFECTIVE_BALANCE_INCREMENT,
+                # [Modified in Izar]
+                validator.sweep_threshold,
+            )
+```
+
 ### Block processing
 
 #### Modified `process_block`
@@ -1630,6 +1613,112 @@ def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:
     # [Modified in Izar:EIP8530]
     mix = sha256(prev_randao + body.randao_reveal[0] + DOMAIN_RANDAO)
     state.randao_mixes[epoch % EPOCHS_PER_HISTORICAL_VECTOR] = mix
+```
+
+#### Withdrawals
+
+##### Modified `get_pending_partial_withdrawals`
+
+*[Modified in Izar]*
+
+```python
+def get_pending_partial_withdrawals(
+    state: BeaconState,
+    withdrawal_index: WithdrawalIndex,
+    prior_withdrawals: Sequence[Withdrawal],
+) -> tuple[Sequence[Withdrawal], WithdrawalIndex, Uint64]:
+    epoch = get_current_epoch(state)
+    withdrawals_limit = min(
+        len(prior_withdrawals) + MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP,
+        MAX_WITHDRAWALS_PER_PAYLOAD - 1,
+    )
+    assert len(prior_withdrawals) <= withdrawals_limit
+
+    processed_count = Uint64(0)
+    withdrawals: list[Withdrawal] = []
+    for withdrawal in state.pending_partial_withdrawals:
+        all_withdrawals = list(prior_withdrawals) + withdrawals
+        is_withdrawable = withdrawal.withdrawable_epoch <= epoch
+        has_reached_limit = len(all_withdrawals) >= withdrawals_limit
+        if not is_withdrawable or has_reached_limit:
+            break
+
+        validator_index = withdrawal.validator_index
+        validator = state.validators[validator_index]
+        balance = get_balance_after_withdrawals(state, validator_index, all_withdrawals)
+        if is_eligible_for_partial_withdrawals(validator, balance):
+            withdrawal_amount = min(balance - MIN_ACTIVATION_BALANCE, withdrawal.amount)
+            withdrawals.append(
+                Withdrawal(
+                    index=withdrawal_index,
+                    validator_index=validator_index,
+                    # [Modified in Izar]
+                    address=validator.execution_address,
+                    amount=withdrawal_amount,
+                )
+            )
+            withdrawal_index += 1
+
+        processed_count += 1
+
+    return withdrawals, withdrawal_index, processed_count
+```
+
+##### Modified `get_validators_sweep_withdrawals`
+
+*[Modified in Izar]*
+
+```python
+def get_validators_sweep_withdrawals(
+    state: BeaconState,
+    withdrawal_index: WithdrawalIndex,
+    prior_withdrawals: Sequence[Withdrawal],
+) -> tuple[Sequence[Withdrawal], WithdrawalIndex, Uint64]:
+    epoch = get_current_epoch(state)
+    validators_limit = min(len(state.validators), MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP)
+    withdrawals_limit = MAX_WITHDRAWALS_PER_PAYLOAD
+    # There must be at least one space reserved for validator sweep withdrawals
+    assert len(prior_withdrawals) < withdrawals_limit
+
+    processed_count = Uint64(0)
+    withdrawals: list[Withdrawal] = []
+    validator_index = state.next_withdrawal_validator_index
+    for _ in range(validators_limit):
+        all_withdrawals = list(prior_withdrawals) + withdrawals
+        has_reached_limit = len(all_withdrawals) >= withdrawals_limit
+        if has_reached_limit:
+            break
+
+        validator = state.validators[validator_index]
+        balance = get_balance_after_withdrawals(state, validator_index, all_withdrawals)
+        if is_fully_withdrawable_validator(validator, balance, epoch):
+            withdrawals.append(
+                Withdrawal(
+                    index=withdrawal_index,
+                    validator_index=validator_index,
+                    # [Modified in Izar]
+                    address=validator.execution_address,
+                    amount=balance,
+                )
+            )
+            withdrawal_index += 1
+        elif is_partially_withdrawable_validator(validator, balance):
+            withdrawals.append(
+                Withdrawal(
+                    index=withdrawal_index,
+                    validator_index=validator_index,
+                    # [Modified in Izar]
+                    address=validator.execution_address,
+                    # [Modified in Izar]
+                    amount=balance - validator.sweep_threshold,
+                )
+            )
+            withdrawal_index += 1
+
+        validator_index = (validator_index + 1) % len(state.validators)
+        processed_count += 1
+
+    return withdrawals, withdrawal_index, processed_count
 ```
 
 #### Execution payload
@@ -1862,10 +1951,6 @@ def process_deposit_request(state: BeaconState, deposit_request: DepositRequest)
 
 *[Modified in Izar:EIP8148:EIP8530:EIP8561]*
 
-*Note*: An out-of-range sweep threshold in the withdrawal credentials of a new
-compounding validator, including zero, is replaced with
-`MAX_EFFECTIVE_BALANCE_IZAR`.
-
 ```python
 def get_validator_from_deposit(
     # [Modified in Izar:EIP8530]
@@ -1875,11 +1960,27 @@ def get_validator_from_deposit(
     withdrawal_credentials: Bytes32,
     amount: Gwei,
 ) -> Validator:
+    # [New in Izar:EIP8148:EIP8561]
+    sweep_threshold = MAX_EFFECTIVE_BALANCE_IZAR
+    if is_compounding_withdrawal_credential(withdrawal_credentials):
+        increments = bytes_to_uint16(withdrawal_credentials[1:3])
+        requested_threshold = Gwei(increments) * EFFECTIVE_BALANCE_INCREMENT
+        sweep_threshold = requested_threshold
+        if requested_threshold < MIN_ACTIVATION_BALANCE:
+            sweep_threshold = MAX_EFFECTIVE_BALANCE_IZAR
+        if requested_threshold > MAX_EFFECTIVE_BALANCE_IZAR:
+            sweep_threshold = MAX_EFFECTIVE_BALANCE_IZAR
+
     validator = Validator(
+        # [New in Izar]
+        version=Uint8(0),
         pubkey=pubkey,
         # [New in Izar:EIP8530]
         vrf_root=vrf_root,
-        withdrawal_credentials=withdrawal_credentials,
+        # [New in Izar]
+        execution_address=ExecutionAddress(withdrawal_credentials[12:]),
+        # [New in Izar:EIP8148]
+        sweep_threshold=sweep_threshold,
         effective_balance=Gwei(0),
         slashed=Boolean(False),
         activation_eligibility_epoch=FAR_FUTURE_EPOCH,
@@ -1888,15 +1989,9 @@ def get_validator_from_deposit(
         withdrawable_epoch=FAR_FUTURE_EPOCH,
     )
 
-    # [New in Izar:EIP8148:EIP8561]
-    if has_compounding_withdrawal_credential(validator):
-        sweep_threshold = get_max_effective_balance(validator)
-        if sweep_threshold < MIN_ACTIVATION_BALANCE or sweep_threshold > MAX_EFFECTIVE_BALANCE_IZAR:
-            set_sweep_threshold(validator, MAX_EFFECTIVE_BALANCE_IZAR)
-
-    max_effective_balance = get_max_effective_balance(validator)
+    # [Modified in Izar]
     validator.effective_balance = min(
-        amount - amount % EFFECTIVE_BALANCE_INCREMENT, max_effective_balance
+        amount - amount % EFFECTIVE_BALANCE_INCREMENT, validator.sweep_threshold
     )
 
     return validator
@@ -2077,12 +2172,9 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
     index = ValidatorIndex(validator_pubkeys.index(request_pubkey))
     validator = state.validators[index]
 
-    # Verify withdrawal credentials
-    has_correct_credential = has_execution_withdrawal_credential(validator)
-    is_correct_source_address = (
-        validator.withdrawal_credentials[12:] == withdrawal_request.source_address
-    )
-    if not (has_correct_credential and is_correct_source_address):
+    # Verify the execution address
+    # [Modified in Izar]
+    if validator.execution_address != withdrawal_request.source_address:
         return
     # Verify the validator is active
     if not is_active_validator(validator, get_current_epoch(state)):
@@ -2107,12 +2199,8 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
         state.balances[index] > MIN_ACTIVATION_BALANCE + pending_balance_to_withdraw
     )
 
-    # Only allow partial withdrawals with compounding withdrawal credentials
-    if (
-        has_compounding_withdrawal_credential(validator)
-        and has_sufficient_effective_balance
-        and has_excess_balance
-    ):
+    # [Modified in Izar]
+    if has_sufficient_effective_balance and has_excess_balance:
         to_withdraw = min(
             state.balances[index] - MIN_ACTIVATION_BALANCE - pending_balance_to_withdraw, amount
         )
@@ -2129,50 +2217,16 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
 
 ##### Execution-layer consolidation requests
 
-###### Modified `is_valid_switch_to_compounding_request`
-
-*[Modified in Izar:EIP8530]*
-
-```python
-def is_valid_switch_to_compounding_request(
-    state: BeaconState, consolidation_request: ConsolidationRequest
-) -> bool:
-    # Switch to compounding requires source and target be equal
-    if consolidation_request.source_pubkey != consolidation_request.target_pubkey:
-        return False
-
-    # Verify pubkey exists
-    # [Modified in Izar:EIP8530]
-    source_pubkey = XMSSPubkey(consolidation_request.source_pubkey[8:])
-    validator_pubkeys = [validator.pubkey for validator in state.validators]
-    if source_pubkey not in validator_pubkeys:
-        return False
-
-    source_validator = state.validators[ValidatorIndex(validator_pubkeys.index(source_pubkey))]
-
-    # Verify request has been authorized
-    if source_validator.withdrawal_credentials[12:] != consolidation_request.source_address:
-        return False
-
-    # Verify source withdrawal credentials
-    if not has_eth1_withdrawal_credential(source_validator):
-        return False
-
-    # Verify the source is active
-    current_epoch = get_current_epoch(state)
-    if not is_active_validator(source_validator, current_epoch):
-        return False
-
-    # Verify exit for source has not been initiated
-    if source_validator.exit_epoch != FAR_FUTURE_EPOCH:
-        return False
-
-    return True
-```
-
 ###### Modified `process_consolidation_request`
 
 *[Modified in Izar:EIP8530]*
+
+*Note*: Validators have no withdrawal credentials, so a request whose source and
+target are equal no longer switches the validator to compounding credentials.
+
+*Note*: A consolidation request is ignored if it would leave its target more
+than `EFFECTIVE_BALANCE_INCREMENT` above its sweep threshold, an excess that the
+sweep would withdraw at once.
 
 ```python
 def process_consolidation_request(
@@ -2182,14 +2236,6 @@ def process_consolidation_request(
     if is_legacy_pubkey(consolidation_request.source_pubkey):
         return
     if is_legacy_pubkey(consolidation_request.target_pubkey):
-        return
-
-    if is_valid_switch_to_compounding_request(state, consolidation_request):
-        validator_pubkeys = [validator.pubkey for validator in state.validators]
-        # [Modified in Izar:EIP8530]
-        request_source_pubkey = XMSSPubkey(consolidation_request.source_pubkey[8:])
-        source_index = ValidatorIndex(validator_pubkeys.index(request_source_pubkey))
-        switch_to_compounding_validator(state, source_index)
         return
 
     # Verify that source != target, so a consolidation cannot be used as an exit
@@ -2217,16 +2263,14 @@ def process_consolidation_request(
     source_validator = state.validators[source_index]
     target_validator = state.validators[target_index]
 
-    # Verify source withdrawal credentials
-    has_correct_credential = has_execution_withdrawal_credential(source_validator)
-    is_correct_source_address = (
-        source_validator.withdrawal_credentials[12:] == consolidation_request.source_address
-    )
-    if not (has_correct_credential and is_correct_source_address):
+    # Verify the source execution address
+    # [Modified in Izar]
+    if source_validator.execution_address != consolidation_request.source_address:
         return
 
-    # Verify that target has compounding withdrawal credentials
-    if not has_compounding_withdrawal_credential(target_validator):
+    # [New in Izar]
+    consolidated_balance = state.balances[source_index] + state.balances[target_index]
+    if consolidated_balance > target_validator.sweep_threshold + EFFECTIVE_BALANCE_INCREMENT:
         return
 
     # Verify the source and the target are active
@@ -2351,9 +2395,9 @@ def process_voluntary_exit_request(state: BeaconState, request: VoluntaryExitReq
 
 *[New in Izar:EIP8148]*
 
-*Note*: Unlike in EIP-8148, a threshold can be raised to
-`MAX_EFFECTIVE_BALANCE_IZAR`, and a request names the validator by its XMSS
-public key.
+*Note*: Unlike in EIP-8148, any validator can set its threshold, which can be
+raised to `MAX_EFFECTIVE_BALANCE_IZAR`, and a request names the validator by its
+XMSS public key.
 
 *Note*: A request is rejected if its threshold is below the validator's current
 balance. This prevents validators from gaming the sweep cycle to bypass the
@@ -2372,13 +2416,11 @@ def process_set_sweep_threshold_request(
     index = ValidatorIndex(validator_pubkeys.index(request.validator_pubkey))
     validator = state.validators[index]
 
-    if not has_compounding_withdrawal_credential(validator):
-        return
-    if validator.withdrawal_credentials[12:] != request.source_address:
+    if validator.execution_address != request.source_address:
         return
     if validator.exit_epoch != FAR_FUTURE_EPOCH:
         return
-    if get_max_effective_balance(validator) == request.threshold:
+    if validator.sweep_threshold == request.threshold:
         return
     if request.threshold < state.balances[index]:
         return
@@ -2389,7 +2431,7 @@ def process_set_sweep_threshold_request(
     if request.threshold > MAX_EFFECTIVE_BALANCE_IZAR:
         return
 
-    set_sweep_threshold(validator, request.threshold)
+    validator.sweep_threshold = request.threshold
 ```
 
 #### Parent execution payload
