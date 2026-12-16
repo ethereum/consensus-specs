@@ -247,7 +247,9 @@ BLOB_SCHEDULE:
   - EPOCH: 419072  # January 7, 2026, 01:01:11am UTC
     MAX_BLOBS_PER_BLOCK: 21
 
-GAS_LIMIT_SCHEDULE: []
+GAS_LIMIT_SCHEDULE:
+  - EPOCH: 505600  # January 26, 2027, 02:40:23pm UTC
+    GAS_LIMIT: 200000000
 
 # Fast Confirmation Rule
 # ---------------------------------------------------------------

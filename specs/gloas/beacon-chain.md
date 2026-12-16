@@ -703,8 +703,9 @@ ascending order. The gas limit schedule MAY be empty.
 
 <!-- list-of-records:gas_limit_schedule -->
 
-| Epoch | Gas Limit | Date |
-| ----: | --------: | ---: |
+|  Epoch | Gas Limit |                             Date |
+| -----: | --------: | -------------------------------: |
+| 505600 | 200000000 | January 26, 2027, 02:40:23pm UTC |
 
 ## Containers
 
