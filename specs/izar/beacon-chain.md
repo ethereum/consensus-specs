@@ -166,7 +166,7 @@ from the latest published version of the EIPs.
 
 ### Modified `PayloadTimelinessCommittee`
 
-*[Modified in Izar:EIP8530]*
+*[Modified in Izar]*
 
 ```python
 class PayloadTimelinessCommittee(Vector[ValidatorIndex]):
@@ -174,7 +174,7 @@ class PayloadTimelinessCommittee(Vector[ValidatorIndex]):
     The payload timeliness committee of a slot.
     """
 
-    # [Modified in Izar:EIP8530]
+    # [Modified in Izar]
     LENGTH = PTC_SIZE_IZAR
 ```
 
@@ -371,7 +371,7 @@ class SweepThresholdRequests(ProgressiveList[SetSweepThresholdRequest]):
 
 ### Misc
 
-*[New in Izar:EIP8530]*
+*[New in Izar]*
 
 | Name            | Value                 |
 | --------------- | --------------------- |
@@ -955,7 +955,7 @@ def compute_balance_weighted_selection(
 
 #### Modified `compute_ptc`
 
-*[Modified in Izar:EIP8530]*
+*[Modified in Izar]*
 
 ```python
 def compute_ptc(state: BeaconState, slot: Slot) -> PayloadTimelinessCommittee:
@@ -975,7 +975,7 @@ def compute_ptc(state: BeaconState, slot: Slot) -> PayloadTimelinessCommittee:
             state,
             indices,
             seed,
-            # [Modified in Izar:EIP8530]
+            # [Modified in Izar]
             size=PTC_SIZE_IZAR,
             shuffle_indices=False,
         )

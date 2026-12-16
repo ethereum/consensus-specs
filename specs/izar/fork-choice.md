@@ -74,9 +74,9 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
     # Add new state for this block to the store
     store.block_states[block_root] = state
     # Add a new PTC voting for this block to the store
-    # [Modified in Izar:EIP8530]
+    # [Modified in Izar]
     store.payload_timeliness_vote[block_root] = [None] * PTC_SIZE_IZAR
-    # [Modified in Izar:EIP8530]
+    # [Modified in Izar]
     store.payload_data_availability_vote[block_root] = [None] * PTC_SIZE_IZAR
 
     # [Modified in Izar:EIP8530]
@@ -151,7 +151,7 @@ def on_payload_attestation_message(
 
 ### Modified `get_forkchoice_store`
 
-*[Modified in Izar:EIP8530]*
+*[Modified in Izar]*
 
 ```python
 def get_forkchoice_store(anchor_state: BeaconState, anchor_block: BeaconBlock) -> Store:
@@ -177,9 +177,9 @@ def get_forkchoice_store(anchor_state: BeaconState, anchor_block: BeaconBlock) -
         latest_messages={},
         unrealized_justifications={anchor_root: justified_checkpoint},
         payloads={},
-        # [Modified in Izar:EIP8530]
+        # [Modified in Izar]
         payload_timeliness_vote={anchor_root: [None] * PTC_SIZE_IZAR},
-        # [Modified in Izar:EIP8530]
+        # [Modified in Izar]
         payload_data_availability_vote={anchor_root: [None] * PTC_SIZE_IZAR},
     )
 ```

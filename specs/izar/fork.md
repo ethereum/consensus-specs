@@ -510,7 +510,7 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
         builder_pending_withdrawals=compute_builder_pending_withdrawals(pre),
         latest_execution_payload_bid=pre.latest_execution_payload_bid,
         payload_expected_withdrawals=pre.payload_expected_withdrawals,
-        # [Modified in Izar:EIP8530]
+        # [Modified in Izar]
         ptc_window=PayloadTimelinessCommitteeWindow(
             data=[PayloadTimelinessCommittee(data=ptc[:PTC_SIZE_IZAR]) for ptc in pre.ptc_window]
         ),
