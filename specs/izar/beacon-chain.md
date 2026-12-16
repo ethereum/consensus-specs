@@ -71,6 +71,7 @@
     - [New `compute_legacy_xmss_pubkey`](#new-compute_legacy_xmss_pubkey)
     - [New `compute_legacy_vrf_root`](#new-compute_legacy_vrf_root)
     - [New `compute_deposit_pubkey`](#new-compute_deposit_pubkey)
+    - [New `compute_validator_deposit_pubkey`](#new-compute_validator_deposit_pubkey)
     - [New `compute_vrf_leaf`](#new-compute_vrf_leaf)
     - [New `compute_deposit_vrf_root`](#new-compute_deposit_vrf_root)
     - [New `compute_pre_fork_execution_requests_root`](#new-compute_pre_fork_execution_requests_root)
@@ -339,10 +340,11 @@ class SweepThresholdRequests(ProgressiveList[SetSweepThresholdRequest]):
 
 *[New in Izar:EIP8530]*
 
-| Name                        | Value            |
-| --------------------------- | ---------------- |
-| `LEGACY_XMSS_PUBKEY_DOMAIN` | `Bytes1("0x00")` |
-| `LEGACY_VRF_ROOT_DOMAIN`    | `Bytes1("0x01")` |
+| Name                           | Value            |
+| ------------------------------ | ---------------- |
+| `LEGACY_XMSS_PUBKEY_DOMAIN`    | `Bytes1("0x00")` |
+| `LEGACY_VRF_ROOT_DOMAIN`       | `Bytes1("0x01")` |
+| `LEGACY_DEPOSIT_PUBKEY_DOMAIN` | `Bytes1("0x02")` |
 
 ### Execution-layer triggered requests
 
@@ -1004,10 +1006,33 @@ def compute_legacy_vrf_root(pubkey: Bytes48) -> VRFRoot:
 ```python
 def compute_deposit_pubkey(pubkey: Bytes48) -> XMSSPubkey:
     """
-    Return the XMSS public key that a deposit naming ``pubkey`` is for.
+    Return the XMSS public key that a builder deposit naming ``pubkey`` is for.
     """
     if is_legacy_pubkey(pubkey):
         return compute_legacy_xmss_pubkey(pubkey)
+    return XMSSPubkey(pubkey[8:])
+```
+
+#### New `compute_validator_deposit_pubkey`
+
+*[New in Izar:EIP8530]*
+
+*Note*: The key of a legacy validator deposit is bound to its withdrawal
+credentials. A key derived from the BLS public key alone could be taken by an
+earlier deposit with other withdrawal credentials, which the deposit would then
+top up.
+
+```python
+def compute_validator_deposit_pubkey(
+    pubkey: Bytes48,
+    withdrawal_credentials: Bytes32,
+) -> XMSSPubkey:
+    """
+    Return the XMSS public key that a validator deposit naming ``pubkey`` with
+    ``withdrawal_credentials`` is for.
+    """
+    if is_legacy_pubkey(pubkey):
+        return XMSSPubkey(shake256(pubkey + withdrawal_credentials + LEGACY_DEPOSIT_PUBKEY_DOMAIN))
     return XMSSPubkey(pubkey[8:])
 ```
 
@@ -1140,7 +1165,10 @@ def is_pending_validator(
     """
     for pending_deposit in pending_deposits:
         # [Modified in Izar:EIP8530]
-        if compute_deposit_pubkey(pending_deposit.pubkey) == pubkey:
+        deposit_pubkey = compute_validator_deposit_pubkey(
+            pending_deposit.pubkey, pending_deposit.withdrawal_credentials
+        )
+        if deposit_pubkey == pubkey:
             return True
     return False
 ```
@@ -1479,7 +1507,7 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     Applies ``deposit`` to the ``state`` without creating validators with BLS withdrawal credentials.
     """
     # [New in Izar:EIP8530]
-    pubkey = compute_deposit_pubkey(deposit.pubkey)
+    pubkey = compute_validator_deposit_pubkey(deposit.pubkey, deposit.withdrawal_credentials)
     validator_pubkeys = [validator.pubkey for validator in state.validators]
     # [Modified in Izar:EIP8530]
     if pubkey not in validator_pubkeys:
@@ -1536,7 +1564,7 @@ def process_pending_deposits(state: BeaconState) -> None:
         is_validator_exited = False
         is_validator_withdrawn = False
         # [New in Izar:EIP8530]
-        pubkey = compute_deposit_pubkey(deposit.pubkey)
+        pubkey = compute_validator_deposit_pubkey(deposit.pubkey, deposit.withdrawal_credentials)
         validator_pubkeys = [validator.pubkey for validator in state.validators]
         # [Modified in Izar:EIP8530]
         if pubkey in validator_pubkeys:
@@ -1814,10 +1842,20 @@ def process_proposer_slashing(state: BeaconState, proposer_slashing: ProposerSla
 
 *[Modified in Izar:EIP8205:EIP8530]*
 
+*Note*: A deposit request that names a BLS public key is ignored, and its amount
+is not credited, including one from the last payload before the upgrade, which
+is applied after it. Only deposits already pending at the upgrade can name a BLS
+public key, see `compute_pending_deposits`.
+
 ```python
 def process_deposit_request(state: BeaconState, deposit_request: DepositRequest) -> None:
     # [New in Izar:EIP8530]
-    pubkey = compute_deposit_pubkey(deposit_request.pubkey)
+    if is_legacy_pubkey(deposit_request.pubkey):
+        return
+    # [New in Izar:EIP8530]
+    pubkey = compute_validator_deposit_pubkey(
+        deposit_request.pubkey, deposit_request.withdrawal_credentials
+    )
     # [New in Izar:EIP8205]
     preregistration = get_validator_preregistration(state, pubkey)
     if preregistration is not None:

@@ -234,8 +234,8 @@ bytes. A deposit whose XMSS public key is already in `state.validators` tops up
 that validator. While the key has a validator preregistration, a deposit for it
 is discarded unless its withdrawal credentials and VRF root match the binding.
 
-*Note*: A deposit whose `pubkey` does not start with 8 zero bytes is treated as
-a legacy deposit, so the validator it creates is exited at once.
+*Note*: A deposit whose `pubkey` does not start with 8 zero bytes names a BLS
+public key. It is ignored, and its amount is not credited.
 
 ## Beacon chain responsibilities
 

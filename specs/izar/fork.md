@@ -320,14 +320,17 @@ def compute_builders(pre: heze.BeaconState) -> Builders:
 *[New in Izar:EIP8530]*
 
 *Note*: A pending deposit for a validator that does not exist yet keeps its BLS
-public key. The validator it creates after the fork is exited at once, so the
-deposit is refunded.
+public key. The validator it creates after the upgrade is exited at once, so the
+deposit is refunded if its withdrawal credentials are ones the sweep pays. One
+that names an XMSS public key is not valid before the upgrade and is removed, as
+it could otherwise create the validator that a deposit behind it is refunded
+through.
 
 ```python
 def compute_pending_deposits(pre: heze.BeaconState, validators: Validators) -> PendingDeposits:
     """
     Return the pending deposits, with those for existing validators updated to
-    their XMSS public keys.
+    their XMSS public keys and the others that name an XMSS public key removed.
     """
     validator_pubkeys = [validator.pubkey for validator in pre.validators]
     pending_deposits = PendingDeposits()
@@ -335,8 +338,10 @@ def compute_pending_deposits(pre: heze.BeaconState, validators: Validators) -> P
         if deposit.pubkey in validator_pubkeys:
             validator = validators[validator_pubkeys.index(deposit.pubkey)]
             pubkey = Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey)
-        else:
+        elif is_legacy_pubkey(deposit.pubkey):
             pubkey = deposit.pubkey
+        else:
+            continue
         pending_deposits.append(
             PendingDeposit(
                 pubkey=pubkey,
