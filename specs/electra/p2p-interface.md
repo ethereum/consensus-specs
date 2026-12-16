@@ -8,33 +8,30 @@
   - [Modified `Seen`](#modified-seen)
   - [Modified `compute_fork_version`](#modified-compute_fork_version)
   - [Modified `compute_max_request_blob_sidecars`](#modified-compute_max_request_blob_sidecars)
-- [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
-  - [Topics and messages](#topics-and-messages)
-    - [Global topics](#global-topics)
-      - [Modified `beacon_block`](#modified-beacon_block)
-      - [Modified `beacon_aggregate_and_proof`](#modified-beacon_aggregate_and_proof)
-      - [Modified `voluntary_exit`](#modified-voluntary_exit)
-      - [Modified `attester_slashing`](#modified-attester_slashing)
-    - [Attestation subnets](#attestation-subnets)
-      - [Modified `beacon_attestation_{subnet_id}`](#modified-beacon_attestation_subnet_id)
-    - [Blob subnets](#blob-subnets)
-      - [Modified `blob_sidecar_{subnet_id}`](#modified-blob_sidecar_subnet_id)
-- [The Req/Resp domain](#the-reqresp-domain)
-  - [Messages](#messages)
-    - [BeaconBlocksByRange v2](#beaconblocksbyrange-v2)
-    - [BeaconBlocksByRoot v2](#beaconblocksbyroot-v2)
-    - [BlobSidecarsByRange v1](#blobsidecarsbyrange-v1)
-    - [BlobSidecarsByRoot v1](#blobsidecarsbyroot-v1)
+- [Gossip validation](#gossip-validation)
+  - [Global topics](#global-topics)
+    - [Modified `beacon_block`](#modified-beacon_block)
+    - [Modified `beacon_aggregate_and_proof`](#modified-beacon_aggregate_and_proof)
+    - [Modified `voluntary_exit`](#modified-voluntary_exit)
+    - [Modified `attester_slashing`](#modified-attester_slashing)
+  - [Attestation subnets](#attestation-subnets)
+    - [Modified `beacon_attestation_{subnet_id}`](#modified-beacon_attestation_subnet_id)
+  - [Blob subnets](#blob-subnets)
+    - [Modified `blob_sidecar_{subnet_id}`](#modified-blob_sidecar_subnet_id)
 
 <!-- mdformat-toc end -->
 
 ## Introduction
 
-This document contains the consensus-layer networking specifications for
-Electra.
+This document contains the consensus-layer definitions used by the networking
+protocol for Electra: the gossip validation functions, and the types, configs
+and helpers they depend on. It is additive to the corresponding documents of
+previous upgrades.
 
-The specification of these changes continues in the same format as the network
-specifications of previous upgrades, and assumes them as pre-requisite.
+The networking protocol itself -- the transport, the gossip topics and their
+encoding, the Req/Resp domain and peer discovery -- is specified in the
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.4.md)
+of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Configs
 
@@ -97,30 +94,15 @@ def compute_max_request_blob_sidecars() -> Uint64:
     return MAX_REQUEST_BLOCKS_DENEB * MAX_BLOBS_PER_BLOCK_ELECTRA
 ```
 
-## The gossip domain: gossipsub
+## Gossip validation
 
-Some gossip meshes are upgraded in Electra to support upgraded types.
+### Global topics
 
-### Topics and messages
+#### Modified `beacon_block`
 
-Topics follow the same specification as in prior upgrades.
-
-The `beacon_block` topic is modified to also support Electra blocks.
-
-The `beacon_aggregate_and_proof` and `beacon_attestation_{subnet_id}` topics are
-modified to support the gossip of the new attestation type.
-
-The `attester_slashing` topic is modified to support the gossip of the new
-`AttesterSlashing` type.
-
-The specification around the creation, validation, and dissemination of messages
-has not changed from the Deneb document unless explicitly noted here.
-
-The derivation of the `message-id` remains stable.
-
-#### Global topics
-
-##### Modified `beacon_block`
+Gossip validation for the
+[`beacon_block`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.4.md#beacon_block)
+topic.
 
 *Note*: This function is modified per EIP-7691. The block's KZG commitment count
 is bounded by `MAX_BLOBS_PER_BLOCK_ELECTRA`.
@@ -222,7 +204,11 @@ def validate_beacon_block_gossip(
     seen.proposer_slots.add(proposer_slot_key)
 ```
 
-##### Modified `beacon_aggregate_and_proof`
+#### Modified `beacon_aggregate_and_proof`
+
+Gossip validation for the
+[`beacon_aggregate_and_proof`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.4.md#beacon_aggregate_and_proof)
+topic.
 
 *Note*: This function is modified per EIP-7549. The committee index is now
 encoded in `aggregate.committee_bits`, `aggregate.data.index` MUST be zero, and
@@ -356,7 +342,11 @@ def validate_beacon_aggregate_and_proof_gossip(
     seen.aggregate_data_roots[aggregate_cache_key].add(aggregate_bits)
 ```
 
-##### Modified `voluntary_exit`
+#### Modified `voluntary_exit`
+
+Gossip validation for the
+[`voluntary_exit`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.4.md#voluntary_exit)
+topic.
 
 *Note*: This function is modified per EIP-7251. A voluntary exit is no longer
 valid while the validator has pending partial withdrawals (see
@@ -422,19 +412,24 @@ def validate_voluntary_exit_gossip(
     seen.voluntary_exit_indices.add(validator_index)
 ```
 
-##### Modified `attester_slashing`
+#### Modified `attester_slashing`
+
+Gossip validation for the
+[`attester_slashing`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.4.md#attester_slashing)
+topic.
 
 *Note*: This function is modified per EIP-7549. The new `AttesterSlashing` type
 wraps an `IndexedAttestation` payload sized for
 `MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT` attesting indices; the
 validation logic is otherwise unchanged.
 
-#### Attestation subnets
+### Attestation subnets
 
-Unaggregated attestations are sent as `SingleAttestation`s to the subnet topic
-`beacon_attestation_{compute_subnet_for_attestation(committees_per_slot, attestation.data.slot, attestation.committee_index)}`.
+#### Modified `beacon_attestation_{subnet_id}`
 
-##### Modified `beacon_attestation_{subnet_id}`
+Gossip validation for the
+[`beacon_attestation_{subnet_id}`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.4.md#beacon_attestation_subnet_id)
+topic.
 
 *Note*: This function is modified per EIP-7549. The topic now propagates
 `SingleAttestation` objects: the attesting validator's index is carried directly
@@ -538,9 +533,13 @@ def validate_beacon_attestation_gossip(
     seen.attestation_validator_epochs.add(attestation_epoch_key)
 ```
 
-#### Blob subnets
+### Blob subnets
 
-##### Modified `blob_sidecar_{subnet_id}`
+#### Modified `blob_sidecar_{subnet_id}`
+
+Gossip validation for the
+[`blob_sidecar_{subnet_id}`](https://github.com/ethereum/network-specs/blob/master/consensus/archive/beacon.4.md#blob_sidecar_subnet_id)
+topic.
 
 *Note*: This function is modified per EIP-7691. The sidecar's index is bounded
 by `MAX_BLOBS_PER_BLOCK_ELECTRA`.
@@ -640,61 +639,3 @@ def validate_blob_sidecar_gossip(
     # Mark this blob sidecar as seen
     seen.blob_sidecar_tuples.add(sidecar_tuple)
 ```
-
-## The Req/Resp domain
-
-### Messages
-
-#### BeaconBlocksByRange v2
-
-**Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_range/2/`
-
-The Electra fork-digest is introduced to the `context` enum to specify Electra
-beacon block type.
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`           | Chunk SSZ type                |
-| ------------------------ | ----------------------------- |
-| `GENESIS_FORK_VERSION`   | `phase0.SignedBeaconBlock`    |
-| `ALTAIR_FORK_VERSION`    | `altair.SignedBeaconBlock`    |
-| `BELLATRIX_FORK_VERSION` | `bellatrix.SignedBeaconBlock` |
-| `CAPELLA_FORK_VERSION`   | `capella.SignedBeaconBlock`   |
-| `DENEB_FORK_VERSION`     | `deneb.SignedBeaconBlock`     |
-| `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
-
-#### BeaconBlocksByRoot v2
-
-**Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_root/2/`
-
-The Electra fork-digest is introduced to the `context` enum to specify Electra
-beacon block type.
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`           | Chunk SSZ type                |
-| ------------------------ | ----------------------------- |
-| `GENESIS_FORK_VERSION`   | `phase0.SignedBeaconBlock`    |
-| `ALTAIR_FORK_VERSION`    | `altair.SignedBeaconBlock`    |
-| `BELLATRIX_FORK_VERSION` | `bellatrix.SignedBeaconBlock` |
-| `CAPELLA_FORK_VERSION`   | `capella.SignedBeaconBlock`   |
-| `DENEB_FORK_VERSION`     | `deneb.SignedBeaconBlock`     |
-| `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
-
-#### BlobSidecarsByRange v1
-
-**Protocol ID:** `/eth2/beacon_chain/req/blob_sidecars_by_range/1/`
-
-*[Modified in Electra:EIP7691]*
-
-*Note*: The `compute_max_request_blob_sidecars` function has been modified which
-affects the request, response, and validation logic.
-
-#### BlobSidecarsByRoot v1
-
-**Protocol ID:** `/eth2/beacon_chain/req/blob_sidecars_by_root/1/`
-
-*[Modified in Electra:EIP7691]*
-
-*Note*: The `compute_max_request_blob_sidecars` function has been modified which
-affects the request, response, and validation logic.

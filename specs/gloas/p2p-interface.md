@@ -1,7 +1,5 @@
 # Gloas -- Networking
 
-*Note*: This document is a work-in-progress for researchers and implementers.
-
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
 
 - [Introduction](#introduction)
@@ -9,7 +7,6 @@
 - [Types](#types)
   - [Modified `DataColumn`](#modified-datacolumn)
   - [Modified `KZGProofs`](#modified-kzgproofs)
-  - [New `ExecutionPayloadEnvelopeRoots`](#new-executionpayloadenveloperoots)
   - [New `SignedExecutionPayloadEnvelopes`](#new-signedexecutionpayloadenvelopes)
 - [Containers](#containers)
   - [Modified `DataColumnSidecar`](#modified-datacolumnsidecar)
@@ -21,7 +18,6 @@
   - [Modified `compute_min_epochs_for_block_requests`](#modified-compute_min_epochs_for_block_requests)
   - [Modified `verify_data_column_sidecar_kzg_proofs`](#modified-verify_data_column_sidecar_kzg_proofs)
   - [Modified `verify_data_column_sidecar`](#modified-verify_data_column_sidecar)
-  - [New `compute_max_data_column_sidecar_size`](#new-compute_max_data_column_sidecar_size)
   - [New `get_builder_bid_limit`](#new-get_builder_bid_limit)
   - [New `is_current_or_next_slot`](#new-is_current_or_next_slot)
   - [New `is_past_slot`](#new-is_past_slot)
@@ -32,35 +28,36 @@
   - [New `keccak256`](#new-keccak256)
   - [New `compute_ordered_trie_root`](#new-compute_ordered_trie_root)
   - [New `compute_execution_block_hash`](#new-compute_execution_block_hash)
-- [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
-  - [Topics and messages](#topics-and-messages)
-    - [Global topics](#global-topics)
-      - [Modified `beacon_block`](#modified-beacon_block)
-      - [Modified `beacon_aggregate_and_proof`](#modified-beacon_aggregate_and_proof)
-      - [New `execution_payload`](#new-execution_payload)
-      - [New `payload_attestation_message`](#new-payload_attestation_message)
-      - [New `execution_payload_bid`](#new-execution_payload_bid)
-      - [New `proposer_preferences`](#new-proposer_preferences)
-    - [Attestation subnets](#attestation-subnets)
-      - [Modified `beacon_attestation_{subnet_id}`](#modified-beacon_attestation_subnet_id)
-    - [Blob subnets](#blob-subnets)
-      - [Modified `data_column_sidecar_{subnet_id}`](#modified-data_column_sidecar_subnet_id)
-- [The Req/Resp domain](#the-reqresp-domain)
-  - [Messages](#messages)
-    - [BeaconBlocksByRange v2](#beaconblocksbyrange-v2)
-    - [BeaconBlocksByRoot v2](#beaconblocksbyroot-v2)
-    - [BeaconBlocksByHead v1](#beaconblocksbyhead-v1)
-    - [ExecutionPayloadEnvelopesByRange v1](#executionpayloadenvelopesbyrange-v1)
-    - [ExecutionPayloadEnvelopesByRoot v1](#executionpayloadenvelopesbyroot-v1)
+- [Gossip validation](#gossip-validation)
+  - [Global topics](#global-topics)
+    - [Modified `beacon_block`](#modified-beacon_block)
+    - [Modified `beacon_aggregate_and_proof`](#modified-beacon_aggregate_and_proof)
+    - [New `execution_payload`](#new-execution_payload)
+    - [New `payload_attestation_message`](#new-payload_attestation_message)
+    - [New `execution_payload_bid`](#new-execution_payload_bid)
+    - [New `proposer_preferences`](#new-proposer_preferences)
+  - [Attestation subnets](#attestation-subnets)
+    - [Modified `beacon_attestation_{subnet_id}`](#modified-beacon_attestation_subnet_id)
+  - [Blob subnets](#blob-subnets)
+    - [Modified `data_column_sidecar_{subnet_id}`](#modified-data_column_sidecar_subnet_id)
+- [Backfill verification](#backfill-verification)
+  - [New `verify_backfilled_execution_payload_envelope`](#new-verify_backfilled_execution_payload_envelope)
+  - [New `is_original_builder`](#new-is_original_builder)
+  - [New `verify_backfilled_execution_payload_envelope_signature`](#new-verify_backfilled_execution_payload_envelope_signature)
 
 <!-- mdformat-toc end -->
 
 ## Introduction
 
-This document contains the consensus-layer networking specifications for Gloas.
+This document contains the consensus-layer definitions used by the networking
+protocol for Gloas: the gossip validation functions, and the types, configs and
+helpers they depend on. It is additive to the corresponding documents of
+previous upgrades.
 
-The specification of these changes continues in the same format as the network
-specifications of previous upgrades, and assumes them as pre-requisite.
+The networking protocol itself -- the transport, the gossip topics and their
+encoding, the Req/Resp domain and peer discovery -- is specified in the
+[consensus-layer networking specification](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md)
+of the [network-specs](https://github.com/ethereum/network-specs) repository.
 
 ## Configs
 
@@ -99,18 +96,6 @@ class KZGProofs(ProgressiveList[KZGProof]):
     """
 
     LIMIT = MAX_BLOB_COMMITMENTS_PER_BLOCK
-```
-
-### New `ExecutionPayloadEnvelopeRoots`
-
-```python
-class ExecutionPayloadEnvelopeRoots(List[Root]):
-    """
-    The beacon block roots of the payload envelopes requested in an
-    ``ExecutionPayloadEnvelopesByRoot`` request.
-    """
-
-    LIMIT = MAX_REQUEST_PAYLOADS
 ```
 
 ### New `SignedExecutionPayloadEnvelopes`
@@ -315,34 +300,6 @@ def verify_data_column_sidecar(
         return False
 
     return True
-```
-
-### New `compute_max_data_column_sidecar_size`
-
-*Note*: This supersedes the
-[type-specific SSZ bound](../phase0/p2p-interface.md#what-are-ssz-type-size-bounds)
-for `DataColumnSidecar`. The blob schedule caps a column far below the element
-limits its types declare, so the bound derived from those types is much looser.
-
-```python
-def compute_max_data_column_sidecar_size() -> Uint64:
-    """
-    Return the maximum size of a serialized ``DataColumnSidecar`` computed
-    using the largest ``max_blobs_per_block`` value from the blob schedule,
-    regardless of whether or not that is the current ``max_blobs_per_block``.
-    """
-    max_blobs = MAX_BLOBS_PER_BLOCK_ELECTRA
-    for entry in BLOB_SCHEDULE:
-        max_blobs = max(max_blobs, entry["MAX_BLOBS_PER_BLOCK"])
-
-    sidecar = DataColumnSidecar(
-        index=ColumnIndex(),
-        column=DataColumn(data=[Cell()] * max_blobs),
-        kzg_proofs=KZGProofs(data=[KZGProof()] * max_blobs),
-        slot=Slot(),
-        beacon_block_root=Root(),
-    )
-    return Uint64(len(ssz_serialize(sidecar)))
 ```
 
 ### New `get_builder_bid_limit`
@@ -588,33 +545,15 @@ def compute_execution_block_hash(
     )
 ```
 
-## The gossip domain: gossipsub
+## Gossip validation
 
-Some gossip meshes are upgraded in Gloas to support upgraded types.
+### Global topics
 
-### Topics and messages
+#### Modified `beacon_block`
 
-Topics follow the same specification as in prior upgrades.
-
-The `beacon_block` topic is updated to support the modified type
-
-| Name           | Message Type        |
-| -------------- | ------------------- |
-| `beacon_block` | `SignedBeaconBlock` |
-
-The new topics along with the type of the `data` field of a gossipsub message
-are given in this table:
-
-| Name                          | Message Type                     |
-| ----------------------------- | -------------------------------- |
-| `execution_payload_bid`       | `SignedExecutionPayloadBid`      |
-| `execution_payload`           | `SignedExecutionPayloadEnvelope` |
-| `payload_attestation_message` | `PayloadAttestationMessage`      |
-| `proposer_preferences`        | `SignedProposerPreferences`      |
-
-#### Global topics
-
-##### Modified `beacon_block`
+Gossip validation for the
+[`beacon_block`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#beacon_block)
+topic.
 
 *Note*: This function is modified per EIP-7732. The execution payload is no
 longer carried inside `BeaconBlock`. As a result, all validations referring to
@@ -721,7 +660,11 @@ def validate_beacon_block_gossip(
     seen.proposer_slots.add(proposer_slot_key)
 ```
 
-##### Modified `beacon_aggregate_and_proof`
+#### Modified `beacon_aggregate_and_proof`
+
+Gossip validation for the
+[`beacon_aggregate_and_proof`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#beacon_aggregate_and_proof)
+topic.
 
 *Note*: This function is modified per EIP-7732. `aggregate.data.index` is now
 restricted to `{0, 1}`, encoding whether the execution payload was present at
@@ -860,10 +803,11 @@ def validate_beacon_aggregate_and_proof_gossip(
     seen.aggregate_data_roots[aggregate_cache_key].add(aggregate_bits)
 ```
 
-##### New `execution_payload`
+#### New `execution_payload`
 
-This topic is used to propagate execution payload messages as
-`SignedExecutionPayloadEnvelope`.
+Gossip validation for the
+[`execution_payload`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#execution_payload)
+topic.
 
 ```python
 def validate_execution_payload_envelope_gossip(
@@ -971,9 +915,11 @@ def validate_execution_payload_envelope_gossip(
     seen.execution_payloads[payload.block_hash] = payload
 ```
 
-##### New `payload_attestation_message`
+#### New `payload_attestation_message`
 
-This topic is used to propagate signed payload attestation message.
+Gossip validation for the
+[`payload_attestation_message`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#payload_attestation_message)
+topic.
 
 ```python
 def validate_payload_attestation_message_gossip(
@@ -1036,18 +982,11 @@ def validate_payload_attestation_message_gossip(
     seen.payload_attestation_validators.add(payload_attestation_key)
 ```
 
-##### New `execution_payload_bid`
+#### New `execution_payload_bid`
 
-This topic is used to propagate signed bids as `SignedExecutionPayloadBid`.
-
-*Note*: The proposer for `bid.slot` SHOULD consider higher-value bids from a
-builder for its block regardless of how many bids it has already seen from that
-builder for the same slot and parent. Otherwise, a builder could send low-value
-bids to the proposer and a high-value bid to the rest of the network. Nodes that
-accepted the high-value bid would not forward competing bids with lower values,
-and the proposer would ignore the high-value bid, leaving it with only the
-low-value bids. A bid past the builder's bid limit is still ignored for gossip,
-so the proposer does not forward it.
+Gossip validation for the
+[`execution_payload_bid`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#execution_payload_bid)
+topic.
 
 ```python
 def validate_execution_payload_bid_gossip(
@@ -1187,21 +1126,11 @@ def validate_execution_payload_bid_gossip(
     seen.best_execution_payload_bid[best_bid_key] = bid.value
 ```
 
-*Note*: Implementations SHOULD include DoS prevention measures to mitigate spam
-from malicious builders submitting numerous bids with minimal value increments.
-Possible strategies include: (1) only forwarding bids that exceed the current
-highest bid by a minimum threshold, or (2) forwarding only the highest observed
-bid at regular time intervals.
+#### New `proposer_preferences`
 
-##### New `proposer_preferences`
-
-This topic is used to propagate signed proposer preferences as
-`SignedProposerPreferences`. These messages allow validators to communicate
-their preferred `fee_recipient` and `target_gas_limit` to builders.
-
-*Note*: Nodes SHOULD subscribe to this topic at least one epoch before the fork
-activation. Proposers SHOULD broadcast their preferences in the epoch before the
-fork.
+Gossip validation for the
+[`proposer_preferences`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#proposer_preferences)
+topic.
 
 ```python
 def validate_proposer_preferences_gossip(
@@ -1277,9 +1206,13 @@ def validate_proposer_preferences_gossip(
     seen.proposer_preferences[prefs_key] = preferences
 ```
 
-#### Attestation subnets
+### Attestation subnets
 
-##### Modified `beacon_attestation_{subnet_id}`
+#### Modified `beacon_attestation_{subnet_id}`
+
+Gossip validation for the
+[`beacon_attestation_{subnet_id}`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#beacon_attestation_subnet_id)
+topic.
 
 *Note*: This function is modified per EIP-7732. `attestation.data.index` is now
 restricted to `{0, 1}`, encoding whether the execution payload was present at
@@ -1385,17 +1318,17 @@ def validate_beacon_attestation_gossip(
     seen.attestation_validator_epochs.add(attestation_epoch_key)
 ```
 
-#### Blob subnets
+### Blob subnets
 
-##### Modified `data_column_sidecar_{subnet_id}`
+#### Modified `data_column_sidecar_{subnet_id}`
+
+Gossip validation for the
+[`data_column_sidecar_{subnet_id}`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#data_column_sidecar_subnet_id)
+topic.
 
 The KZG commitments needed to verify a sidecar are now carried by the bid at
 `block.body.signed_execution_payload_bid.message.blob_kzg_commitments`, where
 `block` is the `BeaconBlock` with root `sidecar.beacon_block_root`.
-
-*Note*: If the sidecar fails deferred validation, its forwarding peers MUST be
-downscored retroactively. If validation succeeds, the client MUST re-broadcast
-the sidecar.
 
 ```python
 def validate_data_column_sidecar_gossip(
@@ -1453,109 +1386,14 @@ def validate_data_column_sidecar_gossip(
     seen.data_column_sidecar_tuples.add(sidecar_key)
 ```
 
-## The Req/Resp domain
+## Backfill verification
 
-### Messages
-
-#### BeaconBlocksByRange v2
-
-**Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_range/2/`
-
-The Gloas fork-digest is introduced to the `context` enum to specify Gloas
-beacon block type.
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`           | Chunk SSZ type                |
-| ------------------------ | ----------------------------- |
-| `GENESIS_FORK_VERSION`   | `phase0.SignedBeaconBlock`    |
-| `ALTAIR_FORK_VERSION`    | `altair.SignedBeaconBlock`    |
-| `BELLATRIX_FORK_VERSION` | `bellatrix.SignedBeaconBlock` |
-| `CAPELLA_FORK_VERSION`   | `capella.SignedBeaconBlock`   |
-| `DENEB_FORK_VERSION`     | `deneb.SignedBeaconBlock`     |
-| `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
-| `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
-| `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
-
-#### BeaconBlocksByRoot v2
-
-**Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_root/2/`
-
-The Gloas fork-digest is introduced to the `context` enum to specify Gloas
-beacon block type.
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`           | Chunk SSZ type                |
-| ------------------------ | ----------------------------- |
-| `GENESIS_FORK_VERSION`   | `phase0.SignedBeaconBlock`    |
-| `ALTAIR_FORK_VERSION`    | `altair.SignedBeaconBlock`    |
-| `BELLATRIX_FORK_VERSION` | `bellatrix.SignedBeaconBlock` |
-| `CAPELLA_FORK_VERSION`   | `capella.SignedBeaconBlock`   |
-| `DENEB_FORK_VERSION`     | `deneb.SignedBeaconBlock`     |
-| `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
-| `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
-| `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
-
-#### BeaconBlocksByHead v1
-
-**Protocol ID:** `/eth2/beacon_chain/req/beacon_blocks_by_head/1/`
-
-The Gloas fork-digest is introduced to the `context` enum to specify Gloas
-beacon block type.
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`           | Chunk SSZ type                |
-| ------------------------ | ----------------------------- |
-| `GENESIS_FORK_VERSION`   | `phase0.SignedBeaconBlock`    |
-| `ALTAIR_FORK_VERSION`    | `altair.SignedBeaconBlock`    |
-| `BELLATRIX_FORK_VERSION` | `bellatrix.SignedBeaconBlock` |
-| `CAPELLA_FORK_VERSION`   | `capella.SignedBeaconBlock`   |
-| `DENEB_FORK_VERSION`     | `deneb.SignedBeaconBlock`     |
-| `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
-| `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
-| `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
-
-#### ExecutionPayloadEnvelopesByRange v1
-
-**Protocol ID:**
-`/eth2/beacon_chain/req/execution_payload_envelopes_by_range/1/`
-
-Request Content:
-
-```
-(
-  start_slot: Slot
-  count: Uint64
-)
-```
-
-Response Content:
-
-```
-(
-  SignedExecutionPayloadEnvelopes
-)
-```
-
-Specifications of request/response methods are equivalent to
-[BeaconBlocksByRange v2](#beaconblocksbyrange-v2), with the only difference
-being the response content type.
-
-Clients MUST respond with execution payload envelopes from their view of the
-current fork choice -- that is, envelopes of payloads that are part of the
-single chain defined by the current head. A payload is part of that chain if the
-next block in the chain builds on it, i.e. the `parent_block_hash` of that
-block's execution payload bid equals the `block_hash` of the payload. For the
-head block, the payload is part of the chain if the head `ForkChoiceNode` has
-`payload_status` equal to `PAYLOAD_STATUS_FULL`. Clients MUST NOT include
-envelopes for blocks whose `ForkChoiceNode` in that chain has `payload_status`
-equal to `PAYLOAD_STATUS_EMPTY`. For slots before the finalization, that chain
-leads to the finalized block reported in the `Status` handshake.
+### New `verify_backfilled_execution_payload_envelope`
 
 When backfilling the envelopes of blocks that precede its weak subjectivity
-checkpoint, a node MUST verify each envelope with
+checkpoint with
+[`ExecutionPayloadEnvelopesByRange`](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#executionpayloadenvelopesbyrange-v1),
+a node MUST verify each envelope with
 `verify_backfilled_execution_payload_envelope`.
 
 ```python
@@ -1588,12 +1426,7 @@ def verify_backfilled_execution_payload_envelope(
     )
 ```
 
-When backfilling, the envelope signature adds no security for the node itself.
-As builder indices are reusable and the node lacks historical beacon states, it
-can only verify some signatures with its weak subjectivity state, or any later
-`state`, using `verify_backfilled_execution_payload_envelope_signature`. Other
-envelopes are stored and served as received, since the received signature is the
-only copy the node can pass on to peers that verify it.
+### New `is_original_builder`
 
 ```python
 def is_original_builder(
@@ -1610,6 +1443,15 @@ def is_original_builder(
     builder = state.builders[builder_index]
     return builder.deposit_epoch < compute_epoch_at_slot(slot)
 ```
+
+### New `verify_backfilled_execution_payload_envelope_signature`
+
+When backfilling, the envelope signature adds no security for the node itself.
+As builder indices are reusable and the node lacks historical beacon states, it
+can only verify some signatures with its weak subjectivity state, or any later
+`state`, using `verify_backfilled_execution_payload_envelope_signature`. Other
+envelopes are stored and served as received, since the received signature is the
+only copy the node can pass on to peers that verify it.
 
 ```python
 def verify_backfilled_execution_payload_envelope_signature(
@@ -1635,79 +1477,3 @@ def verify_backfilled_execution_payload_envelope_signature(
     signing_root = compute_signing_root(envelope, domain)
     assert bls.Verify(pubkey, signing_root, signed_envelope.signature)
 ```
-
-For each successful `response_chunk`, the `ForkDigest` context epoch is
-determined by `compute_epoch_at_slot(beacon_block.slot)` based on the
-`beacon_block` referred to by
-`signed_execution_payload_envelope.message.beacon_block_root`.
-
-Per `fork_version = compute_fork_version(epoch)`:
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`       | Chunk SSZ type                         |
-| -------------------- | -------------------------------------- |
-| `GLOAS_FORK_VERSION` | `gloas.SignedExecutionPayloadEnvelope` |
-
-#### ExecutionPayloadEnvelopesByRoot v1
-
-**Protocol ID:** `/eth2/beacon_chain/req/execution_payload_envelopes_by_root/1/`
-
-Request Content:
-
-```
-(
-  ExecutionPayloadEnvelopeRoots
-)
-```
-
-Response Content:
-
-```
-(
-  SignedExecutionPayloadEnvelopes
-)
-```
-
-Requests execution payload envelopes by
-`signed_execution_payload_envelope.message.beacon_block_root`. The response is a
-list of `SignedExecutionPayloadEnvelope` whose length is less than or equal to
-the number of requested execution payload envelopes. It may be less in the case
-that the responding peer is missing payload envelopes.
-
-No more than `MAX_REQUEST_PAYLOADS` may be requested at a time.
-
-ExecutionPayloadEnvelopesByRoot is primarily used to recover recent execution
-payload envelopes and attestations (e.g. when receiving a payload attestation or
-attestation with revealed status as true but never received a payload).
-
-The request MUST be encoded as an SSZ-field.
-
-The response MUST consist of zero or more `response_chunk`. Each successful
-`response_chunk` MUST contain a single `SignedExecutionPayloadEnvelope` payload.
-
-Clients MUST support requesting payload envelopes on the epoch range
-`[max(GLOAS_FORK_EPOCH, current_epoch - compute_min_epochs_for_block_requests()), current_epoch]`.
-If any root in the request content references a block earlier than this range,
-peers MAY respond with error code `3: ResourceUnavailable` or not include the
-payload envelope in the response.
-
-*Note*: Clients MUST also keep a record of all payload envelopes more recent
-than their latest finalized checkpoint and MUST support serving requests of
-these payload envelopes, even if outside of this range.
-
-Clients MUST respond with at least one payload envelope, if they have it.
-Clients MAY limit the number of payload envelopes in the response.
-
-For each successful `response_chunk`, the `ForkDigest` context epoch is
-determined by `compute_epoch_at_slot(beacon_block.slot)` based on the
-`beacon_block` referred to by
-`signed_execution_payload_envelope.message.beacon_block_root`.
-
-Per `fork_version = compute_fork_version(epoch)`:
-
-<!-- eth_consensus_specs: skip -->
-
-| `fork_version`       | Chunk SSZ type                         |
-| -------------------- | -------------------------------------- |
-| `GLOAS_FORK_VERSION` | `gloas.SignedExecutionPayloadEnvelope` |

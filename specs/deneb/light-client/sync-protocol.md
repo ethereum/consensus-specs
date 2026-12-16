@@ -20,7 +20,7 @@ deployments to Deneb.
 Additional documents describe the impact of the upgrade on certain roles:
 
 - [Full node](./full-node.md)
-- [Networking](./p2p-interface.md)
+- [Networking](https://github.com/ethereum/network-specs/blob/master/consensus/beacon.md#light-client-networking)
 
 ## Helpers
 
