@@ -9,6 +9,7 @@
   - [Modified `SignedProposerPreferences`](#modified-signedproposerpreferences)
 - [Helpers](#helpers)
   - [Modified `compute_fork_version`](#modified-compute_fork_version)
+  - [New `get_head_state`](#new-get_head_state)
 - [MetaData](#metadata)
 - [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
   - [Topics and messages](#topics-and-messages)
@@ -93,6 +94,30 @@ def compute_fork_version(epoch: Epoch) -> Version:
     return GENESIS_FORK_VERSION
 ```
 
+### New `get_head_state`
+
+*[New in Izar:EIP8530]*
+
+*Note*: While the head block is from before the upgrade, its state holds BLS
+public keys and the fork version before the upgrade, so gossip is validated
+against that state processed across the upgrade to `IZAR_FORK_EPOCH`. It is
+computed once and cached in `store.checkpoint_states`.
+
+```python
+def get_head_state(store: Store) -> BeaconState:
+    """
+    Return the state of the head, processed to ``IZAR_FORK_EPOCH`` if the head
+    is from before the upgrade.
+    """
+    head_root = get_head(store).root
+    state = store.block_states[head_root]
+    if get_current_epoch(state) < IZAR_FORK_EPOCH:
+        checkpoint = Checkpoint(epoch=IZAR_FORK_EPOCH, root=head_root)
+        store_target_checkpoint_state(store, checkpoint)
+        return store.checkpoint_states[checkpoint]
+    return state
+```
+
 ## MetaData
 
 *[Modified in Izar:EIP8390]*
@@ -169,7 +194,8 @@ def validate_beacon_block_gossip(
     if block.parent_root not in store.block_states:
         raise GossipReject("block's parent is invalid")
 
-    state = store.block_states[get_head(store).root]
+    # [Modified in Izar:EIP8530]
+    state = get_head_state(store)
 
     # [REJECT] The proposer index is a valid validator index
     if block.proposer_index >= len(state.validators):
@@ -272,7 +298,8 @@ def validate_proposer_slashing_gossip(
     if header_1 == header_2:
         raise GossipReject("headers are not different")
 
-    state = store.block_states[get_head(store).root]
+    # [Modified in Izar:EIP8530]
+    state = get_head_state(store)
 
     # [REJECT] The proposer index is a valid validator index
     if proposer_index >= len(state.validators):
@@ -327,9 +354,10 @@ def validate_payload_attestation_message_gossip(
     data = payload_attestation_message.data
     validator_index = payload_attestation_message.validator_index
 
-    # [REJECT] The payload attestation's slot is at or after the Gloas fork
-    if compute_epoch_at_slot(data.slot) < GLOAS_FORK_EPOCH:
-        raise GossipReject("payload attestation's slot is pre-gloas")
+    # [Modified in Izar:EIP8530]
+    # [REJECT] The payload attestation's slot is at or after the Izar fork
+    if compute_epoch_at_slot(data.slot) < IZAR_FORK_EPOCH:
+        raise GossipReject("payload attestation's slot is pre-izar")
 
     # [IGNORE] This is the first valid payload attestation from this validator index
     payload_attestation_key = (data.slot, validator_index)
@@ -353,7 +381,8 @@ def validate_payload_attestation_message_gossip(
     if store.blocks[data.beacon_block_root].slot != data.slot:
         raise GossipIgnore("payload attestation's block is not at the assigned slot")
 
-    state = store.block_states[get_head(store).root]
+    # [Modified in Izar:EIP8530]
+    state = get_head_state(store)
 
     # [REJECT] The validator index is valid
     if validator_index >= len(state.validators):
@@ -645,7 +674,13 @@ def validate_beacon_attestation_gossip(
     if block_root not in store.block_states:
         raise GossipReject("block being voted for failed validation")
 
-    state = store.block_states[get_head(store).root]
+    # [New in Izar:EIP8530]
+    # [IGNORE] The attestation is for the upgrade epoch or later
+    if target_epoch < IZAR_FORK_EPOCH:
+        raise GossipIgnore("attestation epoch is before the izar upgrade")
+
+    # [Modified in Izar:EIP8530]
+    state = get_head_state(store)
 
     # [REJECT] The committee index is within the expected range
     committees_per_slot = get_committee_count_per_slot(state, target_epoch)
