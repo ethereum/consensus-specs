@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eth-consensus-specs"
-version = "1.7.0-beta.6"
+version = "1.7.0"
 authors = [{ name = "ethereum" }]
 description = "Ethereum consensus layer specifications package"
 license = "CC0-1.0"
@@ -17,6 +17,7 @@ dependencies = [
   "frozendict==2.5.1",
   "lru-dict==1.4.1",
   "marko==2.2.6",
+  "py-lean-pq==0.24.0",
   "py_arkworks_bls12381==0.5.0",
   "ruamel.yaml==0.19.1",
   "setuptools==84.2.1",
@@ -25,14 +26,14 @@ dependencies = [
 [project.optional-dependencies]
 test = [
   "ckzg==2.1.8",
-  "deepdiff==9.2.1",
+  "deepdiff==9.3.0",
   "eth-hash[pycryptodome]==0.8.0",
   "minizinc==0.10.0",
   "psutil==7.2.2",
   "pytest-cov==7.1.0",
   "pytest-html==4.2.0",
   "pytest-sugar==1.1.1",
-  "pytest-xdist==3.8.0",
+  "pytest-xdist==3.9.0",
   "pytest==9.2.0",
   "python-snappy==0.7.3",
   "trie==4.0.0",
@@ -45,11 +46,11 @@ lint = [
   "mdformat-toc==0.5.0",
   "mdformat==1.0.0",
   "ruff-md==0.17.3",
-  "ty==1.2.0",
+  "ty==1.4.0",
 ]
 docs = [
   "mdx-truly-sane-lists==1.3",
-  "zensical==0.1.5",
+  "zensical==0.1.6",
 ]
 
 [tool.setuptools]
@@ -97,6 +98,7 @@ extend-exclude = [
   "tests/core/pyspec/eth_consensus_specs/fulu",
   "tests/core/pyspec/eth_consensus_specs/gloas",
   "tests/core/pyspec/eth_consensus_specs/heze",
+  "tests/core/pyspec/eth_consensus_specs/izar",
   "tests/core/pyspec/eth_consensus_specs/eip*",
 ]
 

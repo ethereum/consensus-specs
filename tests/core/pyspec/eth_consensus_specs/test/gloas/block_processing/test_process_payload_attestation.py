@@ -254,6 +254,7 @@ def test_process_payload_attestation_too_old_slot(spec, state):
 
 @with_gloas_and_later
 @spec_state_test_with_matching_config
+@always_bls
 def test_process_payload_attestation_invalid_signature(spec, state):
     """
     Test payload attestation with invalid signature fails

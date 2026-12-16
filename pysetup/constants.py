@@ -8,6 +8,7 @@ ELECTRA = "electra"
 FULU = "fulu"
 GLOAS = "gloas"
 HEZE = "heze"
+IZAR = "izar"
 EIP7716 = "eip7716"
 EIP7805 = "eip7805"
 EIP8025 = "eip8025"
@@ -35,3 +36,15 @@ OPTIMIZED_BLS_AGGREGATE_PUBKEYS = """
 def eth_aggregate_pubkeys(pubkeys: Sequence[BLSPubkey]) -> BLSPubkey:
     return bls.AggregatePKs(pubkeys)
 """
+
+
+GET_ETH1_DATA_STUB = '''
+def get_eth1_data(block: Eth1Block) -> Eth1Data:
+    """
+    A stub function return mocking Eth1Data.
+    """
+    return Eth1Data(
+        deposit_root=block.deposit_root,
+        deposit_count=block.deposit_count,
+        block_hash=Hash32(hash_tree_root(block)))
+'''

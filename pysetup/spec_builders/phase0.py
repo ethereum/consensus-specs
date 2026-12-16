@@ -1,4 +1,4 @@
-from pysetup.constants import PHASE0
+from pysetup.constants import GET_ETH1_DATA_STUB, PHASE0
 
 from .base import BaseSpecBuilder
 
@@ -49,18 +49,14 @@ SSZObject = TypeVar("SSZObject", bound=SSZType)
 """
 
     @classmethod
+    def implement_optimizations(cls, functions: dict[str, str]) -> dict[str, str]:
+        # Unlike a sundry function, this stub can be deprecated by a later fork
+        functions["get_eth1_data"] = GET_ETH1_DATA_STUB.strip()
+        return functions
+
+    @classmethod
     def sundry_functions(cls) -> str:
-        return '''
-def get_eth1_data(block: Eth1Block) -> Eth1Data:
-    """
-    A stub function return mocking Eth1Data.
-    """
-    return Eth1Data(
-        deposit_root=block.deposit_root,
-        deposit_count=block.deposit_count,
-        block_hash=Hash32(hash_tree_root(block)))
-
-
+        return """
 def get_root_confirmed_before_restart() -> Root:
     return Root()
 
@@ -112,4 +108,4 @@ get_attesting_indices = cache_this(
         state.randao_mixes.hash_tree_root(),
         state.validators.hash_tree_root(), attestation.hash_tree_root()
     ),
-    _get_attesting_indices, lru_size=SLOTS_PER_EPOCH * MAX_COMMITTEES_PER_SLOT * 3)'''
+    _get_attesting_indices, lru_size=SLOTS_PER_EPOCH * MAX_COMMITTEES_PER_SLOT * 3)"""
