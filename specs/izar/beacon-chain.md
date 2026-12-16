@@ -742,12 +742,12 @@ class Validator(ProgressiveContainer):
     pubkey: XMSSPubkey
     # [New in Izar:EIP8530]
     vrf_root: VRFRoot
-    # [Modified in Izar]
-    # Removed `withdrawal_credentials`
     # [New in Izar]
     execution_address: ExecutionAddress
     # [New in Izar:EIP8148]
     sweep_threshold: Gwei
+    # [Modified in Izar]
+    # Removed `withdrawal_credentials`
     effective_balance: Gwei
     slashed: Boolean
     activation_eligibility_epoch: Epoch
