@@ -2457,7 +2457,7 @@ def apply_parent_execution_payload(
 
 ##### Modified `process_parent_execution_payload`
 
-*[Modified in Izar:EIP8205:EIP8530:EIP8531]*
+*[Modified in Izar:EIP8148:EIP8205:EIP8530:EIP8531]*
 
 *Note*: The bid of a full parent from before the fork commits to the Heze
 `ExecutionRequests`, so the parent's execution requests are checked against that
@@ -2482,6 +2482,8 @@ def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> 
         assert len(requests.builder_preregistrations) == 0
         # [New in Izar:EIP8531]
         assert len(requests.voluntary_exits) == 0
+        # [New in Izar:EIP8148]
+        assert len(requests.sweep_thresholds) == 0
         # [Modified in Izar:EIP8530]
         requests_root = compute_pre_fork_execution_requests_root(requests)
     else:
