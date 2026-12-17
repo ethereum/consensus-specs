@@ -991,7 +991,7 @@ def compute_legacy_xmss_pubkey(pubkey: Bytes48) -> XMSSPubkey:
     """
     Return the XMSS public key derived from the BLS public key ``pubkey``.
     """
-    return XMSSPubkey(shake256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN))
+    return XMSSPubkey(keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN) + Bytes8())
 ```
 
 #### New `compute_legacy_vrf_root`
@@ -1003,7 +1003,7 @@ def compute_legacy_vrf_root(pubkey: Bytes48) -> VRFRoot:
     """
     Return the VRF root derived from the BLS public key ``pubkey``.
     """
-    return VRFRoot(shake256(pubkey + LEGACY_VRF_ROOT_DOMAIN))
+    return VRFRoot(keccak256(pubkey + LEGACY_VRF_ROOT_DOMAIN) + Bytes8())
 ```
 
 #### New `compute_deposit_pubkey`
@@ -1024,7 +1024,8 @@ def compute_deposit_pubkey(
     ``withdrawal_credentials`` is for.
     """
     if is_legacy_pubkey(pubkey):
-        return XMSSPubkey(shake256(pubkey + withdrawal_credentials + LEGACY_DEPOSIT_PUBKEY_DOMAIN))
+        digest = keccak256(pubkey + withdrawal_credentials + LEGACY_DEPOSIT_PUBKEY_DOMAIN)
+        return XMSSPubkey(digest + Bytes8())
     return XMSSPubkey(pubkey[8:])
 ```
 
@@ -1172,13 +1173,19 @@ def is_valid_indexed_attestation(
 
 *[Modified in Izar]*
 
+*Note*: A validator without an execution address is never withdrawable, as a
+validator with BLS withdrawal credentials was not before the upgrade. Its
+balance stays in the state instead of being withdrawn to the zero address.
+
 ```python
 def is_fully_withdrawable_validator(validator: Validator, balance: Gwei, epoch: Epoch) -> bool:
     """
     Check if ``validator`` is fully withdrawable.
     """
     # [Modified in Izar]
-    return validator.withdrawable_epoch <= epoch and balance > 0
+    has_execution_address = validator.execution_address != ExecutionAddress()
+    # [Modified in Izar]
+    return has_execution_address and validator.withdrawable_epoch <= epoch and balance > 0
 ```
 
 #### Modified `is_partially_withdrawable_validator`
@@ -1191,11 +1198,13 @@ def is_partially_withdrawable_validator(validator: Validator, balance: Gwei) -> 
     Check if ``validator`` is partially withdrawable.
     """
     # [Modified in Izar]
+    has_execution_address = validator.execution_address != ExecutionAddress()
+    # [Modified in Izar]
     has_max_effective_balance = validator.effective_balance == validator.sweep_threshold
     # [Modified in Izar]
     has_excess_balance = balance > validator.sweep_threshold
     # [Modified in Izar]
-    return has_max_effective_balance and has_excess_balance
+    return has_execution_address and has_max_effective_balance and has_excess_balance
 ```
 
 ### Beacon state accessors
@@ -2117,6 +2126,10 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
 
 ```python
 def process_builder_exit_request(state: BeaconState, request: BuilderExitRequest) -> None:
+    # [New in Izar:EIP8530]
+    if is_legacy_pubkey(request.pubkey):
+        return
+
     # [New in Izar:EIP8530]
     pubkey = XMSSPubkey(request.pubkey[8:])
     builder_pubkeys = [builder.pubkey for builder in state.builders]

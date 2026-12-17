@@ -5,7 +5,7 @@ after the upgrade. Also tests gossip validation while the head is still a Heze
 block. No test yields a vector.
 """
 
-from hashlib import shake_256
+from eth_hash.auto import keccak
 
 from eth_consensus_specs.test.context import (
     fork_epochs_at_genesis,
@@ -46,31 +46,25 @@ FORK_EPOCH = 2
 
 
 def expected_legacy_pubkey(bls_pubkey):
-    # SHAKE256 of the BLS key followed by LEGACY_XMSS_PUBKEY_DOMAIN (0x00), first 40 bytes
-    return shake_256(bytes(bls_pubkey) + b"\x00").digest(40)
+    return keccak(bytes(bls_pubkey) + b"\x00") + bytes(8)
 
 
 def expected_deposit_pubkey(bls_pubkey, withdrawal_credentials):
-    # SHAKE256 of the BLS key, the withdrawal credentials and
-    # LEGACY_DEPOSIT_PUBKEY_DOMAIN (0x02), first 40 bytes
-    return shake_256(bytes(bls_pubkey) + bytes(withdrawal_credentials) + b"\x02").digest(40)
+    return keccak(bytes(bls_pubkey) + bytes(withdrawal_credentials) + b"\x02") + bytes(8)
 
 
 def expected_legacy_vrf_root(bls_pubkey):
-    # SHAKE256 of the BLS key followed by LEGACY_VRF_ROOT_DOMAIN (0x01), first 40 bytes
-    return shake_256(bytes(bls_pubkey) + b"\x01").digest(40)
+    return keccak(bytes(bls_pubkey) + b"\x01") + bytes(8)
 
 
 @with_phases([PQ])
 @spec_state_test
 def test_legacy_derivations_match_their_definition(spec, state):
     """
-    The derived XMSS public key and VRF root of a BLS public key are the first
-    40 bytes of SHAKE256 of the key followed by the domain byte, 0x00 for the
-    public key and 0x01 for the VRF root. A deposit named by a BLS key is for
-    the first 40 bytes of SHAKE256 of the key, the deposit's withdrawal
-    credentials and 0x02, so two credentials give two keys. The expected values
-    are computed with hashlib, not with the spec functions.
+    Each derivation appends eight zero bytes to a Keccak-256 digest. The
+    input is the BLS key followed by 0x00 for the XMSS key or 0x01 for the
+    VRF root. Deposits include the withdrawal credentials before 0x02, so
+    two credentials give two keys.
     """
     credentials = [
         spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS,
