@@ -32,6 +32,7 @@ upgrade when ready.
 | ---- | --------- | ---------- | ------------------- |
 | 7    | **Gloas** | TBD        | [Spec](specs/gloas) |
 | 8    | **Heze**  | TBD        | [Spec](specs/heze)  |
+| 9    | **Izar**  | TBD        | [Spec](specs/izar)  |
 
 ### Rendered viewers
 
