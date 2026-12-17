@@ -79,6 +79,10 @@ def remove_unfinalized_pq_registrations(pre: heze.BeaconState) -> None:
 
 *[New in Izar:EIP8530]*
 
+*Note*: A registered consolidation is ignored if its source has not activated,
+so that balance that was never active cannot skip the activation delay. The
+source is then unregistered.
+
 ```python
 def get_consolidation_targets(
     pre: heze.BeaconState,
@@ -98,8 +102,6 @@ def get_consolidation_targets(
             continue
         if registration.target_index not in registered:
             continue
-        # [Modified in Izar:EIP8530]
-        # A source that has not activated would skip the activation queue
         if pre.validators[registration.validator_index].activation_epoch > epoch:
             continue
         consolidations.append((registration.validator_index, registration.target_index))
@@ -147,18 +149,13 @@ def apply_upgrade_consolidation(
 
 *Note*: Consolidations consume no churn. Registered consolidations are
 considered in the order of `validator_pq_registrations`, then pending
-consolidations in queue order. A target's sweep threshold is the one
-`compute_validators` gives it, fixed by its effective balance before any
-consolidation into it, since no consolidation lowers that effective balance. A
-consolidation moves as much of its source's balance as fits below that
-threshold, measured against the target's balance, so the sweep withdraws none of
-it. One is not applied if its target's balance already reaches the threshold. A
-source that keeps a balance is left with it and treated as an unregistered
-validator, and its pending consolidation leaves the queue. A registered
-consolidation is not applied if its source has not activated by the upgrade
-epoch, so that its stake does not skip the activation queue. The source of a
-registered consolidation that is not applied is unregistered, and a pending
-consolidation that is not applied stays in the queue.
+consolidations in queue order. The target's registration and effective balance
+before consolidation determine its sweep threshold. Each source transfers only
+as much as fits between the target's balance and that threshold. The source
+keeps any excess and exits as an unregistered validator. If the target is
+already at or above its threshold, the consolidation is skipped. An applied
+pending consolidation leaves the queue even after a partial transfer. A skipped
+pending consolidation stays in the queue.
 
 *Note*: The source of a pending consolidation has no registration, so it exits
 at the upgrade. Applying the consolidation then keeps its stake from sitting
@@ -285,6 +282,12 @@ def get_upgrade_sweep_threshold(
 
 *Note*: A slashed validator without a PQ registration keeps its withdrawable
 epoch, so `process_slashings` still applies its penalty.
+
+*Note*: A validator with BLS withdrawal credentials cannot hold a PQ
+registration, so it is exited. It gets no execution address, and its credentials
+can no longer be changed, so its balance is locked. To avoid this, it must
+change its credentials before the upgrade, early enough to then register, see
+`remove_unfinalized_pq_registrations`.
 
 ```python
 def compute_validators(pre: heze.BeaconState) -> Validators:

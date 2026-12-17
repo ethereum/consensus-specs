@@ -20,7 +20,6 @@ IZAR = SpecForkName("izar")
 # Experimental phases (not included in default "ALL_PHASES"):
 EIP7805 = SpecForkName("eip7805")
 EIP8025 = SpecForkName("eip8025")
-EIP8148 = SpecForkName("eip8148")
 EIP8205 = SpecForkName("eip8205")
 PQ = SpecForkName("pq")
 
@@ -41,7 +40,6 @@ ALL_PHASES = (
     # Experimental patches
     EIP7805,
     EIP8025,
-    EIP8148,
     EIP8205,
     PQ,
 )
@@ -68,7 +66,6 @@ PREVIOUS_FORK_OF = {
     # Experimental patches
     EIP7805: HEZE,
     EIP8025: GLOAS,
-    EIP8148: HEZE,
     EIP8205: HEZE,
     PQ: IZAR,
 }
