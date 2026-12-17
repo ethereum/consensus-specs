@@ -18,13 +18,15 @@
   - [New `VoluntaryExitRequests`](#new-voluntaryexitrequests)
   - [New `SweepThresholdRequests`](#new-sweepthresholdrequests)
 - [Constants](#constants)
+  - [Incentivization weights](#incentivization-weights)
   - [XMSS](#xmss)
   - [VRF](#vrf)
   - [Deposits](#deposits)
   - [Legacy domains](#legacy-domains)
   - [Execution-layer triggered requests](#execution-layer-triggered-requests)
-- [Presets](#presets)
   - [Misc](#misc)
+- [Presets](#presets)
+  - [Misc](#misc-1)
   - [Gwei values](#gwei-values)
   - [Execution](#execution)
 - [Configs](#configs)
@@ -64,7 +66,7 @@
     - [New `shake256`](#new-shake256)
     - [New `xmss_sign`](#new-xmss_sign)
     - [New `xmss_verify`](#new-xmss_verify)
-  - [Misc](#misc-1)
+  - [Misc](#misc-2)
     - [Modified `compute_signing_root`](#modified-compute_signing_root)
     - [Modified `compute_balance_weighted_selection`](#modified-compute_balance_weighted_selection)
     - [Modified `compute_ptc`](#modified-compute_ptc)
@@ -83,6 +85,7 @@
     - [Modified `is_partially_withdrawable_validator`](#modified-is_partially_withdrawable_validator)
   - [Beacon state accessors](#beacon-state-accessors)
     - [Modified `get_indexed_attestation`](#modified-get_indexed_attestation)
+    - [Modified `get_flag_index_deltas`](#modified-get_flag_index_deltas)
     - [New `get_validator_preregistration`](#new-get_validator_preregistration)
     - [New `get_builder_preregistration`](#new-get_builder_preregistration)
   - [Beacon state mutators](#beacon-state-mutators)
@@ -114,6 +117,8 @@
     - [Operations](#operations)
       - [Modified `process_operations`](#modified-process_operations)
       - [Modified `process_proposer_slashing`](#modified-process_proposer_slashing)
+      - [Attestations](#attestations)
+        - [Modified `process_attestation`](#modified-process_attestation)
       - [Deposit requests](#deposit-requests)
         - [Modified `process_deposit_request`](#modified-process_deposit_request)
         - [Modified `get_validator_from_deposit`](#modified-get_validator_from_deposit)
@@ -311,6 +316,19 @@ class SweepThresholdRequests(ProgressiveList[SetSweepThresholdRequest]):
 
 ## Constants
 
+### Incentivization weights
+
+*[New in Izar:EIP8390]*
+
+| Name                        | Value        |
+| --------------------------- | ------------ |
+| `TIMELY_SOURCE_WEIGHT_IZAR` | `Uint64(15)` |
+| `TIMELY_HEAD_WEIGHT_IZAR`   | `Uint64(15)` |
+
+*Note*: Sync committees are removed, so `SYNC_REWARD_WEIGHT` moves to the source
+and head flags. With `TIMELY_TARGET_WEIGHT` and `PROPOSER_WEIGHT`, the weights
+still sum to `WEIGHT_DENOMINATOR`.
+
 ### XMSS
 
 *[New in Izar:EIP8530]*
@@ -366,6 +384,14 @@ class SweepThresholdRequests(ProgressiveList[SetSweepThresholdRequest]):
 | Name                           | Value            |
 | ------------------------------ | ---------------- |
 | `SWEEP_THRESHOLD_REQUEST_TYPE` | `Bytes1("0x0a")` |
+
+### Misc
+
+*[New in Izar:EIP8390]*
+
+| Name                              | Value                                                                        |
+| --------------------------------- | ---------------------------------------------------------------------------- |
+| `PARTICIPATION_FLAG_WEIGHTS_IZAR` | `[TIMELY_SOURCE_WEIGHT_IZAR, TIMELY_TARGET_WEIGHT, TIMELY_HEAD_WEIGHT_IZAR]` |
 
 ## Presets
 
@@ -745,7 +771,7 @@ class Validator(ProgressiveContainer):
     # [New in Izar]
     execution_address: ExecutionAddress
     # [New in Izar:EIP8148]
-    sweep_threshold: Gwei
+    max_effective_balance: Gwei
     # [Modified in Izar]
     # Removed `withdrawal_credentials`
     effective_balance: Gwei
@@ -991,7 +1017,7 @@ def compute_legacy_xmss_pubkey(pubkey: Bytes48) -> XMSSPubkey:
     """
     Return the XMSS public key derived from the BLS public key ``pubkey``.
     """
-    return XMSSPubkey(shake256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN))
+    return XMSSPubkey(keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN) + Bytes8())
 ```
 
 #### New `compute_legacy_vrf_root`
@@ -1003,7 +1029,7 @@ def compute_legacy_vrf_root(pubkey: Bytes48) -> VRFRoot:
     """
     Return the VRF root derived from the BLS public key ``pubkey``.
     """
-    return VRFRoot(shake256(pubkey + LEGACY_VRF_ROOT_DOMAIN))
+    return VRFRoot(keccak256(pubkey + LEGACY_VRF_ROOT_DOMAIN) + Bytes8())
 ```
 
 #### New `compute_deposit_pubkey`
@@ -1024,7 +1050,8 @@ def compute_deposit_pubkey(
     ``withdrawal_credentials`` is for.
     """
     if is_legacy_pubkey(pubkey):
-        return XMSSPubkey(shake256(pubkey + withdrawal_credentials + LEGACY_DEPOSIT_PUBKEY_DOMAIN))
+        digest = keccak256(pubkey + withdrawal_credentials + LEGACY_DEPOSIT_PUBKEY_DOMAIN)
+        return XMSSPubkey(digest + Bytes8())
     return XMSSPubkey(pubkey[8:])
 ```
 
@@ -1199,9 +1226,9 @@ def is_partially_withdrawable_validator(validator: Validator, balance: Gwei) -> 
     # [Modified in Izar]
     has_execution_address = validator.execution_address != ExecutionAddress()
     # [Modified in Izar]
-    has_max_effective_balance = validator.effective_balance == validator.sweep_threshold
+    has_max_effective_balance = validator.effective_balance == validator.max_effective_balance
     # [Modified in Izar]
-    has_excess_balance = balance > validator.sweep_threshold
+    has_excess_balance = balance > validator.max_effective_balance
     # [Modified in Izar]
     return has_execution_address and has_max_effective_balance and has_excess_balance
 ```
@@ -1225,6 +1252,41 @@ def get_indexed_attestation(state: BeaconState, attestation: Attestation) -> Ind
         # [Modified in Izar:EIP8530]
         # Removed `signature`
     )
+```
+
+#### Modified `get_flag_index_deltas`
+
+*[Modified in Izar:EIP8390]*
+
+```python
+def get_flag_index_deltas(
+    state: BeaconState, flag_index: int
+) -> tuple[Sequence[Gwei], Sequence[Gwei]]:
+    """
+    Return the deltas for a given ``flag_index`` by scanning through the participation flags.
+    """
+    rewards = [Gwei(0)] * len(state.validators)
+    penalties = [Gwei(0)] * len(state.validators)
+    previous_epoch = get_previous_epoch(state)
+    unslashed_participating_indices = get_unslashed_participating_indices(
+        state, flag_index, previous_epoch
+    )
+    # [Modified in Izar:EIP8390]
+    weight = PARTICIPATION_FLAG_WEIGHTS_IZAR[flag_index]
+    unslashed_participating_balance = get_total_balance(state, unslashed_participating_indices)
+    unslashed_participating_increments = (
+        unslashed_participating_balance // EFFECTIVE_BALANCE_INCREMENT
+    )
+    active_increments = get_total_active_balance(state) // EFFECTIVE_BALANCE_INCREMENT
+    for index in get_eligible_validator_indices(state):
+        base_reward = get_base_reward(state, index)
+        if index in unslashed_participating_indices:
+            if not is_in_inactivity_leak(state):
+                reward_numerator = base_reward * weight * unslashed_participating_increments
+                rewards[index] += reward_numerator // (active_increments * WEIGHT_DENOMINATOR)
+        elif flag_index != TIMELY_HEAD_FLAG_INDEX:
+            penalties[index] += base_reward * weight // WEIGHT_DENOMINATOR
+    return rewards, penalties
 ```
 
 #### New `get_validator_preregistration`
@@ -1571,7 +1633,7 @@ def process_effective_balance_updates(state: BeaconState) -> None:
             validator.effective_balance = min(
                 balance - balance % EFFECTIVE_BALANCE_INCREMENT,
                 # [Modified in Izar]
-                validator.sweep_threshold,
+                validator.max_effective_balance,
             )
 ```
 
@@ -1717,7 +1779,7 @@ def get_validators_sweep_withdrawals(
                     # [Modified in Izar]
                     address=validator.execution_address,
                     # [Modified in Izar]
-                    amount=balance - validator.sweep_threshold,
+                    amount=balance - validator.max_effective_balance,
                 )
             )
             withdrawal_index += 1
@@ -1916,6 +1978,93 @@ def process_proposer_slashing(state: BeaconState, proposer_slashing: ProposerSla
     slash_validator(state, header_1.proposer_index)
 ```
 
+##### Attestations
+
+###### Modified `process_attestation`
+
+*[Modified in Izar:EIP8390]*
+
+```python
+def process_attestation(
+    state: BeaconState,
+    attestation: Attestation,
+    parent_slot: Slot,
+) -> None:
+    data = attestation.data
+    assert data.target.epoch in (get_previous_epoch(state), get_current_epoch(state))
+    assert data.target.epoch == compute_epoch_at_slot(data.slot)
+    assert data.slot + MIN_ATTESTATION_INCLUSION_DELAY <= state.slot
+
+    assert data.index < 2
+    committee_indices = get_committee_indices(attestation.committee_bits)
+    committee_offset = 0
+    for committee_index in committee_indices:
+        assert committee_index < get_committee_count_per_slot(state, data.target.epoch)
+        committee = get_beacon_committee(state, data.slot, committee_index)
+        committee_attesters = {
+            attester_index
+            for index, attester_index in enumerate(committee)
+            if attestation.aggregation_bits[committee_offset + index]
+        }
+        assert len(committee_attesters) > 0
+        committee_offset += len(committee)
+
+    # Bitfield length matches total number of participants
+    assert len(attestation.aggregation_bits) == committee_offset
+
+    # Participation flag indices
+    participation_flag_indices = get_attestation_participation_flag_indices(
+        state, data, state.slot - data.slot, parent_slot
+    )
+
+    # Verify signature
+    assert is_valid_indexed_attestation(state, get_indexed_attestation(state, attestation))
+
+    if data.target.epoch == get_current_epoch(state):
+        current_epoch_target = True
+        epoch_participation = state.current_epoch_participation
+        payment = state.builder_pending_payments[SLOTS_PER_EPOCH + data.slot % SLOTS_PER_EPOCH]
+    else:
+        current_epoch_target = False
+        epoch_participation = state.previous_epoch_participation
+        payment = state.builder_pending_payments[data.slot % SLOTS_PER_EPOCH]
+
+    proposer_reward_numerator = 0
+    for index in get_attesting_indices(state, attestation):
+        had_no_participation = epoch_participation[index] == 0b0000_0000
+        will_set_new_flag = False
+
+        # [Modified in Izar:EIP8390]
+        for flag_index, weight in enumerate(PARTICIPATION_FLAG_WEIGHTS_IZAR):
+            if flag_index in participation_flag_indices and not has_flag(
+                epoch_participation[index], flag_index
+            ):
+                epoch_participation[index] = add_flag(epoch_participation[index], flag_index)
+                proposer_reward_numerator += get_base_reward(state, index) * weight
+                will_set_new_flag = True
+
+        if (
+            will_set_new_flag
+            and had_no_participation
+            and is_attestation_same_slot(state, data)
+            and payment.withdrawal.amount > 0
+        ):
+            payment.weight += state.validators[index].effective_balance
+
+    # Reward proposer
+    proposer_reward_denominator = (
+        (WEIGHT_DENOMINATOR - PROPOSER_WEIGHT) * WEIGHT_DENOMINATOR // PROPOSER_WEIGHT
+    )
+    proposer_reward = Gwei(proposer_reward_numerator // proposer_reward_denominator)
+    increase_balance(state, get_beacon_proposer_index(state), proposer_reward)
+
+    # Update builder payment weight
+    if current_epoch_target:
+        state.builder_pending_payments[SLOTS_PER_EPOCH + data.slot % SLOTS_PER_EPOCH] = payment
+    else:
+        state.builder_pending_payments[data.slot % SLOTS_PER_EPOCH] = payment
+```
+
 ##### Deposit requests
 
 ###### Modified `process_deposit_request`
@@ -1985,7 +2134,7 @@ def get_validator_from_deposit(
         # [New in Izar]
         execution_address=ExecutionAddress(withdrawal_credentials[12:]),
         # [New in Izar:EIP8148]
-        sweep_threshold=sweep_threshold,
+        max_effective_balance=sweep_threshold,
         effective_balance=Gwei(0),
         slashed=Boolean(False),
         activation_eligibility_epoch=FAR_FUTURE_EPOCH,
@@ -1996,7 +2145,7 @@ def get_validator_from_deposit(
 
     # [Modified in Izar]
     validator.effective_balance = min(
-        amount - amount % EFFECTIVE_BALANCE_INCREMENT, validator.sweep_threshold
+        amount - amount % EFFECTIVE_BALANCE_INCREMENT, validator.max_effective_balance
     )
 
     return validator
@@ -2126,6 +2275,10 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
 ```python
 def process_builder_exit_request(state: BeaconState, request: BuilderExitRequest) -> None:
     # [New in Izar:EIP8530]
+    if is_legacy_pubkey(request.pubkey):
+        return
+
+    # [New in Izar:EIP8530]
     pubkey = XMSSPubkey(request.pubkey[8:])
     builder_pubkeys = [builder.pubkey for builder in state.builders]
     # [Modified in Izar:EIP8530]
@@ -2230,8 +2383,8 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
 target are equal no longer switches the validator to compounding credentials.
 
 *Note*: A consolidation request is ignored if it would leave its target more
-than `EFFECTIVE_BALANCE_INCREMENT` above its sweep threshold, an excess that the
-sweep would withdraw at once.
+than `EFFECTIVE_BALANCE_INCREMENT` above its maximum effective balance, an
+excess that the sweep would withdraw at once.
 
 ```python
 def process_consolidation_request(
@@ -2275,7 +2428,7 @@ def process_consolidation_request(
 
     # [New in Izar]
     consolidated_balance = state.balances[source_index] + state.balances[target_index]
-    if consolidated_balance > target_validator.sweep_threshold + EFFECTIVE_BALANCE_INCREMENT:
+    if consolidated_balance > target_validator.max_effective_balance + EFFECTIVE_BALANCE_INCREMENT:
         return
 
     # Verify the source and the target are active
@@ -2425,7 +2578,7 @@ def process_set_sweep_threshold_request(
         return
     if validator.exit_epoch != FAR_FUTURE_EPOCH:
         return
-    if validator.sweep_threshold == request.threshold:
+    if validator.max_effective_balance == request.threshold:
         return
     if request.threshold < state.balances[index]:
         return
@@ -2436,7 +2589,7 @@ def process_set_sweep_threshold_request(
     if request.threshold > MAX_EFFECTIVE_BALANCE_IZAR:
         return
 
-    validator.sweep_threshold = request.threshold
+    validator.max_effective_balance = request.threshold
 ```
 
 #### Parent execution payload
