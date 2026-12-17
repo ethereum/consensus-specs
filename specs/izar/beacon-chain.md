@@ -1172,13 +1172,19 @@ def is_valid_indexed_attestation(
 
 *[Modified in Izar]*
 
+*Note*: A validator without an execution address is never withdrawable, as a
+validator with BLS withdrawal credentials was not before the upgrade. Its
+balance stays in the state instead of being withdrawn to the zero address.
+
 ```python
 def is_fully_withdrawable_validator(validator: Validator, balance: Gwei, epoch: Epoch) -> bool:
     """
     Check if ``validator`` is fully withdrawable.
     """
     # [Modified in Izar]
-    return validator.withdrawable_epoch <= epoch and balance > 0
+    has_execution_address = validator.execution_address != ExecutionAddress()
+    # [Modified in Izar]
+    return has_execution_address and validator.withdrawable_epoch <= epoch and balance > 0
 ```
 
 #### Modified `is_partially_withdrawable_validator`
@@ -1191,11 +1197,13 @@ def is_partially_withdrawable_validator(validator: Validator, balance: Gwei) -> 
     Check if ``validator`` is partially withdrawable.
     """
     # [Modified in Izar]
+    has_execution_address = validator.execution_address != ExecutionAddress()
+    # [Modified in Izar]
     has_max_effective_balance = validator.effective_balance == validator.sweep_threshold
     # [Modified in Izar]
     has_excess_balance = balance > validator.sweep_threshold
     # [Modified in Izar]
-    return has_max_effective_balance and has_excess_balance
+    return has_execution_address and has_max_effective_balance and has_excess_balance
 ```
 
 ### Beacon state accessors
