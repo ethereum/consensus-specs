@@ -102,7 +102,10 @@ def get_consolidation_targets(
             continue
         if registration.target_index not in registered:
             continue
-        consolidations.append((registration.validator_index, registration.target_index))
+        consolidations.append((
+            registration.validator_index,
+            registration.target_index,
+        ))
     for pending_consolidation in pre.pending_consolidations:
         if pre.validators[pending_consolidation.source_index].slashed:
             continue
