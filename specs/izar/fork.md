@@ -79,16 +79,22 @@ def remove_unfinalized_pq_registrations(pre: heze.BeaconState) -> None:
 
 *[New in Izar:EIP8530]*
 
+*Note*: A registered consolidation is ignored if its source has not activated,
+so that balance that was never active cannot skip the activation delay. The
+source is then unregistered.
+
 ```python
 def get_consolidation_targets(
     pre: heze.BeaconState,
 ) -> Sequence[tuple[ValidatorIndex, ValidatorIndex]]:
     """
     Return the source and target of each consolidation into a validator that
-    holds a registration for itself. Consolidations via PQ registration come
-    first, ordered by the slot of their latest write and then by source index.
-    Pending consolidations whose source is not slashed follow, in queue order.
+    holds a registration for itself. Consolidations via PQ registration whose
+    source has activated come first, ordered by the slot of their latest write
+    and then by source index. Pending consolidations whose source is not slashed
+    follow, in queue order.
     """
+    epoch = heze.get_current_epoch(pre)
     registered = {
         registration.validator_index for registration in get_validator_pq_registrations(pre)
     }
@@ -101,6 +107,8 @@ def get_consolidation_targets(
         if registration.target_index == registration.validator_index:
             continue
         if registration.target_index not in registered:
+            continue
+        if pre.validators[registration.validator_index].activation_epoch > epoch:
             continue
         consolidations.append((
             registration.validator_index,
@@ -277,6 +285,12 @@ def get_upgrade_sweep_threshold(
 
 *Note*: A slashed validator without a PQ registration keeps its withdrawable
 epoch, so `process_slashings` still applies its penalty.
+
+*Note*: A validator with BLS withdrawal credentials cannot hold a PQ
+registration, so it is exited. It gets no execution address, and its credentials
+can no longer be changed, so its balance is locked. To avoid this, it must
+change its credentials before the upgrade, early enough to then register, see
+`remove_unfinalized_pq_registrations`.
 
 ```python
 def compute_validators(
