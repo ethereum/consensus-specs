@@ -33,12 +33,37 @@ class VectorCase(NamedTuple):
         return "::".join((*self[:5], self.test_dir.name))
 
 
-def gather_tests(tests_dir, *, kind=None):
+def _subdirectories(path: Path, on_error) -> list[Path]:
+    try:
+        return sorted(child for child in path.iterdir() if child.is_dir())
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        if on_error is not None:
+            on_error(path, exc)
+        return []
+
+
+def _case_directories(fork_dir: Path, on_error):
+    """Yield ``(runner, handler, suite, case_dir)`` under one preset/fork directory."""
+    for runner_dir in _subdirectories(fork_dir, on_error):
+        for handler_dir in _subdirectories(runner_dir, on_error):
+            for suite_dir in _subdirectories(handler_dir, on_error):
+                for case_dir in _subdirectories(suite_dir, on_error):
+                    yield runner_dir.name, handler_dir.name, suite_dir.name, case_dir
+
+
+def gather_tests(tests_dir, *, kind=None, on_error=None):
+    """Yield the vector cases under ``tests_dir`` in a stable order.
+
+    ``on_error(path, exc)`` is called for each directory that exists but cannot be
+    read; without it, such directories are skipped silently.
+    """
     if kind not in (None, "state_transition", "fork_choice"):
         raise ValueError(f"Unknown vector kind: {kind}")
     if isinstance(tests_dir, (list, tuple)):
         for path in tests_dir:
-            yield from gather_tests(path, kind=kind)
+            yield from gather_tests(path, kind=kind, on_error=on_error)
         return
 
     tests_path = Path(tests_dir)
@@ -50,10 +75,9 @@ def gather_tests(tests_dir, *, kind=None):
     for root in roots:
         for preset in sorted(spec_targets):
             for fork in sorted(spec_targets[preset]):
-                for directory in sorted((root / preset / fork).glob("*/*/*/*")):
-                    if not directory.is_dir():
-                        continue
-                    runner, handler, suite = directory.relative_to(root / preset / fork).parts[:3]
+                for runner, handler, suite, directory in _case_directories(
+                    root / preset / fork, on_error
+                ):
                     manifest_path = directory / "manifest.yaml"
                     if manifest_path.exists():
                         manifest = read_yaml(manifest_path)

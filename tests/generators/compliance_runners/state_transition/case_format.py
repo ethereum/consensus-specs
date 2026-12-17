@@ -16,6 +16,8 @@ if TYPE_CHECKING:
 
 
 SUITE_NAME = "pyspec_tests"
+# Generators record their claims here; only cases with claims can be validated.
+CLAIMS_FILE = "dimensions.yaml"
 
 
 @dataclass
@@ -40,3 +42,9 @@ def check_dimensions(claimed: dict, actual: dict) -> list[Check]:
 
 def decode(path: Path, sedes: Any) -> Any:
     return sedes.decode_bytes(snappy.decompress(path.read_bytes()))
+
+
+def claimed_cases(test_dir: Path, runner: str, handler: str) -> list[Path]:
+    """Return a handler's case directories that carry claims, in any suite."""
+    pattern = f"**/{runner}/{handler}/*/case_*/{CLAIMS_FILE}"
+    return sorted(path.parent for path in test_dir.glob(pattern))

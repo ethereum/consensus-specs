@@ -11,12 +11,12 @@ from tests.generators.compliance_runners.runner import state_transition as repla
 from tests.generators.compliance_runners.runner.discovery import gather_tests
 from tests.generators.compliance_runners.runner.io import read_yaml
 from tests.generators.compliance_runners.state_transition import provider as runner
+from tests.generators.compliance_runners.state_transition.catalog import PROVIDERS
 from tests.generators.compliance_runners.state_transition.provider import (
     load_materializer,
     load_target,
     materialize_handler,
     PROFILES,
-    PROVIDERS,
 )
 from tests.generators.compliance_runners.state_transition.validation_helpers import bls_enabled
 

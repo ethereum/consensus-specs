@@ -295,3 +295,42 @@ def test_cli_reports_unreadable_suite_alongside_clean_case(tmp_path, state, monk
     assert report["errors"] == {
         str(unreadable.relative_to(tmp_path)): "PermissionError: suite is unreadable"
     }
+
+
+def test_cli_scans_reference_tests_alongside_claimed_cases(tmp_path, state):
+    handler_dir = tmp_path / "minimal/gloas/epoch_processing/inactivity_updates"
+    unclaimed = handler_dir / "pyspec_tests/case_0000"
+    claimed = handler_dir / "other_suite/case_0000"
+    state.slot = spec.Slot(spec.SLOTS_PER_EPOCH - 1)
+    spec.process_slot(state)
+    for case in (unclaimed, claimed):
+        case.mkdir(parents=True)
+        (case / "pre.ssz_snappy").write_bytes(snappy.compress(state.encode_bytes()))
+    (claimed / "dimensions.yaml").write_text("test_provider: inactivity_updates\n")
+
+    output = tmp_path / "report.json"
+    args = ["--test-dir", str(tmp_path), "--json", str(output)]
+    assert main(args) == 0
+    report = json.loads(output.read_text())
+    assert (report["scanned"], report["errors"]) == (2, {})
+    assert set(report["providers"]) == {
+        "minimal/inactivity_updates",
+        "minimal/epoch_processing/inactivity_updates",
+    }
+
+    assert main([*args, "--provider", "inactivity_updates"]) == 0
+    assert set(json.loads(output.read_text())["providers"]) == {"minimal/inactivity_updates"}
+
+
+def test_cli_reads_reftests_layout(tmp_path, state):
+    case = (
+        tmp_path / "consensus/reftests/minimal/gloas/operations/voluntary_exit/pyspec_tests/case_0"
+    )
+    case.mkdir(parents=True)
+    (case / "pre.ssz_snappy").write_bytes(snappy.compress(state.encode_bytes()))
+
+    output = tmp_path / "report.json"
+    assert main(["--test-dir", str(tmp_path), "--json", str(output)]) in (0, 1)
+    report = json.loads(output.read_text())
+    assert (report["scanned"], report["errors"]) == (1, {})
+    assert set(report["providers"]) == {"minimal/operations/voluntary_exit"}

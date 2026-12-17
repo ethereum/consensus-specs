@@ -17,51 +17,17 @@ from eth_consensus_specs.test.helpers.specs import spec_targets
 from eth_consensus_specs.utils import bls
 from tests.generators.compliance_runners.runner import state_transition as replay
 from tests.generators.compliance_runners.runner.discovery import gather_tests, VectorCase
-from tests.generators.compliance_runners.state_transition.catalog import HANDLERS
+from tests.generators.compliance_runners.state_transition.catalog import (
+    HANDLERS,
+    processor_for,
+    RUNNER_BY_HANDLER,
+    RUNNERS,
+)
 
 from . import collect_slice
 
 if TYPE_CHECKING:
     from types import ModuleType
-
-
-PROCESSORS = {
-    "block_header": "process_block_header",
-    "blocks": "process_operations",
-    "slots": "process_slot",
-    "attestation": "process_attestation",
-    "attester_slashing": "process_attester_slashing",
-    "bls_to_execution_change": "process_bls_to_execution_change",
-    "builder_deposit_request": "process_builder_deposit_request",
-    "builder_exit_request": "process_builder_exit_request",
-    "consolidation_request": "process_consolidation_request",
-    "deposit_request": "process_deposit_request",
-    "execution_payload_bid": "process_execution_payload_bid",
-    "parent_execution_payload": "process_parent_execution_payload",
-    "payload_attestation": "process_payload_attestation",
-    "proposer_slashing": "process_proposer_slashing",
-    "sync_aggregate": "process_sync_aggregate",
-    "voluntary_exit": "process_voluntary_exit",
-    "withdrawal_request": "process_withdrawal_request",
-    "withdrawals": "process_withdrawals",
-    "builder_pending_payments": "process_builder_pending_payments",
-    "justification_and_finalization": "process_justification_and_finalization",
-    "eth1_data_reset": "process_eth1_data_reset",
-    "effective_balance_updates": "process_effective_balance_updates",
-    "historical_summaries_update": "process_historical_summaries_update",
-    "inactivity_updates": "process_inactivity_updates",
-    "proposer_lookahead": "process_proposer_lookahead",
-    "participation_flag_updates": "process_participation_flag_updates",
-    "pending_consolidations": "process_pending_consolidations",
-    "pending_deposits": "process_pending_deposits",
-    "ptc_window": "process_ptc_window",
-    "randao_mixes_reset": "process_randao_mixes_reset",
-    "slashings_reset": "process_slashings_reset",
-    "slashings": "process_slashings",
-    "sync_committee_updates": "process_sync_committee_updates",
-    "registry_updates": "process_registry_updates",
-    "rewards_and_penalties": "process_rewards_and_penalties",
-}
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 YAML_READER = YAML(typ="safe")
@@ -72,8 +38,18 @@ def load_yaml(path: Path):
         return YAML_READER.load(stream)
 
 
+def group_definitions() -> dict:
+    """Return the built-in per-runner groups plus the custom groups in groups.yaml."""
+    groups = {f"all_{runner}": {"handlers": list(handlers)} for runner, handlers in RUNNERS.items()}
+    groups["all"] = {"includes": list(groups)}
+    custom = load_yaml(PACKAGE_DIR / "groups.yaml") or {}
+    if clash := (groups.keys() | RUNNER_BY_HANDLER.keys()) & custom.keys():
+        raise ValueError(f"groups.yaml redefines built-in names: {sorted(clash)}")
+    return {**groups, **custom}
+
+
 def resolve_group(name: str, definitions: dict) -> list[str]:
-    if name in PROCESSORS:
+    if name in RUNNER_BY_HANDLER:
         return [name]
     if name not in definitions:
         raise ValueError(f"unknown group {name!r}")
@@ -81,7 +57,7 @@ def resolve_group(name: str, definitions: dict) -> list[str]:
     for child in definitions[name].get("includes", []):
         resolved.extend(resolve_group(child, definitions))
     resolved.extend(definitions[name].get("handlers", []))
-    unknown = set(resolved) - PROCESSORS.keys()
+    unknown = set(resolved) - RUNNER_BY_HANDLER.keys()
     if unknown:
         raise ValueError(f"group {name!r} names unknown handler(s): {sorted(unknown)}")
     return list(dict.fromkeys(resolved))
@@ -115,13 +91,13 @@ def run_sanity_slots_slice_case(spec, state, slots: int, process_slot, expected_
 
 def collect(args: argparse.Namespace) -> None:
     exclusions = load_yaml(PACKAGE_DIR / "exclusions.yaml")["functions"]
-    definitions = load_yaml(PACKAGE_DIR / "groups.yaml")
+    definitions = group_definitions()
     module = collect_slice.load_module("gloas", args.preset)
     for group in args.group or list(HANDLERS):
         handlers = resolve_group(group, definitions)
         output = slice_path(args.work_dir, args.preset, group)
         output.parent.mkdir(parents=True, exist_ok=True)
-        roots = [PROCESSORS[handler] for handler in handlers]
+        roots = [processor_for(handler) for handler in handlers]
         expanded, imports, typing_imports, uses_config, reachable_from = collect_slice.collect(
             module, roots, set(exclusions)
         )
@@ -238,7 +214,7 @@ def evaluate_group(args: argparse.Namespace, group: str, definitions: dict) -> d
         for handler in handlers:
             cases = cases_for(args.tests, handler, args.preset)
             vector_counts[handler] = len(cases)
-            processor = getattr(module, PROCESSORS[handler])
+            processor = getattr(module, processor_for(handler))
             for case in cases:
                 run_case(case, processor)
     finally:
@@ -253,7 +229,7 @@ def evaluate_group(args: argparse.Namespace, group: str, definitions: dict) -> d
 
 
 def evaluate(args: argparse.Namespace) -> None:
-    definitions = load_yaml(PACKAGE_DIR / "groups.yaml")
+    definitions = group_definitions()
     groups = args.group or ["all"]
     result_dir = args.work_dir / "results" / args.preset
     result_dir.mkdir(parents=True, exist_ok=True)

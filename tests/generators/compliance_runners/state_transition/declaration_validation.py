@@ -4,7 +4,7 @@ from ruamel.yaml import YAML
 
 from tests.generators.compliance_runners.runner.state_transition import with_case_config
 
-from .case_format import Check, check_dimensions, decode
+from .case_format import Check, check_dimensions, CLAIMS_FILE, decode
 from .evaluation.coverage_dsl import Context, NA
 
 
@@ -64,7 +64,7 @@ def target_validator(target, *, operation_name=None, operation_type=None, spec, 
         post_path = case_dir / "post.ssz_snappy"
         post_exists = post_path.exists()
         post = decode(post_path, case_spec.BeaconState) if post_exists else None
-        metadata = YAML(typ="safe").load((case_dir / "dimensions.yaml").read_text())
+        metadata = YAML(typ="safe").load((case_dir / CLAIMS_FILE).read_text())
         ctx = Context(case_spec, pre, operation, post, metadata)
         checks = validate_record(target, ctx, metadata["claimed"])
         if require_post and not post_exists:

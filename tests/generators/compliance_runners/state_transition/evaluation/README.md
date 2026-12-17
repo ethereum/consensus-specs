@@ -28,12 +28,15 @@ The scan checks state properties and handler entry conditions, including for
 rejected operations. For example, an epoch-processing pre-state must be at the
 last slot of its epoch. A clean scan establishes the checked conditions. Proving
 reachability requires additional evidence such as a valid transition history.
-Omit both filters to scan all generated cases. See the
+The scan reads any Gloas state-transition vectors, including reference tests in
+a `*/reftests` layout. Omit both filters to scan every case. `--provider`
+selects the cases a provider claims in `dimensions.yaml`. See the
 [implemented checks](invariant_scan.py).
 
 Results give counts and one example path per violation, grouped by preset and
-provider. Exit status is `0` for a clean scan, `1` for violations, and `2` for
-input errors or an empty selection.
+provider. Cases without `dimensions.yaml`, such as reference tests, are grouped
+by runner and handler instead. Exit status is `0` for a clean scan, `1` for
+violations, and `2` for input errors or an empty selection.
 
 ## Workflow
 
@@ -46,7 +49,8 @@ python -m "$evaluation.cli" evaluate --group eth1_data_reset --preset minimal --
   --tests "$vectors"
 ```
 
-Use a handler name or a [named group](groups.yaml). For example,
+Use a handler name, a built-in group (`all` or `all_<runner>`, such as
+`all_operations`), or a [named group](groups.yaml). For example,
 `parent_execution_payload_plus_invoked` combines the parent payload and the
 request handlers it calls. Supply vectors for every handler in the group.
 Collection builds one slice from the group's root functions and their callees.

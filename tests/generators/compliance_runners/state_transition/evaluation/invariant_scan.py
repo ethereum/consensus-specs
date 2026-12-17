@@ -1,4 +1,4 @@
-"""Check state invariants and handler entry conditions in generated Gloas pre-states."""
+"""Check state invariants and handler entry conditions in Gloas pre-states."""
 
 from __future__ import annotations
 
@@ -10,9 +10,10 @@ from dataclasses import asdict, dataclass, field
 from itertools import pairwise
 from pathlib import Path
 
+from tests.generators.compliance_runners.runner.discovery import gather_tests
 from tests.generators.compliance_runners.runner.io import read_yaml
 from tests.generators.compliance_runners.runner.state_transition import decode_file, load_spec
-from tests.generators.compliance_runners.state_transition.case_format import SUITE_NAME
+from tests.generators.compliance_runners.state_transition.case_format import CLAIMS_FILE
 from tests.generators.compliance_runners.state_transition.catalog import PROVIDERS
 
 
@@ -142,52 +143,58 @@ class ProviderReport:
     examples: dict[str, str] = field(default_factory=dict)
 
 
+def case_source(case) -> str:
+    """Name the provider that claims a case, or ``<runner>/<handler>`` without claims."""
+    claims = case.test_dir / CLAIMS_FILE
+    if not claims.is_file():
+        return f"{case.runner}/{case.handler}"
+    name = read_yaml(claims)["test_provider"]
+    names = {
+        entry.name
+        for entry in PROVIDERS
+        if (entry.runner, entry.handler) == (case.runner, case.handler)
+    }
+    if name not in names:
+        raise ValueError(f"unexpected provider {name!r} for {case.handler}")
+    return name
+
+
 def scan(root: Path, *, provider=None, preset=None):
+    """Scan Gloas state-transition pre-states in any supported vector layout.
+
+    Cases claimed through dimensions.yaml are reported under their provider;
+    other vectors, such as reference tests, under their runner and handler.
+    """
     reports = defaultdict(ProviderReport)
     errors = {}
-    # Multiple providers may write to the same suite. Read it once and use
-    # dimensions.yaml to identify which provider produced each case.
-    suites = defaultdict(set)
-    for entry in PROVIDERS:
-        suites[entry.runner, entry.handler].add(entry.name)
 
-    presets = (preset,) if preset else ("minimal", "mainnet")
-    for preset_name in presets:
-        for (runner, handler), names in suites.items():
-            if provider and provider not in names:
-                continue
-            suite = root / preset_name / "gloas" / runner / handler / SUITE_NAME
-            try:
-                cases = sorted(path for path in suite.iterdir() if path.name.startswith("case_"))
-            except FileNotFoundError:
-                continue  # Generated roots can contain a subset of the suites.
-            except OSError as exc:
-                errors[str(suite.relative_to(root))] = f"{type(exc).__name__}: {exc}"
-                continue
-            for case in cases:
-                relative = str(case.relative_to(root))
-                try:
-                    name = read_yaml(case / "dimensions.yaml")["test_provider"]
-                    if name not in names:
-                        raise ValueError(f"unexpected provider {name!r} for {handler}")
-                    if provider and provider != name:
-                        continue
-                    spec = load_spec(preset_name, "gloas", case)
-                    state = decode_file(spec, case, "pre", spec.BeaconState)
-                except Exception as exc:
-                    errors[relative] = f"{type(exc).__name__}: {exc}"
-                    continue
+    def record_error(path: Path, exc: Exception) -> None:
+        errors[str(path.relative_to(root))] = f"{type(exc).__name__}: {exc}"
 
-                faults = [
-                    *entry_condition_violations(spec, state, runner, handler=handler),
-                    *state_invariant_violations(spec, state),
-                ]
-                report = reports[f"{preset_name}/{name}"]
-                report.scanned += 1
-                report.failed += bool(faults)
-                for fault in faults:
-                    report.counts[fault] = report.counts.get(fault, 0) + 1
-                    report.examples.setdefault(fault, relative)
+    for case in gather_tests(root, kind="state_transition", on_error=record_error):
+        if case.fork != "gloas" or (preset and case.preset != preset):
+            continue
+        relative = str(case.test_dir.relative_to(root))
+        try:
+            source = case_source(case)
+            if provider and provider != source:
+                continue
+            spec = load_spec(case.preset, "gloas", case.test_dir)
+            state = decode_file(spec, case.test_dir, "pre", spec.BeaconState)
+        except Exception as exc:
+            errors[relative] = f"{type(exc).__name__}: {exc}"
+            continue
+
+        faults = [
+            *entry_condition_violations(spec, state, case.runner, handler=case.handler),
+            *state_invariant_violations(spec, state),
+        ]
+        report = reports[f"{case.preset}/{source}"]
+        report.scanned += 1
+        report.failed += bool(faults)
+        for fault in faults:
+            report.counts[fault] = report.counts.get(fault, 0) + 1
+            report.examples.setdefault(fault, relative)
     return dict(reports), errors
 
 
@@ -197,9 +204,13 @@ def main(argv=None) -> int:
         "--test-dir",
         type=Path,
         required=True,
-        help="generated vector root containing the preset directories",
+        help="vector root: preset directories or a directory of */reftests",
     )
-    parser.add_argument("--provider", choices=sorted(p.name for p in PROVIDERS))
+    parser.add_argument(
+        "--provider",
+        choices=sorted(p.name for p in PROVIDERS),
+        help="only cases this provider claims in dimensions.yaml",
+    )
     parser.add_argument("--preset", choices=("minimal", "mainnet"))
     parser.add_argument(
         "--json", type=Path, help="write counts, first example paths and input errors as JSON"
@@ -226,7 +237,7 @@ def main(argv=None) -> int:
         }
         args.json.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     if not scanned and not errors:
-        print(f"No matching generated Gloas cases under {args.test_dir}", file=sys.stderr)
+        print(f"No matching Gloas state-transition cases under {args.test_dir}", file=sys.stderr)
     if errors or not scanned:
         return 2
     return int(failed > 0)

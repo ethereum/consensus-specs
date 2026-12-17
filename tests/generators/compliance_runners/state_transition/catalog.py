@@ -19,52 +19,9 @@ class Provider:
     materializer_module: str | None = None
 
 
-RUNNERS: dict[str, tuple[str, ...]] = {
-    "operations": (
-        "block_header",
-        "attestation",
-        "attester_slashing",
-        "bls_to_execution_change",
-        "builder_deposit_request",
-        "builder_exit_request",
-        "consolidation_request",
-        "deposit_request",
-        "execution_payload_bid",
-        "parent_execution_payload",
-        "payload_attestation",
-        "proposer_slashing",
-        "sync_aggregate",
-        "voluntary_exit",
-        "withdrawal_request",
-        "withdrawals",
-    ),
-    "epoch_processing": (
-        "builder_pending_payments",
-        "effective_balance_updates",
-        "eth1_data_reset",
-        "historical_summaries_update",
-        "inactivity_updates",
-        "justification_and_finalization",
-        "participation_flag_updates",
-        "pending_consolidations",
-        "pending_deposits",
-        "ptc_window",
-        "randao_mixes_reset",
-        "slashings",
-        "slashings_reset",
-        "sync_committee_updates",
-        "registry_updates",
-        "rewards_and_penalties",
-        "proposer_lookahead",
-    ),
-    "sanity": ("blocks", "slots"),
-}
-HANDLERS = tuple(handler for handlers in RUNNERS.values() for handler in handlers)
+# The single source of providers. Runners, handlers, and suites derive from it.
 PROVIDERS = (
     Provider("block_header", "block_header", "operations", "block_header"),
-    Provider("process_operations", "operations", "sanity", "blocks"),
-    Provider("process_operations_dispatch", "operations_dispatch", "sanity", "blocks"),
-    Provider("process_slot", "slot_processing", "sanity", "slots"),
     Provider("attestation", "attestation", "operations", "attestation"),
     Provider("attester_slashing", "attester_slashing", "operations", "attester_slashing"),
     Provider(
@@ -179,27 +136,6 @@ PROVIDERS = (
         require_post=True,
     ),
     Provider(
-        "registry_updates",
-        "registry_updates",
-        "epoch_processing",
-        "registry_updates",
-        require_post=True,
-    ),
-    Provider(
-        "rewards_and_penalties",
-        "rewards_and_penalties",
-        "epoch_processing",
-        "rewards_and_penalties",
-        require_post=True,
-    ),
-    Provider(
-        "proposer_lookahead",
-        "proposer_lookahead",
-        "epoch_processing",
-        "proposer_lookahead",
-        require_post=True,
-    ),
-    Provider(
         "participation_flag_updates",
         "participation_flag_updates",
         "epoch_processing",
@@ -243,8 +179,41 @@ PROVIDERS = (
         "sync_committee_updates",
         require_post=True,
     ),
+    Provider(
+        "registry_updates",
+        "registry_updates",
+        "epoch_processing",
+        "registry_updates",
+        require_post=True,
+    ),
+    Provider(
+        "rewards_and_penalties",
+        "rewards_and_penalties",
+        "epoch_processing",
+        "rewards_and_penalties",
+        require_post=True,
+    ),
+    Provider(
+        "proposer_lookahead",
+        "proposer_lookahead",
+        "epoch_processing",
+        "proposer_lookahead",
+        require_post=True,
+    ),
+    Provider("process_operations", "operations", "sanity", "blocks"),
+    Provider("process_operations_dispatch", "operations_dispatch", "sanity", "blocks"),
+    Provider("process_slot", "slot_processing", "sanity", "slots"),
 )
 PROVIDER_NAMES = tuple(provider.name for provider in PROVIDERS)
+HANDLERS = tuple(dict.fromkeys(provider.handler for provider in PROVIDERS))
+RUNNER_BY_HANDLER = {provider.handler: provider.runner for provider in PROVIDERS}
+RUNNERS: dict[str, tuple[str, ...]] = {
+    runner: tuple(h for h in HANDLERS if RUNNER_BY_HANDLER[h] == runner)
+    for runner in dict.fromkeys(RUNNER_BY_HANDLER.values())
+}
+# Sanity handlers exercise these spec functions; every other handler runs
+# ``process_<handler>``.
+_SANITY_PROCESSORS = {"blocks": "process_operations", "slots": "process_slot"}
 
 
 def find_provider(name: str) -> Provider:
@@ -266,3 +235,18 @@ def import_target(name: str) -> Any:
 def shares_handler(provider: Provider) -> bool:
     """Whether another provider writes vectors for the same handler."""
     return sum(p.handler == provider.handler for p in PROVIDERS) > 1
+
+
+def providers_for(handler: str) -> tuple[Provider, ...]:
+    """Return all providers registered for ``handler``."""
+    providers = tuple(provider for provider in PROVIDERS if provider.handler == handler)
+    if not providers:
+        raise ValueError(f"no providers registered for handler: {handler}")
+    return providers
+
+
+def processor_for(handler: str) -> str:
+    """Return the name of the spec function a handler's vectors exercise."""
+    if handler not in RUNNER_BY_HANDLER:
+        raise ValueError(f"unknown handler: {handler}")
+    return _SANITY_PROCESSORS.get(handler, f"process_{handler}")

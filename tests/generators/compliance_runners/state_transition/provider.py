@@ -12,8 +12,15 @@ from ruamel.yaml import YAML
 from tests.generators.compliance_runners.runner.formats import OPERATION_INPUTS
 from tests.generators.compliance_runners.runner.state_transition import load_spec
 
-from .case_format import SUITE_NAME
-from .catalog import find_provider, HANDLERS, import_target, Provider, PROVIDERS, RUNNERS
+from .case_format import claimed_cases, CLAIMS_FILE
+from .catalog import (
+    find_provider,
+    HANDLERS,
+    import_target,
+    Provider,
+    providers_for,
+    RUNNER_BY_HANDLER,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -71,11 +78,6 @@ def load_materializer(name: str) -> Any:
     return import_module(f".{module}.materializer", __package__).MATERIALIZER
 
 
-RUNNER_BY_HANDLER = {
-    handler: runner for runner, handlers in RUNNERS.items() for handler in handlers
-}
-
-
 def _spec_for_case(case_dir: Path) -> Any:
     """Load the preset encoded by a generated case's directory layout."""
     for parent in case_dir.parents:
@@ -90,20 +92,19 @@ def validate_cases(
     validate_case: Any | dict[str, Any],
     selected_cases: set[str] | None = None,
 ) -> int:
-    """Run a handler validator over its materialized reference-test cases."""
-    phase = RUNNER_BY_HANDLER[handler]
-    case_dirs = sorted(test_dir.glob(f"**/{phase}/{handler}/{SUITE_NAME}/case_*"))
+    """Run a handler validator over its cases that carry claims, in any suite."""
+    case_dirs = claimed_cases(test_dir, RUNNER_BY_HANDLER[handler], handler)
     if selected_cases is not None:
         case_dirs = [case_dir for case_dir in case_dirs if case_dir.name in selected_cases]
     if not case_dirs:
         suffix = " matching the requested cases" if selected_cases is not None else ""
-        print(f"No cases found under {test_dir}{suffix}")
+        print(f"No cases with {CLAIMS_FILE} found under {test_dir}{suffix}")
         return 1
 
     total_mm = total_err = 0
     for case_dir in case_dirs:
         case_spec = _spec_for_case(case_dir)
-        dimensions = _YAML.load((case_dir / "dimensions.yaml").read_text())
+        dimensions = _YAML.load((case_dir / CLAIMS_FILE).read_text())
         test_provider = dimensions.get("test_provider")
         if isinstance(validate_case, dict):
             if test_provider not in validate_case:
@@ -136,22 +137,15 @@ def validate_cases(
 
 
 def discover_handlers(test_dir: Path) -> list[str]:
-    candidates = []
-    for phase in ("operations", "epoch_processing", "sanity"):
-        for handler in HANDLERS:
-            if list(test_dir.glob(f"**/{phase}/{handler}/**/case_*")):
-                candidates.append((phase, handler))
-    if not candidates:
+    """Return catalog handlers with cases that carry claims under ``test_dir``."""
+    handlers = [
+        handler
+        for handler in HANDLERS
+        if claimed_cases(test_dir, RUNNER_BY_HANDLER[handler], handler)
+    ]
+    if not handlers:
         raise ValueError(f"could not discover a state-transition handler under {test_dir}")
-    return [handler for _, handler in candidates]
-
-
-def providers_for(handler: str) -> tuple[Provider, ...]:
-    """Return all providers registered for ``handler``."""
-    providers = tuple(provider for provider in PROVIDERS if provider.handler == handler)
-    if not providers:
-        raise ValueError(f"no providers registered for handler: {handler}")
-    return providers
+    return handlers
 
 
 def _materialize_provider(

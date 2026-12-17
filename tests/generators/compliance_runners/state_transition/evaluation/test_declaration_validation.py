@@ -2,7 +2,10 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from tests.generators.compliance_runners.state_transition import declaration_validation, provider
+from tests.generators.compliance_runners.state_transition.case_format import SUITE_NAME
 from tests.generators.compliance_runners.state_transition.declaration_validation import (
     recover_record,
     target_validator,
@@ -82,7 +85,7 @@ def test_unknown_assertions_remain_unknown():
 
 
 def test_factory_and_provider_follow_case_spec(tmp_path, monkeypatch):
-    case = tmp_path / "operations" / "fake" / provider.SUITE_NAME / "case_0000"
+    case = tmp_path / "operations" / "fake" / SUITE_NAME / "case_0000"
     case.mkdir(parents=True)
     (case / "dimensions.yaml").write_text("claimed: {limit: 2, check: true}\n")
     (case / "post.ssz_snappy").touch()
@@ -128,3 +131,36 @@ def test_provider_rejects_missing_required_post_state(tmp_path, monkeypatch):
         "mismatch",
     )
     assert provider.validate_cases(tmp_path, "fake", validator) == 1
+
+
+def test_cases_are_selected_by_claims_in_any_suite(tmp_path, monkeypatch, capsys):
+    claimed = tmp_path / "minimal" / "gloas" / "operations" / "fake" / "custom_suite" / "case_0003"
+    unclaimed = tmp_path / "minimal" / "gloas" / "operations" / "fake" / SUITE_NAME / "case_0000"
+    for case in (claimed, unclaimed):
+        case.mkdir(parents=True)
+    (claimed / "dimensions.yaml").write_text("claimed: {}\n")
+    monkeypatch.setitem(provider.RUNNER_BY_HANDLER, "fake", "operations")
+    monkeypatch.setattr(provider, "HANDLERS", ("fake",))
+    monkeypatch.setattr(provider, "_spec_for_case", lambda path: object())
+    seen = []
+
+    def validator(case_dir):
+        raise AssertionError("validate_cases must use for_spec")
+
+    validator.for_spec = lambda case_spec, case_dir: seen.append(case_dir) or []
+
+    assert provider.discover_handlers(tmp_path) == ["fake"]
+    assert provider.validate_cases(tmp_path, "fake", validator) == 0
+    assert seen == [claimed]
+    assert "PASSED: 1 cases" in capsys.readouterr().out
+
+
+def test_cases_without_claims_are_not_discovered(tmp_path, monkeypatch):
+    (tmp_path / "minimal" / "gloas" / "operations" / "fake" / SUITE_NAME / "case_0000").mkdir(
+        parents=True
+    )
+    monkeypatch.setitem(provider.RUNNER_BY_HANDLER, "fake", "operations")
+    monkeypatch.setattr(provider, "HANDLERS", ("fake",))
+    with pytest.raises(ValueError, match="could not discover"):
+        provider.discover_handlers(tmp_path)
+    assert provider.validate_cases(tmp_path, "fake", lambda case_dir: []) == 1
