@@ -32,6 +32,7 @@ from eth_consensus_specs.utils import xmss
             "MAX_REQUEST_LIGHT_CLIENT_UPDATES",
             "NEXT_SYNC_COMMITTEE_GINDEX_GLOAS",
             "SYNC_COMMITTEE_SUBNET_COUNT",
+            "SYNC_REWARD_WEIGHT",
             "TARGET_AGGREGATORS_PER_COMMITTEE",
             "TARGET_AGGREGATORS_PER_SYNC_SUBCOMMITTEE",
         }
