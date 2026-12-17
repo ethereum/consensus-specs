@@ -85,14 +85,19 @@ def get_consolidation_targets(
 ) -> Sequence[tuple[ValidatorIndex, ValidatorIndex]]:
     """
     Return the source and target of each consolidation into a validator that
-    holds a registration for itself: registered consolidations, then pending
-    consolidations whose source is not slashed.
+    holds a registration for itself. Consolidations via PQ registration come
+    first, ordered by the slot of their latest write and then by source index.
+    Pending consolidations whose source is not slashed follow, in queue order.
     """
     registered = {
         registration.validator_index for registration in get_validator_pq_registrations(pre)
     }
+    registrations = sorted(
+        pre.validator_pq_registrations,
+        key=lambda registration: (registration.slot, registration.validator_index),
+    )
     consolidations: list[tuple[ValidatorIndex, ValidatorIndex]] = []
-    for registration in pre.validator_pq_registrations:
+    for registration in registrations:
         if registration.target_index == registration.validator_index:
             continue
         if registration.target_index not in registered:
@@ -133,14 +138,15 @@ def apply_upgrade_consolidation(
 
 *[New in Izar:EIP8148:EIP8530:EIP8561]*
 
-*Note*: Consolidations consume no churn. Registered consolidations are
-considered in the order of `validator_pq_registrations`, then pending
-consolidations in queue order. Sweep thresholds are fixed first, so that no one
-can raise the threshold of another validator by consolidating into it. A source
-moves as much of its balance as fits below the threshold of its target, and the
-sweep withdraws the rest as for any unregistered validator. A pending
-consolidation stays in the queue only if its source is slashed or its target
-does not hold a registration for itself.
+*Note*: Consolidations consume no churn. Consolidations via PQ registration are
+considered by the slot of their latest write, since Heze reorders
+`validator_pq_registrations` when it removes one, then pending consolidations in
+queue order. Sweep thresholds are fixed first, so that no one can raise the
+threshold of another validator by consolidating into it. A source moves as much
+of its balance as fits below the threshold of its target, and the sweep
+withdraws the rest as for any unregistered validator. A pending consolidation
+stays in the queue only if its source is slashed or its target does not hold a
+registration for itself.
 
 *Note*: The source of a pending consolidation has no registration, so it exits
 at the upgrade. Applying the consolidation then keeps its stake from sitting
