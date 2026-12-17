@@ -79,9 +79,9 @@ def remove_unfinalized_pq_registrations(pre: heze.BeaconState) -> None:
 
 *[New in Izar:EIP8530]*
 
-*Note*: A registered consolidation is ignored if its source has not activated,
-so that balance that was never active cannot skip the activation delay. The
-source is then unregistered.
+*Note*: A consolidation via PQ registration is ignored if its source has not
+activated, so that balance that was never active cannot skip the activation
+delay. The source is then unregistered.
 
 ```python
 def get_consolidation_targets(
@@ -174,8 +174,9 @@ since it has exited.
 def process_validator_pq_registrations(pre: heze.BeaconState) -> dict[ValidatorIndex, Gwei]:
     """
     Fix the sweep threshold of each validator that holds a registration for
-    itself, then apply registered and pending consolidations into those
-    validators, each up to the threshold of its target. Return the thresholds.
+    itself, then apply consolidations via PQ registration and pending
+    consolidations into those validators, each up to the threshold of its
+    target. Return the thresholds.
     """
     sweep_thresholds = {
         registration.validator_index: get_upgrade_sweep_threshold(pre, registration)
