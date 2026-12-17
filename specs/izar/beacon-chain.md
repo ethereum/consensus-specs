@@ -991,7 +991,7 @@ def compute_legacy_xmss_pubkey(pubkey: Bytes48) -> XMSSPubkey:
     """
     Return the XMSS public key derived from the BLS public key ``pubkey``.
     """
-    return XMSSPubkey(shake256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN))
+    return XMSSPubkey(keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN) + Bytes8())
 ```
 
 #### New `compute_legacy_vrf_root`
@@ -1003,7 +1003,7 @@ def compute_legacy_vrf_root(pubkey: Bytes48) -> VRFRoot:
     """
     Return the VRF root derived from the BLS public key ``pubkey``.
     """
-    return VRFRoot(shake256(pubkey + LEGACY_VRF_ROOT_DOMAIN))
+    return VRFRoot(keccak256(pubkey + LEGACY_VRF_ROOT_DOMAIN) + Bytes8())
 ```
 
 #### New `compute_deposit_pubkey`
@@ -1024,7 +1024,8 @@ def compute_deposit_pubkey(
     ``withdrawal_credentials`` is for.
     """
     if is_legacy_pubkey(pubkey):
-        return XMSSPubkey(shake256(pubkey + withdrawal_credentials + LEGACY_DEPOSIT_PUBKEY_DOMAIN))
+        digest = keccak256(pubkey + withdrawal_credentials + LEGACY_DEPOSIT_PUBKEY_DOMAIN)
+        return XMSSPubkey(digest + Bytes8())
     return XMSSPubkey(pubkey[8:])
 ```
 
