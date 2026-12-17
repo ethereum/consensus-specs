@@ -163,8 +163,10 @@ class MarkdownToSpec:
             else:
                 start_line = element.lineno - 1
 
-            # Extract the source
+            # Extract the source, including trailing comments
             end_line = element.end_lineno
+            while end_line < len(lines) and lines[end_line].startswith(" "):
+                end_line += 1
             element_source = "\n".join(lines[start_line:end_line])
 
             clean_source = "\n".join(line.rstrip() for line in element_source.splitlines())
