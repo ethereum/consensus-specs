@@ -237,10 +237,9 @@ def test_fork_epoch_before_not_rewarded_for_attesting(spec, phases, state):
 @with_fork_config_emit({"CORE_SIZE": CAP}, PQ)
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
-def test_fork_carries_exit_and_consolidation_queues(spec, phases, state):
+def test_fork_carries_exit_and_consolidation_churn(spec, phases, state):
     """
-    Both queues are carried, as in upstream pq: an exit or consolidation
-    requested after the upgrade waits behind those still pending from before it.
+    Only the unused part of the reserved consolidation epoch is available.
     """
     count = len(state.validators)
     set_credentials(spec, state, range(count), spec.COMPOUNDING_WITHDRAWAL_PREFIX)
@@ -249,7 +248,7 @@ def test_fork_carries_exit_and_consolidation_queues(spec, phases, state):
     state.earliest_exit_epoch = far
     state.exit_balance_to_consume = 0
     state.earliest_consolidation_epoch = far
-    state.consolidation_balance_to_consume = 0
+    state.consolidation_balance_to_consume = spec.EFFECTIVE_BALANCE_INCREMENT
 
     post_state = yield from run_fork_test(phases[PQ], state)
 
@@ -258,9 +257,8 @@ def test_fork_carries_exit_and_consolidation_queues(spec, phases, state):
     assert post_state.earliest_exit_epoch == far
     assert post_spec.compute_exit_epoch_and_update_churn(post_state.copy(), increment) >= far
     assert post_state.earliest_consolidation_epoch == far
-    assert (
-        post_spec.compute_consolidation_epoch_and_update_churn(post_state.copy(), increment) >= far
-    )
+    assert post_spec.compute_consolidation_epoch_and_update_churn(post_state, increment) == far
+    assert post_spec.compute_consolidation_epoch_and_update_churn(post_state, increment) == far + 1
 
 
 @with_phases(phases=[HEZE], other_phases=[PQ])
@@ -271,14 +269,10 @@ def test_fork_carries_exit_and_consolidation_queues(spec, phases, state):
 )
 @with_state
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
-def test_fork_post_upgrade_consolidation_not_swept_while_queued(spec, phases, state):
+def test_fork_post_upgrade_consolidation_respects_reserved_churn(spec, phases, state):
     """
-    A consolidation pending from before the upgrade, whose source and target
-    did not register, is not applied by the upgrade and stays at the head of
-    the carried queue. A consolidation requested
-    after the upgrade becomes withdrawable no earlier, so it applies in queue
-    order and moves its source's balance, rather than being swept while it
-    waits.
+    The upgrade drops a pending consolidation into an unregistered target and
+    keeps its churn reservation. The next request waits for the following epoch.
     """
     count = len(state.validators)
     set_credentials(spec, state, range(count), spec.COMPOUNDING_WITHDRAWAL_PREFIX)
@@ -309,14 +303,21 @@ def test_fork_post_upgrade_consolidation_not_swept_while_queued(spec, phases, st
         target_pubkey=post_spec.XMSS_DEPOSIT_PREFIX + state.validators[target].pubkey,
     )
     post_spec.process_consolidation_request(state, request)
-    assert [int(p.source_index) for p in state.pending_consolidations] == [early_source, source]
-    early_withdrawable = state.validators[early_source].withdrawable_epoch
-    assert state.validators[source].withdrawable_epoch >= early_withdrawable
+    assert [int(p.source_index) for p in state.pending_consolidations] == [source]
+    assert state.validators[source].exit_epoch == consolidation_epoch + 1
+    due = state.validators[source].withdrawable_epoch
+    assert due == consolidation_epoch + 3
+    assert state.validators[early_source].withdrawable_epoch == epoch + 2**14
     source_balance = int(state.validators[source].effective_balance)
     pre_target = int(state.balances[target])
-    while len(state.pending_consolidations) > 0:
+    while post_spec.get_current_epoch(state) < due:
         next_epoch(post_spec, state)
-    # The target gained the source's balance, less the epochs' penalties
+    # The transfer settled before the sweep, despite the old source's later date.
+    assert len(state.pending_consolidations) == 0
+    state.latest_block_hash = state.latest_execution_payload_bid.block_hash
+    state.next_withdrawal_validator_index = source
+    post_spec.process_withdrawals(state)
+    assert all(w.validator_index != source for w in state.payload_expected_withdrawals)
     assert int(state.balances[target]) - pre_target > 9 * source_balance // 10
 
 
@@ -387,10 +388,8 @@ def test_fork_next_epoch_keeps_core_against_larger_activation(spec, phases, stat
 @with_meta_tags(PQ_FORK_TEST_META_TAGS)
 def test_fork_unregistered_exited_validator_keeps_exit(spec, phases, state):
     """
-    An unregistered validator that exited before the upgrade keeps its exit
-    and withdrawable epochs. One that exits after it is exited at the upgrade
-    epoch, withdrawable after UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY at
-    the latest.
+    Earlier exits are preserved and a later exit is brought forward. Both
+    unregistered validators get the same withdrawal delay.
     """
     next_epoch(spec, state)
     next_epoch(spec, state)
@@ -408,7 +407,7 @@ def test_fork_unregistered_exited_validator_keeps_exit(spec, phases, state):
     delay = int(phases[PQ].config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)
     assert delay < 4 + 2**15
     assert post_state.validators[exited].exit_epoch == epoch - 1
-    assert post_state.validators[exited].withdrawable_epoch == epoch - 1 + 256
+    assert post_state.validators[exited].withdrawable_epoch == epoch + delay
     assert post_state.validators[exiting].exit_epoch == epoch
     assert post_state.validators[exiting].withdrawable_epoch == epoch + delay
 
