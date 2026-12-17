@@ -155,9 +155,9 @@ considered by the slot of their latest write, since Heze reorders
 queue order. Sweep thresholds are fixed first, so that no one can raise the
 threshold of another validator by consolidating into it. A source moves as much
 of its balance as fits below the threshold of its target, and the sweep
-withdraws the rest as for any unregistered validator. A pending consolidation
-stays in the queue only if its source is slashed or its target does not hold a
-registration for itself.
+withdraws the rest as for any unregistered validator. The upgrade clears the
+entire pending queue. A skipped source with a new withdrawable epoch could
+otherwise block later consolidations until after their sources are swept.
 
 *Note*: The source of a pending consolidation has no registration, so it exits
 at the upgrade. Applying the consolidation then keeps its stake from sitting
@@ -183,31 +183,22 @@ def process_validator_pq_registrations(pre: heze.BeaconState) -> dict[ValidatorI
         for registration in get_validator_pq_registrations(pre)
     }
 
-    sources: set[ValidatorIndex] = set()
     targets: set[ValidatorIndex] = set()
     for source, target in get_consolidation_targets(pre):
-        sources.add(source)
         if pre.balances[target] >= sweep_thresholds[target]:
             continue
         amount = min(pre.balances[source], sweep_thresholds[target] - pre.balances[target])
         apply_upgrade_consolidation(pre, source, target, amount)
         targets.add(target)
 
-    # A pending consolidation considered above leaves the queue
-    pre.pending_consolidations = heze.PendingConsolidations(
-        data=[
-            pending_consolidation
-            for pending_consolidation in pre.pending_consolidations
-            if pending_consolidation.source_index not in sources
-        ]
-    )
+    pre.pending_consolidations = heze.PendingConsolidations()
 
-    # A target counts its consolidated balance at once
+    # Count the consolidated balance without lowering the target's effective balance
     for target in sorted(targets):
         validator = pre.validators[target]
         balance = pre.balances[target]
         floored_balance = balance - balance % EFFECTIVE_BALANCE_INCREMENT
-        validator.effective_balance = floored_balance
+        validator.effective_balance = max(validator.effective_balance, floored_balance)
 
     return sweep_thresholds
 ```
@@ -284,8 +275,11 @@ def get_upgrade_sweep_threshold(
 
 *[New in Izar:EIP8148:EIP8530]*
 
-*Note*: A slashed validator without a PQ registration keeps its withdrawable
-epoch, so `process_slashings` still applies its penalty.
+*Note*: Every unslashed validator without a valid self-registration becomes
+withdrawable at the upgrade epoch plus
+`UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`, including emptied sources and
+validators already withdrawable but not yet swept. A slashed validator keeps its
+withdrawable epoch so `process_slashings` still applies its penalty.
 
 *Note*: A validator with BLS withdrawal credentials cannot hold a PQ
 registration, so it is exited. It gets no execution address, and its credentials
@@ -325,10 +319,7 @@ def compute_validators(
             if validator.slashed:
                 withdrawable_epoch = validator.withdrawable_epoch
             else:
-                withdrawable_epoch = min(
-                    validator.withdrawable_epoch,
-                    Epoch(epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY),
-                )
+                withdrawable_epoch = Epoch(epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)
         if heze.has_execution_withdrawal_credential(validator):
             execution_address = ExecutionAddress(validator.withdrawal_credentials[12:])
         else:
