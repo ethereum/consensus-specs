@@ -771,7 +771,7 @@ class Validator(ProgressiveContainer):
     # [New in Izar]
     execution_address: ExecutionAddress
     # [New in Izar:EIP8148]
-    sweep_threshold: Gwei
+    max_effective_balance: Gwei
     # [Modified in Izar]
     # Removed `withdrawal_credentials`
     effective_balance: Gwei
@@ -1226,9 +1226,9 @@ def is_partially_withdrawable_validator(validator: Validator, balance: Gwei) -> 
     # [Modified in Izar]
     has_execution_address = validator.execution_address != ExecutionAddress()
     # [Modified in Izar]
-    has_max_effective_balance = validator.effective_balance == validator.sweep_threshold
+    has_max_effective_balance = validator.effective_balance == validator.max_effective_balance
     # [Modified in Izar]
-    has_excess_balance = balance > validator.sweep_threshold
+    has_excess_balance = balance > validator.max_effective_balance
     # [Modified in Izar]
     return has_execution_address and has_max_effective_balance and has_excess_balance
 ```
@@ -1633,7 +1633,7 @@ def process_effective_balance_updates(state: BeaconState) -> None:
             validator.effective_balance = min(
                 balance - balance % EFFECTIVE_BALANCE_INCREMENT,
                 # [Modified in Izar]
-                validator.sweep_threshold,
+                validator.max_effective_balance,
             )
 ```
 
@@ -1779,7 +1779,7 @@ def get_validators_sweep_withdrawals(
                     # [Modified in Izar]
                     address=validator.execution_address,
                     # [Modified in Izar]
-                    amount=balance - validator.sweep_threshold,
+                    amount=balance - validator.max_effective_balance,
                 )
             )
             withdrawal_index += 1
@@ -2134,7 +2134,7 @@ def get_validator_from_deposit(
         # [New in Izar]
         execution_address=ExecutionAddress(withdrawal_credentials[12:]),
         # [New in Izar:EIP8148]
-        sweep_threshold=sweep_threshold,
+        max_effective_balance=sweep_threshold,
         effective_balance=Gwei(0),
         slashed=Boolean(False),
         activation_eligibility_epoch=FAR_FUTURE_EPOCH,
@@ -2145,7 +2145,7 @@ def get_validator_from_deposit(
 
     # [Modified in Izar]
     validator.effective_balance = min(
-        amount - amount % EFFECTIVE_BALANCE_INCREMENT, validator.sweep_threshold
+        amount - amount % EFFECTIVE_BALANCE_INCREMENT, validator.max_effective_balance
     )
 
     return validator
@@ -2383,8 +2383,8 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
 target are equal no longer switches the validator to compounding credentials.
 
 *Note*: A consolidation request is ignored if it would leave its target more
-than `EFFECTIVE_BALANCE_INCREMENT` above its sweep threshold, an excess that the
-sweep would withdraw at once.
+than `EFFECTIVE_BALANCE_INCREMENT` above its maximum effective balance, an
+excess that the sweep would withdraw at once.
 
 ```python
 def process_consolidation_request(
@@ -2428,7 +2428,7 @@ def process_consolidation_request(
 
     # [New in Izar]
     consolidated_balance = state.balances[source_index] + state.balances[target_index]
-    if consolidated_balance > target_validator.sweep_threshold + EFFECTIVE_BALANCE_INCREMENT:
+    if consolidated_balance > target_validator.max_effective_balance + EFFECTIVE_BALANCE_INCREMENT:
         return
 
     # Verify the source and the target are active
@@ -2578,7 +2578,7 @@ def process_set_sweep_threshold_request(
         return
     if validator.exit_epoch != FAR_FUTURE_EPOCH:
         return
-    if validator.sweep_threshold == request.threshold:
+    if validator.max_effective_balance == request.threshold:
         return
     if request.threshold < state.balances[index]:
         return
@@ -2589,7 +2589,7 @@ def process_set_sweep_threshold_request(
     if request.threshold > MAX_EFFECTIVE_BALANCE_IZAR:
         return
 
-    validator.sweep_threshold = request.threshold
+    validator.max_effective_balance = request.threshold
 ```
 
 #### Parent execution payload
