@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   build:
+    if: github.repository == 'ethereum/consensus-specs'
     runs-on: ubuntu-latest
     steps:
       - name: Configure Pages
