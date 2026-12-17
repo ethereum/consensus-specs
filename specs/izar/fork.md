@@ -269,6 +269,12 @@ def get_upgrade_sweep_threshold(
 *Note*: A slashed validator without a PQ registration keeps its withdrawable
 epoch, so `process_slashings` still applies its penalty.
 
+*Note*: A validator with BLS withdrawal credentials cannot hold a PQ
+registration, so it is exited. It gets no execution address, and its credentials
+can no longer be changed, so its balance is locked. To avoid this, it must
+change its credentials before the upgrade, early enough to then register, see
+`remove_unfinalized_pq_registrations`.
+
 ```python
 def compute_validators(pre: heze.BeaconState) -> Validators:
     """
