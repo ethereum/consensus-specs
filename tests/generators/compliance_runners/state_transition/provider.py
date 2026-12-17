@@ -13,7 +13,7 @@ from tests.generators.compliance_runners.runner.formats import OPERATION_INPUTS
 from tests.generators.compliance_runners.runner.state_transition import load_spec
 
 from .case_format import SUITE_NAME
-from .catalog import HANDLERS, Provider, PROVIDERS, RUNNERS
+from .catalog import find_provider, HANDLERS, import_target, Provider, PROVIDERS, RUNNERS
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -34,13 +34,6 @@ class LoadedTarget:
     validate_case: Callable
 
 
-def _catalog_provider(name: str) -> Provider:
-    provider = next((p for p in PROVIDERS if name in (p.name, p.module)), None)
-    if provider is None:
-        raise ValueError(f"unknown provider: {name}")
-    return provider
-
-
 def load_target(name: str, *, spec=None) -> LoadedTarget:
     """Load a catalog provider's target by its name or module.
 
@@ -51,8 +44,8 @@ def load_target(name: str, *, spec=None) -> LoadedTarget:
     from .declaration_coverage import coverage_profiles  # noqa: PLC0415
     from .declaration_validation import target_validator  # noqa: PLC0415
 
-    provider = _catalog_provider(name)
-    target = import_module(f".{provider.module}.target", __package__).TARGET
+    provider = find_provider(name)
+    target = import_target(name)
     if spec is None:
         spec = import_module("eth_consensus_specs.gloas.minimal")
     if provider.runner == "sanity":
@@ -73,7 +66,7 @@ def load_target(name: str, *, spec=None) -> LoadedTarget:
 
 def load_materializer(name: str) -> Any:
     """Load the materializer class for a catalog provider's name or module."""
-    provider = _catalog_provider(name)
+    provider = find_provider(name)
     module = provider.materializer_module or provider.module
     return import_module(f".{module}.materializer", __package__).MATERIALIZER
 

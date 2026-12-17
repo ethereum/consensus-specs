@@ -190,7 +190,7 @@ against both profiles:
 vectors=$(mktemp -d)
 python -m tests.generators.compliance_runners.state_transition.run \
   --handler eth1_data_reset --preset minimal --profile standard --comptests-output "$vectors"
-python -m tests.generators.compliance_runners.state_transition.evaluation.coverage_dsl \
+python -m tests.generators.compliance_runners.state_transition.evaluation.score_vectors \
   --target eth1_data_reset --preset minimal --tests "$vectors" \
   --profile smoke --profile standard --records
 ```

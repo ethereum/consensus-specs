@@ -16,19 +16,19 @@ import resource
 import subprocess
 import sys
 from hashlib import sha256
-from importlib import import_module
 from pathlib import Path
 from statistics import median
 from time import perf_counter
 
+from tests.generators.compliance_runners.state_transition.catalog import (
+    import_target,
+    PROVIDER_NAMES,
+)
 from tests.generators.compliance_runners.state_transition.declaration_coverage import (
     profile_records,
 )
 from tests.generators.compliance_runners.state_transition.evaluation import minizinc_backend
-from tests.generators.compliance_runners.state_transition.evaluation.coverage_dsl import (
-    score,
-    TARGETS,
-)
+from tests.generators.compliance_runners.state_transition.evaluation.coverage_dsl import score
 from tests.generators.compliance_runners.state_transition.provider import PROFILES
 
 from .backend_config import BACKENDS, DEFAULT_SOLVER
@@ -44,7 +44,7 @@ MIGRATED_PROVIDERS = (
     "builder_pending_payments",
     "builder_pending_withdrawal_processing",
     "deposit_request",
-    "effective_balance_updates",
+    "effective_balance_updates_body",
     "process_operations_dispatch",
     "pending_consolidations",
     "ptc_window",
@@ -65,7 +65,7 @@ def distribution(values):
 def measure(provider, preset, backend, profiles, repeats):
     from eth_consensus_specs.test.helpers.specs import spec_targets  # noqa: PLC0415
 
-    template = import_module(TARGETS[provider]).TARGET
+    template = import_target(provider)
     spec = spec_targets[preset]["gloas"]
     samples = []
     solve_calls = 0
@@ -218,7 +218,7 @@ def save_report(output, report):
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--providers", nargs="+", choices=sorted(TARGETS), default=MIGRATED_PROVIDERS
+        "--providers", nargs="+", choices=sorted(PROVIDER_NAMES), default=MIGRATED_PROVIDERS
     )
     parser.add_argument(
         "--presets", nargs="+", choices=("minimal", "mainnet"), default=("minimal", "mainnet")

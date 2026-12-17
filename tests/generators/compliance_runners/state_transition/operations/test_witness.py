@@ -6,9 +6,9 @@ import pytest
 
 from eth_consensus_specs.test.helpers.specs import spec_targets
 from tests.generators.compliance_runners.state_transition.case_format import decode
-from tests.generators.compliance_runners.state_transition.evaluation.coverage_dsl import (
+from tests.generators.compliance_runners.state_transition.evaluation.coverage_dsl import score
+from tests.generators.compliance_runners.state_transition.evaluation.score_vectors import (
     load_observations,
-    score,
 )
 from tests.generators.compliance_runners.state_transition.provider import (
     load_target,

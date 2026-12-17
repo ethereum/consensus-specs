@@ -9,7 +9,6 @@ from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processi
 from eth_consensus_specs.test.helpers.genesis import create_genesis_state
 from tests.generators.compliance_runners.state_transition.evaluation.coverage_dsl import (
     Context,
-    load_observations,
     score,
 )
 from tests.generators.compliance_runners.state_transition.evaluation.declarations import (
@@ -19,6 +18,9 @@ from tests.generators.compliance_runners.state_transition.evaluation.declaration
 from tests.generators.compliance_runners.state_transition.evaluation.invariant_scan import (
     entry_condition_violations,
     state_invariant_violations,
+)
+from tests.generators.compliance_runners.state_transition.evaluation.score_vectors import (
+    load_observations,
 )
 from tests.generators.compliance_runners.state_transition.inactivity_updates_loop.materializer import (
     InactivityUpdatesLoopMaterializer,

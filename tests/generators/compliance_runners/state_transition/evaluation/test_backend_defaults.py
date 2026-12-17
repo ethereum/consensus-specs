@@ -1,15 +1,14 @@
 """Target backend defaults apply to generation, direct binding, and the CLI."""
 
-from importlib import import_module
-
 import pytest
 
 from eth_consensus_specs.test.helpers.specs import spec_targets
 from tests.generators.compliance_runners.state_transition import declaration_coverage
+from tests.generators.compliance_runners.state_transition.catalog import PROVIDER_NAMES
 from tests.generators.compliance_runners.state_transition.provider import load_target
 
 from .backend_config import DEFAULT_BACKEND, DEFAULT_SOLVER
-from .coverage_dsl import parse_args, TARGETS
+from .score_vectors import parse_args
 
 # Measured Python wins on both presets; keep this contract explicit so new
 # providers continue to inherit MiniZinc rather than an automatic size cutoff.
@@ -22,7 +21,7 @@ PYTHON_PROVIDERS = frozenset(
         "builder_pending_payments",
         "builder_pending_withdrawal_processing",
         "deposit_request",
-        "effective_balance_updates",
+        "effective_balance_updates_body",
         "process_operations_dispatch",
         "pending_consolidations",
         "ptc_window",
@@ -32,11 +31,10 @@ PYTHON_PROVIDERS = frozenset(
 )
 
 
-@pytest.mark.parametrize("name", tuple(TARGETS))
+@pytest.mark.parametrize("name", PROVIDER_NAMES)
 @pytest.mark.parametrize("preset", ["minimal", "mainnet"])
 def test_provider_backend_policy(name, preset, monkeypatch):
-    target_module = import_module(TARGETS[name])
-    provider = load_target(target_module.__package__.rsplit(".", 1)[1])
+    provider = load_target(name)
     spec = spec_targets[preset]["gloas"]
     expected = "python" if name in PYTHON_PROVIDERS else DEFAULT_BACKEND
     assert DEFAULT_BACKEND == "minizinc"

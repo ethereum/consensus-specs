@@ -4,13 +4,13 @@ from shutil import copyfile, copytree
 from types import SimpleNamespace
 
 from eth_consensus_specs.gloas import minimal as spec
-from tests.generators.compliance_runners.state_transition.evaluation.coverage_dsl import (
-    load_observations,
-    score,
-)
+from tests.generators.compliance_runners.state_transition.evaluation.coverage_dsl import score
 from tests.generators.compliance_runners.state_transition.evaluation.declarations import (
     BoundFormula,
     fix,
+)
+from tests.generators.compliance_runners.state_transition.evaluation.score_vectors import (
+    load_observations,
 )
 from tests.generators.compliance_runners.state_transition.provider import load_target
 

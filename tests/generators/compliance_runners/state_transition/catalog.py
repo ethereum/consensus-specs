@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from importlib import import_module
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -242,3 +244,25 @@ PROVIDERS = (
         require_post=True,
     ),
 )
+PROVIDER_NAMES = tuple(provider.name for provider in PROVIDERS)
+
+
+def find_provider(name: str) -> Provider:
+    """Return the catalog provider whose name or module is ``name``."""
+    provider = next((p for p in PROVIDERS if name in (p.name, p.module)), None)
+    if provider is None:
+        raise ValueError(f"unknown provider: {name}")
+    return provider
+
+
+def import_target(name: str) -> Any:
+    """Import a provider's ``TARGET`` by provider name or module.
+
+    This imports only the target and its observation, never a materializer.
+    """
+    return import_module(f".{find_provider(name).module}.target", __package__).TARGET
+
+
+def shares_handler(provider: Provider) -> bool:
+    """Whether another provider writes vectors for the same handler."""
+    return sum(p.handler == provider.handler for p in PROVIDERS) > 1

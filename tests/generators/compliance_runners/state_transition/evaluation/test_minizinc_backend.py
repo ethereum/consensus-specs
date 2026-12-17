@@ -1,13 +1,16 @@
 """Compare the default MiniZinc backend with the explicit Python reference."""
 
-from importlib import import_module
 from math import prod
 
 import pytest
 
 from eth_consensus_specs.test.helpers.specs import spec_targets
+from tests.generators.compliance_runners.state_transition.catalog import (
+    import_target,
+    PROVIDER_NAMES,
+)
 
-from .coverage_dsl import score, TARGETS
+from .coverage_dsl import score
 from .declarations import (
     all_of,
     aspect,
@@ -47,9 +50,9 @@ def minizinc_available():
 
 
 @pytest.mark.parametrize("preset", ["minimal", "mainnet"])
-@pytest.mark.parametrize("name", tuple(TARGETS))
+@pytest.mark.parametrize("name", PROVIDER_NAMES)
 def test_existing_target_backend_agreement(minizinc_available, preset, name):
-    template = import_module(TARGETS[name]).TARGET
+    template = import_target(name)
     spec = spec_targets[preset]["gloas"]
     python = template.for_spec(spec, backend="python")
     raw_product = prod(
@@ -90,7 +93,7 @@ def test_existing_target_backend_agreement(minizinc_available, preset, name):
 
 
 def test_backend_binding_is_explicit():
-    template = import_module(TARGETS["eth1_data_reset"]).TARGET
+    template = import_target("eth1_data_reset")
     spec = spec_targets["minimal"]["gloas"]
     python = template.for_spec(spec, backend="python")
     solver = template.for_spec(spec, backend="minizinc")
@@ -262,7 +265,7 @@ def test_numeric_and_categorical_constraint_expressions(minizinc_available, divi
 def test_exported_scoped_models_are_independently_executable(minizinc_available):
     from .minizinc_backend import _solve, Projection  # noqa: PLC0415 - optional backend
 
-    target = import_module(TARGETS["block_header"]).TARGET.for_spec(
+    target = import_target("block_header").for_spec(
         spec_targets["minimal"]["gloas"], backend="minizinc"
     )
     formula = target.profiles["max"]

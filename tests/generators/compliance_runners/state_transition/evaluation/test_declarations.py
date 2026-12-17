@@ -7,7 +7,6 @@ import pytest
 from tests.generators.compliance_runners.state_transition.evaluation.coverage_dsl import (
     Cmp,
     Context,
-    describe,
     GRANULARITIES,
     NA,
     score,
@@ -40,6 +39,7 @@ from tests.generators.compliance_runners.state_transition.evaluation.declaration
     nwise,
     predicate,
 )
+from tests.generators.compliance_runners.state_transition.evaluation.score_vectors import describe
 from tests.generators.compliance_runners.tools.coverage_model import Expr, expression
 
 

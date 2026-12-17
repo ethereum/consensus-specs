@@ -1,4 +1,6 @@
-"""Coverage observation abstractions, scoring, vector loading, and CLI.
+"""Coverage observation abstractions and scoring.
+
+Vector loading and the scoring CLI live in ``score_vectors.py``.
 
 Author specifications with ``declarations.py``; expression trees and conditional
 factor enumeration live in the shared state-transition tools.
@@ -6,23 +8,13 @@ factor enumeration live in the shared state-transition tools.
 
 from __future__ import annotations
 
-import argparse
-import json
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
-from importlib import import_module
-from pathlib import Path
 from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .declarations import BoundFormula as Formula, DeclarationTarget as Target
 
-from eth_consensus_specs.test.helpers.specs import spec_targets
-from tests.generators.compliance_runners.runner import state_transition as replay
-from tests.generators.compliance_runners.runner.discovery import gather_tests
-from tests.generators.compliance_runners.runner.io import read_yaml
-
-from .backend_config import BACKENDS
 
 # --- attributes ---------------------------------------------------------------
 
@@ -280,182 +272,3 @@ def score(
         unexpected=_sorted(unexpected),
         outcome_mismatches=mismatches,
     )
-
-
-# --- vector loading and CLI ---------------------------------------------------
-
-TARGETS = {
-    "withdrawal_processing": "tests.generators.compliance_runners.state_transition.withdrawal_processing.target",
-    "bid_processing": "tests.generators.compliance_runners.state_transition.bid_processing.target",
-    "consolidation_request": "tests.generators.compliance_runners.state_transition.consolidation_request.target",
-    "withdrawal_request": "tests.generators.compliance_runners.state_transition.withdrawal_request.target",
-    "parent_execution_payload": "tests.generators.compliance_runners.state_transition.parent_execution_payload.target",
-    "builder_pending_withdrawal_processing": "tests.generators.compliance_runners.state_transition.builder_pending_withdrawal_processing.target",
-    "attestation": "tests.generators.compliance_runners.state_transition.attestation.target",
-    "pending_deposits": "tests.generators.compliance_runners.state_transition.pending_deposits.target",
-    "builder_exit_request": "tests.generators.compliance_runners.state_transition.builder_exit_request.target",
-    "process_operations_dispatch": "tests.generators.compliance_runners.state_transition.operations_dispatch.target",
-    "builder_deposit_request": "tests.generators.compliance_runners.state_transition.builder_deposit_request.target",
-    "builder_pending_payments": "tests.generators.compliance_runners.state_transition.builder_pending_payments.target",
-    "attester_slashing": "tests.generators.compliance_runners.state_transition.attester_slashing.target",
-    "bls_to_execution_change": "tests.generators.compliance_runners.state_transition.bls_to_execution_change.target",
-    "payload_attestation": "tests.generators.compliance_runners.state_transition.payload_attestation.target",
-    "proposer_slashing": "tests.generators.compliance_runners.state_transition.proposer_slashing.target",
-    "block_header": "tests.generators.compliance_runners.state_transition.block_header.target",
-    "voluntary_exit": "tests.generators.compliance_runners.state_transition.voluntary_exit.target",
-    "process_operations": "tests.generators.compliance_runners.state_transition.operations.target",
-    "eth1_data_reset": "tests.generators.compliance_runners.state_transition.eth1_data_reset.target",
-    "effective_balance_updates": "tests.generators.compliance_runners.state_transition.effective_balance_updates.target",
-    "justification_and_finalization": "tests.generators.compliance_runners.state_transition.justification_and_finalization.target",
-    "registry_updates": "tests.generators.compliance_runners.state_transition.registry_updates.target",
-    "rewards_and_penalties": "tests.generators.compliance_runners.state_transition.rewards_and_penalties.target",
-    "proposer_lookahead": "tests.generators.compliance_runners.state_transition.proposer_lookahead.target",
-    "deposit_request": "tests.generators.compliance_runners.state_transition.deposit_request.target",
-    "slashings": "tests.generators.compliance_runners.state_transition.slashings.target",
-    "sync_aggregate": "tests.generators.compliance_runners.state_transition.sync_aggregate.target",
-    "historical_summaries_update": "tests.generators.compliance_runners.state_transition.historical_summaries_update.target",
-    "inactivity_updates": "tests.generators.compliance_runners.state_transition.inactivity_updates.target",
-    "inactivity_updates_loop": "tests.generators.compliance_runners.state_transition.inactivity_updates_loop.target",
-    "participation_flag_updates": "tests.generators.compliance_runners.state_transition.participation_flag_updates.target",
-    "randao_mixes_reset": "tests.generators.compliance_runners.state_transition.randao_mixes_reset.target",
-    "slashings_reset": "tests.generators.compliance_runners.state_transition.slashings_reset.target",
-    "sync_committee_updates": "tests.generators.compliance_runners.state_transition.sync_committee_updates.target",
-    "pending_consolidations": "tests.generators.compliance_runners.state_transition.pending_consolidations.target",
-    "ptc_window": "tests.generators.compliance_runners.state_transition.ptc_window.target",
-    "process_slot": "tests.generators.compliance_runners.state_transition.slot_processing.target",
-}
-
-TARGET_HANDLERS = {
-    "withdrawal_processing": "withdrawals",
-    "bid_processing": "execution_payload_bid",
-    "builder_pending_withdrawal_processing": "withdrawals",
-    "inactivity_updates_loop": "inactivity_updates",
-    "process_operations": "blocks",
-    "process_operations_dispatch": "blocks",
-    "process_slot": "slots",
-}
-
-
-def load_observations(tests: list[Path], target: Target, preset: str) -> list[Observation]:
-    spec = spec_targets[preset]["gloas"]
-    handler = TARGET_HANDLERS.get(target.name, target.name)
-    out = []
-    for case in gather_tests(tests, kind="state_transition"):
-        if case.handler != handler or case.preset != preset or case.fork != "gloas":
-            continue
-        if target.name in (
-            "process_operations",
-            "process_operations_dispatch",
-            "builder_pending_withdrawal_processing",
-            "inactivity_updates",
-            "inactivity_updates_loop",
-            "withdrawal_processing",
-        ):
-            dimensions_path = Path(case.test_dir) / "dimensions.yaml"
-            if dimensions_path.exists():
-                dimensions = read_yaml(dimensions_path)
-                if dimensions.get("test_provider") != target.name:
-                    continue
-        tc = replay.get_test_case(spec, Path(case.test_dir), case.handler)
-        if target.name == "process_slot":
-            operation = tc["slots"]
-        elif target.name in ("process_operations", "process_operations_dispatch"):
-            if not tc["blocks"]:
-                raise ValueError(f"sanity/blocks vector has no blocks: {case.test_dir}")
-            # The vector post-state records the outcome of the entire sequence.
-            if len(tc["blocks"]) > 1:
-                continue
-            operation = tc["blocks"][0]
-        else:
-            operation = tc["operation"]
-        obs = target.observation(Context(spec, tc["pre"], operation, tc["post"], tc["meta"]))
-        obs["_case"] = str(case.test_dir)
-        out.append(obs)
-    if not out:
-        raise ValueError(f"no {preset}/gloas vectors for {target.name} under {tests}")
-    return out
-
-
-def describe(target: Target) -> str:
-    return target.review()
-
-
-def _format(report: Report, max_uncovered: int) -> str:
-    lines = [
-        f"  {report.profile:<14} {report.covered:>5}/{report.total:<5} ({report.percent}%)",
-    ]
-    for item in report.uncovered[:max_uncovered]:
-        lines.append(f"      missing    {item}")
-    if len(report.uncovered) > max_uncovered:
-        lines.append(f"      ... {len(report.uncovered) - max_uncovered} more")
-    for item in report.unexpected:
-        lines.append(f"      UNEXPECTED (pruned as infeasible, yet observed) {item}")
-    for item in report.outcome_mismatches:
-        lines.append(f"      OUTCOME MISMATCH {item}")
-    return "\n".join(lines)
-
-
-def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Score vectors with a target's coverage profiles")
-    parser.add_argument("--tests", type=Path, nargs="+", required=True)
-    parser.add_argument("--target", choices=sorted(TARGETS), default="voluntary_exit")
-    parser.add_argument("--preset", choices=("minimal", "mainnet"), default="minimal")
-    parser.add_argument("--backend", choices=BACKENDS, help="default: target's declared backend")
-    parser.add_argument("--solver", help="MiniZinc solver (default: target's declared solver)")
-    parser.add_argument("--profile", action="append", help="default: every profile")
-    parser.add_argument("--max-uncovered", type=int, default=10)
-    parser.add_argument(
-        "--describe",
-        action="store_true",
-        help="print the bound coverage specification and obligations",
-    )
-    parser.add_argument("--records", action="store_true", help="dump abstracted records")
-    parser.add_argument("--json", type=Path)
-    return parser.parse_args(argv)
-
-
-def main(argv: list[str] | None = None) -> dict:
-    args = parse_args(argv)
-    target: Target = import_module(TARGETS[args.target]).TARGET
-    target = target.for_spec(
-        spec_targets[args.preset]["gloas"], backend=args.backend, solver=args.solver
-    )
-    if args.describe:
-        print(describe(target))
-    observations = load_observations(args.tests, target, args.preset)
-    profiles = args.profile or list(target.profiles)
-    unknown = set(profiles) - target.profiles.keys()
-    if unknown:
-        raise SystemExit(f"unknown profile(s) {sorted(unknown)}; have {sorted(target.profiles)}")
-
-    result: dict[str, Any] = {
-        "target": target.name,
-        "preset": args.preset,
-        "vectors": len(observations),
-        "aspects": {a.name: [f.name for f in a.factors] for a in target.aspects},
-        "comparison_granularities": {
-            f.name: f.granularity for f in target.factors if isinstance(f, Cmp)
-        },
-    }
-    print(f"{target.name}/{args.preset}: {len(observations)} vectors")
-    records = [target.record(o) for o in observations]
-    if args.records:
-        for obs, rec in zip(observations, records, strict=True):
-            print(f"  {Path(obs['_case']).name}: {rec}")
-            if (result_summary := target.assertion_result(rec)) is not None:
-                print(
-                    f"    expected_accepted={result_summary.expected_accepted}; "
-                    f"fault_count={result_summary.fault_count}; "
-                    f"failed={result_summary.failed}; unknown={result_summary.unknown}"
-                )
-    reports = [score(target, records, target.profiles[p], profile=p) for p in profiles]
-    result["profiles"] = [r.as_dict() for r in reports]
-    for report in reports:
-        print(_format(report, args.max_uncovered))
-    if args.json:
-        args.json.write_text(json.dumps(result, indent=2, default=str) + "\n")
-    return result
-
-
-if __name__ == "__main__":
-    main()

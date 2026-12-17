@@ -95,7 +95,7 @@ Each check answers a different question:
   the vectors. It reports missing obligations, unexpected projections, and
   applicable assertion-outcome mismatches. Scoring is a separate step from the
   generator's per-case claim check. See the
-  [coverage scorer](evaluation/coverage_dsl.py).
+  [coverage scorer](evaluation/score_vectors.py).
 - **State properties.** Could this pre-state occur at the handler entry point?
   The standalone invariant scan checks selected necessary conditions, including
   on vectors whose operation should be rejected. For example, a finalized

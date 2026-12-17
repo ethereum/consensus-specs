@@ -10,8 +10,8 @@ from tests.generators.compliance_runners.state_transition.declaration_validation
     recover_record,
     validate_record,
 )
-from tests.generators.compliance_runners.state_transition.evaluation.coverage_dsl import (
-    Context,
+from tests.generators.compliance_runners.state_transition.evaluation.coverage_dsl import Context
+from tests.generators.compliance_runners.state_transition.evaluation.score_vectors import (
     load_observations,
 )
 from tests.generators.compliance_runners.state_transition.provider import (

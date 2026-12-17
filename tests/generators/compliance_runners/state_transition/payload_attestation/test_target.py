@@ -16,9 +16,11 @@ from tests.generators.compliance_runners.state_transition.declaration_coverage i
 )
 from tests.generators.compliance_runners.state_transition.evaluation.coverage_dsl import (
     Context,
-    load_observations,
     NA,
     score,
+)
+from tests.generators.compliance_runners.state_transition.evaluation.score_vectors import (
+    load_observations,
 )
 from tests.generators.compliance_runners.state_transition.provider import load_target
 from tests.generators.compliance_runners.state_transition.validation_helpers import bls_enabled
