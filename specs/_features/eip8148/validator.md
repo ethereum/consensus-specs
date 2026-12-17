@@ -8,6 +8,7 @@
 - [Beacon chain responsibilities](#beacon-chain-responsibilities)
   - [Block and sidecar proposal](#block-and-sidecar-proposal)
     - [Constructing the `BeaconBlockBody`](#constructing-the-beaconblockbody)
+      - [Parent execution requests](#parent-execution-requests)
       - [Execution requests](#execution-requests)
 
 <!-- mdformat-toc end -->
@@ -24,6 +25,13 @@ All validator responsibilities remain unchanged other than those noted below.
 ### Block and sidecar proposal
 
 #### Constructing the `BeaconBlockBody`
+
+##### Parent execution requests
+
+*Note*: When the proposer of the first block after the upgrade builds on the
+parent's full payload, `store.payloads[head.root].execution_requests` is of the
+pre-fork `ExecutionRequests` type. The proposer copies its fields into the
+extended type and leaves `sweep_thresholds` empty.
 
 ##### Execution requests
 

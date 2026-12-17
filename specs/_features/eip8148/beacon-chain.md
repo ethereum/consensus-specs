@@ -40,6 +40,7 @@
     - [Operations](#operations)
       - [New `process_set_sweep_threshold_request`](#new-process_set_sweep_threshold_request)
     - [Parent execution payload](#parent-execution-payload)
+      - [Modified `process_parent_execution_payload`](#modified-process_parent_execution_payload)
       - [Modified `apply_parent_execution_payload`](#modified-apply_parent_execution_payload)
 
 <!-- mdformat-toc end -->
@@ -436,6 +437,48 @@ def process_set_sweep_threshold_request(
 ```
 
 #### Parent execution payload
+
+##### Modified `process_parent_execution_payload`
+
+*Note*: A bid from before the upgrade commits to the Heze `ExecutionRequests`
+type, whose root differs from the extended type even when both are empty. The
+first block after the upgrade carries the requests of such a bid in the extended
+type, so its commitment is checked against the Heze type. A pre-fork payload
+cannot contain set sweep threshold requests.
+
+```python
+def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> None:
+    bid = block.body.signed_execution_payload_bid.message
+    parent_bid = state.latest_execution_payload_bid
+    requests = block.body.parent_execution_requests
+
+    if bid.parent_block_hash != parent_bid.block_hash:
+        # Parent was EMPTY -- no execution requests expected
+        assert requests == ExecutionRequests.empty()
+        return
+
+    # [Modified in EIP8148]
+    if compute_epoch_at_slot(parent_bid.slot) < state.fork.epoch:
+        # Parent was FULL before the fork -- its bid commits to the Heze type
+        assert len(requests.sweep_thresholds) == 0
+        requests_root = hash_tree_root(
+            heze.ExecutionRequests(
+                deposits=requests.deposits,
+                withdrawals=requests.withdrawals,
+                consolidations=requests.consolidations,
+                builder_deposits=requests.builder_deposits,
+                builder_exits=requests.builder_exits,
+                validator_pq_registrations=requests.validator_pq_registrations,
+                builder_pq_registrations=requests.builder_pq_registrations,
+            )
+        )
+    else:
+        requests_root = hash_tree_root(requests)
+
+    # Parent was FULL -- verify the bid commitment and apply the payload
+    assert requests_root == parent_bid.execution_requests_root
+    apply_parent_execution_payload(state, requests)
+```
 
 ##### Modified `apply_parent_execution_payload`
 
