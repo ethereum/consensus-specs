@@ -164,7 +164,7 @@ def validate_merge_block(block: BeaconBlock) -> None:
     pow_block = get_pow_block(block.body.execution_payload.parent_hash)
     # Check if `pow_block` is available
     assert pow_block is not None
-    # A terminal block at execution genesis has no parent to validate.
+    # Genesis block has no parent
     if pow_block.parent_hash == Hash32():
         assert pow_block.total_difficulty >= TERMINAL_TOTAL_DIFFICULTY
         return
