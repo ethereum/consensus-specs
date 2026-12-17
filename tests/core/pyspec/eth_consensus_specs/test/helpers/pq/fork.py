@@ -238,7 +238,7 @@ def run_fork_test(post_spec, pre_state):
         zip(pre_state.validators, post_state.validators, strict=True)
     ):
         # The execution address is that of execution withdrawal credentials,
-        # and the sweep threshold the maximum effective balance, or the one
+        # and the maximum effective balance that of the credentials, or the one
         # registered if in range, never below the effective balance
         assert post_validator.version == 0
         credentials = pre_validator.withdrawal_credentials
@@ -260,11 +260,11 @@ def run_fork_test(post_spec, pre_state):
                 <= post_spec.MAX_EFFECTIVE_BALANCE_IZAR
             ):
                 threshold = max_effective_balance
-            assert post_validator.sweep_threshold == max(
+            assert post_validator.max_effective_balance == max(
                 threshold, post_validator.effective_balance
             )
         else:
-            assert post_validator.sweep_threshold == max_effective_balance
+            assert post_validator.max_effective_balance == max_effective_balance
         # A validator that the upgrade consolidates from moves its balance into
         # a registered one, which counts it at once
         if post_state.balances[index] < pre_state.balances[index]:

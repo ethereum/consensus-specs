@@ -299,9 +299,9 @@ def compute_validators(
 ) -> Validators:
     """
     Return the validators with their XMSS public keys, VRF roots, execution
-    addresses and sweep thresholds, taking those of registered validators from
-    ``sweep_thresholds``. An unregistered validator gets keys derived from its
-    BLS public key and is exited.
+    addresses and maximum effective balances, taking those of registered
+    validators from ``sweep_thresholds``. An unregistered validator gets keys
+    derived from its BLS public key and is exited.
     """
     epoch = heze.get_current_epoch(pre)
     registered = {
@@ -339,7 +339,7 @@ def compute_validators(
                 pubkey=pubkey,
                 vrf_root=vrf_root,
                 execution_address=execution_address,
-                sweep_threshold=sweep_threshold,
+                max_effective_balance=sweep_threshold,
                 effective_balance=validator.effective_balance,
                 slashed=validator.slashed,
                 activation_eligibility_epoch=validator.activation_eligibility_epoch,

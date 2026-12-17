@@ -33,10 +33,10 @@ def get_withdrawal_credentials(spec, validator):
 def get_max_effective_balance(spec, validator):
     """
     The balance above which the sweep withdraws the excess of ``validator``:
-    from Izar its sweep threshold.
+    from Izar its ``max_effective_balance`` field.
     """
     if is_post_izar(spec):
-        return validator.sweep_threshold
+        return validator.max_effective_balance
     return spec.get_max_effective_balance(validator)
 
 
@@ -83,9 +83,9 @@ def set_eth1_withdrawal_credential_with_balance(
 
     validator = get_validators(spec, state)[index]
     if is_post_izar(spec):
-        # The sweep threshold of eth1 withdrawal credentials
+        # The maximum effective balance of eth1 withdrawal credentials
         validator.execution_address = address
-        validator.sweep_threshold = spec.MIN_ACTIVATION_BALANCE
+        validator.max_effective_balance = spec.MIN_ACTIVATION_BALANCE
     else:
         validator.withdrawal_credentials = (
             spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + address
@@ -97,7 +97,7 @@ def set_eth1_withdrawal_credential_with_balance(
 def set_validator_partially_withdrawable(spec, state, index, excess_balance=1000000000):
     validator = get_validators(spec, state)[index]
     if is_post_izar(spec):
-        validator.effective_balance = validator.sweep_threshold
+        validator.effective_balance = validator.max_effective_balance
         get_balances(spec, state)[index] = validator.effective_balance + excess_balance
     elif is_post_electra(spec) and spec.has_compounding_withdrawal_credential(validator):
         validator.effective_balance = spec.MAX_EFFECTIVE_BALANCE_ELECTRA
@@ -185,9 +185,9 @@ def set_compounding_withdrawal_credential(spec, state, index, address=None):
 
     validator = get_validators(spec, state)[index]
     if is_post_izar(spec):
-        # The sweep threshold of compounding withdrawal credentials
+        # The maximum effective balance of compounding withdrawal credentials
         validator.execution_address = address
-        validator.sweep_threshold = spec.MAX_EFFECTIVE_BALANCE_ELECTRA
+        validator.max_effective_balance = spec.MAX_EFFECTIVE_BALANCE_ELECTRA
     else:
         validator.withdrawal_credentials = (
             spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + address

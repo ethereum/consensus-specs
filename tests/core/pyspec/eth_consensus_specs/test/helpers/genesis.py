@@ -77,7 +77,7 @@ def build_mock_validator(spec, i: int, balance: int):
             pubkey=xmss_pubkeys[i],
             vrf_root=get_vrf_root(i),
             execution_address=spec.ExecutionAddress(spec.sha256(withdrawal_pubkey)[12:]),
-            sweep_threshold=max_effective_balance
+            max_effective_balance=max_effective_balance
             if balance > spec.MIN_ACTIVATION_BALANCE
             else spec.MIN_ACTIVATION_BALANCE,
             activation_eligibility_epoch=spec.FAR_FUTURE_EPOCH,
