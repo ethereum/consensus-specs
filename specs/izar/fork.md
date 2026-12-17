@@ -79,15 +79,20 @@ def remove_unfinalized_pq_registrations(pre: heze.BeaconState) -> None:
 
 *[New in Izar:EIP8530]*
 
+*Note*: A registered consolidation is ignored if its source has not activated,
+so that balance that was never active cannot skip the activation delay. The
+source is then unregistered.
+
 ```python
 def get_consolidation_targets(
     pre: heze.BeaconState,
 ) -> Sequence[tuple[ValidatorIndex, ValidatorIndex]]:
     """
     Return the source and target of each consolidation into a validator that
-    holds a registration for itself: registered consolidations, then pending
-    consolidations whose source is not slashed.
+    holds a registration for itself: registered consolidations whose source has
+    activated, then pending consolidations whose source is not slashed.
     """
+    epoch = heze.get_current_epoch(pre)
     registered = {
         registration.validator_index for registration in get_validator_pq_registrations(pre)
     }
@@ -96,6 +101,8 @@ def get_consolidation_targets(
         if registration.target_index == registration.validator_index:
             continue
         if registration.target_index not in registered:
+            continue
+        if pre.validators[registration.validator_index].activation_epoch > epoch:
             continue
         consolidations.append((registration.validator_index, registration.target_index))
     for pending_consolidation in pre.pending_consolidations:
