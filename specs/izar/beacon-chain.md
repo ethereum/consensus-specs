@@ -2126,6 +2126,10 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
 ```python
 def process_builder_exit_request(state: BeaconState, request: BuilderExitRequest) -> None:
     # [New in Izar:EIP8530]
+    if is_legacy_pubkey(request.pubkey):
+        return
+
+    # [New in Izar:EIP8530]
     pubkey = XMSSPubkey(request.pubkey[8:])
     builder_pubkeys = [builder.pubkey for builder in state.builders]
     # [Modified in Izar:EIP8530]
