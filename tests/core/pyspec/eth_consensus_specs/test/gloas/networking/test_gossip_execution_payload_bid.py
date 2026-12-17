@@ -1,4 +1,5 @@
 from eth_consensus_specs.test.context import (
+    always_bls,
     spec_state_test_with_matching_config,
     with_gloas_and_later,
 )
@@ -3119,6 +3120,7 @@ def test_gossip_execution_payload_bid__reject_block_hash_equals_parent_block_has
 
 @with_gloas_and_later
 @spec_state_test_with_matching_config
+@always_bls
 def test_gossip_execution_payload_bid__reject_invalid_signature(spec, state):
     """A bid with an invalid signature is rejected once all other checks pass."""
     anchor_state = state.copy()

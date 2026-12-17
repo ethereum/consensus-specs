@@ -7,6 +7,11 @@
 - [Introduction](#introduction)
 - [Helpers](#helpers)
   - [Modified `compute_fork_version`](#modified-compute_fork_version)
+- [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
+  - [Topics and messages](#topics-and-messages)
+    - [Global topics](#global-topics)
+      - [Modified `beacon_block`](#modified-beacon_block)
+      - [Modified `execution_payload`](#modified-execution_payload)
 - [The Req/Resp domain](#the-reqresp-domain)
   - [Messages](#messages)
     - [BeaconBlocksByRange v2](#beaconblocksbyrange-v2)
@@ -51,6 +56,38 @@ def compute_fork_version(epoch: Epoch) -> Version:
         return ALTAIR_FORK_VERSION
     return GENESIS_FORK_VERSION
 ```
+
+## The gossip domain: gossipsub
+
+Some gossip meshes are upgraded in Heze to support upgraded types.
+
+### Topics and messages
+
+Topics follow the same specification as in prior upgrades.
+
+The `beacon_block` and `execution_payload` topics are updated to support the
+modified types:
+
+| Name                | Message Type                     |
+| ------------------- | -------------------------------- |
+| `beacon_block`      | `SignedBeaconBlock`              |
+| `execution_payload` | `SignedExecutionPayloadEnvelope` |
+
+#### Global topics
+
+##### Modified `beacon_block`
+
+The gossip validation rules are unchanged from Gloas, but the message type
+changes to the modified `SignedBeaconBlock` via `BeaconBlockBody`. See the
+[Heze state transition document](./beacon-chain.md#beaconblockbody) for details.
+
+##### Modified `execution_payload`
+
+The gossip validation rules are unchanged from Gloas, but the message type
+changes to the modified `SignedExecutionPayloadEnvelope` via
+`ExecutionRequests`. See the
+[Heze state transition document](./beacon-chain.md#executionrequests) for
+details.
 
 ## The Req/Resp domain
 

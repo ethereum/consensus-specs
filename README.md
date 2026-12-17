@@ -32,6 +32,7 @@ upgrade when ready.
 | Seq. | Code Name | Fork Epoch | Link               |
 | ---- | --------- | ---------- | ------------------ |
 | 8    | **Heze**  | TBD        | [Spec](specs/heze) |
+| 9    | **Izar**  | TBD        | [Spec](specs/izar) |
 
 ### Rendered viewers
 
