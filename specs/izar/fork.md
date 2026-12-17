@@ -119,8 +119,7 @@ def apply_upgrade_consolidation(
     pre: heze.BeaconState, source: ValidatorIndex, target: ValidatorIndex, amount: Gwei
 ) -> None:
     """
-    Move ``amount`` of ``source``'s balance into ``target``. A source left with
-    no balance is exited and withdrawable by the upgrade epoch.
+    Move ``amount`` of ``source``'s balance into ``target``.
     """
     heze.increase_balance(pre, target, amount)
     heze.decrease_balance(pre, source, amount)
@@ -128,10 +127,6 @@ def apply_upgrade_consolidation(
     balance = pre.balances[source]
     floored_balance = balance - balance % EFFECTIVE_BALANCE_INCREMENT
     source_validator.effective_balance = min(source_validator.effective_balance, floored_balance)
-    if balance == 0:
-        epoch = heze.get_current_epoch(pre)
-        source_validator.exit_epoch = min(source_validator.exit_epoch, epoch)
-        source_validator.withdrawable_epoch = epoch
 ```
 
 ### New `process_validator_pq_registrations`
