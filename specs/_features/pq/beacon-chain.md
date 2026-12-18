@@ -11,8 +11,6 @@
   - [New `AttestingSetIndices`](#new-attestingsetindices)
   - [New `AttestingSets`](#new-attestingsets)
 - [Constants](#constants)
-  - [Incentivization weights](#incentivization-weights)
-  - [Participation flag weights](#participation-flag-weights)
   - [Domains](#domains)
 - [Presets](#presets)
   - [Misc](#misc)
@@ -134,27 +132,6 @@ class AttestingSets(Vector[AttestingSet]):
 ```
 
 ## Constants
-
-### Incentivization weights
-
-*[New in PQ:EIP8558]*
-
-| Name                      | Value        |
-| ------------------------- | ------------ |
-| `TIMELY_SOURCE_WEIGHT_PQ` | `Uint64(15)` |
-| `TIMELY_HEAD_WEIGHT_PQ`   | `Uint64(15)` |
-
-*Note*: Sync committees are removed, so `SYNC_REWARD_WEIGHT` moves to the source
-and head flags. With `TIMELY_TARGET_WEIGHT` and `PROPOSER_WEIGHT`, the weights
-still sum to `WEIGHT_DENOMINATOR`.
-
-### Participation flag weights
-
-*[New in PQ:EIP8558]*
-
-| Name                            | Value                                                                    |
-| ------------------------------- | ------------------------------------------------------------------------ |
-| `PARTICIPATION_FLAG_WEIGHTS_PQ` | `[TIMELY_SOURCE_WEIGHT_PQ, TIMELY_TARGET_WEIGHT, TIMELY_HEAD_WEIGHT_PQ]` |
 
 ### Domains
 
@@ -835,8 +812,7 @@ def get_flag_index_deltas(
     unslashed_participating_indices = get_unslashed_participating_indices(
         state, flag_index, previous_epoch
     )
-    # [Modified in PQ:EIP8558]
-    weight = PARTICIPATION_FLAG_WEIGHTS_PQ[flag_index]
+    weight = PARTICIPATION_FLAG_WEIGHTS_IZAR[flag_index]
     unslashed_participating_balance = get_total_balance(state, unslashed_participating_indices)
     unslashed_participating_increments = (
         unslashed_participating_balance // EFFECTIVE_BALANCE_INCREMENT
@@ -970,8 +946,7 @@ def process_attestation(
         had_no_participation = epoch_participation[index] == 0b0000_0000
         will_set_new_flag = False
 
-        # [Modified in PQ:EIP8558]
-        for flag_index, weight in enumerate(PARTICIPATION_FLAG_WEIGHTS_PQ):
+        for flag_index, weight in enumerate(PARTICIPATION_FLAG_WEIGHTS_IZAR):
             if flag_index in participation_flag_indices and not has_flag(
                 epoch_participation[index], flag_index
             ):

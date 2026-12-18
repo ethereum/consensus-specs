@@ -14,7 +14,7 @@ def test_attesting_set_fits_limit(spec):
 @spec_test
 @single_phase
 def test_weights_sum_to_denominator_without_sync(spec):
-    flags = sum(int(weight) for weight in spec.PARTICIPATION_FLAG_WEIGHTS_PQ)
+    flags = sum(int(weight) for weight in spec.PARTICIPATION_FLAG_WEIGHTS_IZAR)
     assert flags + int(spec.PROPOSER_WEIGHT) == int(spec.WEIGHT_DENOMINATOR) == 64
     # The proposer's denominator for including attestations is unchanged
     denominator = (
