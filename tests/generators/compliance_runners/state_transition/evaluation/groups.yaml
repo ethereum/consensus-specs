@@ -1,0 +1,19 @@
+# A group selects both test vectors and the processor slices to score.  Groups
+# may include other groups; `handlers` adds individual handlers directly.
+# Built-in groups come from the provider catalog: `all_<runner>` for each
+# runner (all_operations, all_epoch_processing, all_sanity) and `all`.
+
+process_slot:
+  handlers:
+    - slots
+
+# The parent handler is an integration test; the individual handlers provide
+# detailed coverage of the execution requests it dispatches.
+parent_execution_payload_plus_invoked:
+  handlers:
+    - parent_execution_payload
+    - deposit_request
+    - withdrawal_request
+    - consolidation_request
+    - builder_deposit_request
+    - builder_exit_request
