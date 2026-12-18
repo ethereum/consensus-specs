@@ -523,12 +523,12 @@ public key, if any, remains reserved until the upgrade.
 *Note*: Because a target must be registered for itself, consolidations via
 registration cannot form a loop.
 
-*Note*: Consolidations into a validator are kept when it stops being registered
-for itself. The fork that migrates to post-quantum signatures is expected to
-apply a consolidation only if its target is still registered for itself, and to
-treat its source as unregistered otherwise. A pending consolidation can also
-target a validator that has registered a consolidation, so its balance may reach
-that validator only after that fork.
+*Note*: PQ consolidations into a validator are kept when it stops being
+registered for itself. The upgrade to Izar applies a PQ consolidation only if
+its target is still registered for itself. Otherwise the source is treated as
+unregistered. If a pending consolidation targets the source of an eligible PQ
+consolidation, the upgrade redirects the pending transfer to the PQ target,
+subject to its remaining capacity.
 
 ```python
 def process_validator_pq_registration_request(

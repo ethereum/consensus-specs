@@ -199,6 +199,10 @@ def apply_consolidation(
 consolidations via PQ registration in registration order. Consolidations consume
 no additional churn. Consolidation churn already consumed is not released.
 
+*Note*: A pending consolidation into the source of an eligible PQ consolidation
+transfers directly to its target. Only PQ consolidations into validators
+registered for themselves are eligible, so two PQ consolidations cannot chain.
+
 *Note*: A consolidation via PQ registration is eligible only if the source's
 latest registration was written at or before the finalized slot. An update after
 that slot overwrites the earlier registration, even if it was finalized.
@@ -231,10 +235,7 @@ those that cannot be applied or can only be applied partially.
 
 ```python
 def process_consolidations(pre: heze.BeaconState, post: BeaconState) -> None:
-    consolidations: list[tuple[ValidatorIndex, ValidatorIndex]] = []
-    for consolidation in pre.pending_consolidations:
-        consolidations.append((consolidation.source_index, consolidation.target_index))
-
+    pq_consolidations: list[tuple[ValidatorIndex, ValidatorIndex]] = []
     finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
     for registration in pre.validator_pq_registrations:
         if registration.slot > finalized_slot:
@@ -243,11 +244,20 @@ def process_consolidations(pre: heze.BeaconState, post: BeaconState) -> None:
             continue
         if pre.validators[registration.validator_index].exit_epoch != FAR_FUTURE_EPOCH:
             continue
-        consolidations.append((registration.validator_index, registration.target_index))
+        if is_valid_consolidation(
+            pre, post, registration.validator_index, registration.target_index
+        ):
+            pq_consolidations.append((registration.validator_index, registration.target_index))
 
-    for source_index, target_index in consolidations:
-        if is_valid_consolidation(pre, post, source_index, target_index):
-            apply_consolidation(pre, post, source_index, target_index)
+    destinations = dict(pq_consolidations)
+    for consolidation in pre.pending_consolidations:
+        source = consolidation.source_index
+        target = destinations.get(consolidation.target_index, consolidation.target_index)
+        if is_valid_consolidation(pre, post, source, target):
+            apply_consolidation(pre, post, source, target)
+
+    for source, target in pq_consolidations:
+        apply_consolidation(pre, post, source, target)
 ```
 
 #### New `initiate_legacy_validator_exits`

@@ -184,23 +184,31 @@ def run_fork_test(post_spec, pre_state):
     # the source's unlocked balance as fits below the target's maximum
     # effective balance, if the source is activated and not slashed and the
     # target is registered and not exiting. No pending consolidation survives.
-    consolidations = [
-        (int(consolidation.source_index), int(consolidation.target_index))
-        for consolidation in pre_state.pending_consolidations
-    ] + [
-        (int(registration.validator_index), int(registration.target_index))
+    def can_transfer(index):
+        validator = pre_state.validators[index]
+        return validator.activation_epoch <= fork_epoch and not validator.slashed
+
+    pq_targets = {
+        int(registration.validator_index): int(registration.target_index)
         for registration in pre_state.validator_pq_registrations
         if registration.slot <= finalized_slot
         and registration.target_index != registration.validator_index
         and pre_state.validators[registration.validator_index].exit_epoch
         == post_spec.FAR_FUTURE_EPOCH
-    ]
+        and can_transfer(registration.validator_index)
+    }
+    consolidations = []
+    for pending in pre_state.pending_consolidations:
+        if can_transfer(pending.source_index):
+            target_index = int(pending.target_index)
+            consolidations.append(
+                (int(pending.source_index), pq_targets.get(target_index, target_index))
+            )
+    consolidations.extend(pq_targets.items())
+
     balances = [int(balance) for balance in pre_state.balances]
     for source_index, target_index in consolidations:
-        source = pre_state.validators[source_index]
         target = pre_state.validators[target_index]
-        if source.activation_epoch > fork_epoch or source.slashed:
-            continue
         if target.exit_epoch != post_spec.FAR_FUTURE_EPOCH or target_index not in registrations:
             continue
         capacity = max(0, int(max_effective_balances[target_index]) - balances[target_index])
