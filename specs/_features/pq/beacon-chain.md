@@ -91,6 +91,21 @@ class Attestations(ProgressiveList[Attestation]):
     LIMIT = MAX_ATTESTATIONS_PQ
 ```
 
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ class Attestations(ProgressiveList[Attestation]):
+     """
+     The attestations included in a beacon block.
+     """
+
+-    LIMIT = MAX_ATTESTATIONS_ELECTRA
++    LIMIT = MAX_ATTESTATIONS_PQ
+```
+
+</details>
+
 ### New `XMSSSignatures`
 
 *[New in PQ:EIP8558]*
@@ -215,6 +230,22 @@ class Attestation(ProgressiveContainer):
     committee_bits: CommitteeBits
 ```
 
+<details>
+<summary>Diff from Izar</summary>
+
+```diff
+ class Attestation(ProgressiveContainer):
+-    ACTIVE_FIELDS = active_fields(width=4, gaps=(2,))
++    ACTIVE_FIELDS = active_fields(width=4)
+
+     aggregation_bits: AggregationBits
+     data: AttestationData
++    signature: XMSSSignatures
+     committee_bits: CommitteeBits
+```
+
+</details>
+
 #### `AttesterSlashings`
 
 *[Modified in PQ:EIP8558]*
@@ -228,6 +259,21 @@ class AttesterSlashings(ProgressiveList[AttesterSlashing]):
     # [Modified in PQ:EIP8558]
     LIMIT = MAX_ATTESTER_SLASHINGS_PQ
 ```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ class AttesterSlashings(ProgressiveList[AttesterSlashing]):
+     """
+     The attester slashings included in a beacon block.
+     """
+
+-    LIMIT = MAX_ATTESTER_SLASHINGS_ELECTRA
++    LIMIT = MAX_ATTESTER_SLASHINGS_PQ
+```
+
+</details>
 
 #### `BeaconState`
 
@@ -285,6 +331,62 @@ class BeaconState(ProgressiveContainer):
     core_entry_balance: Gwei
 ```
 
+<details>
+<summary>Diff from Izar</summary>
+
+```diff
+ class BeaconState(ProgressiveContainer):
+-    ACTIVE_FIELDS = active_fields(width=50, gaps=(8, 9, 10, 22, 23, 28, 46, 47))
++    ACTIVE_FIELDS = active_fields(width=52, gaps=(8, 9, 10, 22, 23, 28, 46, 47))
+
+     genesis_time: Uint64
+     genesis_validators_root: Root
+     slot: Slot
+     fork: Fork
+     latest_block_header: BeaconBlockHeader
+     block_roots: BlockRoots
+     state_roots: StateRoots
+     historical_roots: HistoricalRoots
+     validators: Validators
+     balances: Balances
+     randao_mixes: RandaoMixes
+     slashings: Slashings
+     previous_epoch_participation: EpochParticipation
+     current_epoch_participation: EpochParticipation
+     justification_bits: JustificationBits
+     previous_justified_checkpoint: Checkpoint
+     current_justified_checkpoint: Checkpoint
+     finalized_checkpoint: Checkpoint
+     inactivity_scores: InactivityScores
+     latest_block_hash: Hash32
+     next_withdrawal_index: WithdrawalIndex
+     next_withdrawal_validator_index: ValidatorIndex
+     historical_summaries: HistoricalSummaries
+     deposit_balance_to_consume: Gwei
+     exit_balance_to_consume: Gwei
+     earliest_exit_epoch: Epoch
+     consolidation_balance_to_consume: Gwei
+     earliest_consolidation_epoch: Epoch
+     pending_deposits: PendingDeposits
+     pending_partial_withdrawals: PendingPartialWithdrawals
+     pending_consolidations: PendingConsolidations
+     proposer_lookahead: ProposerLookahead
+     builders: Builders
+     next_withdrawal_builder_index: BuilderIndex
+     execution_payload_availability: ExecutionPayloadAvailability
+     builder_pending_payments: BuilderPendingPayments
+     builder_pending_withdrawals: BuilderPendingWithdrawals
+     latest_execution_payload_bid: ExecutionPayloadBid
+     payload_expected_withdrawals: Withdrawals
+     ptc_window: PayloadTimelinessCommitteeWindow
+     validator_preregistrations: ValidatorPreregistrations
+     builder_preregistrations: BuilderPreregistrations
++    attesting_sets: AttestingSets
++    core_entry_balance: Gwei
+```
+
+</details>
+
 #### `IndexedAttestation`
 
 *[Modified in PQ:EIP8558]*
@@ -301,6 +403,21 @@ class IndexedAttestation(ProgressiveContainer):
     # [New in PQ:EIP8558]
     signature: XMSSSignatures
 ```
+
+<details>
+<summary>Diff from Izar</summary>
+
+```diff
+ class IndexedAttestation(ProgressiveContainer):
+-    ACTIVE_FIELDS = active_fields(width=2)
++    ACTIVE_FIELDS = active_fields(width=3)
+
+     attesting_indices: AttestingIndices
+     data: AttestationData
++    signature: XMSSSignatures
+```
+
+</details>
 
 ### New containers
 
@@ -353,6 +470,37 @@ def is_valid_indexed_attestation(
     return True
 ```
 
+<details>
+<summary>Diff from Izar</summary>
+
+```diff
+ def is_valid_indexed_attestation(
+-    state: BeaconState, indexed_attestation: IndexedAttestation
++    state: BeaconState,
++    indexed_attestation: IndexedAttestation,
+ ) -> bool:
+     """
+-    Check if ``indexed_attestation`` is not empty and has sorted and unique
+-    indices of validators in ``state``.
++    Check if ``indexed_attestation`` is not empty, has sorted and unique indices
++    and has a valid signature for each index.
+     """
+     indices = indexed_attestation.attesting_indices
+     if len(indices) == 0 or list(indices) != sorted(set(indices)):
+         return False
+-    return all(index < len(state.validators) for index in indices)
++    if len(indexed_attestation.signature) != len(indices):
++        return False
++    domain = get_domain(state, DOMAIN_BEACON_ATTESTER, indexed_attestation.data.target.epoch)
++    signing_root = compute_signing_root(indexed_attestation.data, domain)
++    for index, signature in zip(indices, indexed_attestation.signature, strict=True):
++        if not xmss_verify(state.validators[index].pubkey, signing_root, signature):
++            return False
++    return True
+```
+
+</details>
+
 ### Beacon state accessors
 
 #### Modified `get_indexed_attestation`
@@ -373,6 +521,25 @@ def get_indexed_attestation(state: BeaconState, attestation: Attestation) -> Ind
         signature=attestation.signature,
     )
 ```
+
+<details>
+<summary>Diff from Izar</summary>
+
+```diff
+ def get_indexed_attestation(state: BeaconState, attestation: Attestation) -> IndexedAttestation:
+     """
+     Return the indexed attestation corresponding to ``attestation``.
+     """
+     attesting_indices = get_attesting_indices(state, attestation)
+
+     return IndexedAttestation(
+         attesting_indices=AttestingIndices(data=sorted(attesting_indices)),
+         data=attestation.data,
++        signature=attestation.signature,
+     )
+```
+
+</details>
 
 #### New `get_attesting_set`
 
@@ -404,6 +571,26 @@ def get_active_validator_indices(state: BeaconState, epoch: Epoch) -> Sequence[V
     return sorted(list(attesting_set.core) + list(attesting_set.orbit))
 ```
 
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def get_active_validator_indices(state: BeaconState, epoch: Epoch) -> Sequence[ValidatorIndex]:
+     """
+-    Return the sequence of active validator indices at ``epoch``.
++    Return the attesting set (core and orbit) of ``epoch``.
+     """
+-    return [
+-        ValidatorIndex(index)
+-        for index, validator in enumerate(state.validators)
+-        if is_active_validator(validator, epoch)
+-    ]
++    attesting_set = get_attesting_set(state, epoch)
++    return sorted(list(attesting_set.core) + list(attesting_set.orbit))
+```
+
+</details>
+
 #### Modified `get_eligible_validator_indices`
 
 *[Modified in PQ:EIP8558]*
@@ -421,6 +608,24 @@ def get_eligible_validator_indices(state: BeaconState) -> Sequence[ValidatorInde
         or (validator.slashed and previous_epoch + 1 < validator.withdrawable_epoch)
     ]
 ```
+
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def get_eligible_validator_indices(state: BeaconState) -> Sequence[ValidatorIndex]:
+     previous_epoch = get_previous_epoch(state)
++    attesting_indices = set(get_active_validator_indices(state, previous_epoch))
+     return [
+         ValidatorIndex(index)
+         for index, validator in enumerate(state.validators)
+-        if is_active_validator(validator, previous_epoch)
++        if index in attesting_indices
+         or (validator.slashed and previous_epoch + 1 < validator.withdrawable_epoch)
+     ]
+```
+
+</details>
 
 #### New `get_attesting_candidates`
 
@@ -503,6 +708,26 @@ def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerInd
     seed = get_seed(state, epoch, DOMAIN_BEACON_PROPOSER)
     return compute_proposer_indices(state, epoch, seed, indices)
 ```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerIndices:
+     """
+     Return the proposer indices for the given ``epoch``.
+     """
+-    indices = [
+-        index
+-        for index in get_active_validator_indices(state, epoch)
+-        if not state.validators[index].slashed
+-    ]
++    indices = get_attesting_candidates(state, epoch)
+     seed = get_seed(state, epoch, DOMAIN_BEACON_PROPOSER)
+     return compute_proposer_indices(state, epoch, seed, indices)
+```
+
+</details>
 
 #### New `get_core_entry_churn_limit`
 
@@ -633,6 +858,21 @@ def get_base_reward_per_increment(state: BeaconState) -> Gwei:
         // integer_squareroot(get_total_active_stake(state))
     )
 ```
+
+<details>
+<summary>Diff from Altair</summary>
+
+```diff
+ def get_base_reward_per_increment(state: BeaconState) -> Gwei:
+     return Gwei(
+         EFFECTIVE_BALANCE_INCREMENT
+         * BASE_REWARD_FACTOR
+-        // integer_squareroot(get_total_active_balance(state))
++        // integer_squareroot(get_total_active_stake(state))
+     )
+```
+
+</details>
 
 #### New `get_attester_base_reward`
 
@@ -768,6 +1008,32 @@ def process_epoch(state: BeaconState) -> None:
     process_preregistration_expiry(state)
 ```
 
+<details>
+<summary>Diff from Izar</summary>
+
+```diff
+ def process_epoch(state: BeaconState) -> None:
+     process_justification_and_finalization(state)
+     process_inactivity_updates(state)
+     process_rewards_and_penalties(state)
+     process_registry_updates(state)
+     process_slashings(state)
+     process_pending_deposits(state)
+     process_pending_consolidations(state)
+     process_builder_pending_payments(state)
+     process_effective_balance_updates(state)
+     process_slashings_reset(state)
+     process_randao_mixes_reset(state)
+     process_historical_summaries_update(state)
+     process_participation_flag_updates(state)
+     process_proposer_lookahead(state)
++    process_attesting_set_update(state)
+     process_ptc_window(state)
+     process_preregistration_expiry(state)
+```
+
+</details>
+
 #### Modified `process_justification_and_finalization`
 
 *[Modified in PQ:EIP8558]*
@@ -787,6 +1053,34 @@ def process_justification_and_finalization(state: BeaconState) -> None:
         get_core_target_balance(state, get_current_epoch(state)),
     )
 ```
+
+<details>
+<summary>Diff from Altair</summary>
+
+```diff
+ def process_justification_and_finalization(state: BeaconState) -> None:
+     if get_current_epoch(state) <= GENESIS_EPOCH + 1:
+         return
+-    previous_indices = get_unslashed_participating_indices(
+-        state, TIMELY_TARGET_FLAG_INDEX, get_previous_epoch(state)
++    weigh_justification_and_finalization(
++        state,
++        get_total_core_balance(state),
++        get_core_target_balance(state, get_previous_epoch(state)),
++        get_core_target_balance(state, get_current_epoch(state)),
+     )
+-    current_indices = get_unslashed_participating_indices(
+-        state, TIMELY_TARGET_FLAG_INDEX, get_current_epoch(state)
+-    )
+-    total_active_balance = get_total_active_balance(state)
+-    previous_target_balance = get_total_balance(state, previous_indices)
+-    current_target_balance = get_total_balance(state, current_indices)
+-    weigh_justification_and_finalization(
+-        state, total_active_balance, previous_target_balance, current_target_balance
+-    )
+```
+
+</details>
 
 #### Modified `get_flag_index_deltas`
 
@@ -840,6 +1134,55 @@ def get_flag_index_deltas(
     return rewards, penalties
 ```
 
+<details>
+<summary>Diff from Izar</summary>
+
+```diff
+ def get_flag_index_deltas(
+-    state: BeaconState, flag_index: int
++    state: BeaconState,
++    flag_index: int,
+ ) -> tuple[Sequence[Gwei], Sequence[Gwei]]:
+     """
+-    Return the deltas for a given ``flag_index`` by scanning through the participation flags.
++    Return the deltas for a given ``flag_index`` by scanning through the
++    participation flags.
+     """
+     rewards = [Gwei(0)] * len(state.validators)
+     penalties = [Gwei(0)] * len(state.validators)
+     previous_epoch = get_previous_epoch(state)
+     unslashed_participating_indices = get_unslashed_participating_indices(
+         state, flag_index, previous_epoch
+     )
+     weight = PARTICIPATION_FLAG_WEIGHTS_IZAR[flag_index]
+     unslashed_participating_balance = get_total_balance(state, unslashed_participating_indices)
+     unslashed_participating_increments = (
+         unslashed_participating_balance // EFFECTIVE_BALANCE_INCREMENT
+     )
+-    active_increments = get_total_active_balance(state) // EFFECTIVE_BALANCE_INCREMENT
++    previous_attesting_balance = get_total_balance(
++        state, set(get_active_validator_indices(state, previous_epoch))
++    )
++    active_increments = previous_attesting_balance // EFFECTIVE_BALANCE_INCREMENT
+     for index in get_eligible_validator_indices(state):
+         base_reward = get_base_reward(state, index)
+         if index in unslashed_participating_indices:
+             if not is_in_inactivity_leak(state):
+                 reward_numerator = base_reward * weight * unslashed_participating_increments
+                 rewards[index] += reward_numerator // (active_increments * WEIGHT_DENOMINATOR)
+         elif flag_index != TIMELY_HEAD_FLAG_INDEX:
+             penalties[index] += base_reward * weight // WEIGHT_DENOMINATOR
++    attesting_set = get_attesting_set(state, previous_epoch)
++    orbit = attesting_set.orbit
++    count = attesting_set.orbit_candidate_count
++    for index in orbit:
++        rewards[index] = Gwei(rewards[index] * count // len(orbit))
++        penalties[index] = Gwei(penalties[index] * count // len(orbit))
+     return rewards, penalties
+```
+
+</details>
+
 #### New `process_attesting_set_update`
 
 *[New in PQ:EIP8558]*
@@ -887,6 +1230,26 @@ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: S
     orbit_signature_count = get_orbit_attestation_signature_count(state, body)
     assert orbit_signature_count <= MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK
 ```
+
+<details>
+<summary>Diff from Izar</summary>
+
+```diff
+ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: Slot) -> None:
+     def for_ops(operations: Sequence[Any], fn: Callable[..., None], *args: Any) -> None:
+         for operation in operations:
+             fn(state, operation, *args)
+
++    assert has_valid_signature_counts(body)
++
+     for_ops(body.proposer_slashings, process_proposer_slashing)
+     for_ops(body.attester_slashings, process_attester_slashing)
+     for_ops(body.attestations, process_attestation, parent_slot)
++    orbit_signature_count = get_orbit_attestation_signature_count(state, body)
++    assert orbit_signature_count <= MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK
+```
+
+</details>
 
 ##### Modified `process_attestation`
 
@@ -978,3 +1341,86 @@ def process_attestation(
     else:
         state.builder_pending_payments[data.slot % SLOTS_PER_EPOCH] = payment
 ```
+
+<details>
+<summary>Diff from Izar</summary>
+
+```diff
+ def process_attestation(
+     state: BeaconState,
+     attestation: Attestation,
+     parent_slot: Slot,
+ ) -> None:
+     data = attestation.data
+     assert data.target.epoch in (get_previous_epoch(state), get_current_epoch(state))
+     assert data.target.epoch == compute_epoch_at_slot(data.slot)
+     assert data.slot + MIN_ATTESTATION_INCLUSION_DELAY <= state.slot
+
+     assert data.index < 2
+     committee_indices = get_committee_indices(attestation.committee_bits)
+     committee_offset = 0
+     for committee_index in committee_indices:
+         assert committee_index < get_committee_count_per_slot(state, data.target.epoch)
+         committee = get_beacon_committee(state, data.slot, committee_index)
+         committee_attesters = {
+             attester_index
+             for index, attester_index in enumerate(committee)
+             if attestation.aggregation_bits[committee_offset + index]
+         }
+         assert len(committee_attesters) > 0
+         committee_offset += len(committee)
+
+     assert len(attestation.aggregation_bits) == committee_offset
+
+     participation_flag_indices = get_attestation_participation_flag_indices(
+         state, data, state.slot - data.slot, parent_slot
+     )
+
+     assert is_valid_indexed_attestation(state, get_indexed_attestation(state, attestation))
+
+     if data.target.epoch == get_current_epoch(state):
+         current_epoch_target = True
+         epoch_participation = state.current_epoch_participation
+         payment = state.builder_pending_payments[SLOTS_PER_EPOCH + data.slot % SLOTS_PER_EPOCH]
+     else:
+         current_epoch_target = False
+         epoch_participation = state.previous_epoch_participation
+         payment = state.builder_pending_payments[data.slot % SLOTS_PER_EPOCH]
+
+     proposer_reward_numerator = 0
+     for index in get_attesting_indices(state, attestation):
+         had_no_participation = epoch_participation[index] == 0b0000_0000
+         will_set_new_flag = False
+
+         for flag_index, weight in enumerate(PARTICIPATION_FLAG_WEIGHTS_IZAR):
+             if flag_index in participation_flag_indices and not has_flag(
+                 epoch_participation[index], flag_index
+             ):
+                 epoch_participation[index] = add_flag(epoch_participation[index], flag_index)
+-                proposer_reward_numerator += get_base_reward(state, index) * weight
++                proposer_reward_numerator += (
++                    get_attester_base_reward(state, index, data.target.epoch) * weight
++                )
+                 will_set_new_flag = True
+
+         if (
+             will_set_new_flag
+             and had_no_participation
+             and is_attestation_same_slot(state, data)
+             and payment.withdrawal.amount > 0
+         ):
+             payment.weight += state.validators[index].effective_balance
+
+     proposer_reward_denominator = (
+         (WEIGHT_DENOMINATOR - PROPOSER_WEIGHT) * WEIGHT_DENOMINATOR // PROPOSER_WEIGHT
+     )
+     proposer_reward = Gwei(proposer_reward_numerator // proposer_reward_denominator)
+     increase_balance(state, get_beacon_proposer_index(state), proposer_reward)
+
+     if current_epoch_target:
+         state.builder_pending_payments[SLOTS_PER_EPOCH + data.slot % SLOTS_PER_EPOCH] = payment
+     else:
+         state.builder_pending_payments[data.slot % SLOTS_PER_EPOCH] = payment
+```
+
+</details>

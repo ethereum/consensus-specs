@@ -53,6 +53,19 @@ def get_checkpoint_state(store: Store, checkpoint: Checkpoint) -> BeaconState:
     return store.checkpoint_states[checkpoint]
 ```
 
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def get_checkpoint_state(store: Store, checkpoint: Checkpoint) -> BeaconState:
++    if checkpoint.epoch < PQ_FORK_EPOCH:
++        checkpoint = Checkpoint(epoch=PQ_FORK_EPOCH, root=checkpoint.root)
++        store_target_checkpoint_state(store, checkpoint)
+     return store.checkpoint_states[checkpoint]
+```
+
+</details>
+
 ### Modified `validate_on_attestation`
 
 *[Modified in PQ:EIP8558]*
@@ -101,6 +114,41 @@ def validate_on_attestation(store: Store, attestation: Attestation, is_from_bloc
     # Delay consideration in the fork-choice until their slot is in the past.
     assert get_current_slot(store) >= attestation.data.slot + 1
 ```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def validate_on_attestation(store: Store, attestation: Attestation, is_from_block: bool) -> None:
+     target = attestation.data.target
++
++    assert target.epoch >= PQ_FORK_EPOCH
+
+     if not is_from_block:
+         validate_target_epoch_against_current_time(store, attestation)
+
+     assert target.epoch == compute_epoch_at_slot(attestation.data.slot)
+
+     assert target.root in store.blocks
+
+     assert attestation.data.beacon_block_root in store.blocks
+     block_slot = store.blocks[attestation.data.beacon_block_root].slot
+     assert block_slot <= attestation.data.slot
+
+     assert attestation.data.index in [0, 1]
+     if block_slot == attestation.data.slot:
+         assert attestation.data.index == 0
+     if attestation.data.index == 1:
+         assert is_payload_verified(store, attestation.data.beacon_block_root)
+
+     assert target.root == get_checkpoint_block(
+         store, attestation.data.beacon_block_root, target.epoch
+     )
+
+     assert get_current_slot(store) >= attestation.data.slot + 1
+```
+
+</details>
 
 ### New `has_payload_vote_margin`
 
@@ -155,6 +203,35 @@ def should_extend_payload(store: Store, root: Root) -> bool:
     )
 ```
 
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def should_extend_payload(store: Store, root: Root) -> bool:
+     assert store.blocks[root].slot + 1 == get_current_slot(store)
+     if not is_payload_verified(store, root):
+         return False
+     proposer_root = store.proposer_boost_root
+-    payload_is_timely = payload_timeliness(store, root, timely=True)
+-    payload_data_is_available = payload_data_availability(store, root, available=True)
++    payload_is_timely = (
++        payload_timeliness(store, root, timely=True)
++        and has_payload_vote_margin(store.payload_timeliness_vote[root])
++    )
++    payload_data_is_available = (
++        payload_data_availability(store, root, available=True)
++        and has_payload_vote_margin(store.payload_data_availability_vote[root])
++    )
+     return (
+         (payload_is_timely and payload_data_is_available)
+         or proposer_root == Root()
+         or store.blocks[proposer_root].parent_root != root
+         or is_parent_node_full(store, store.blocks[proposer_root])
+     )
+```
+
+</details>
+
 ### New `get_fork_choice_indices`
 
 *[New in PQ:EIP8558]*
@@ -197,6 +274,34 @@ def get_attestation_score(store: Store, node: ForkChoiceNode, state: BeaconState
     )
 ```
 
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def get_attestation_score(store: Store, node: ForkChoiceNode, state: BeaconState) -> Gwei:
+     unslashed_and_active_indices = [
+         index
+-        for index in get_active_validator_indices(state, get_current_epoch(state))
++        for index in get_fork_choice_indices(state)
+         if not state.validators[index].slashed
+     ]
+     return Gwei(
+         sum(
+             state.validators[index].effective_balance
+             for index in unslashed_and_active_indices
+             if (
+                 index in store.latest_messages
+                 and index not in store.equivocating_indices
+                 and is_ancestor(
+                     store, get_supported_node(store, store.latest_messages[index]), node
+                 )
+             )
+         )
+     )
+```
+
+</details>
+
 ### Modified `calculate_committee_fraction`
 
 *[Modified in PQ:EIP8558]*
@@ -215,6 +320,23 @@ def calculate_committee_fraction(state: BeaconState, committee_percent: Uint64) 
     committee_weight = total_balance // Uint64(SLOTS_PER_EPOCH)
     return (committee_weight * committee_percent) // 100
 ```
+
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def calculate_committee_fraction(state: BeaconState, committee_percent: Uint64) -> Gwei:
+     unslashed_and_active_indices: set[ValidatorIndex] = set()
+-    for index in get_active_validator_indices(state, get_current_epoch(state)):
++    for index in get_fork_choice_indices(state):
+         if not state.validators[index].slashed:
+             unslashed_and_active_indices.add(index)
+     total_balance = get_total_balance(state, unslashed_and_active_indices)
+     committee_weight = total_balance // Uint64(SLOTS_PER_EPOCH)
+     return (committee_weight * committee_percent) // 100
+```
+
+</details>
 
 ### Modified `is_head_weak`
 
@@ -248,6 +370,36 @@ def is_head_weak(store: Store, head_root: Root) -> bool:
     return head_weight < reorg_threshold
 ```
 
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def is_head_weak(store: Store, head_root: Root) -> bool:
+     justified_state = get_checkpoint_state(store, store.justified_checkpoint)
+     reorg_threshold = calculate_committee_fraction(justified_state, REORG_HEAD_WEIGHT_THRESHOLD)
+
+     head_state = store.block_states[head_root]
+     head_block = store.blocks[head_root]
+     epoch = compute_epoch_at_slot(head_block.slot)
+     head_node = ForkChoiceNode(root=head_root, payload_status=PAYLOAD_STATUS_PENDING)
+     head_weight = get_attestation_score(store, head_node, justified_state)
++    voters = get_fork_choice_indices(justified_state)
+     for index in range(get_committee_count_per_slot(head_state, epoch)):
+         committee = get_beacon_committee(head_state, head_block.slot, CommitteeIndex(index))
+         head_weight += Gwei(
+             sum(
+                 justified_state.validators[index].effective_balance
+                 for index in committee
+-                if index in store.equivocating_indices
++                if index in store.equivocating_indices and index in voters
+             )
+         )
+
+     return head_weight < reorg_threshold
+```
+
+</details>
+
 ### Modified `get_slot_committee`
 
 *[Modified in PQ:EIP8558]*
@@ -274,6 +426,32 @@ def get_slot_committee(store: Store, slot: Slot) -> set[ValidatorIndex]:
         participants.update(get_beacon_committee(shuffling_source, slot, CommitteeIndex(i)))
     return participants
 ```
+
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def get_slot_committee(store: Store, slot: Slot) -> set[ValidatorIndex]:
+     """
+     Return participants of all committees in ``slot``.
+     """
+-    head = get_head(store).root
+-    shuffling_source = store.block_states[head]
+-    committees_count = get_committee_count_per_slot(shuffling_source, compute_epoch_at_slot(slot))
++    epoch = compute_epoch_at_slot(slot)
++    ancestor = get_ancestor(store, get_head(store), slot)
++    shuffling_source = store.block_states[ancestor.root]
++    if get_current_epoch(shuffling_source) < epoch:
++        shuffling_source = shuffling_source.copy()
++        process_slots(shuffling_source, compute_start_slot_at_epoch(epoch))
++    committees_count = get_committee_count_per_slot(shuffling_source, epoch)
+     participants: set[ValidatorIndex] = set()
+     for i in range(committees_count):
+         participants.update(get_beacon_committee(shuffling_source, slot, CommitteeIndex(i)))
+     return participants
+```
+
+</details>
 
 ### Modified `get_node_support_between_slots`
 
@@ -321,6 +499,53 @@ def get_node_support_between_slots(
     )
 ```
 
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def get_node_support_between_slots(
+     store: Store,
+     balance_source: BeaconState,
+     nodes: set[ForkChoiceNode],
+     start_slot: Slot,
+     end_slot: Slot,
+ ) -> Gwei:
+     """
+     Return support of any of the ``nodes`` by validators assigned to slots
+     between ``start_slot`` and ``end_slot`` (inclusive of both).
+     """
+     participants: set[ValidatorIndex] = set()
+     for slot in range(start_slot, end_slot + 1):
+         participants.update(get_slot_committee(store, Slot(slot)))
+
++    voters = get_fork_choice_indices(balance_source)
+     unslashed_and_active_indices = [
+         index
+         for index in participants
+-        if (
+-            not balance_source.validators[index].slashed
+-            and is_active_validator(
+-                balance_source.validators[index], get_current_epoch(balance_source)
+-            )
+-        )
++        if not balance_source.validators[index].slashed and index in voters
+     ]
+
+     return Gwei(
+         sum(
+             balance_source.validators[index].effective_balance
+             for index in unslashed_and_active_indices
+             if (
+                 index in store.latest_messages
+                 and get_supported_node(store, store.latest_messages[index]) in nodes
+                 and index not in store.equivocating_indices
+             )
+         )
+     )
+```
+
+</details>
+
 ### Modified `compute_committee_weight_between_slots`
 
 *[Modified in PQ:EIP8558]*
@@ -361,6 +586,45 @@ def compute_committee_weight_between_slots(
     return get_total_balance(balance_source, active_participants)
 ```
 
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def compute_committee_weight_between_slots(
+-    store: Store, balance_source: BeaconState, start_slot: Slot, end_slot: Slot
++    store: Store,
++    balance_source: BeaconState,
++    start_slot: Slot,
++    end_slot: Slot,
+ ) -> Gwei:
+     """
+     Compute total weight of committees
+     between ``start_slot`` and ``end_slot`` (inclusive of both).
+     """
+
+     if start_slot > end_slot:
+         return Gwei(0)
+
+-    if is_full_validator_set_covered(start_slot, end_slot):
+-        return get_total_active_balance(balance_source)
+
+     participants: set[ValidatorIndex] = set()
+     for slot in range(start_slot, end_slot + 1):
+         participants.update(get_slot_committee(store, Slot(slot)))
+
+-    active_participants: set[ValidatorIndex] = set()
+-    current_epoch = get_current_epoch(balance_source)
+-    for index in participants:
+-        if is_active_validator(balance_source.validators[index], current_epoch):
+-            active_participants.add(index)
++    voters = get_fork_choice_indices(balance_source)
++    active_participants = participants.intersection(voters)
+
+     return get_total_balance(balance_source, active_participants)
+```
+
+</details>
+
 ### Modified `get_equivocation_score`
 
 *[Modified in PQ:EIP8558]*
@@ -396,6 +660,42 @@ def get_equivocation_score(
         )
     )
 ```
+
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def get_equivocation_score(
+     store: Store,
+     balance_source: BeaconState,
+     start_slot: Slot,
+     end_slot: Slot,
+ ) -> Gwei:
+     """
+     Return total weight of equivocating participants of all committees
+     in the slots between ``start_slot`` and ``end_slot`` (inclusive of both).
+     """
+     committee_indices: set[ValidatorIndex] = set()
+     for slot in range(start_slot, end_slot + 1):
+         committee_indices.update(get_slot_committee(store, Slot(slot)))
+
++    voters = get_fork_choice_indices(balance_source)
+     active_equivocating_indices = [
+         index
+         for index in committee_indices.intersection(store.equivocating_indices)
+-        if is_active_validator(balance_source.validators[index], get_current_epoch(balance_source))
++        if index in voters
+     ]
+
+     return Gwei(
+         sum(
+             balance_source.validators[index].effective_balance
+             for index in active_equivocating_indices
+         )
+     )
+```
+
+</details>
 
 ### Modified `get_current_target_score`
 
@@ -435,6 +735,44 @@ def get_current_target_score(store: Store) -> Gwei:
         )
     )
 ```
+
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def get_current_target_score(store: Store) -> Gwei:
+     """
+-    Return the estimate of FFG support of the current epoch target by using LMD-GHOST votes.
++    Return the estimate of FFG support of the current epoch target by using
++    LMD-GHOST votes.
+     """
+     target = get_current_target(store)
+     state = get_pulled_up_head_state(store)
+     unslashed_and_active_indices = [
+         index
+-        for index in get_active_validator_indices(state, get_current_epoch(state))
++        for index in get_fork_choice_indices(state)
+         if not state.validators[index].slashed
+     ]
+     return Gwei(
+         sum(
+             state.validators[index].effective_balance
+             for index in unslashed_and_active_indices
+             if (
+                 index in store.latest_messages
+                 and index not in store.equivocating_indices
+                 and target
+                 == get_checkpoint_for_block(
+                     store,
+                     store.latest_messages[index].root,
+                     get_latest_message_epoch(store.latest_messages[index]),
+                 )
+             )
+         )
+     )
+```
+
+</details>
 
 ### Modified `compute_honest_ffg_support_for_current_target`
 
@@ -476,6 +814,42 @@ def compute_honest_ffg_support_for_current_target(store: Store) -> Gwei:
     return min_honest_ffg_support + remaining_honest_ffg_weight
 ```
 
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def compute_honest_ffg_support_for_current_target(store: Store) -> Gwei:
+     """
+     Compute honest FFG support of the current epoch target.
+     """
+     current_slot = get_current_slot(store)
+     current_epoch = compute_epoch_at_slot(current_slot)
+     balance_source = get_pulled_up_head_state(store)
+-    total_active_balance = get_total_active_balance(balance_source)
++    total_active_balance = get_total_core_balance(balance_source)
+
+     ffg_support_for_checkpoint = get_current_target_score(store)
+
+     ffg_weight_till_now = compute_committee_weight_between_slots(
+         store, balance_source, compute_start_slot_at_epoch(current_epoch), current_slot - 1
+     )
+
+     remaining_ffg_weight = total_active_balance - ffg_weight_till_now
+     remaining_honest_ffg_weight = (
+         remaining_ffg_weight // 100 * (100 - CONFIRMATION_BYZANTINE_THRESHOLD)
+     )
+
+     adversarial_weight = compute_adversarial_weight(
+         store, balance_source, compute_start_slot_at_epoch(current_epoch), current_slot - 1
+     )
+
+     min_honest_ffg_support = saturating_sub(ffg_support_for_checkpoint, adversarial_weight)
+
+     return min_honest_ffg_support + remaining_honest_ffg_weight
+```
+
+</details>
+
 ### Modified `will_no_conflicting_checkpoint_be_justified`
 
 *[Modified in PQ:EIP8558]*
@@ -498,6 +872,30 @@ def will_no_conflicting_checkpoint_be_justified(store: Store) -> bool:
     return 3 * honest_ffg_support > 1 * total_core_balance
 ```
 
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def will_no_conflicting_checkpoint_be_justified(store: Store) -> bool:
+     """
+-    Return ``True`` if and only if no checkpoint conflicting with the current target can ever be justified.
++    Return ``True`` if and only if no checkpoint conflicting with the current
++    target can ever be justified.
+     """
+
+     if get_current_target(store) == store.unrealized_justified_checkpoint:
+         return True
+
+     state = get_pulled_up_head_state(store)
+-    total_active_balance = get_total_active_balance(state)
++    total_core_balance = get_total_core_balance(state)
+     honest_ffg_support = compute_honest_ffg_support_for_current_target(store)
+-    return 3 * honest_ffg_support > 1 * total_active_balance
++    return 3 * honest_ffg_support > 1 * total_core_balance
+```
+
+</details>
+
 ### Modified `will_current_target_be_justified`
 
 *[Modified in PQ:EIP8558]*
@@ -514,3 +912,23 @@ def will_current_target_be_justified(store: Store) -> bool:
     honest_ffg_support = compute_honest_ffg_support_for_current_target(store)
     return 3 * honest_ffg_support >= 2 * total_core_balance
 ```
+
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def will_current_target_be_justified(store: Store) -> bool:
+     """
+-    Return ``True`` if and only if the current target will eventually be justified.
++    Return ``True`` if and only if the current target will eventually be
++    justified.
+     """
+     state = get_pulled_up_head_state(store)
+-    total_active_balance = get_total_active_balance(state)
++    total_core_balance = get_total_core_balance(state)
+     honest_ffg_support = compute_honest_ffg_support_for_current_target(store)
+-    return 3 * honest_ffg_support >= 2 * total_active_balance
++    return 3 * honest_ffg_support >= 2 * total_core_balance
+```
+
+</details>

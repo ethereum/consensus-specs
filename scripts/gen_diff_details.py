@@ -7,10 +7,10 @@ import io
 import pathlib
 import tokenize
 
-from pysetup.constants import IZAR
+from pysetup.constants import IZAR, PQ
 from pysetup.md_doc_paths import get_fork_directory, PREVIOUS_FORK_OF, sort_key
 
-FORKS_WITH_DIFFS = (IZAR,)
+FORKS_WITH_DIFFS = (IZAR, PQ)
 
 SKIP_COMMENT = "<!-- eth_consensus_specs: skip -->"
 SUMMARY_PREFIX = "<summary>Diff from "

@@ -45,3 +45,30 @@ def compute_weak_subjectivity_period(state: BeaconState) -> Epoch:
     epochs_for_validator_set_churn = Epoch(SAFETY_DECAY * t // (2 * delta * 100))
     return MIN_VALIDATOR_WITHDRAWABILITY_DELAY + epochs_for_validator_set_churn
 ```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def compute_weak_subjectivity_period(state: BeaconState) -> Epoch:
+     """
+     Returns the weak subjectivity period for the current ``state``.
+     This computation takes into account the effect of:
+         - exit churn (weighted 2/3)
+         - activation churn (weighted 1/3)
+         - consolidation churn (weighted 1)
++        - core entry churn (weighted 1/3)
+     """
+-    t = get_total_active_balance(state)
++    t = get_total_core_balance(state)
+     delta = (
+         2 * get_exit_churn_limit(state) // 3
+         + get_activation_churn_limit(state) // 3
+         + get_consolidation_churn_limit(state)
++        + get_core_entry_churn_limit(state) // 3
+     )
+     epochs_for_validator_set_churn = Epoch(SAFETY_DECAY * t // (2 * delta * 100))
+     return MIN_VALIDATOR_WITHDRAWABILITY_DELAY + epochs_for_validator_set_churn
+```
+
+</details>

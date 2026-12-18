@@ -87,6 +87,39 @@ def compute_fork_version(epoch: Epoch) -> Version:
     return GENESIS_FORK_VERSION
 ```
 
+<details>
+<summary>Diff from Izar</summary>
+
+```diff
+ def compute_fork_version(epoch: Epoch) -> Version:
+     """
+     Return the fork version at the given ``epoch``.
+     """
++    if epoch >= PQ_FORK_EPOCH:
++        return PQ_FORK_VERSION
+     if epoch >= IZAR_FORK_EPOCH:
+         return IZAR_FORK_VERSION
+     if epoch >= HEZE_FORK_EPOCH:
+         return HEZE_FORK_VERSION
+     if epoch >= GLOAS_FORK_EPOCH:
+         return GLOAS_FORK_VERSION
+     if epoch >= FULU_FORK_EPOCH:
+         return FULU_FORK_VERSION
+     if epoch >= ELECTRA_FORK_EPOCH:
+         return ELECTRA_FORK_VERSION
+     if epoch >= DENEB_FORK_EPOCH:
+         return DENEB_FORK_VERSION
+     if epoch >= CAPELLA_FORK_EPOCH:
+         return CAPELLA_FORK_VERSION
+     if epoch >= BELLATRIX_FORK_EPOCH:
+         return BELLATRIX_FORK_VERSION
+     if epoch >= ALTAIR_FORK_EPOCH:
+         return ALTAIR_FORK_VERSION
+     return GENESIS_FORK_VERSION
+```
+
+</details>
+
 ### Modified `compute_attestation_subnet_prefix_bits`
 
 *[Modified in PQ:EIP8558]*
@@ -99,6 +132,20 @@ def compute_attestation_subnet_prefix_bits() -> Uint64:
     # [Modified in PQ:EIP8558]
     return ceillog2(ATTESTATION_SUBNET_COUNT_PQ) + ATTESTATION_SUBNET_EXTRA_BITS
 ```
+
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def compute_attestation_subnet_prefix_bits() -> Uint64:
+     """
+     Return the number of NodeId bits to use when mapping to a subscribed subnet.
+     """
+-    return ceillog2(ATTESTATION_SUBNET_COUNT) + ATTESTATION_SUBNET_EXTRA_BITS
++    return ceillog2(ATTESTATION_SUBNET_COUNT_PQ) + ATTESTATION_SUBNET_EXTRA_BITS
+```
+
+</details>
 
 ### Modified `compute_subscribed_subnet`
 
@@ -121,6 +168,28 @@ def compute_subscribed_subnet(node_id: NodeID, epoch: Epoch, index: int) -> Subn
     return SubnetID((permutated_prefix + index) % ATTESTATION_SUBNET_COUNT_PQ)
 ```
 
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def compute_subscribed_subnet(node_id: NodeID, epoch: Epoch, index: int) -> SubnetID:
+     prefix_bits = int(compute_attestation_subnet_prefix_bits())
+     node_id_prefix = node_id >> int(NODE_ID_BITS - prefix_bits)
+     node_offset = Uint64(node_id % Uint256(EPOCHS_PER_SUBNET_SUBSCRIPTION))
+     permutation_seed = sha256(
+         uint_to_bytes(Uint64((epoch + node_offset) // EPOCHS_PER_SUBNET_SUBSCRIPTION))
+     )
+     permutated_prefix = compute_shuffled_index(
+         Uint64(node_id_prefix),
+         Uint64(1 << prefix_bits),
+         permutation_seed,
+     )
+-    return SubnetID((permutated_prefix + index) % ATTESTATION_SUBNET_COUNT)
++    return SubnetID((permutated_prefix + index) % ATTESTATION_SUBNET_COUNT_PQ)
+```
+
+</details>
+
 ### Modified `compute_subscribed_subnets`
 
 *[Modified in PQ:EIP8558]*
@@ -132,6 +201,19 @@ def compute_subscribed_subnets(node_id: NodeID, epoch: Epoch) -> Sequence[Subnet
         compute_subscribed_subnet(node_id, epoch, index) for index in range(SUBNETS_PER_NODE_PQ)
     ]
 ```
+
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def compute_subscribed_subnets(node_id: NodeID, epoch: Epoch) -> Sequence[SubnetID]:
+-    return [compute_subscribed_subnet(node_id, epoch, index) for index in range(SUBNETS_PER_NODE)]
++    return [
++        compute_subscribed_subnet(node_id, epoch, index) for index in range(SUBNETS_PER_NODE_PQ)
++    ]
+```
+
+</details>
 
 ### Modified `get_head_state`
 
@@ -157,6 +239,32 @@ def get_head_state(store: Store) -> BeaconState:
         )
     return state
 ```
+
+<details>
+<summary>Diff from Izar</summary>
+
+```diff
+ def get_head_state(store: Store) -> BeaconState:
+     """
+-    Return the state of the head, processed to ``IZAR_FORK_EPOCH`` if the head
+-    is from before the upgrade.
++    Return the state of the head, processed to ``PQ_FORK_EPOCH`` if the head is
++    from before the upgrade.
+     """
+     head_root = get_head(store).root
+     state = store.block_states[head_root]
+-    if get_current_epoch(state) < IZAR_FORK_EPOCH:
+-        checkpoint = Checkpoint(epoch=IZAR_FORK_EPOCH, root=head_root)
+-        store_target_checkpoint_state(store, checkpoint)
+-        return store.checkpoint_states[checkpoint]
++    if get_current_epoch(state) < PQ_FORK_EPOCH:
++        return get_checkpoint_state(
++            store, Checkpoint(epoch=get_current_epoch(state), root=head_root)
++        )
+     return state
+```
+
+</details>
 
 ## MetaData
 
@@ -280,6 +388,88 @@ def validate_beacon_block_gossip(
     seen.proposer_slots.add(proposer_slot_key)
 ```
 
+<details>
+<summary>Diff from Izar</summary>
+
+```diff
+ def validate_beacon_block_gossip(
+     seen: Seen,
+     store: Store,
+     signed_beacon_block: SignedBeaconBlock,
+     current_time_ms: Uint64,
+ ) -> None:
+     """
+     Validate a SignedBeaconBlock for gossip propagation.
+     Raises GossipIgnore or GossipReject on validation failure.
+     """
+     block = signed_beacon_block.message
+     bid = block.body.signed_execution_payload_bid.message
+
+     proposer_slot_key = (block.slot, block.proposer_index)
+     if proposer_slot_key in seen.proposer_slots:
+         raise GossipIgnore("block is not the first valid block for this slot and proposer")
+
+     if is_future_slot(store, block.slot, current_time_ms):
+         raise GossipIgnore("block is from a future slot")
+
+     finalized_slot = compute_start_slot_at_epoch(store.finalized_checkpoint.epoch)
+     if block.slot <= finalized_slot:
+         raise GossipIgnore("block is not from a slot greater than the latest finalized slot")
++
++    if not has_valid_signature_counts(block.body):
++        raise GossipReject("too many signatures")
+
+     if block.parent_root not in store.blocks:
+         raise GossipIgnore("block's parent has not been seen")
+
+     if block.parent_root not in store.block_states:
+         raise GossipReject("block's parent is invalid")
+
+     state = get_head_state(store)
+
+     if block.proposer_index >= len(state.validators):
+         raise GossipReject("proposer index out of range")
+
+     proposer = state.validators[block.proposer_index]
+     domain = get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))
+     signing_root = compute_signing_root(block, domain)
+     if not xmss_verify(proposer.pubkey, signing_root, signed_beacon_block.signature):
+         raise GossipReject("invalid proposer signature")
+
+     if is_parent_node_full(store, block):
+         if not is_payload_verified(store, block.parent_root):
+             raise GossipIgnore("parent payload is not verified")
+
+     if block.slot <= store.blocks[block.parent_root].slot:
+         raise GossipReject("block is not from a higher slot than its parent")
+
+     finalized_epoch = store.finalized_checkpoint.epoch
+     finalized_checkpoint_block = get_checkpoint_block(store, block.parent_root, finalized_epoch)
+     if finalized_checkpoint_block != store.finalized_checkpoint.root:
+         raise GossipReject("finalized checkpoint is not an ancestor of block")
+
+     max_blobs = get_blob_parameters(compute_epoch_at_slot(block.slot)).max_blobs_per_block
+     if len(bid.blob_kzg_commitments) > max_blobs:
+         raise GossipReject("too many blob kzg commitments")
+
+     if bid.parent_block_root != block.parent_root:
+         raise GossipReject("bid's parent does not equal block's parent")
+
+     parent_state = store.block_states[block.parent_root].copy()
+     process_slots(parent_state, block.slot)
+     expected_proposer = get_beacon_proposer_index(parent_state)
+     if block.proposer_index != expected_proposer:
+         raise GossipReject("block proposer_index does not match expected proposer")
+
+     if not is_parent_node_full(store, block):
+         if bid.parent_block_hash != parent_state.latest_block_hash:
+             raise GossipReject("bid does not build on the parent's execution head")
+
+     seen.proposer_slots.add(proposer_slot_key)
+```
+
+</details>
+
 ##### Modified `attester_slashing`
 
 *[Modified in PQ:EIP8558]*
@@ -372,6 +562,84 @@ def validate_attester_slashing_gossip(
     seen.attester_slashing_indices.update(slashable_indices)
 ```
 
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def validate_attester_slashing_gossip(
+     seen: Seen,
+     store: Store,
+     attester_slashing: AttesterSlashing,
+ ) -> None:
+     """
+     Validate an AttesterSlashing for gossip propagation.
+     Raises GossipIgnore or GossipReject on validation failure.
+     """
+     attestation_1 = attester_slashing.attestation_1
+     attestation_2 = attester_slashing.attestation_2
+
+     attesting_indices_1 = set(attestation_1.attesting_indices)
+     attesting_indices_2 = set(attestation_2.attesting_indices)
+     slashable_indices = attesting_indices_1.intersection(attesting_indices_2)
+
++    if (
++        len(attestation_1.attesting_indices) + len(attestation_2.attesting_indices)
++        > MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK
++    ):
++        raise GossipReject("too many attester slashing signatures")
++
+     new_indices = slashable_indices.difference(seen.attester_slashing_indices)
+     if len(new_indices) == 0:
+         raise GossipIgnore("all attester slashing indices already seen")
+
+     if not is_slashable_attestation_data(attestation_1.data, attestation_2.data):
+         raise GossipReject("attestation data is not slashable")
+
+-    state = store.block_states[get_head(store).root]
++    state = get_head_state(store)
+
+     if any(index >= len(state.validators) for index in attestation_1.attesting_indices):
+         raise GossipReject("validator index out of range in indexed attestation 1")
+
+-    if not is_valid_indexed_attestation(state, attestation_1):
+-        raise GossipReject("invalid indexed attestation 1")
+-
+     if any(index >= len(state.validators) for index in attestation_2.attesting_indices):
+         raise GossipReject("validator index out of range in indexed attestation 2")
+
+-    if not is_valid_indexed_attestation(state, attestation_2):
+-        raise GossipReject("invalid indexed attestation 2")
++    for number, indexed_attestation in enumerate((attestation_1, attestation_2), start=1):
++        indices = indexed_attestation.attesting_indices
++
++        if len(indices) == 0:
++            raise GossipReject(f"indexed attestation {number} has no indices")
++
++        if list(indices) != sorted(set(indices)):
++            raise GossipReject(f"indexed attestation {number} indices are not sorted and unique")
++
++        if len(indexed_attestation.signature) != len(indices):
++            raise GossipReject(f"indexed attestation {number} has the wrong number of signatures")
+
+     slashable_any = False
+     current_epoch = get_current_epoch(state)
+     for index in slashable_indices:
+         if is_slashable_validator(state.validators[index], current_epoch):
+             slashable_any = True
+             break
+     if not slashable_any:
+         raise GossipReject("no slashable validators in intersection")
+
++    if not is_valid_indexed_attestation(state, attestation_1):
++        raise GossipReject("invalid indexed attestation 1")
++    if not is_valid_indexed_attestation(state, attestation_2):
++        raise GossipReject("invalid indexed attestation 2")
++
+     seen.attester_slashing_indices.update(slashable_indices)
+```
+
+</details>
+
 ##### Modified `proposer_preferences`
 
 *[Modified in PQ:EIP8558]*
@@ -454,6 +722,77 @@ def validate_proposer_preferences_gossip(
     # Mark these preferences as seen
     seen.proposer_preferences[prefs_key] = preferences
 ```
+
+<details>
+<summary>Diff from Izar</summary>
+
+```diff
+ def validate_proposer_preferences_gossip(
+     seen: Seen,
+     store: Store,
+     signed_proposer_preferences: SignedProposerPreferences,
+     current_time_ms: Uint64,
+ ) -> None:
+     """
+     Validate a SignedProposerPreferences for gossip propagation.
+     Raises GossipIgnore or GossipReject on validation failure.
+     """
+     preferences = signed_proposer_preferences.message
+
+     prefs_key = (preferences.proposal_slot, preferences.dependent_root)
+     if prefs_key in seen.proposer_preferences:
+         raise GossipIgnore("already seen preferences for this dependent root and proposal slot")
+
+     proposal_epoch = compute_epoch_at_slot(preferences.proposal_slot)
+     if proposal_epoch < GLOAS_FORK_EPOCH:
+         raise GossipIgnore("proposal epoch is pre-gloas")
+
+-    if proposal_epoch == IZAR_FORK_EPOCH and IZAR_FORK_EPOCH != GENESIS_EPOCH:
++    if proposal_epoch == PQ_FORK_EPOCH and PQ_FORK_EPOCH != GENESIS_EPOCH:
+         raise GossipIgnore("proposal epoch is the upgrade epoch")
+
+     if is_past_slot(store, preferences.proposal_slot, current_time_ms):
+         raise GossipIgnore("proposal slot has already started")
+
+     lookahead_start_slot = compute_shuffling_lookahead_start_slot(proposal_epoch)
+     if is_future_slot(store, lookahead_start_slot, current_time_ms):
+         raise GossipIgnore("proposer for the proposal slot is not yet known")
+
+     if preferences.dependent_root not in store.blocks:
+         raise GossipIgnore("dependent block has not been seen")
+
+     if preferences.dependent_root not in store.block_states:
+         raise GossipIgnore("dependent block failed validation")
+
+     dependent_slot = compute_shuffling_dependent_slot(proposal_epoch)
+     if store.blocks[preferences.dependent_root].slot > dependent_slot:
+         raise GossipReject("dependent block is after the shuffling dependent slot")
+
+     if not is_valid_dependent_root(store, preferences.dependent_root, dependent_slot):
+         raise GossipIgnore("dependent block is not a possible dependent block")
+
+     state = store.block_states[preferences.dependent_root].copy()
+     if state.slot < lookahead_start_slot:
+         process_slots(state, lookahead_start_slot)
+
+     lookahead_index = preferences.proposal_slot - lookahead_start_slot
+     if state.proposer_lookahead[lookahead_index] != preferences.validator_index:
+         raise GossipReject("validator is not the proposer for the given slot")
+
+     validator = state.validators[preferences.validator_index]
+     domain = compute_domain(
+         DOMAIN_PROPOSER_PREFERENCES,
+         compute_fork_version(proposal_epoch),
+         state.genesis_validators_root,
+     )
+     signing_root = compute_signing_root(preferences, domain)
+     if not xmss_verify(validator.pubkey, signing_root, signed_proposer_preferences.signature):
+         raise GossipReject("invalid proposer preferences signature")
+
+     seen.proposer_preferences[prefs_key] = preferences
+```
+
+</details>
 
 #### Attestation subnets
 
@@ -574,6 +913,110 @@ def validate_beacon_attestation_gossip(
     # Mark this attestation as seen
     seen.attestation_validator_epochs.add(attestation_epoch_key)
 ```
+
+<details>
+<summary>Diff from Izar</summary>
+
+```diff
+ def validate_beacon_attestation_gossip(
+     seen: Seen,
+     store: Store,
+     attestation: SingleAttestation,
+     current_time_ms: Uint64,
+     subnet_id: SubnetID,
+     block_payload_statuses: dict[Root, PayloadValidationStatus],
+ ) -> None:
+     """
+     Validate a SingleAttestation for gossip propagation on a subnet.
+     Raises GossipIgnore or GossipReject on validation failure.
+     """
+     data = attestation.data
+     committee_index = attestation.committee_index
+     attester_index = attestation.attester_index
+     target_epoch = data.target.epoch
+
+     attestation_epoch_key = (target_epoch, attester_index)
+     if attestation_epoch_key in seen.attestation_validator_epochs:
+         raise GossipIgnore("already seen attestation for this epoch and validator")
+
+     if data.index > 1:
+         raise GossipReject("attestation data index must be 0 or 1")
+
+     block_root = data.beacon_block_root
+     if block_root not in store.blocks:
+         raise GossipIgnore("block being voted for has not been seen")
+
+     if block_root not in store.block_states:
+         raise GossipReject("block being voted for failed validation")
+
+-    if target_epoch < IZAR_FORK_EPOCH:
+-        raise GossipIgnore("attestation epoch is before the izar upgrade")
++    if is_future_slot(store, data.slot, current_time_ms):
++        raise GossipIgnore("attestation slot is from a future slot")
+
+-    state = get_head_state(store)
++    attestation_epoch = compute_epoch_at_slot(data.slot)
++    if not is_current_or_previous_epoch(store, attestation_epoch, current_time_ms):
++        raise GossipIgnore("attestation epoch is not current or previous epoch")
++
++    if target_epoch != compute_epoch_at_slot(data.slot):
++        raise GossipReject("attestation epoch does not match target epoch")
++
++    if target_epoch < PQ_FORK_EPOCH:
++        raise GossipIgnore("attestation epoch is before the PQ upgrade")
++
++    state = store.block_states[get_head(store).root]
++    if target_epoch + 1 < get_current_epoch(state):
++        raise GossipIgnore("attestation epoch is older than the head state's previous epoch")
++    if get_current_epoch(state) < target_epoch:
++        state = state.copy()
++        process_slots(state, compute_start_slot_at_epoch(target_epoch))
+
+     committees_per_slot = get_committee_count_per_slot(state, target_epoch)
+     if committee_index >= committees_per_slot:
+         raise GossipReject("committee index out of range")
+
+     expected_subnet = compute_subnet_for_attestation(
+         committees_per_slot, data.slot, committee_index
+     )
+     if expected_subnet != subnet_id:
+         raise GossipReject("attestation is for wrong subnet")
+-
+-    if is_future_slot(store, data.slot, current_time_ms):
+-        raise GossipIgnore("attestation slot is from a future slot")
+-
+-    attestation_epoch = compute_epoch_at_slot(data.slot)
+-    if not is_current_or_previous_epoch(store, attestation_epoch, current_time_ms):
+-        raise GossipIgnore("attestation epoch is not current or previous epoch")
+-
+-    if target_epoch != compute_epoch_at_slot(data.slot):
+-        raise GossipReject("attestation epoch does not match target epoch")
+
+     committee = get_beacon_committee(state, data.slot, committee_index)
+     if attester_index not in committee:
+         raise GossipReject("attester is not a member of the committee")
+
+     attester = state.validators[attester_index]
+     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, target_epoch)
+     signing_root = compute_signing_root(data, domain)
+     if not xmss_verify(attester.pubkey, signing_root, attestation.signature):
+         raise GossipReject("invalid attestation signature")
+
+     target_checkpoint_block = get_checkpoint_block(store, block_root, target_epoch)
+     if target_checkpoint_block != data.target.root:
+         raise GossipReject("target block is not an ancestor of LMD vote block")
+
+     finalized_epoch = store.finalized_checkpoint.epoch
+     finalized_checkpoint_block = get_checkpoint_block(store, block_root, finalized_epoch)
+     if finalized_checkpoint_block != store.finalized_checkpoint.root:
+         raise GossipIgnore("finalized checkpoint is not an ancestor of block")
+
+     verify_attestation_payload_status(store, data, block_payload_statuses)
+
+     seen.attestation_validator_epochs.add(attestation_epoch_key)
+```
+
+</details>
 
 ## The Req/Resp domain
 
