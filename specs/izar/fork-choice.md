@@ -92,6 +92,61 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
     compute_pulled_up_tip(store, block_root)
 ```
 
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
+     """
+     Run ``on_block`` upon receiving a new block.
+     """
+     block = signed_block.message
+     block_root = hash_tree_root(block)
+
+     if block_root in store.blocks:
+         return
+
+     assert block.parent_root in store.block_states
+
+     if is_parent_node_full(store, block):
+         assert is_payload_verified(store, block.parent_root)
+
+     current_slot = get_current_slot(store)
+     assert current_slot >= block.slot
+
+     finalized_slot = compute_start_slot_at_epoch(store.finalized_checkpoint.epoch)
+     assert block.slot > finalized_slot
+     finalized_checkpoint_block = get_checkpoint_block(
+         store,
+         block.parent_root,
+         store.finalized_checkpoint.epoch,
+     )
+     assert store.finalized_checkpoint.root == finalized_checkpoint_block
+
+     state = store.block_states[block.parent_root].copy()
+
+     state_transition(state, signed_block, validate_result=True)
+
+     head = get_head(store)
+     store.blocks[block_root] = block
+     store.block_states[block_root] = state
+-    store.payload_timeliness_vote[block_root] = [None] * PTC_SIZE
+-    store.payload_data_availability_vote[block_root] = [None] * PTC_SIZE
++    store.payload_timeliness_vote[block_root] = [None] * PTC_SIZE_IZAR
++    store.payload_data_availability_vote[block_root] = [None] * PTC_SIZE_IZAR
+
+-    notify_ptc_messages(store, state, block.body.payload_attestations)
+
+     record_block_timeliness(store, block_root)
+     update_proposer_boost_root(store, head.root, block_root)
+
+     update_checkpoints(store, state.current_justified_checkpoint, state.finalized_checkpoint)
+
+     compute_pulled_up_tip(store, block_root)
+```
+
+</details>
+
 ### Modified `on_payload_attestation_message`
 
 *[Modified in Izar:EIP8530]*
@@ -147,6 +202,64 @@ def on_payload_attestation_message(
         payload_data_availability_vote[ptc_index] = data.blob_data_available
 ```
 
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def on_payload_attestation_message(
+-    store: Store, ptc_message: PayloadAttestationMessage, is_from_block: bool = False
++    store: Store,
++    ptc_message: PayloadAttestationMessage,
+ ) -> None:
+     """
+-    Run ``on_payload_attestation_message`` upon receiving a new payload attestation message
+-    from either within a block or directly on the wire.
++    Run ``on_payload_attestation_message`` upon receiving a new payload
++    attestation message directly on the wire.
+     """
+     data = ptc_message.data
+
+     assert data.beacon_block_root in store.block_states
+     state = store.block_states[data.beacon_block_root]
+
+     if data.slot != state.slot:
+         return
+
+     ptc_indices = []
+     ptc = get_ptc(state, data.slot)
+     for ptc_index, validator_index in enumerate(ptc):
+         if validator_index == ptc_message.validator_index:
+             ptc_indices.append(ptc_index)
+
+     assert len(ptc_indices) > 0
+
+-    if not is_from_block:
+-        assert data.slot == get_current_slot(store)
+-        assert is_valid_indexed_payload_attestation(
+-            state,
+-            IndexedPayloadAttestation(
+-                attesting_indices=PayloadTimelinessCommitteeIndices(
+-                    data=[ptc_message.validator_index]
+-                ),
+-                data=data,
+-                signature=ptc_message.signature,
+-            ),
+-        )
++    assert data.slot == get_current_slot(store)
++    domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(data.slot))
++    signing_root = compute_signing_root(data, domain)
++    pubkey = state.validators[ptc_message.validator_index].pubkey
++    assert xmss_verify(pubkey, signing_root, ptc_message.signature)
+
+     payload_timeliness_vote = store.payload_timeliness_vote[data.beacon_block_root]
+     payload_data_availability_vote = store.payload_data_availability_vote[data.beacon_block_root]
+     for ptc_index in ptc_indices:
+         payload_timeliness_vote[ptc_index] = data.payload_present
+         payload_data_availability_vote[ptc_index] = data.blob_data_available
+```
+
+</details>
+
 ## Helpers
 
 ### Modified `get_forkchoice_store`
@@ -183,3 +296,39 @@ def get_forkchoice_store(anchor_state: BeaconState, anchor_block: BeaconBlock) -
         payload_data_availability_vote={anchor_root: [None] * PTC_SIZE_IZAR},
     )
 ```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def get_forkchoice_store(anchor_state: BeaconState, anchor_block: BeaconBlock) -> Store:
+     assert anchor_block.state_root == hash_tree_root(anchor_state)
+     anchor_root = hash_tree_root(anchor_block)
+     anchor_epoch = get_current_epoch(anchor_state)
+     justified_checkpoint = Checkpoint(epoch=anchor_epoch, root=anchor_root)
+     finalized_checkpoint = Checkpoint(epoch=anchor_epoch, root=anchor_root)
+     genesis_time_ms = seconds_to_milliseconds(anchor_state.genesis_time)
+     return Store(
+         time_ms=compute_time_at_slot_ms(genesis_time_ms, anchor_state.slot),
+         genesis_time_ms=genesis_time_ms,
+         justified_checkpoint=justified_checkpoint,
+         finalized_checkpoint=finalized_checkpoint,
+         unrealized_justified_checkpoint=justified_checkpoint,
+         unrealized_finalized_checkpoint=finalized_checkpoint,
+         proposer_boost_root=Root(),
+         equivocating_indices=set(),
+         blocks={anchor_root: anchor_block.copy()},
+         block_states={anchor_root: anchor_state.copy()},
+         block_timeliness={anchor_root: [True, True]},
+         checkpoint_states={justified_checkpoint: anchor_state.copy()},
+         latest_messages={},
+         unrealized_justifications={anchor_root: justified_checkpoint},
+         payloads={},
+-        payload_timeliness_vote={anchor_root: [None] * PTC_SIZE},
+-        payload_data_availability_vote={anchor_root: [None] * PTC_SIZE},
++        payload_timeliness_vote={anchor_root: [None] * PTC_SIZE_IZAR},
++        payload_data_availability_vote={anchor_root: [None] * PTC_SIZE_IZAR},
+     )
+```
+
+</details>
