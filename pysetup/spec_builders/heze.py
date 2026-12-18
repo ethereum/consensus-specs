@@ -10,12 +10,24 @@ class HezeSpecBuilder(BaseSpecBuilder):
     def imports(cls, preset_name: str):
         return f"""
 from eth_consensus_specs.gloas import {preset_name} as gloas
-from eth_consensus_specs.utils.ssz.bytes import Bytes36, Bytes72
+from eth_consensus_specs.utils.ssz.bytes import Bytes40, Bytes80
 """
+
+    @classmethod
+    def deprecate_containers(cls) -> set[str]:
+        return {
+            "Deposit",
+            "DepositProof",
+            "Deposits",
+            "Eth1Block",
+            "Eth1Data",
+            "Eth1DataVotes",
+        }
 
     @classmethod
     def deprecate_functions(cls) -> set[str]:
         return {
+            "get_eth1_data",
             "initialize_ptc_window",
             "is_candidate_block",
             "onboard_builders_from_pending_deposits",

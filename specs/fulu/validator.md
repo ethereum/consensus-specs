@@ -17,6 +17,9 @@
 - [Beacon chain responsibilities](#beacon-chain-responsibilities)
   - [Validator custody](#validator-custody)
   - [Block and sidecar proposal](#block-and-sidecar-proposal)
+    - [Constructing the `BeaconBlockBody`](#constructing-the-beaconblockbody)
+      - [Eth1 data](#eth1-data)
+      - [Deposits](#deposits)
     - [Constructing the `DataColumnSidecar`s](#constructing-the-datacolumnsidecars)
       - [`get_data_column_sidecars`](#get_data_column_sidecars)
       - [`get_data_column_sidecars_from_block`](#get_data_column_sidecars_from_block)
@@ -183,6 +186,24 @@ If the node decides to backfill due to the `custody_group_count` change, the
 progressively lower values as the backfill process advances.
 
 ### Block and sidecar proposal
+
+#### Constructing the `BeaconBlockBody`
+
+##### Eth1 data
+
+*[Modified in Fulu]*
+
+An honest block proposer sets `block.body.eth1_data = state.eth1_data`.
+
+*Note*: The `Eth1Data` polling mechanism is no longer needed.
+
+##### Deposits
+
+*[Modified in Fulu]*
+
+The expected number of deposits MUST be changed to zero.
+
+*Note*: Support for the former deposit mechanism is removed.
 
 #### Constructing the `DataColumnSidecar`s
 
