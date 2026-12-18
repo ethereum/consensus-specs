@@ -236,11 +236,10 @@ def test_process_parent_execution_payload__builder_exit_and_pq_registration(spec
 
 @with_heze_and_later
 @spec_state_test
-def test_process_parent_execution_payload__full_exits_remove_pq_registrations(spec, state):
+def test_process_parent_execution_payload__full_exits_keep_pq_registrations(spec, state):
     """
-    Test that several full exits in one payload each move the last PQ
-    registration into the removed slot, including an entry moved by an earlier
-    exit and the last entry, and that a later registration is appended.
+    Test that multiple full exits preserve existing PQ registrations and
+    a new registration is appended in the same payload.
     """
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
@@ -270,8 +269,11 @@ def test_process_parent_execution_payload__full_exits_remove_pq_registrations(sp
     for validator_index in (0, 2, 4, 5):
         assert state.validators[validator_index].exit_epoch != spec.FAR_FUTURE_EPOCH
     assert [registration.validator_index for registration in state.validator_pq_registrations] == [
-        3,
+        0,
         1,
+        2,
+        3,
+        4,
         6,
     ]
 
@@ -285,13 +287,12 @@ def test_process_parent_execution_payload__full_exits_remove_pq_registrations(sp
 @spec_test
 @single_phase
 @with_matching_spec_config()
-def test_process_parent_execution_payload__exit_and_consolidation_remove_pq_registrations(
+def test_process_parent_execution_payload__exit_and_consolidation_keep_pq_registrations(
     spec, state
 ):
     """
-    Test that a full exit and a consolidation in one payload each remove a PQ
-    registration, with the consolidation source being the entry moved by the
-    exit.
+    Test that a full exit and a consolidation in the same payload preserve
+    the PQ registrations of both the exiting validator and the consolidation source.
     """
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit and consolidation
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
@@ -322,19 +323,16 @@ def test_process_parent_execution_payload__exit_and_consolidation_remove_pq_regi
 
     assert state.validators[indices[0]].exit_epoch != spec.FAR_FUTURE_EPOCH
     assert state.validators[source_index].exit_epoch != spec.FAR_FUTURE_EPOCH
-    assert [registration.validator_index for registration in state.validator_pq_registrations] == [
-        indices[2],
-        indices[1],
-    ]
+    assert [
+        registration.validator_index for registration in state.validator_pq_registrations
+    ] == indices[:4]
 
 
 @with_heze_and_later
 @spec_state_test
-def test_process_parent_execution_payload__builder_exits_remove_pq_registrations(spec, state):
+def test_process_parent_execution_payload__builder_exits_keep_pq_registrations(spec, state):
     """
-    Test that several builder exits in one payload each move the last PQ
-    registration into the removed slot, including an entry moved by an earlier
-    exit.
+    Test that multiple builder exits in one payload preserve all PQ registrations.
     """
     # Finalize the builders' deposit epochs so that they are active
     state.finalized_checkpoint.epoch = max(state.builders[i].deposit_epoch for i in range(4)) + 1
@@ -362,8 +360,7 @@ def test_process_parent_execution_payload__builder_exits_remove_pq_registrations
     for builder_index in (0, 3):
         assert state.builders[builder_index].withdrawable_epoch != spec.FAR_FUTURE_EPOCH
     assert [registration.builder_pubkey for registration in state.builder_pq_registrations] == [
-        state.builders[2].pubkey,
-        state.builders[1].pubkey,
+        state.builders[i].pubkey for i in range(4)
     ]
 
 
@@ -474,10 +471,9 @@ def test_process_parent_execution_payload__consolidation_and_pq_consolidation_in
     spec, state
 ):
     """
-    Test that a validator cannot register a PQ consolidation into the source of
-    a consolidation in the same payload, because consolidation requests are
-    processed before validator PQ registration requests and remove the PQ
-    registration of their source.
+    Test that a consolidation request initiates its source's exit before PQ
+    requests in the same payload are processed. The source keeps its PQ
+    registration but can no longer be the target of a new PQ consolidation.
     """
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
@@ -504,4 +500,4 @@ def test_process_parent_execution_payload__consolidation_and_pq_consolidation_in
     yield from run_parent_execution_requests_processing(spec, state, requests)
 
     assert state.validators[source_index].exit_epoch != spec.FAR_FUTURE_EPOCH
-    assert len(state.validator_pq_registrations) == 0
+    assert get_validator_pq_registrations(state) == [(source_index, source_index, b"\x33" * 80, 32)]
