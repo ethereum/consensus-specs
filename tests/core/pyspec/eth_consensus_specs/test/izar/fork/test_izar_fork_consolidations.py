@@ -1,0 +1,173 @@
+from eth_consensus_specs.test.context import (
+    default_activation_threshold,
+    default_balances_electra,
+    spec_test,
+    with_custom_state,
+    with_phases,
+)
+from eth_consensus_specs.test.helpers.constants import HEZE, IZAR
+from eth_consensus_specs.test.helpers.withdrawals import (
+    set_compounding_withdrawal_credential_with_balance,
+)
+from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_registration_request import (
+    prepare_validator_pq_consolidation_request,
+)
+from eth_consensus_specs.test.utils import with_meta_tags
+
+
+def register_validators(spec, state, sweep_threshold):
+    for index, validator in enumerate(state.validators):
+        state.validator_pq_registrations.append(
+            spec.ValidatorPQRegistration(
+                validator_index=index,
+                target_index=index,
+                pq_data=validator.pubkey + spec.Bytes32(),
+                sweep_threshold=sweep_threshold,
+            )
+        )
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_custom_state(default_balances_electra, default_activation_threshold)
+@with_meta_tags({"fork": IZAR})
+def test_fork_pending_consolidations_follow_pq_target_in_queue_order(spec, phases, state):
+    first, second, third, intermediate, target = 2, 0, 1, 3, 4
+    register_validators(spec, state, sweep_threshold=7168)
+    for source in (first, second, third):
+        spec.initiate_validator_consolidation(state, source, intermediate)
+    request = prepare_validator_pq_consolidation_request(spec, state, intermediate, target)
+    spec.process_validator_pq_registration_request(state, request)
+
+    yield "pre", state
+    post = phases[IZAR].upgrade_to_izar(state.copy())
+    yield "post", post
+
+    # The PQ transfer leaves 3072 ETH of capacity for the three 2048 ETH transfers.
+    unit = spec.EFFECTIVE_BALANCE_INCREMENT
+    assert post.balances[intermediate] == 0
+    assert post.balances[first] == 0
+    assert post.balances[second] == 1024 * unit
+    assert post.balances[third] == state.balances[third]
+    assert post.balances[target] == post.validators[target].effective_balance == 7168 * unit
+    assert post.validators[second].withdrawable_epoch == state.validators[second].withdrawable_epoch
+    assert len(post.pending_consolidations) == 0
+    assert sum(post.balances) == sum(state.balances)
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_custom_state(default_balances_electra, default_activation_threshold)
+@with_meta_tags({"fork": IZAR})
+def test_fork_pending_consolidation_ignores_unfinalized_pq_consolidation(spec, phases, state):
+    source, intermediate, target = 0, 1, 2
+    register_validators(spec, state, sweep_threshold=8192)
+    spec.initiate_validator_consolidation(state, source, intermediate)
+    state.slot += 1
+    request = prepare_validator_pq_consolidation_request(spec, state, intermediate, target)
+    spec.process_validator_pq_registration_request(state, request)
+    state.slot = spec.SLOTS_PER_EPOCH
+
+    yield "pre", state
+    post = phases[IZAR].upgrade_to_izar(state.copy())
+    yield "post", post
+
+    assert post.pending_consolidations == state.pending_consolidations
+    assert post.balances == state.balances
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_custom_state(default_balances_electra, default_activation_threshold)
+@with_meta_tags({"fork": IZAR})
+def test_fork_long_pending_chain_ending_in_pq_consolidation(spec, phases, state):
+    # Forty pending transfers followed by one PQ transfer. All 42 balances fit.
+    pq_source, target = 40, 41
+    balance = 64 * spec.EFFECTIVE_BALANCE_INCREMENT
+    for index in range(target + 1):
+        set_compounding_withdrawal_credential_with_balance(spec, state, index, balance=balance)
+    register_validators(spec, state, sweep_threshold=4096)
+    for source in range(pq_source):
+        spec.initiate_validator_consolidation(state, source, source + 1)
+    request = prepare_validator_pq_consolidation_request(spec, state, pq_source, target)
+    spec.process_validator_pq_registration_request(state, request)
+
+    yield "pre", state
+    post = phases[IZAR].upgrade_to_izar(state.copy())
+    yield "post", post
+
+    assert all(post.balances[index] == 0 for index in range(target))
+    assert post.balances[target] == post.validators[target].effective_balance == 42 * balance
+    assert len(post.pending_consolidations) == 0
+    assert sum(post.balances) == sum(state.balances)
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_custom_state(default_balances_electra, default_activation_threshold)
+@with_meta_tags({"fork": IZAR})
+def test_fork_pending_chain_to_self_registered_target_preserves_queue_order(spec, phases, state):
+    first, second, third, target = 2, 0, 1, 3
+    register_validators(spec, state, sweep_threshold=7168)
+    spec.initiate_validator_consolidation(state, first, second)
+    spec.initiate_validator_consolidation(state, second, third)
+    spec.initiate_validator_consolidation(state, third, target)
+
+    yield "pre", state
+    post = phases[IZAR].upgrade_to_izar(state.copy())
+    yield "post", post
+
+    # The first two transfers consume 4096 ETH, leaving 1024 ETH for the last.
+    unit = spec.EFFECTIVE_BALANCE_INCREMENT
+    assert post.balances[first] == post.balances[second] == 0
+    assert post.balances[third] == post.validators[third].effective_balance == 1024 * unit
+    assert post.balances[target] == post.validators[target].effective_balance == 7168 * unit
+    assert len(post.pending_consolidations) == 0
+    assert sum(post.balances) == sum(state.balances)
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_custom_state(default_balances_electra, default_activation_threshold)
+@with_meta_tags({"fork": IZAR})
+def test_fork_pending_chain_stops_at_slashed_source(spec, phases, state):
+    first, slashed, third, target = 0, 1, 2, 3
+    register_validators(spec, state, sweep_threshold=8192)
+    spec.initiate_validator_consolidation(state, first, slashed)
+    spec.initiate_validator_consolidation(state, slashed, third)
+    spec.initiate_validator_consolidation(state, third, target)
+    spec.slash_validator(state, slashed)
+
+    yield "pre", state
+    post = phases[IZAR].upgrade_to_izar(state.copy())
+    yield "post", post
+
+    assert post.pending_consolidations == state.pending_consolidations[:2]
+    assert post.balances[first] == state.balances[first]
+    assert post.balances[slashed] == state.balances[slashed]
+    assert post.balances[third] == 0
+    assert post.balances[target] == state.balances[third] + state.balances[target]
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_custom_state(default_balances_electra, default_activation_threshold)
+@with_meta_tags({"fork": IZAR})
+def test_fork_pending_chain_does_not_follow_two_pq_consolidations(spec, phases, state):
+    first, second, third, target = 0, 1, 2, 3
+    register_validators(spec, state, sweep_threshold=8192)
+    spec.initiate_validator_consolidation(state, first, second)
+    for source, destination in ((second, third), (third, target)):
+        request = prepare_validator_pq_consolidation_request(spec, state, source, destination)
+        spec.process_validator_pq_registration_request(state, request)
+
+    yield "pre", state
+    post = phases[IZAR].upgrade_to_izar(state.copy())
+    yield "post", post
+
+    # The third validator no longer holds a registration for itself.
+    assert post.pending_consolidations == state.pending_consolidations
+    assert post.balances[first] == state.balances[first]
+    assert post.balances[second] == state.balances[second]
+    assert post.balances[third] == 0
+    assert post.balances[target] == state.balances[third] + state.balances[target]

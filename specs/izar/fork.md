@@ -114,15 +114,23 @@ def get_consolidation_targets(
             registration.validator_index,
             registration.target_index,
         ))
-    for pending_consolidation in pre.pending_consolidations:
-        if pre.validators[pending_consolidation.source_index].slashed:
+    # A pending source has initiated its exit, so any transfers into it
+    # precede its own transfer in the queue. Resolve destinations backwards.
+    destinations = dict(consolidations)
+    pending: list[tuple[ValidatorIndex, ValidatorIndex]] = []
+    for consolidation in reversed(pre.pending_consolidations):
+        source = consolidation.source_index
+        target = consolidation.target_index
+        if pre.validators[source].slashed:
             continue
-        if pending_consolidation.target_index not in registered:
+        destination = destinations.get(target, target)
+        if destination not in registered:
             continue
-        consolidations.append((
-            pending_consolidation.source_index,
-            pending_consolidation.target_index,
-        ))
+        destinations[source] = destination
+        pending.append((source, destination))
+
+    # Apply pending transfers in their original queue order after PQ transfers.
+    consolidations.extend(reversed(pending))
     return consolidations
 ```
 
@@ -155,9 +163,14 @@ considered by the slot of their latest write, since Heze reorders
 queue order. Sweep thresholds are fixed first, so that no one can raise the
 threshold of another validator by consolidating into it. A source moves as much
 of its balance as fits below the threshold of its target, and the sweep
-withdraws the rest as for any unregistered validator. A pending consolidation
-stays in the queue only if its source is slashed or its target does not hold a
-registration for itself.
+withdraws the rest as for any unregistered validator.
+
+*Note*: Follow a chain of pending consolidations and at most one eligible PQ
+consolidation to a validator registered for itself. Each source transfers
+directly to that validator up to its remaining capacity. Any remainder stays on
+the source, even if nothing fits. A slashed source breaks the chain. Pending
+consolidations that cannot reach a self-registered validator through eligible
+transfers stay in the queue.
 
 *Note*: The source of a pending consolidation has no registration, so it exits
 at the upgrade. Applying the consolidation then keeps its stake from sitting
