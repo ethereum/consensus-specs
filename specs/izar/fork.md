@@ -114,15 +114,16 @@ def get_consolidation_targets(
             registration.validator_index,
             registration.target_index,
         ))
+    # Each eligible PQ consolidation already ends at a self-registered validator.
+    pq_targets = dict(consolidations)
     for pending_consolidation in pre.pending_consolidations:
         if pre.validators[pending_consolidation.source_index].slashed:
             continue
-        if pending_consolidation.target_index not in registered:
+        target = pending_consolidation.target_index
+        destination = pq_targets.get(target, target)
+        if destination not in registered:
             continue
-        consolidations.append((
-            pending_consolidation.source_index,
-            pending_consolidation.target_index,
-        ))
+        consolidations.append((pending_consolidation.source_index, destination))
     return consolidations
 ```
 
@@ -155,9 +156,13 @@ considered by the slot of their latest write, since Heze reorders
 queue order. Sweep thresholds are fixed first, so that no one can raise the
 threshold of another validator by consolidating into it. A source moves as much
 of its balance as fits below the threshold of its target, and the sweep
-withdraws the rest as for any unregistered validator. A pending consolidation
-stays in the queue only if its source is slashed or its target does not hold a
-registration for itself.
+withdraws the rest as for any unregistered validator.
+
+*Note*: If A has a pending consolidation into B and B has an eligible PQ
+consolidation into C, transfer directly from A to C using the capacity left
+after all PQ consolidations. Any remainder stays on A, even if nothing fits. A
+pending consolidation stays in the queue only if its source is slashed or its
+resolved target does not hold a registration for itself.
 
 *Note*: The source of a pending consolidation has no registration, so it exits
 at the upgrade. Applying the consolidation then keeps its stake from sitting

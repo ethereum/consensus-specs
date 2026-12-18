@@ -1,5 +1,6 @@
 from .constants import (
     ALL_PHASES,
+    IZAR,
     MAINNET,
     MINIMAL,
 )
@@ -11,7 +12,8 @@ from .typing import (
     SpecForkName,
 )
 
-ALL_EXECUTABLE_SPEC_NAMES = ALL_PHASES
+# Load Izar for upgrades from Heze without running inherited tests on Izar.
+ALL_EXECUTABLE_SPEC_NAMES = (*ALL_PHASES, IZAR)
 
 # import the spec for each fork and preset
 for fork in ALL_EXECUTABLE_SPEC_NAMES:

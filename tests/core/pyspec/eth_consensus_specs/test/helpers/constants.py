@@ -14,6 +14,7 @@ ELECTRA = SpecForkName("electra")
 FULU = SpecForkName("fulu")
 GLOAS = SpecForkName("gloas")
 HEZE = SpecForkName("heze")
+IZAR = SpecForkName("izar")
 
 # Experimental phases (not included in default "ALL_PHASES"):
 EIP7805 = SpecForkName("eip7805")
@@ -58,6 +59,7 @@ PREVIOUS_FORK_OF = {
     FULU: ELECTRA,
     GLOAS: FULU,
     HEZE: GLOAS,
+    IZAR: HEZE,
     # Experimental patches
     EIP7805: HEZE,
     EIP8025: GLOAS,
