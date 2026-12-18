@@ -114,16 +114,23 @@ def get_consolidation_targets(
             registration.validator_index,
             registration.target_index,
         ))
-    # Each eligible PQ consolidation already ends at a self-registered validator.
-    pq_targets = dict(consolidations)
-    for pending_consolidation in pre.pending_consolidations:
-        if pre.validators[pending_consolidation.source_index].slashed:
+    # A pending source has initiated its exit, so any transfers into it
+    # precede its own transfer in the queue. Resolve destinations backwards.
+    destinations = dict(consolidations)
+    pending: list[tuple[ValidatorIndex, ValidatorIndex]] = []
+    for consolidation in reversed(pre.pending_consolidations):
+        source = consolidation.source_index
+        target = consolidation.target_index
+        if pre.validators[source].slashed:
             continue
-        target = pending_consolidation.target_index
-        destination = pq_targets.get(target, target)
+        destination = destinations.get(target, target)
         if destination not in registered:
             continue
-        consolidations.append((pending_consolidation.source_index, destination))
+        destinations[source] = destination
+        pending.append((source, destination))
+
+    # Apply pending transfers in their original queue order after PQ transfers.
+    consolidations.extend(reversed(pending))
     return consolidations
 ```
 
@@ -158,11 +165,12 @@ threshold of another validator by consolidating into it. A source moves as much
 of its balance as fits below the threshold of its target, and the sweep
 withdraws the rest as for any unregistered validator.
 
-*Note*: If A has a pending consolidation into B and B has an eligible PQ
-consolidation into C, transfer directly from A to C using the capacity left
-after all PQ consolidations. Any remainder stays on A, even if nothing fits. A
-pending consolidation stays in the queue only if its source is slashed or its
-resolved target does not hold a registration for itself.
+*Note*: Follow a chain of pending consolidations and at most one eligible PQ
+consolidation to a validator registered for itself. Each source transfers
+directly to that validator up to its remaining capacity. Any remainder stays on
+the source, even if nothing fits. A slashed source breaks the chain. Pending
+consolidations that cannot reach a self-registered validator through eligible
+transfers stay in the queue.
 
 *Note*: The source of a pending consolidation has no registration, so it exits
 at the upgrade. Applying the consolidation then keeps its stake from sitting
