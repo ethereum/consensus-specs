@@ -526,9 +526,9 @@ registration cannot form a loop.
 *Note*: PQ consolidations into a validator are kept when it stops being
 registered for itself. The upgrade to Izar applies a PQ consolidation only if
 its target is still registered for itself. Otherwise the source is treated as
-unregistered. If a pending consolidation targets the source of an eligible PQ
-consolidation, the upgrade redirects the pending transfer to the PQ target,
-subject to its remaining capacity.
+unregistered. The upgrade can follow a chain of pending consolidations and at
+most one eligible PQ consolidation to a self-registered validator, subject to
+its remaining capacity.
 
 ```python
 def process_validator_pq_registration_request(

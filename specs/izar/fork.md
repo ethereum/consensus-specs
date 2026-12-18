@@ -199,9 +199,10 @@ def apply_consolidation(
 consolidations via PQ registration in registration order. Consolidations consume
 no additional churn. Consolidation churn already consumed is not released.
 
-*Note*: A pending consolidation into the source of an eligible PQ consolidation
-transfers directly to its target. Only PQ consolidations into validators
-registered for themselves are eligible, so two PQ consolidations cannot chain.
+*Note*: A pending consolidation can follow any number of pending consolidations
+and at most one eligible PQ consolidation. Each source transfers directly to the
+final target, subject to its remaining capacity. A slashed source breaks the
+chain. Earlier sources that depend on it keep their balances.
 
 *Note*: A consolidation via PQ registration is eligible only if the source's
 latest registration was written at or before the finalized slot. An update after
@@ -213,10 +214,9 @@ PQ registration. This restriction does not apply to pending consolidations.
 *Note*: A consolidation source must have reached its activation epoch so that
 consolidation cannot bypass the activation delay. The activation epoch may equal
 the fork epoch. A slashed source retains its balance so that it remains subject
-to slashing penalties. A consolidation target must hold a PQ registration for
-itself and must not have initiated an exit. This prevents a consolidation from
-making stake withdrawable through an exiting validator. See
-`is_valid_consolidation`.
+to slashing penalties. The final target must hold a PQ registration for itself
+and must not have initiated an exit. This prevents a consolidation from making
+stake withdrawable through an exiting validator. See `is_valid_consolidation`.
 
 *Note*: Sweep thresholds are fixed by `upgrade_validators_to_izar` before
 consolidations are applied, so that no one can raise the threshold of another
@@ -249,13 +249,21 @@ def process_consolidations(pre: heze.BeaconState, post: BeaconState) -> None:
         ):
             pq_consolidations.append((registration.validator_index, registration.target_index))
 
+    # Initiating a pending consolidation schedules the source's exit, so any
+    # pending transfers into that source must precede it in the queue.
     destinations = dict(pq_consolidations)
-    for consolidation in pre.pending_consolidations:
+    pending: list[tuple[ValidatorIndex, ValidatorIndex]] = []
+    for consolidation in reversed(pre.pending_consolidations):
         source = consolidation.source_index
-        target = destinations.get(consolidation.target_index, consolidation.target_index)
-        if is_valid_consolidation(pre, post, source, target):
-            apply_consolidation(pre, post, source, target)
+        target = consolidation.target_index
+        destination = destinations.get(target, target)
+        if is_valid_consolidation(pre, post, source, destination):
+            destinations[source] = destination
+            pending.append((source, destination))
 
+    # Allocate capacity in the original queue order before PQ consolidations.
+    for source, target in reversed(pending):
+        apply_consolidation(pre, post, source, target)
     for source, target in pq_consolidations:
         apply_consolidation(pre, post, source, target)
 ```

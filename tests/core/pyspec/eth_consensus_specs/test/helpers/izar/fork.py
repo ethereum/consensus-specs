@@ -197,13 +197,17 @@ def run_fork_test(post_spec, pre_state):
         == post_spec.FAR_FUTURE_EPOCH
         and can_transfer(registration.validator_index)
     }
+    # Follow each pending path forwards, independently of the upgrade's reverse pass.
+    pending_targets = {
+        int(pending.source_index): int(pending.target_index)
+        for pending in pre_state.pending_consolidations
+        if can_transfer(pending.source_index)
+    }
     consolidations = []
-    for pending in pre_state.pending_consolidations:
-        if can_transfer(pending.source_index):
-            target_index = int(pending.target_index)
-            consolidations.append(
-                (int(pending.source_index), pq_targets.get(target_index, target_index))
-            )
+    for source_index, target_index in pending_targets.items():
+        while target_index in pending_targets:
+            target_index = pending_targets[target_index]
+        consolidations.append((source_index, pq_targets.get(target_index, target_index)))
     consolidations.extend(pq_targets.items())
 
     balances = [int(balance) for balance in pre_state.balances]
