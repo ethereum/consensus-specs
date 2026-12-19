@@ -1896,7 +1896,9 @@ def get_flag_index_deltas(
 
 ```python
 def get_validator_signing_pubkey(
-    state: BeaconState, index: ValidatorIndex, epoch: Epoch
+    state: BeaconState,
+    index: ValidatorIndex,
+    epoch: Epoch,  # noqa: ARG001
 ) -> XMSSPubkey:
     return state.validators[index].pubkey
 ```
@@ -1904,7 +1906,10 @@ def get_validator_signing_pubkey(
 #### New `get_validator_deposit_identity`
 
 ```python
-def get_validator_deposit_identity(state: BeaconState, pubkey: XMSSPubkey) -> XMSSPubkey:
+def get_validator_deposit_identity(
+    state: BeaconState,  # noqa: ARG001
+    pubkey: XMSSPubkey,
+) -> XMSSPubkey:
     return pubkey
 ```
 

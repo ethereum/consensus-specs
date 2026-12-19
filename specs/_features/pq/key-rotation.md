@@ -143,7 +143,10 @@ def get_validator_signing_pubkey(
 
 ```diff
  def get_validator_signing_pubkey(
-     state: BeaconState, index: ValidatorIndex, epoch: Epoch
+-    state: BeaconState,
+-    index: ValidatorIndex,
+-    epoch: Epoch,
++    state: BeaconState, index: ValidatorIndex, epoch: Epoch
  ) -> XMSSPubkey:
 +    for rotation in state.key_rotations:
 +        if rotation.validator_index == index and epoch >= get_key_rotation_epoch(rotation):
@@ -174,7 +177,11 @@ def get_validator_deposit_identity(state: BeaconState, pubkey: XMSSPubkey) -> XM
 <summary>Diff from Izar</summary>
 
 ```diff
- def get_validator_deposit_identity(state: BeaconState, pubkey: XMSSPubkey) -> XMSSPubkey:
+-def get_validator_deposit_identity(
+-    state: BeaconState,
+-    pubkey: XMSSPubkey,
+-) -> XMSSPubkey:
++def get_validator_deposit_identity(state: BeaconState, pubkey: XMSSPubkey) -> XMSSPubkey:
 +    for rotation in state.key_rotations:
 +        if rotation.new_pubkey == pubkey:
 +            return state.validators[rotation.validator_index].pubkey
