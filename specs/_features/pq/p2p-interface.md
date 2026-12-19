@@ -569,9 +569,9 @@ def validate_attester_slashing_gossip(
 
     # [Modified in PQ:EIP8558]
     # [REJECT] Both indexed attestations have valid signatures
-    if not is_valid_indexed_attestation(state, attestation_1):
+    if not is_valid_slashing_attestation(state, attestation_1):
         raise GossipReject("invalid indexed attestation 1")
-    if not is_valid_indexed_attestation(state, attestation_2):
+    if not is_valid_slashing_attestation(state, attestation_2):
         raise GossipReject("invalid indexed attestation 2")
 
     # Mark these indices as seen
@@ -646,9 +646,9 @@ def validate_attester_slashing_gossip(
      if not slashable_any:
          raise GossipReject("no slashable validators in intersection")
 
-+    if not is_valid_indexed_attestation(state, attestation_1):
++    if not is_valid_slashing_attestation(state, attestation_1):
 +        raise GossipReject("invalid indexed attestation 1")
-+    if not is_valid_indexed_attestation(state, attestation_2):
++    if not is_valid_slashing_attestation(state, attestation_2):
 +        raise GossipReject("invalid indexed attestation 2")
 +
      seen.attester_slashing_indices.update(slashable_indices)

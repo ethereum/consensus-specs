@@ -441,10 +441,10 @@ def validate_proposer_slashing_gossip(
             state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(signed_header.message.slot)
         )
         signing_root = compute_signing_root(signed_header.message, domain)
-        pubkey = get_validator_signing_pubkey(
-            state, proposer_index, compute_epoch_at_slot(signed_header.message.slot)
-        )
-        if not xmss_verify(pubkey, signing_root, signed_header.signature):
+        pubkeys = get_validator_slashing_pubkeys(state, proposer_index)
+        if not any(
+            xmss_verify(pubkey, signing_root, signed_header.signature) for pubkey in pubkeys
+        ):
             raise GossipReject("invalid proposer slashing signature")
 
     # Mark this proposer slashing as seen
@@ -496,10 +496,10 @@ def validate_proposer_slashing_gossip(
          )
          signing_root = compute_signing_root(signed_header.message, domain)
 -        if not bls.Verify(proposer.pubkey, signing_root, signed_header.signature):
-+        pubkey = get_validator_signing_pubkey(
-+            state, proposer_index, compute_epoch_at_slot(signed_header.message.slot)
-+        )
-+        if not xmss_verify(pubkey, signing_root, signed_header.signature):
++        pubkeys = get_validator_slashing_pubkeys(state, proposer_index)
++        if not any(
++            xmss_verify(pubkey, signing_root, signed_header.signature) for pubkey in pubkeys
++        ):
              raise GossipReject("invalid proposer slashing signature")
 
      seen.proposer_slashing_indices.add(proposer_index)

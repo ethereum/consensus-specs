@@ -87,6 +87,7 @@
     - [Modified `get_indexed_attestation`](#modified-get_indexed_attestation)
     - [Modified `get_flag_index_deltas`](#modified-get_flag_index_deltas)
     - [New `get_validator_signing_pubkey`](#new-get_validator_signing_pubkey)
+    - [New `get_validator_slashing_pubkeys`](#new-get_validator_slashing_pubkeys)
     - [New `get_validator_deposit_identity`](#new-get_validator_deposit_identity)
     - [New `get_validator_preregistration`](#new-get_validator_preregistration)
     - [New `get_builder_preregistration`](#new-get_builder_preregistration)
@@ -1903,6 +1904,15 @@ def get_validator_signing_pubkey(
     return state.validators[index].pubkey
 ```
 
+#### New `get_validator_slashing_pubkeys`
+
+```python
+def get_validator_slashing_pubkeys(
+    state: BeaconState, index: ValidatorIndex
+) -> Sequence[XMSSPubkey]:
+    return [state.validators[index].pubkey]
+```
+
 #### New `get_validator_deposit_identity`
 
 ```python
@@ -3130,10 +3140,8 @@ def process_proposer_slashing(state: BeaconState, proposer_slashing: ProposerSla
         )
         signing_root = compute_signing_root(signed_header.message, domain)
         # [Modified in Izar:EIP8530]
-        pubkey = get_validator_signing_pubkey(
-            state, header_1.proposer_index, compute_epoch_at_slot(signed_header.message.slot)
-        )
-        assert xmss_verify(pubkey, signing_root, signed_header.signature)
+        pubkeys = get_validator_slashing_pubkeys(state, header_1.proposer_index)
+        assert any(xmss_verify(pubkey, signing_root, signed_header.signature) for pubkey in pubkeys)
 
     slash_validator(state, header_1.proposer_index)
 ```
@@ -3157,10 +3165,8 @@ def process_proposer_slashing(state: BeaconState, proposer_slashing: ProposerSla
          )
          signing_root = compute_signing_root(signed_header.message, domain)
 -        assert bls.Verify(proposer.pubkey, signing_root, signed_header.signature)
-+        pubkey = get_validator_signing_pubkey(
-+            state, header_1.proposer_index, compute_epoch_at_slot(signed_header.message.slot)
-+        )
-+        assert xmss_verify(pubkey, signing_root, signed_header.signature)
++        pubkeys = get_validator_slashing_pubkeys(state, header_1.proposer_index)
++        assert any(xmss_verify(pubkey, signing_root, signed_header.signature) for pubkey in pubkeys)
 
      slash_validator(state, header_1.proposer_index)
 ```

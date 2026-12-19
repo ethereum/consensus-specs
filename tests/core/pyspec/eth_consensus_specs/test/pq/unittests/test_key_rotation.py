@@ -11,11 +11,13 @@ INDEX = 1
 NEW = 930
 
 
-def handoff(spec, state, index=INDEX, new=NEW, leaf=33000):
+def handoff(spec, state, index=INDEX, new=NEW, leaf=33000, switch=None):
+    if switch is None:
+        switch = spec.get_current_epoch(state) + 4 + spec.MIN_SEED_LOOKAHEAD
     rotation = spec.KeyRotation(
         validator_index=index,
         new_pubkey=xmss_pubkeys[new],
-        inclusion_epoch=spec.get_current_epoch(state),
+        switch_epoch=switch,
     )
     message = spec.KeyRotationAuthorization(
         current_pubkey=state.validators[index].pubkey, rotation=rotation
@@ -35,9 +37,10 @@ def rejected(spec, state, signed):
     assert state.hash_tree_root() == before
 
 
-def vote(spec, state, source, target, key, leaf):
+def vote(spec, state, source, target, key, leaf, root=b"\x00" * 32):
     data = spec.AttestationData(
         slot=spec.compute_start_slot_at_epoch(target),
+        beacon_block_root=root,
         source=spec.Checkpoint(epoch=source),
         target=spec.Checkpoint(epoch=target),
     )
@@ -61,7 +64,7 @@ def test_rotation_block_and_duty_boundary(spec, state):
     assert list(state.key_rotations) == [rotation]
     assert state.validators[INDEX] == before.validators[INDEX]
     assert state.balances[INDEX] == before.balances[INDEX]
-    switch = spec.get_key_rotation_epoch(rotation)
+    switch = rotation.switch_epoch
     assert switch == spec.MIN_SEED_LOOKAHEAD + 4
     assert spec.get_validator_signing_pubkey(state, INDEX, switch - 1) == xmss_pubkeys[INDEX]
     assert spec.get_validator_signing_pubkey(state, INDEX, switch) == xmss_pubkeys[NEW]
@@ -79,7 +82,7 @@ def test_rotation_block_and_duty_boundary(spec, state):
 def test_rotation_surround_vote_across_switch(spec, state):
     signed = handoff(spec, state)
     spec.process_key_rotation(state, signed)
-    switch = spec.get_key_rotation_epoch(signed.message.rotation)
+    switch = signed.message.rotation.switch_epoch
     spec.process_slots(state, spec.compute_start_slot_at_epoch(switch + 1))
     outer = vote(spec, state, 0, switch, NEW, 33003)
     inner = vote(spec, state, 1, switch - 1, INDEX, 33004)
@@ -99,7 +102,7 @@ def test_rotation_old_proposer_evidence(spec, state):
     spec.process_key_rotation(state, signed)
     spec.process_slots(
         state,
-        spec.compute_start_slot_at_epoch(spec.get_key_rotation_epoch(signed.message.rotation) + 1),
+        spec.compute_start_slot_at_epoch(signed.message.rotation.switch_epoch + 1),
     )
     spec.process_proposer_slashing(state, evidence)
     assert state.validators[INDEX].slashed
@@ -181,7 +184,7 @@ def test_rotation_deposit_alias_and_preregistration(spec, state):
 def test_rotation_finality_stall_and_missed_inclusion(spec, state):
     signed = handoff(spec, state)
     message = signed.message
-    switch = spec.get_key_rotation_epoch(message.rotation)
+    switch = message.rotation.switch_epoch
     assert spec.get_safe_duty_pubkey(state, message, switch - 1) == xmss_pubkeys[INDEX]
     assert spec.get_safe_duty_pubkey(state, message, switch) is None
     included = state.copy()
@@ -202,7 +205,7 @@ def test_rotation_finality_stall_and_missed_inclusion(spec, state):
 def test_rotation_block_signature_after_switch(spec, state):
     signed = handoff(spec, state)
     spec.process_key_rotation(state, signed)
-    switch = spec.get_key_rotation_epoch(signed.message.rotation)
+    switch = signed.message.rotation.switch_epoch
     spec.process_slots(state, spec.compute_start_slot_at_epoch(switch))
     block = spec.BeaconBlock(slot=state.slot, proposer_index=INDEX)
     root = spec.compute_signing_root(block, spec.get_domain(state, spec.DOMAIN_BEACON_PROPOSER))
@@ -210,3 +213,66 @@ def test_rotation_block_signature_after_switch(spec, state):
         signature = spec.xmss_sign(privkeys[key], 33008, root)
         proposal = spec.SignedBeaconBlock(message=block, signature=signature)
         assert spec.verify_block_signature(state, proposal) == (key == NEW)
+
+
+@with_phases([PQ])
+@spec_state_test
+@always_bls
+def test_rotation_inclusion_window(spec, state):
+    last = 2
+    signed = handoff(spec, state, switch=last + 4 + spec.MIN_SEED_LOOKAHEAD)
+    late = state.copy()
+    spec.process_slots(late, spec.compute_start_slot_at_epoch(last + 1))
+    rejected(spec, late, signed)
+    spec.process_slots(state, spec.compute_start_slot_at_epoch(last))
+    spec.process_key_rotation(state, signed)
+    assert list(state.key_rotations) == [signed.message.rotation]
+
+
+@with_phases([PQ])
+@spec_state_test
+@always_bls
+def test_rotation_rejected_in_inactivity_leak(spec, state):
+    epoch = spec.MIN_EPOCHS_TO_INACTIVITY_PENALTY + 1
+    spec.process_slots(state, spec.compute_start_slot_at_epoch(epoch))
+    assert not spec.is_in_inactivity_leak(state)
+    healthy = state.copy()
+    spec.process_key_rotation(healthy, handoff(spec, healthy))
+    spec.process_slots(state, spec.compute_start_slot_at_epoch(epoch + 1))
+    assert spec.is_in_inactivity_leak(state)
+    rejected(spec, state, handoff(spec, state, leaf=33011))
+
+
+@with_phases([PQ])
+@spec_state_test
+@always_bls
+def test_rotation_evidence_from_either_key(spec, state):
+    signed = handoff(spec, state)
+    spec.process_key_rotation(state, signed)
+    switch = signed.message.rotation.switch_epoch
+    spec.process_slots(state, spec.compute_start_slot_at_epoch(switch + 1))
+    proposals = get_valid_proposer_slashing(
+        spec, state, slashed_index=INDEX, signed_1=True, signed_2=True
+    )
+    retired = vote(spec, state, 0, switch, INDEX, 33009, root=b"\x01" * 32)
+    current = vote(spec, state, 0, switch, NEW, 33010)
+    unknown = vote(spec, state, 0, switch, NEW + 1, 33012)
+    assert not spec.is_valid_indexed_attestation(state, retired)
+    assert spec.is_valid_slashing_attestation(state, retired)
+    assert not spec.is_valid_slashing_attestation(state, unknown)
+    votes = state.copy()
+    evidence = spec.AttesterSlashing(attestation_1=retired, attestation_2=current)
+    spec.process_attester_slashing(votes, evidence)
+    assert votes.validators[INDEX].slashed
+    spec.process_proposer_slashing(state, proposals)
+    assert state.validators[INDEX].slashed
+
+
+@with_phases([PQ])
+@spec_state_test
+@always_bls
+def test_rotation_allows_builder_key(spec, state):
+    signed = handoff(spec, state)
+    state.builders.append(spec.Builder(pubkey=signed.message.rotation.new_pubkey))
+    spec.process_key_rotation(state, signed)
+    assert list(state.key_rotations) == [signed.message.rotation]
