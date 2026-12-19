@@ -155,10 +155,9 @@ class AttestingSets(Vector[AttestingSet]):
 
 *[New in PQ:EIP8558]*
 
-| Name                  | Value                      |
-| --------------------- | -------------------------- |
-| `DOMAIN_ORBIT`        | `DomainType("0x12000000")` |
-| `DOMAIN_KEY_ROTATION` | `DomainType("0x13000000")` |
+| Name           | Value                      |
+| -------------- | -------------------------- |
+| `DOMAIN_ORBIT` | `DomainType("0x12000000")` |
 
 ## Presets
 
@@ -1237,7 +1236,6 @@ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: S
     # [New in PQ:EIP8558]
     orbit_signature_count = get_orbit_attestation_signature_count(state, body)
     assert orbit_signature_count <= MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK
-    for_ops(body.key_rotations, process_key_rotation)
 ```
 
 <details>
@@ -1256,7 +1254,6 @@ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: S
      for_ops(body.attestations, process_attestation, parent_slot)
 +    orbit_signature_count = get_orbit_attestation_signature_count(state, body)
 +    assert orbit_signature_count <= MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK
-+    for_ops(body.key_rotations, process_key_rotation)
 ```
 
 </details>

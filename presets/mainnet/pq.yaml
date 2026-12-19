@@ -19,3 +19,8 @@ MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK: 128
 MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK: 128
 # 2**6 (= 64) attester slashings
 MAX_ATTESTER_SLASHINGS_PQ: 64
+
+# Execution
+# ---------------------------------------------------------------
+# 2**0 (= 1) key rotation requests
+MAX_KEY_ROTATION_REQUESTS_PER_PAYLOAD: 1
