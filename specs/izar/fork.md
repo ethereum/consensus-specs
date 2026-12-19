@@ -7,6 +7,7 @@
 - [Introduction](#introduction)
 - [Configs](#configs)
 - [Helpers](#helpers)
+  - [New `remove_exited_pq_registrations`](#new-remove_exited_pq_registrations)
   - [New `remove_unfinalized_pq_registrations`](#new-remove_unfinalized_pq_registrations)
   - [New `get_consolidation_targets`](#new-get_consolidation_targets)
   - [New `apply_upgrade_consolidation`](#new-apply_upgrade_consolidation)
@@ -39,6 +40,41 @@ Warning: this configuration is not definitive.
 | `IZAR_FORK_EPOCH`   | `Epoch(18446744073709551615)` **TBD** |
 
 ## Helpers
+
+### New `remove_exited_pq_registrations`
+
+*[New in Izar:EIP8530]*
+
+*Note*: A builder registration is retained if its BLS public key belongs to a
+builder that has not initiated an exit, even if the registration predates the
+creation of the current builder registry entry.
+
+```python
+def remove_exited_pq_registrations(pre: heze.BeaconState) -> None:
+    """
+    Remove registrations for validators and builders that have initiated an exit.
+    """
+    pre.validator_pq_registrations = heze.ValidatorPQRegistrations(
+        data=[
+            registration
+            for registration in pre.validator_pq_registrations
+            if pre.validators[registration.validator_index].exit_epoch == FAR_FUTURE_EPOCH
+        ]
+    )
+
+    not_exiting_builder_pubkeys: set[BLSPubkey] = set()
+    for builder in pre.builders:
+        if builder.withdrawable_epoch == FAR_FUTURE_EPOCH:
+            not_exiting_builder_pubkeys.add(builder.pubkey)
+
+    pre.builder_pq_registrations = heze.BuilderPQRegistrations(
+        data=[
+            registration
+            for registration in pre.builder_pq_registrations
+            if registration.builder_pubkey in not_exiting_builder_pubkeys
+        ]
+    )
+```
 
 ### New `remove_unfinalized_pq_registrations`
 
@@ -150,8 +186,7 @@ def apply_upgrade_consolidation(
 *[New in Izar:EIP8148:EIP8530:EIP8561]*
 
 *Note*: Consolidations consume no churn. Consolidations via PQ registration are
-considered by the slot of their latest write, since Heze reorders
-`validator_pq_registrations` when it removes one, then pending consolidations in
+considered by the slot of their latest write, then pending consolidations in
 queue order. Sweep thresholds are fixed first, so that no one can raise the
 threshold of another validator by consolidating into it. A source moves as much
 of its balance as fits below the threshold of its target, and the sweep
@@ -159,14 +194,15 @@ withdraws the rest as for any unregistered validator. A pending consolidation
 stays in the queue only if its source is slashed or its target does not hold a
 registration for itself.
 
-*Note*: The source of a pending consolidation has no registration, so it exits
-at the upgrade. Applying the consolidation then keeps its stake from sitting
-idle until its withdrawable epoch. Consolidation churn that it consumed is not
-released.
+*Note*: `remove_exited_pq_registrations` ensures that no consolidation target
+still registered for itself has initiated an exit. Since a target must be active
+when a consolidation into it is requested, every such target is active. It also
+ensures that no source of a pending consolidation has a registration, so the
+source exits no later than the upgrade. Applying the consolidation at the
+upgrade keeps its stake from sitting idle until its withdrawable epoch.
+Consolidation churn already consumed is not released.
 
-*Note*: Heze ensures that a validator that registered a consolidation is not the
-source of a pending consolidation, and that a target still registered for itself
-is active. A pending deposit for a consolidated source stays on the source to be
+*Note*: A pending deposit for a consolidated source stays on the source to be
 withdrawn by the sweep, and its pending partial withdrawals are not processed,
 since it has exited.
 
@@ -506,6 +542,8 @@ smaller committee, assuming `PTC_SIZE_IZAR <= PTC_SIZE`.
 ```python
 def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
     epoch = heze.get_current_epoch(pre)
+    # [New in Izar:EIP8530]
+    remove_exited_pq_registrations(pre)
     # [New in Izar:EIP8530]
     remove_unfinalized_pq_registrations(pre)
     # [New in Izar:EIP8148:EIP8530:EIP8561]

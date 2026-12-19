@@ -24,13 +24,6 @@
     - [`BeaconBlockBody`](#beaconblockbody)
     - [`BeaconState`](#beaconstate)
     - [`ExecutionRequests`](#executionrequests)
-- [Helpers](#helpers)
-  - [Beacon state mutators](#beacon-state-mutators)
-    - [New `remove_validator_pq_registration`](#new-remove_validator_pq_registration)
-    - [New `remove_builder_pq_registration`](#new-remove_builder_pq_registration)
-    - [Modified `initiate_validator_exit`](#modified-initiate_validator_exit)
-    - [Modified `initiate_validator_consolidation`](#modified-initiate_validator_consolidation)
-    - [Modified `initiate_builder_exit`](#modified-initiate_builder_exit)
 - [Beacon chain state transition function](#beacon-chain-state-transition-function)
   - [Epoch processing](#epoch-processing)
     - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
@@ -83,7 +76,7 @@ class ValidatorPQRegistrationRequests(ProgressiveList[ValidatorPQRegistrationReq
 ```python
 class ValidatorPQRegistrations(ProgressiveList[ValidatorPQRegistration]):
     """
-    The registered validator PQ material, at most one entry per validator.
+    The PQ material registered by validators.
     """
 
     LIMIT = None
@@ -105,7 +98,7 @@ class BuilderPQRegistrationRequests(ProgressiveList[BuilderPQRegistrationRequest
 ```python
 class BuilderPQRegistrations(ProgressiveList[BuilderPQRegistration]):
     """
-    The registered builder PQ material, at most one entry per builder.
+    The PQ material registered by builders.
     """
 
     LIMIT = None
@@ -184,9 +177,13 @@ class BuilderPQRegistrationRequest(Container):
 
 #### `BuilderPQRegistration`
 
-*Note*: Builder registrations are keyed by public key rather than index, because
-a builder index is reused once its builder has withdrawn. As for validators,
-`slot` is the slot of the latest write to the registration.
+*Note*: Builder registrations are keyed by BLS public key because builder
+indices are reusable. Initiating an exit does not remove a builder's PQ
+registration. If the builder's index is later reused, a deposit with the same
+BLS public key adds a new builder that inherits the existing PQ registration,
+even if its execution address differs. Requests from the new execution address
+can then replace the inherited registration. As for validators, `slot` is the
+slot of the latest write to the registration.
 
 ```python
 class BuilderPQRegistration(Container):
@@ -304,97 +301,6 @@ class ExecutionRequests(ProgressiveContainer):
     validator_pq_registrations: ValidatorPQRegistrationRequests
     # [New in Heze:EIP8483]
     builder_pq_registrations: BuilderPQRegistrationRequests
-```
-
-## Helpers
-
-### Beacon state mutators
-
-#### New `remove_validator_pq_registration`
-
-```python
-def remove_validator_pq_registration(state: BeaconState, validator_index: ValidatorIndex) -> None:
-    registrations = state.validator_pq_registrations
-    for i, registration in enumerate(registrations):
-        if registration.validator_index == validator_index:
-            registrations[i] = registrations[len(registrations) - 1]
-            registrations.pop()
-            return
-```
-
-#### New `remove_builder_pq_registration`
-
-```python
-def remove_builder_pq_registration(state: BeaconState, builder_pubkey: BLSPubkey) -> None:
-    registrations = state.builder_pq_registrations
-    for i, registration in enumerate(registrations):
-        if registration.builder_pubkey == builder_pubkey:
-            registrations[i] = registrations[len(registrations) - 1]
-            registrations.pop()
-            return
-```
-
-#### Modified `initiate_validator_exit`
-
-```python
-def initiate_validator_exit(state: BeaconState, index: ValidatorIndex) -> None:
-    """
-    Initiate the exit of the validator with index ``index``.
-    """
-    # Return if validator already initiated exit
-    validator = state.validators[index]
-    if validator.exit_epoch != FAR_FUTURE_EPOCH:
-        return
-
-    # Compute exit queue epoch
-    exit_queue_epoch = compute_exit_epoch_and_update_churn(state, validator.effective_balance)
-
-    # Set validator exit epoch and withdrawable epoch
-    validator.exit_epoch = exit_queue_epoch
-    validator.withdrawable_epoch = validator.exit_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-
-    # [New in Heze:EIP8483]
-    remove_validator_pq_registration(state, index)
-```
-
-#### Modified `initiate_validator_consolidation`
-
-```python
-def initiate_validator_consolidation(
-    state: BeaconState, source_index: ValidatorIndex, target_index: ValidatorIndex
-) -> None:
-    """
-    Initiate the consolidation of the validator with index ``source_index`` into
-    the validator with index ``target_index``.
-    """
-    source_validator = state.validators[source_index]
-    source_validator.exit_epoch = compute_consolidation_epoch_and_update_churn(
-        state, source_validator.effective_balance
-    )
-    source_validator.withdrawable_epoch = (
-        source_validator.exit_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-    )
-    state.pending_consolidations.append(
-        PendingConsolidation(source_index=source_index, target_index=target_index)
-    )
-
-    # [New in Heze:EIP8483]
-    remove_validator_pq_registration(state, source_index)
-```
-
-#### Modified `initiate_builder_exit`
-
-```python
-def initiate_builder_exit(state: BeaconState, builder_index: BuilderIndex) -> None:
-    """
-    Initiate the exit of the builder with index ``index``.
-    """
-    # Set builder exit epoch
-    builder = state.builders[builder_index]
-    builder.withdrawable_epoch = get_current_epoch(state) + MIN_BUILDER_WITHDRAWABILITY_DELAY
-
-    # [New in Heze:EIP8483]
-    remove_builder_pq_registration(state, builder.pubkey)
 ```
 
 ## Beacon chain state transition function
@@ -612,10 +518,12 @@ and the predeploy contract checks a proof of possession over them. Since they
 must be unique, this stops anyone from blocking a registration by registering
 its public key first.
 
-*Note*: Initiating an exit, or becoming the source of a pending consolidation,
-removes the registration of a validator. The target of a consolidation therefore
-stays active for as long as it is registered for itself. Because a target must
-be registered for itself, consolidations cannot form a loop.
+*Note*: A validator keeps its PQ registration when it initiates an exit or
+becomes the source of a pending consolidation. Its PQ public key, if any,
+remains reserved until the upgrade.
+
+*Note*: Because a target must be registered for itself, consolidations via
+registration cannot form a loop.
 
 *Note*: Consolidations into a validator are kept when it stops being registered
 for itself. The fork that migrates to post-quantum signatures is expected to
@@ -673,9 +581,14 @@ def process_validator_pq_registration_request(
         if request.sweep_threshold != 0:
             return
 
-        # Verify the target is active
         target_validator = state.validators[target_index]
+
+        # Verify the target is active
         if not is_active_validator(target_validator, get_current_epoch(state)):
+            return
+
+        # Verify the target has not initiated an exit
+        if target_validator.exit_epoch != FAR_FUTURE_EPOCH:
             return
 
         # Verify the target has registered for itself

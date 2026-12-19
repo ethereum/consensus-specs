@@ -1,4 +1,8 @@
 from eth_consensus_specs.test.context import spec_state_test, with_heze_and_later
+from eth_consensus_specs.test.helpers.builder_deposit_requests import (
+    prepare_process_builder_deposit_request,
+)
+from eth_consensus_specs.test.helpers.keys import builder_pubkeys
 
 
 def prepare_builder_pq_registration_request(
@@ -35,6 +39,40 @@ def run_builder_pq_registration_request_processing(spec, state, request, valid=T
 
     if not valid:
         assert state == pre_state
+
+
+def replace_builder(spec, state, builder_index):
+    """
+    Exit and sweep the builder with index ``builder_index``, then deposit for a
+    new builder, which reuses its index.
+    """
+    spec.initiate_builder_exit(state, builder_index)
+    # Skip the withdrawability delay and the sweep
+    state.builders[builder_index].withdrawable_epoch = spec.get_current_epoch(state)
+    state.builders[builder_index].balance = 0
+    pubkey = builder_pubkeys[len(state.builders)]
+    spec.process_builder_deposit_request(
+        state, prepare_process_builder_deposit_request(spec, state, pubkey=pubkey, signed=True)
+    )
+    assert state.builders[builder_index].pubkey == pubkey
+
+
+def redeposit_builder(spec, state, builder_index, execution_address):
+    """
+    Replace the builder with index ``builder_index``, then deposit again with its
+    public key and ``execution_address``. Return the index of the new builder.
+    """
+    pubkey = state.builders[builder_index].pubkey
+    replace_builder(spec, state, builder_index)
+    request = prepare_process_builder_deposit_request(
+        spec,
+        state,
+        pubkey=pubkey,
+        withdrawal_credentials=spec.BUILDER_WITHDRAWAL_PREFIX + b"\x00" * 11 + execution_address,
+        signed=True,
+    )
+    spec.process_builder_deposit_request(state, request)
+    return [builder.pubkey for builder in state.builders].index(pubkey)
 
 
 @with_heze_and_later
@@ -188,5 +226,59 @@ def test_process_builder_pq_registration_request__builder_shares_validator_pubke
 def test_process_builder_pq_registration_request__exited_builder(spec, state):
     spec.initiate_builder_exit(state, 0)
     request = prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
+
+    yield from run_builder_pq_registration_request_processing(spec, state, request, valid=False)
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_builder_pq_registration_request__pq_data_registered_by_replaced_builder(
+    spec, state
+):
+    # The PQ data of a builder stays reserved after its index is reused
+    spec.process_builder_pq_registration_request(
+        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
+    )
+    replace_builder(spec, state, 0)
+    request = prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
+
+    yield from run_builder_pq_registration_request_processing(spec, state, request, valid=False)
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_builder_pq_registration_request__redeposited_builder_new_address(spec, state):
+    spec.process_builder_pq_registration_request(
+        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
+    )
+    builder_index = redeposit_builder(spec, state, 0, b"\x99" * 20)
+    pubkey = state.builders[builder_index].pubkey
+    # The new builder inherits the registration of its public key
+    assert [
+        (registration.builder_pubkey, registration.pq_data)
+        for registration in state.builder_pq_registrations
+    ] == [(pubkey, b"\x22" * 40)]
+    state.slot += 3
+    request = prepare_builder_pq_registration_request(spec, state, builder_index, b"\x33" * 40)
+
+    yield from run_builder_pq_registration_request_processing(spec, state, request)
+
+    assert [
+        (registration.builder_pubkey, registration.pq_data, registration.slot)
+        for registration in state.builder_pq_registrations
+    ] == [(pubkey, b"\x33" * 40, state.slot)]
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_builder_pq_registration_request__redeposited_builder_old_address(spec, state):
+    old_address = state.builders[0].execution_address
+    spec.process_builder_pq_registration_request(
+        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
+    )
+    builder_index = redeposit_builder(spec, state, 0, b"\x99" * 20)
+    request = prepare_builder_pq_registration_request(
+        spec, state, builder_index, b"\x33" * 40, source_address=old_address
+    )
 
     yield from run_builder_pq_registration_request_processing(spec, state, request, valid=False)
