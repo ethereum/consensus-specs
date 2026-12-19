@@ -232,6 +232,16 @@ def test_rotation_inclusion_window(spec, state):
 @with_phases([PQ])
 @spec_state_test
 @always_bls
+def test_rotation_lookahead_cap(spec, state):
+    cap = spec.get_current_epoch(state) + spec.MAX_KEY_ROTATION_LOOKAHEAD
+    rejected(spec, state, handoff(spec, state, switch=cap + 1))
+    spec.process_key_rotation(state, handoff(spec, state, leaf=33013, switch=cap))
+    assert state.key_rotations[0].switch_epoch == cap
+
+
+@with_phases([PQ])
+@spec_state_test
+@always_bls
 def test_rotation_rejected_in_inactivity_leak(spec, state):
     epoch = spec.MIN_EPOCHS_TO_INACTIVITY_PENALTY + 1
     spec.process_slots(state, spec.compute_start_slot_at_epoch(epoch))

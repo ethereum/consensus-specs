@@ -17,8 +17,10 @@ initiate a handoff without approval from the withdrawal address.
 - Both proofs bind the validator index, original key, replacement key, switch
   epoch `S`, fork and genesis validators root. Any block up to the last
   inclusion epoch `R = S - 4 - MIN_SEED_LOOKAHEAD` may include the request, so a
-  missed slot needs no new signature. After `R` the request expires. Never reuse
-  a signing leaf on retry.
+  missed slot needs no new signature. After `R` the request expires. No block
+  more than `MAX_KEY_ROTATION_LOOKAHEAD` epochs before `S` may include it, so a
+  signed request cannot stay pending without bound. Never reuse a signing leaf
+  on retry.
 - A block includes a request only outside an inactivity leak. This bounds the
   rotations that a long fork can leave on one branch only.
 - Switch at the start of `S` on every branch that includes the request. Four
@@ -36,6 +38,12 @@ initiate a handoff without approval from the withdrawal address.
   evidence is the exception. Once a rotation is recorded, either key signs
   evidence for any epoch, since the record binds both keys to the validator.
   Exit and slashing do not erase the record.
+
+## Constants
+
+| Name                         | Value                  |
+| ---------------------------- | ---------------------- |
+| `MAX_KEY_ROTATION_LOOKAHEAD` | `Uint64(2**8)` (= 256) |
 
 ## Data structures
 
@@ -261,6 +269,7 @@ def process_key_rotation(state: BeaconState, signed: SignedKeyRotation) -> None:
     index = rotation.validator_index
     epoch = get_current_epoch(state)
     assert is_key_rotation_includable(rotation, epoch)
+    assert rotation.switch_epoch <= epoch + MAX_KEY_ROTATION_LOOKAHEAD
     assert not is_in_inactivity_leak(state)
     assert index < len(state.validators)
     validator = state.validators[index]
@@ -415,6 +424,8 @@ def get_safe_duty_pubkey(
   carries the signed rotation. The inactivity leak check bounds the validators
   that can exploit it. Fork choice also checks slashing evidence against the
   justified state, which can lag the record during a finality stall.
+- A signed request cannot be cancelled. Anyone holding it can include it until
+  `R`. The lookahead cap bounds how long that is.
 - Use a fresh key dedicated to this validator. A conflicting deposit before
   inclusion can block rotation. Wait for the outcome to finalize before
   retrying. This draft does not change builder registration. A builder may hold
