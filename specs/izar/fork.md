@@ -62,9 +62,11 @@ def remove_exited_pq_registrations(pre: heze.BeaconState) -> None:
         ]
     )
 
-    not_exiting_builder_pubkeys = {
-        builder.pubkey for builder in pre.builders if builder.withdrawable_epoch == FAR_FUTURE_EPOCH
-    }
+    not_exiting_builder_pubkeys: set[BLSPubkey] = set()
+    for builder in pre.builders:
+        if builder.withdrawable_epoch == FAR_FUTURE_EPOCH:
+            not_exiting_builder_pubkeys.add(builder.pubkey)
+
     pre.builder_pq_registrations = heze.BuilderPQRegistrations(
         data=[
             registration
