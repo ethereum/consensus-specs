@@ -86,6 +86,8 @@
   - [Beacon state accessors](#beacon-state-accessors)
     - [Modified `get_indexed_attestation`](#modified-get_indexed_attestation)
     - [Modified `get_flag_index_deltas`](#modified-get_flag_index_deltas)
+    - [New `get_validator_signing_pubkey`](#new-get_validator_signing_pubkey)
+    - [New `get_validator_deposit_identity`](#new-get_validator_deposit_identity)
     - [New `get_validator_preregistration`](#new-get_validator_preregistration)
     - [New `get_builder_preregistration`](#new-get_builder_preregistration)
   - [Beacon state mutators](#beacon-state-mutators)
@@ -1890,6 +1892,22 @@ def get_flag_index_deltas(
 
 </details>
 
+#### New `get_validator_signing_pubkey`
+
+```python
+def get_validator_signing_pubkey(
+    state: BeaconState, index: ValidatorIndex, epoch: Epoch
+) -> XMSSPubkey:
+    return state.validators[index].pubkey
+```
+
+#### New `get_validator_deposit_identity`
+
+```python
+def get_validator_deposit_identity(state: BeaconState, pubkey: XMSSPubkey) -> XMSSPubkey:
+    return pubkey
+```
+
 #### New `get_validator_preregistration`
 
 *[New in Izar:EIP8205]*
@@ -2103,12 +2121,15 @@ def remove_builder_preregistration(state: BeaconState, pubkey: XMSSPubkey) -> No
 
 ```python
 def verify_block_signature(state: BeaconState, signed_block: SignedBeaconBlock) -> bool:
-    proposer = state.validators[signed_block.message.proposer_index]
+    block = signed_block.message
+    pubkey = get_validator_signing_pubkey(
+        state, block.proposer_index, compute_epoch_at_slot(block.slot)
+    )
     signing_root = compute_signing_root(
         signed_block.message, get_domain(state, DOMAIN_BEACON_PROPOSER)
     )
     # [Modified in Izar:EIP8530]
-    return xmss_verify(proposer.pubkey, signing_root, signed_block.signature)
+    return xmss_verify(pubkey, signing_root, signed_block.signature)
 ```
 
 <details>
@@ -2116,12 +2137,16 @@ def verify_block_signature(state: BeaconState, signed_block: SignedBeaconBlock) 
 
 ```diff
  def verify_block_signature(state: BeaconState, signed_block: SignedBeaconBlock) -> bool:
-     proposer = state.validators[signed_block.message.proposer_index]
+-    proposer = state.validators[signed_block.message.proposer_index]
++    block = signed_block.message
++    pubkey = get_validator_signing_pubkey(
++        state, block.proposer_index, compute_epoch_at_slot(block.slot)
++    )
      signing_root = compute_signing_root(
          signed_block.message, get_domain(state, DOMAIN_BEACON_PROPOSER)
      )
 -    return bls.Verify(proposer.pubkey, signing_root, signed_block.signature)
-+    return xmss_verify(proposer.pubkey, signing_root, signed_block.signature)
++    return xmss_verify(pubkey, signing_root, signed_block.signature)
 ```
 
 </details>
@@ -2227,6 +2252,7 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     """
     # [New in Izar:EIP8530]
     pubkey = compute_deposit_pubkey(deposit.pubkey, deposit.withdrawal_credentials)
+    pubkey = get_validator_deposit_identity(state, pubkey)
     validator_pubkeys = [validator.pubkey for validator in state.validators]
     # [Modified in Izar:EIP8530]
     if pubkey not in validator_pubkeys:
@@ -2265,6 +2291,7 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
      Applies ``deposit`` to the ``state`` without creating validators with BLS withdrawal credentials.
      """
 +    pubkey = compute_deposit_pubkey(deposit.pubkey, deposit.withdrawal_credentials)
++    pubkey = get_validator_deposit_identity(state, pubkey)
      validator_pubkeys = [validator.pubkey for validator in state.validators]
 -    if deposit.pubkey not in validator_pubkeys:
 +    if pubkey not in validator_pubkeys:
@@ -2325,6 +2352,7 @@ def process_pending_deposits(state: BeaconState) -> None:
         is_validator_withdrawn = False
         # [New in Izar:EIP8530]
         pubkey = compute_deposit_pubkey(deposit.pubkey, deposit.withdrawal_credentials)
+        pubkey = get_validator_deposit_identity(state, pubkey)
         validator_pubkeys = [validator.pubkey for validator in state.validators]
         # [Modified in Izar:EIP8530]
         if pubkey in validator_pubkeys:
@@ -2384,6 +2412,7 @@ def process_pending_deposits(state: BeaconState) -> None:
          is_validator_exited = False
          is_validator_withdrawn = False
 +        pubkey = compute_deposit_pubkey(deposit.pubkey, deposit.withdrawal_credentials)
++        pubkey = get_validator_deposit_identity(state, pubkey)
          validator_pubkeys = [validator.pubkey for validator in state.validators]
 -        if deposit.pubkey in validator_pubkeys:
 -            validator = state.validators[ValidatorIndex(validator_pubkeys.index(deposit.pubkey))]
@@ -2836,7 +2865,9 @@ def verify_execution_payload_envelope_signature(
     builder_index = signed_envelope.message.builder_index
     if builder_index == BUILDER_INDEX_SELF_BUILD:
         validator_index = state.latest_block_header.proposer_index
-        pubkey = state.validators[validator_index].pubkey
+        pubkey = get_validator_signing_pubkey(
+            state, validator_index, compute_epoch_at_slot(state.latest_block_header.slot)
+        )
     else:
         pubkey = state.builders[builder_index].pubkey
 
@@ -2857,7 +2888,10 @@ def verify_execution_payload_envelope_signature(
      builder_index = signed_envelope.message.builder_index
      if builder_index == BUILDER_INDEX_SELF_BUILD:
          validator_index = state.latest_block_header.proposer_index
-         pubkey = state.validators[validator_index].pubkey
+-        pubkey = state.validators[validator_index].pubkey
++        pubkey = get_validator_signing_pubkey(
++            state, validator_index, compute_epoch_at_slot(state.latest_block_header.slot)
++        )
      else:
          pubkey = state.builders[builder_index].pubkey
 
@@ -3091,7 +3125,10 @@ def process_proposer_slashing(state: BeaconState, proposer_slashing: ProposerSla
         )
         signing_root = compute_signing_root(signed_header.message, domain)
         # [Modified in Izar:EIP8530]
-        assert xmss_verify(proposer.pubkey, signing_root, signed_header.signature)
+        pubkey = get_validator_signing_pubkey(
+            state, header_1.proposer_index, compute_epoch_at_slot(signed_header.message.slot)
+        )
+        assert xmss_verify(pubkey, signing_root, signed_header.signature)
 
     slash_validator(state, header_1.proposer_index)
 ```
@@ -3115,7 +3152,10 @@ def process_proposer_slashing(state: BeaconState, proposer_slashing: ProposerSla
          )
          signing_root = compute_signing_root(signed_header.message, domain)
 -        assert bls.Verify(proposer.pubkey, signing_root, signed_header.signature)
-+        assert xmss_verify(proposer.pubkey, signing_root, signed_header.signature)
++        pubkey = get_validator_signing_pubkey(
++            state, header_1.proposer_index, compute_epoch_at_slot(signed_header.message.slot)
++        )
++        assert xmss_verify(pubkey, signing_root, signed_header.signature)
 
      slash_validator(state, header_1.proposer_index)
 ```
@@ -4054,7 +4094,8 @@ def process_validator_preregistration_request(
         return
     if get_validator_preregistration(state, request.pubkey) is not None:
         return
-    if request.pubkey in [validator.pubkey for validator in state.validators]:
+    identity = get_validator_deposit_identity(state, request.pubkey)
+    if identity in [validator.pubkey for validator in state.validators]:
         return
     if is_pending_validator(state.pending_deposits, request.pubkey):
         return

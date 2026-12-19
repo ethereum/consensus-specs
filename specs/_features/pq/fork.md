@@ -153,6 +153,7 @@ def upgrade_to_pq(pre: izar.BeaconState) -> BeaconState:
         attesting_sets=AttestingSets(),
         # [New in PQ:EIP8558]
         core_entry_balance=Gwei(0),
+        key_rotations=KeyRotations(),
     )
 
     # [New in PQ:EIP8558]

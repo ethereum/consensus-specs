@@ -75,6 +75,9 @@ from the latest published version of the EIPs.
 
 *Note*: This specification is built upon [Izar](../../izar/beacon-chain.md).
 
+See [one-time signing key rotation](key-rotation.md) for the experimental
+handoff rules.
+
 ## Types
 
 ### Modified `Attestations`
@@ -152,9 +155,10 @@ class AttestingSets(Vector[AttestingSet]):
 
 *[New in PQ:EIP8558]*
 
-| Name           | Value                      |
-| -------------- | -------------------------- |
-| `DOMAIN_ORBIT` | `DomainType("0x12000000")` |
+| Name                  | Value                      |
+| --------------------- | -------------------------- |
+| `DOMAIN_ORBIT`        | `DomainType("0x12000000")` |
+| `DOMAIN_KEY_ROTATION` | `DomainType("0x13000000")` |
 
 ## Presets
 
@@ -281,7 +285,7 @@ class AttesterSlashings(ProgressiveList[AttesterSlashing]):
 
 ```python
 class BeaconState(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=52, gaps=(8, 9, 10, 22, 23, 28, 46, 47))
+    ACTIVE_FIELDS = active_fields(width=53, gaps=(8, 9, 10, 22, 23, 28, 46, 47))
 
     genesis_time: Uint64
     genesis_validators_root: Root
@@ -329,6 +333,7 @@ class BeaconState(ProgressiveContainer):
     attesting_sets: AttestingSets
     # [New in PQ:EIP8558]
     core_entry_balance: Gwei
+    key_rotations: KeyRotations
 ```
 
 <details>
@@ -337,7 +342,7 @@ class BeaconState(ProgressiveContainer):
 ```diff
  class BeaconState(ProgressiveContainer):
 -    ACTIVE_FIELDS = active_fields(width=50, gaps=(8, 9, 10, 22, 23, 28, 46, 47))
-+    ACTIVE_FIELDS = active_fields(width=52, gaps=(8, 9, 10, 22, 23, 28, 46, 47))
++    ACTIVE_FIELDS = active_fields(width=53, gaps=(8, 9, 10, 22, 23, 28, 46, 47))
 
      genesis_time: Uint64
      genesis_validators_root: Root
@@ -383,6 +388,7 @@ class BeaconState(ProgressiveContainer):
      builder_preregistrations: BuilderPreregistrations
 +    attesting_sets: AttestingSets
 +    core_entry_balance: Gwei
++    key_rotations: KeyRotations
 ```
 
 </details>
@@ -465,7 +471,8 @@ def is_valid_indexed_attestation(
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, indexed_attestation.data.target.epoch)
     signing_root = compute_signing_root(indexed_attestation.data, domain)
     for index, signature in zip(indices, indexed_attestation.signature, strict=True):
-        if not xmss_verify(state.validators[index].pubkey, signing_root, signature):
+        pubkey = get_validator_signing_pubkey(state, index, indexed_attestation.data.target.epoch)
+        if not xmss_verify(pubkey, signing_root, signature):
             return False
     return True
 ```
@@ -494,7 +501,8 @@ def is_valid_indexed_attestation(
 +    domain = get_domain(state, DOMAIN_BEACON_ATTESTER, indexed_attestation.data.target.epoch)
 +    signing_root = compute_signing_root(indexed_attestation.data, domain)
 +    for index, signature in zip(indices, indexed_attestation.signature, strict=True):
-+        if not xmss_verify(state.validators[index].pubkey, signing_root, signature):
++        pubkey = get_validator_signing_pubkey(state, index, indexed_attestation.data.target.epoch)
++        if not xmss_verify(pubkey, signing_root, signature):
 +            return False
 +    return True
 ```
@@ -1229,6 +1237,7 @@ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: S
     # [New in PQ:EIP8558]
     orbit_signature_count = get_orbit_attestation_signature_count(state, body)
     assert orbit_signature_count <= MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK
+    for_ops(body.key_rotations, process_key_rotation)
 ```
 
 <details>
@@ -1247,6 +1256,7 @@ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: S
      for_ops(body.attestations, process_attestation, parent_slot)
 +    orbit_signature_count = get_orbit_attestation_signature_count(state, body)
 +    assert orbit_signature_count <= MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK
++    for_ops(body.key_rotations, process_key_rotation)
 ```
 
 </details>

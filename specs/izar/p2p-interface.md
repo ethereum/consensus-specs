@@ -441,7 +441,10 @@ def validate_proposer_slashing_gossip(
             state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(signed_header.message.slot)
         )
         signing_root = compute_signing_root(signed_header.message, domain)
-        if not xmss_verify(proposer.pubkey, signing_root, signed_header.signature):
+        pubkey = get_validator_signing_pubkey(
+            state, proposer_index, compute_epoch_at_slot(signed_header.message.slot)
+        )
+        if not xmss_verify(pubkey, signing_root, signed_header.signature):
             raise GossipReject("invalid proposer slashing signature")
 
     # Mark this proposer slashing as seen
@@ -493,7 +496,10 @@ def validate_proposer_slashing_gossip(
          )
          signing_root = compute_signing_root(signed_header.message, domain)
 -        if not bls.Verify(proposer.pubkey, signing_root, signed_header.signature):
-+        if not xmss_verify(proposer.pubkey, signing_root, signed_header.signature):
++        pubkey = get_validator_signing_pubkey(
++            state, proposer_index, compute_epoch_at_slot(signed_header.message.slot)
++        )
++        if not xmss_verify(pubkey, signing_root, signed_header.signature):
              raise GossipReject("invalid proposer slashing signature")
 
      seen.proposer_slashing_indices.add(proposer_index)
@@ -571,10 +577,15 @@ def validate_payload_attestation_message_gossip(
 
     # [Modified in Izar:EIP8530]
     # [REJECT] The signature is valid
-    validator = state.validators[validator_index]
     domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(data.slot))
     signing_root = compute_signing_root(data, domain)
-    if not xmss_verify(validator.pubkey, signing_root, payload_attestation_message.signature):
+    signing_state = store.block_states[data.beacon_block_root]
+    if validator_index >= len(signing_state.validators):
+        raise GossipReject("validator index out of range on payload branch")
+    pubkey = get_validator_signing_pubkey(
+        signing_state, validator_index, compute_epoch_at_slot(data.slot)
+    )
+    if not xmss_verify(pubkey, signing_root, payload_attestation_message.signature):
         raise GossipReject("invalid payload attestation signature")
 
     # Mark this payload_attestation as seen
@@ -628,11 +639,17 @@ def validate_payload_attestation_message_gossip(
      if validator_index not in get_ptc(state, data.slot):
          raise GossipReject("validator is not in the payload timeliness committee")
 
-     validator = state.validators[validator_index]
+-    validator = state.validators[validator_index]
      domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(data.slot))
      signing_root = compute_signing_root(data, domain)
 -    if not bls.Verify(validator.pubkey, signing_root, payload_attestation_message.signature):
-+    if not xmss_verify(validator.pubkey, signing_root, payload_attestation_message.signature):
++    signing_state = store.block_states[data.beacon_block_root]
++    if validator_index >= len(signing_state.validators):
++        raise GossipReject("validator index out of range on payload branch")
++    pubkey = get_validator_signing_pubkey(
++        signing_state, validator_index, compute_epoch_at_slot(data.slot)
++    )
++    if not xmss_verify(pubkey, signing_root, payload_attestation_message.signature):
          raise GossipReject("invalid payload attestation signature")
 
      seen.payload_attestation_validators.add(payload_attestation_key)
@@ -1370,7 +1387,9 @@ def verify_backfilled_execution_payload_envelope_signature(
 
     envelope = signed_envelope.message
     if envelope.builder_index == BUILDER_INDEX_SELF_BUILD:
-        pubkey = state.validators[block.proposer_index].pubkey
+        pubkey = get_validator_signing_pubkey(
+            state, block.proposer_index, compute_epoch_at_slot(block.slot)
+        )
     elif is_original_builder(state, envelope.builder_index, block.slot):
         pubkey = state.builders[envelope.builder_index].pubkey
     else:
@@ -1402,7 +1421,10 @@ def verify_backfilled_execution_payload_envelope_signature(
 +
      envelope = signed_envelope.message
      if envelope.builder_index == BUILDER_INDEX_SELF_BUILD:
-         pubkey = state.validators[block.proposer_index].pubkey
+-        pubkey = state.validators[block.proposer_index].pubkey
++        pubkey = get_validator_signing_pubkey(
++            state, block.proposer_index, compute_epoch_at_slot(block.slot)
++        )
      elif is_original_builder(state, envelope.builder_index, block.slot):
          pubkey = state.builders[envelope.builder_index].pubkey
      else:
