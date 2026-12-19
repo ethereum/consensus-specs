@@ -29,6 +29,7 @@ def test_process_builder_exit_request__keeps_pq_registration(spec, state):
 
     yield from run_builder_exit_request_processing(spec, state, request)
 
+    assert state.builders[0].withdrawable_epoch != spec.FAR_FUTURE_EPOCH
     assert state.builder_pq_registrations == registrations
 
 
@@ -43,5 +44,6 @@ def test_process_builder_exit_request__no_pq_registration(spec, state):
 
     yield from run_builder_exit_request_processing(spec, state, request)
 
+    assert state.builders[0].withdrawable_epoch != spec.FAR_FUTURE_EPOCH
     assert len(state.builder_pq_registrations) == 1
     assert state.builder_pq_registrations[0].builder_pubkey == state.builders[1].pubkey
