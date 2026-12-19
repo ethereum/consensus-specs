@@ -334,17 +334,24 @@ def validate_beacon_block_gossip(
     if block.parent_root not in store.block_states:
         raise GossipReject("block's parent is invalid")
 
-    state = get_head_state(store)
+    # A rotation may be present only on the parent branch.
+    state = store.block_states[block.parent_root]
+    if get_current_epoch(state) < PQ_FORK_EPOCH:
+        state = get_checkpoint_state(
+            store, Checkpoint(epoch=get_current_epoch(state), root=block.parent_root)
+        )
 
     # [REJECT] The proposer index is a valid validator index
     if block.proposer_index >= len(state.validators):
         raise GossipReject("proposer index out of range")
 
     # [REJECT] The proposer signature is valid
-    proposer = state.validators[block.proposer_index]
+    pubkey = get_validator_signing_pubkey(
+        state, block.proposer_index, compute_epoch_at_slot(block.slot)
+    )
     domain = get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))
     signing_root = compute_signing_root(block, domain)
-    if not xmss_verify(proposer.pubkey, signing_root, signed_beacon_block.signature):
+    if not xmss_verify(pubkey, signing_root, signed_beacon_block.signature):
         raise GossipReject("invalid proposer signature")
 
     # [IGNORE] If the parent block is full, the parent payload is valid
@@ -415,25 +422,34 @@ def validate_beacon_block_gossip(
      finalized_slot = compute_start_slot_at_epoch(store.finalized_checkpoint.epoch)
      if block.slot <= finalized_slot:
          raise GossipIgnore("block is not from a slot greater than the latest finalized slot")
-+
+
 +    if not has_valid_signature_counts(block.body):
 +        raise GossipReject("too many signatures")
-
++
      if block.parent_root not in store.blocks:
          raise GossipIgnore("block's parent has not been seen")
 
      if block.parent_root not in store.block_states:
          raise GossipReject("block's parent is invalid")
 
-     state = get_head_state(store)
+-    state = get_head_state(store)
++    state = store.block_states[block.parent_root]
++    if get_current_epoch(state) < PQ_FORK_EPOCH:
++        state = get_checkpoint_state(
++            store, Checkpoint(epoch=get_current_epoch(state), root=block.parent_root)
++        )
 
      if block.proposer_index >= len(state.validators):
          raise GossipReject("proposer index out of range")
 
-     proposer = state.validators[block.proposer_index]
+-    proposer = state.validators[block.proposer_index]
++    pubkey = get_validator_signing_pubkey(
++        state, block.proposer_index, compute_epoch_at_slot(block.slot)
++    )
      domain = get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))
      signing_root = compute_signing_root(block, domain)
-     if not xmss_verify(proposer.pubkey, signing_root, signed_beacon_block.signature):
+-    if not xmss_verify(proposer.pubkey, signing_root, signed_beacon_block.signature):
++    if not xmss_verify(pubkey, signing_root, signed_beacon_block.signature):
          raise GossipReject("invalid proposer signature")
 
      if is_parent_node_full(store, block):
@@ -553,9 +569,9 @@ def validate_attester_slashing_gossip(
 
     # [Modified in PQ:EIP8558]
     # [REJECT] Both indexed attestations have valid signatures
-    if not is_valid_indexed_attestation(state, attestation_1):
+    if not is_valid_slashing_attestation(state, attestation_1):
         raise GossipReject("invalid indexed attestation 1")
-    if not is_valid_indexed_attestation(state, attestation_2):
+    if not is_valid_slashing_attestation(state, attestation_2):
         raise GossipReject("invalid indexed attestation 2")
 
     # Mark these indices as seen
@@ -630,9 +646,9 @@ def validate_attester_slashing_gossip(
      if not slashable_any:
          raise GossipReject("no slashable validators in intersection")
 
-+    if not is_valid_indexed_attestation(state, attestation_1):
++    if not is_valid_slashing_attestation(state, attestation_1):
 +        raise GossipReject("invalid indexed attestation 1")
-+    if not is_valid_indexed_attestation(state, attestation_2):
++    if not is_valid_slashing_attestation(state, attestation_2):
 +        raise GossipReject("invalid indexed attestation 2")
 +
      seen.attester_slashing_indices.update(slashable_indices)
@@ -709,14 +725,14 @@ def validate_proposer_preferences_gossip(
         raise GossipReject("validator is not the proposer for the given slot")
 
     # [REJECT] The signature is valid
-    validator = state.validators[preferences.validator_index]
+    pubkey = get_validator_signing_pubkey(state, preferences.validator_index, proposal_epoch)
     domain = compute_domain(
         DOMAIN_PROPOSER_PREFERENCES,
         compute_fork_version(proposal_epoch),
         state.genesis_validators_root,
     )
     signing_root = compute_signing_root(preferences, domain)
-    if not xmss_verify(validator.pubkey, signing_root, signed_proposer_preferences.signature):
+    if not xmss_verify(pubkey, signing_root, signed_proposer_preferences.signature):
         raise GossipReject("invalid proposer preferences signature")
 
     # Mark these preferences as seen
@@ -779,14 +795,16 @@ def validate_proposer_preferences_gossip(
      if state.proposer_lookahead[lookahead_index] != preferences.validator_index:
          raise GossipReject("validator is not the proposer for the given slot")
 
-     validator = state.validators[preferences.validator_index]
+-    validator = state.validators[preferences.validator_index]
++    pubkey = get_validator_signing_pubkey(state, preferences.validator_index, proposal_epoch)
      domain = compute_domain(
          DOMAIN_PROPOSER_PREFERENCES,
          compute_fork_version(proposal_epoch),
          state.genesis_validators_root,
      )
      signing_root = compute_signing_root(preferences, domain)
-     if not xmss_verify(validator.pubkey, signing_root, signed_proposer_preferences.signature):
+-    if not xmss_verify(validator.pubkey, signing_root, signed_proposer_preferences.signature):
++    if not xmss_verify(pubkey, signing_root, signed_proposer_preferences.signature):
          raise GossipReject("invalid proposer preferences signature")
 
      seen.proposer_preferences[prefs_key] = preferences
@@ -890,10 +908,18 @@ def validate_beacon_attestation_gossip(
         raise GossipReject("attester is not a member of the committee")
 
     # [REJECT] The attestation signature is valid
-    attester = state.validators[attester_index]
+    # The signing key follows the voted branch, even when the head differs.
+    signing_state = store.block_states[block_root]
+    if get_current_epoch(signing_state) < PQ_FORK_EPOCH:
+        signing_state = get_checkpoint_state(
+            store, Checkpoint(epoch=get_current_epoch(signing_state), root=block_root)
+        )
+    if attester_index >= len(signing_state.validators):
+        raise GossipReject("attester index out of range on voted branch")
+    pubkey = get_validator_signing_pubkey(signing_state, attester_index, target_epoch)
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, target_epoch)
     signing_root = compute_signing_root(data, domain)
-    if not xmss_verify(attester.pubkey, signing_root, attestation.signature):
+    if not xmss_verify(pubkey, signing_root, attestation.signature):
         raise GossipReject("invalid attestation signature")
 
     # [REJECT] The attestation's target block is an ancestor of the LMD vote block
@@ -981,7 +1007,7 @@ def validate_beacon_attestation_gossip(
      )
      if expected_subnet != subnet_id:
          raise GossipReject("attestation is for wrong subnet")
--
+
 -    if is_future_slot(store, data.slot, current_time_ms):
 -        raise GossipIgnore("attestation slot is from a future slot")
 -
@@ -991,15 +1017,24 @@ def validate_beacon_attestation_gossip(
 -
 -    if target_epoch != compute_epoch_at_slot(data.slot):
 -        raise GossipReject("attestation epoch does not match target epoch")
-
+-
      committee = get_beacon_committee(state, data.slot, committee_index)
      if attester_index not in committee:
          raise GossipReject("attester is not a member of the committee")
 
-     attester = state.validators[attester_index]
+-    attester = state.validators[attester_index]
++    signing_state = store.block_states[block_root]
++    if get_current_epoch(signing_state) < PQ_FORK_EPOCH:
++        signing_state = get_checkpoint_state(
++            store, Checkpoint(epoch=get_current_epoch(signing_state), root=block_root)
++        )
++    if attester_index >= len(signing_state.validators):
++        raise GossipReject("attester index out of range on voted branch")
++    pubkey = get_validator_signing_pubkey(signing_state, attester_index, target_epoch)
      domain = get_domain(state, DOMAIN_BEACON_ATTESTER, target_epoch)
      signing_root = compute_signing_root(data, domain)
-     if not xmss_verify(attester.pubkey, signing_root, attestation.signature):
+-    if not xmss_verify(attester.pubkey, signing_root, attestation.signature):
++    if not xmss_verify(pubkey, signing_root, attestation.signature):
          raise GossipReject("invalid attestation signature")
 
      target_checkpoint_block = get_checkpoint_block(store, block_root, target_epoch)
