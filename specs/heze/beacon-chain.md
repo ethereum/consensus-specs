@@ -76,7 +76,7 @@ class ValidatorPQRegistrationRequests(ProgressiveList[ValidatorPQRegistrationReq
 ```python
 class ValidatorPQRegistrations(ProgressiveList[ValidatorPQRegistration]):
     """
-    The registered validator PQ material, at most one entry per validator.
+    The PQ material registered by validators.
     """
 
     LIMIT = None
@@ -98,7 +98,7 @@ class BuilderPQRegistrationRequests(ProgressiveList[BuilderPQRegistrationRequest
 ```python
 class BuilderPQRegistrations(ProgressiveList[BuilderPQRegistration]):
     """
-    The registered builder PQ material, at most one entry per builder.
+    The PQ material registered by builders.
     """
 
     LIMIT = None
@@ -179,10 +179,11 @@ class BuilderPQRegistrationRequest(Container):
 
 *Note*: Builder registrations are keyed by BLS public key because builder
 indices are reusable. Initiating an exit does not remove a builder's PQ
-registration. If a builder later registers with the same BLS public key, it
-inherits the existing PQ registration, even if its execution address has
-changed. The new execution address can overwrite the registration. As for
-validators, `slot` is the slot of the latest write to the registration.
+registration. If the builder's index is later reused, a deposit with the same
+BLS public key adds a new builder that inherits the existing PQ registration,
+even if its execution address differs. Requests from the new execution address
+can then replace the inherited registration. As for validators, `slot` is the
+slot of the latest write to the registration.
 
 ```python
 class BuilderPQRegistration(Container):
@@ -517,8 +518,9 @@ and the predeploy contract checks a proof of possession over them. Since they
 must be unique, this stops anyone from blocking a registration by registering
 its public key first.
 
-*Note*: Initiating an exit does not remove a validator's PQ registration. Its PQ
-public key, if any, remains reserved until the upgrade.
+*Note*: A validator keeps its PQ registration when it initiates an exit or
+becomes the source of a pending consolidation. Its PQ public key, if any,
+remains reserved until the upgrade.
 
 *Note*: Because a target must be registered for itself, consolidations via
 registration cannot form a loop.

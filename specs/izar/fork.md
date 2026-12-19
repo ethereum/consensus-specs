@@ -194,12 +194,13 @@ withdraws the rest as for any unregistered validator. A pending consolidation
 stays in the queue only if its source is slashed or its target does not hold a
 registration for itself.
 
-*Note*: `remove_exited_pq_registrations` ensures that no source of a pending
-consolidation has a registration and that every consolidation target still
-registered for itself is active. The source of a pending consolidation therefore
-exits no later than the upgrade. Applying the consolidation at the upgrade keeps
-its stake from sitting idle until its withdrawable epoch. Consolidation churn
-already consumed is not released.
+*Note*: `remove_exited_pq_registrations` ensures that no consolidation target
+still registered for itself has initiated an exit. Since a target must be active
+when a consolidation into it is requested, every such target is active. It also
+ensures that no source of a pending consolidation has a registration, so the
+source exits no later than the upgrade. Applying the consolidation at the
+upgrade keeps its stake from sitting idle until its withdrawable epoch.
+Consolidation churn already consumed is not released.
 
 *Note*: A pending deposit for a consolidated source stays on the source to be
 withdrawn by the sweep, and its pending partial withdrawals are not processed,
