@@ -124,7 +124,7 @@ def test_process_builder_pq_registration_request__registrations_for_two_builders
 @spec_state_test
 def test_process_builder_pq_registration_request__unknown_pubkey(spec, state):
     request = spec.BuilderPQRegistrationRequest(
-        source_address=b"\x11" * 20,
+        source_address=state.builders[0].execution_address,
         builder_pubkey=state.validators[0].pubkey,
         pq_data=b"\x22" * 40,
     )
