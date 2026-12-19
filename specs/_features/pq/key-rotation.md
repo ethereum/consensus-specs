@@ -7,8 +7,10 @@ validator index, execution address, VRF root, balance and committee selection
 stay unchanged. No new gossip topic is needed.
 
 The original key takes no part, so a validator with a lost key can rotate. The
-signing key alone can no longer rotate. Rotation cannot revoke a compromised
-signer, since the original key stays slashable and keeps its exit authority.
+signing key alone can no longer rotate. The original key loses its exit
+authority at the switch and stops being slashable
+`MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later, like the key of an exited
+validator.
 
 ## Rules
 
@@ -33,8 +35,11 @@ signer, since the original key stays slashable and keeps its exit authority.
 - Keep the original key in `Validator.pubkey`. Resolve every duty signature by
   its own duty epoch. Never try both keys as a fallback for a duty. Slashing
   evidence is the exception. Once a rotation is recorded, either key signs
-  evidence for any epoch, since the record binds both keys to the validator.
-  Exit and slashing do not erase the record.
+  evidence for any epoch, since the record binds both keys to the validator. The
+  original key stops counting `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs after
+  the switch. Exit and slashing do not erase the record.
+- A voluntary exit follows the signing key. The original key exits before the
+  switch and the replacement key from the switch.
 
 ## Constants
 
@@ -188,17 +193,22 @@ def get_validator_signing_pubkey(
 
 Honest signers never sign with the original key from the switch or with the
 replacement before it. A signature from either key is still evidence against the
-validator.
+validator. A signature carries no time, so the original key could sign for a
+past epoch forever. It stops counting `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`
+epochs after the switch, the delay after which an exited validator stops being
+slashable.
 
 ```python
 def get_validator_slashing_pubkeys(
     state: BeaconState, index: ValidatorIndex
 ) -> Sequence[XMSSPubkey]:
-    pubkeys = [state.validators[index].pubkey]
     for rotation in state.key_rotations:
         if rotation.validator_index == index:
-            pubkeys.append(rotation.new_pubkey)
-    return pubkeys
+            retirement_epoch = rotation.switch_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+            if get_current_epoch(state) >= retirement_epoch:
+                return [rotation.new_pubkey]
+            return [state.validators[index].pubkey, rotation.new_pubkey]
+    return [state.validators[index].pubkey]
 ```
 
 <details>
@@ -208,12 +218,13 @@ def get_validator_slashing_pubkeys(
  def get_validator_slashing_pubkeys(
      state: BeaconState, index: ValidatorIndex
  ) -> Sequence[XMSSPubkey]:
--    return [state.validators[index].pubkey]
-+    pubkeys = [state.validators[index].pubkey]
 +    for rotation in state.key_rotations:
 +        if rotation.validator_index == index:
-+            pubkeys.append(rotation.new_pubkey)
-+    return pubkeys
++            retirement_epoch = rotation.switch_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
++            if get_current_epoch(state) >= retirement_epoch:
++                return [rotation.new_pubkey]
++            return [state.validators[index].pubkey, rotation.new_pubkey]
+     return [state.validators[index].pubkey]
 ```
 
 </details>
@@ -244,8 +255,7 @@ Reserve the replacement immediately. A later validator deposit naming either key
 tops up the same index, even before activation. Neither key can create a second
 validator or validator preregistration. Only the original key identifies the
 validator for withdrawals, consolidations, threshold changes, voluntary exits
-and key rotations. Existing signed exits remain valid. The original key retains
-exit authority.
+and key rotations. A voluntary exit names the signing key.
 
 ```python
 def get_validator_deposit_identity(state: BeaconState, pubkey: XMSSPubkey) -> XMSSPubkey:
@@ -400,6 +410,70 @@ def process_key_rotation_request(state: BeaconState, request: KeyRotationRequest
         )
     )
 ```
+
+### Modified `process_voluntary_exit_request`
+
+```python
+def process_voluntary_exit_request(state: BeaconState, request: VoluntaryExitRequest) -> None:
+    """
+    Initiate the exit of the validator that signs with ``request.pubkey`` if
+    it can exit.
+    """
+    validator_pubkeys = [validator.pubkey for validator in state.validators]
+    pubkey = get_validator_deposit_identity(state, request.pubkey)
+    if pubkey not in validator_pubkeys:
+        return
+    index = ValidatorIndex(validator_pubkeys.index(pubkey))
+    validator = state.validators[index]
+
+    if get_validator_signing_pubkey(state, index, get_current_epoch(state)) != request.pubkey:
+        return
+    if not is_active_validator(validator, get_current_epoch(state)):
+        return
+    if validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return
+    if get_current_epoch(state) < validator.activation_epoch + SHARD_COMMITTEE_PERIOD:
+        return
+    if get_pending_balance_to_withdraw(state, index) != 0:
+        return
+
+    initiate_validator_exit(state, index)
+```
+
+<details>
+<summary>Diff from Izar</summary>
+
+```diff
+ def process_voluntary_exit_request(state: BeaconState, request: VoluntaryExitRequest) -> None:
+     """
+-    Initiate the exit of the validator with ``request.pubkey`` if it can exit.
++    Initiate the exit of the validator that signs with ``request.pubkey`` if
++    it can exit.
+     """
+     validator_pubkeys = [validator.pubkey for validator in state.validators]
+-    if request.pubkey not in validator_pubkeys:
++    pubkey = get_validator_deposit_identity(state, request.pubkey)
++    if pubkey not in validator_pubkeys:
+         return
+-    index = ValidatorIndex(validator_pubkeys.index(request.pubkey))
++    index = ValidatorIndex(validator_pubkeys.index(pubkey))
+     validator = state.validators[index]
+
++    if get_validator_signing_pubkey(state, index, get_current_epoch(state)) != request.pubkey:
++        return
+     if not is_active_validator(validator, get_current_epoch(state)):
+         return
+     if validator.exit_epoch != FAR_FUTURE_EPOCH:
+         return
+     if get_current_epoch(state) < validator.activation_epoch + SHARD_COMMITTEE_PERIOD:
+         return
+     if get_pending_balance_to_withdraw(state, index) != 0:
+         return
+
+     initiate_validator_exit(state, index)
+```
+
+</details>
 
 ### Modified `apply_parent_execution_payload`
 
@@ -872,10 +946,17 @@ def get_safe_duty_pubkey(
 
 - The execution address alone authorizes the rotation, as it does an exit. The
   holder of the signing key cannot rotate and is not asked.
-- A retired signer can still sign conflicting messages for any epoch, and they
-  remain slashable. An old signer that keeps running after the switch can get
-  the validator slashed. Protect or destroy old key material. Rotation does not
-  erase liability and does not protect against a hostile former operator.
+- The original key stays slashable for `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`
+  epochs after the switch, for any epoch. An old signer that keeps running in
+  that window can get the validator slashed. After the window the original key
+  can neither exit nor slash the validator. Evidence against it that no block
+  includes in the window is lost, as for an exited validator.
+- Exits are limited by the churn. Rotations are limited only per payload, not by
+  stake. Stake that rotates sheds the liability of its original keys after the
+  window, so a fast rotation of much stake weakens weak subjectivity. The switch
+  may need to consume exit churn.
+- Fork choice checks the retirement of the original key against the justified
+  state, so it accepts evidence from that key a little longer than a block does.
 - The request carries no proof that anyone holds the replacement key. A wrong
   key leaves the validator unable to sign from the switch until it exits.
 - The replacement key is reserved once recorded. If it is a key that another

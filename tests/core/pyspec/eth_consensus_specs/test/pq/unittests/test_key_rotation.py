@@ -10,7 +10,9 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.constants import PQ
 from eth_consensus_specs.test.helpers.keys import privkeys, xmss_pubkeys
+from eth_consensus_specs.test.helpers.pq.attesting_set import advance_past_shard_committee_period
 from eth_consensus_specs.test.helpers.proposer_slashings import get_valid_proposer_slashing
+from eth_consensus_specs.test.helpers.state import set_slot_without_processing
 from eth_consensus_specs.test.helpers.withdrawals import set_parent_block_full
 
 INDEX = 1
@@ -251,6 +253,40 @@ def test_rotation_evidence_from_either_key(spec, state):
     assert votes.validators[INDEX].slashed
     spec.process_proposer_slashing(state, proposals)
     assert state.validators[INDEX].slashed
+
+
+@with_phases([PQ])
+@spec_state_test
+@always_bls
+def test_rotation_original_key_retires(spec, state):
+    switch = rotate(spec, state).switch_epoch
+    retirement = switch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    retired = vote(spec, state, 0, switch - 1, INDEX, 33013)
+    current = vote(spec, state, 0, switch, NEW, 33014)
+    state.slot = spec.compute_start_slot_at_epoch(retirement) - 1
+    assert spec.is_valid_slashing_attestation(state, retired)
+    assert spec.is_valid_slashing_attestation(state, current)
+    state.slot += 1
+    assert not spec.is_valid_slashing_attestation(state, retired)
+    assert spec.is_valid_slashing_attestation(state, current)
+    assert spec.get_validator_slashing_pubkeys(state, INDEX) == [xmss_pubkeys[NEW]]
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_rotation_exit_follows_signing_key(spec, state):
+    advance_past_shard_committee_period(spec, state)
+    state.finalized_checkpoint.epoch = spec.get_current_epoch(state) - 1
+    switch = rotate(spec, state).switch_epoch
+    old = spec.VoluntaryExitRequest(pubkey=xmss_pubkeys[INDEX])
+    new = spec.VoluntaryExitRequest(pubkey=xmss_pubkeys[NEW])
+    for epoch, signer in ((switch - 1, old), (switch, new)):
+        set_slot_without_processing(spec, state, spec.compute_start_slot_at_epoch(epoch))
+        for request in (old, new):
+            attempt = state.copy()
+            spec.process_voluntary_exit_request(attempt, request)
+            exited = attempt.validators[INDEX].exit_epoch != spec.FAR_FUTURE_EPOCH
+            assert exited == (request == signer)
 
 
 @with_phases([PQ])
