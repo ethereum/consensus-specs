@@ -1,4 +1,5 @@
 from eth_consensus_specs.test.context import (
+    always_bls,
     expect_assertion_error,
     ForkMeta,
     get_copy_of_spec,
@@ -11,8 +12,17 @@ from eth_consensus_specs.test.helpers.block import (
     sign_block,
 )
 from eth_consensus_specs.test.helpers.constants import GLOAS, HEZE
-from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
-from eth_consensus_specs.test.helpers.fork_transition import state_transition_across_slots
+from eth_consensus_specs.test.helpers.deposits import (
+    make_withdrawal_credentials,
+    prepare_deposit_request,
+    prepare_pending_deposit,
+)
+from eth_consensus_specs.test.helpers.fork_transition import (
+    do_fork,
+    state_transition_across_slots,
+    transition_to_next_epoch_and_append_blocks,
+)
+from eth_consensus_specs.test.helpers.keys import pubkeys
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_registration_request import (
     prepare_validator_pq_registration_request,
@@ -125,3 +135,73 @@ def test_transition_full_last_pre_fork_payload_with_pq_registration(
 
     yield "blocks", blocks
     yield "post", None
+
+
+@with_fork_metas([ForkMeta(pre_fork_name=GLOAS, post_fork_name=HEZE, fork_epoch=2)])
+@always_bls
+def test_transition_bls_deposit_queued_before_fork_is_skipped(
+    state, fork_epoch, spec, post_spec, pre_tag, post_tag
+):
+    """
+    Test that a deposit queued before the fork for a new validator with BLS
+    withdrawal credentials is skipped after the fork but still consumes churn,
+    while the deposit behind it for a new validator with execution withdrawal
+    credentials creates the validator.
+    """
+    post_spec, _ = spec_with_config_overrides(
+        get_copy_of_spec(post_spec), {"HEZE_FORK_EPOCH": fork_epoch}
+    )
+    validator_index = len(state.validators)
+    increment = spec.EFFECTIVE_BALANCE_INCREMENT
+    churn_limit = spec.get_activation_churn_limit(state)
+    assert churn_limit > spec.MIN_ACTIVATION_BALANCE + increment
+
+    # The BLS deposit is larger than the churn of the pre-fork epochs, so the
+    # queue is first processed after the fork
+    bls_deposit = prepare_pending_deposit(
+        spec,
+        validator_index,
+        fork_epoch * churn_limit + increment,
+        withdrawal_credentials=(
+            spec.BLS_WITHDRAWAL_PREFIX + spec.sha256(pubkeys[validator_index])[1:]
+        ),
+        signed=True,
+    )
+    eth1_credentials = make_withdrawal_credentials(
+        spec, spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX, b"\x42"
+    )
+    eth1_deposit = prepare_pending_deposit(
+        spec,
+        validator_index + 1,
+        spec.MIN_ACTIVATION_BALANCE,
+        withdrawal_credentials=eth1_credentials,
+        signed=True,
+    )
+    # The top-up fits in the churn only if the BLS deposit does not consume it
+    top_up = prepare_pending_deposit(spec, 0, churn_limit - spec.MIN_ACTIVATION_BALANCE)
+    state.pending_deposits = spec.PendingDeposits.of(bls_deposit, eth1_deposit, top_up)
+
+    yield "pre", state
+
+    to_slot = spec.Uint64(fork_epoch) * spec.SLOTS_PER_EPOCH - 1
+    blocks = [pre_tag(block) for block in state_transition_across_slots(spec, state, to_slot)]
+    assert len(state.pending_deposits) == 3
+    assert len(state.validators) == validator_index
+
+    state, block = do_fork(state, spec, post_spec, fork_epoch)
+    blocks.append(post_tag(block))
+    transition_to_next_epoch_and_append_blocks(post_spec, state, post_tag, blocks)
+
+    yield "blocks", blocks
+    yield "post", state
+
+    assert post_spec.get_activation_churn_limit(state) == churn_limit
+    assert len(state.validators) == validator_index + 1
+    assert state.validators[validator_index].pubkey == eth1_deposit.pubkey
+    assert state.validators[validator_index].withdrawal_credentials == eth1_credentials
+    assert state.balances[validator_index] == spec.MIN_ACTIVATION_BALANCE
+    assert state.deposit_balance_to_consume == (
+        churn_limit - spec.MIN_ACTIVATION_BALANCE - increment
+    )
+    assert len(state.pending_deposits) == 1
+    assert state.pending_deposits[0].hash_tree_root() == top_up.hash_tree_root()
