@@ -103,6 +103,30 @@ def get_execution_payload_bid_signature(
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
 
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def get_execution_payload_bid_signature(
+-    state: BeaconState, bid: ExecutionPayloadBid, privkey: int
+-) -> BLSSignature:
++    state: BeaconState,
++    bid: ExecutionPayloadBid,
++    privkey: Bytes32,
++    leaf_index: Uint64,
++) -> XMSSSignature:
+     domain = compute_domain(
+         DOMAIN_BEACON_BUILDER,
+         compute_fork_version(compute_epoch_at_slot(bid.slot)),
+         state.genesis_validators_root,
+     )
+     signing_root = compute_signing_root(bid, domain)
+-    return bls.Sign(privkey, signing_root)
++    return xmss_sign(privkey, leaf_index, signing_root)
+```
+
+</details>
+
 ### Constructing the `SignedExecutionPayloadEnvelope`
 
 *[Modified in Izar:EIP8530]*
@@ -121,3 +145,23 @@ def get_execution_payload_envelope_signature(
     # [Modified in Izar:EIP8530]
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def get_execution_payload_envelope_signature(
+-    state: BeaconState, envelope: ExecutionPayloadEnvelope, privkey: int
+-) -> BLSSignature:
++    state: BeaconState,
++    envelope: ExecutionPayloadEnvelope,
++    privkey: Bytes32,
++    leaf_index: Uint64,
++) -> XMSSSignature:
+     domain = get_domain(state, DOMAIN_BEACON_BUILDER, compute_epoch_at_slot(state.slot))
+     signing_root = compute_signing_root(envelope, domain)
+-    return bls.Sign(privkey, signing_root)
++    return xmss_sign(privkey, leaf_index, signing_root)
+```
+
+</details>
