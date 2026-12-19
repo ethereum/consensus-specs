@@ -19,6 +19,7 @@ from eth_consensus_specs.test.helpers.builder_deposit_requests import (
 from eth_consensus_specs.test.helpers.constants import MINIMAL
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
 from eth_consensus_specs.test.helpers.keys import pubkeys
+from eth_consensus_specs.test.helpers.state import transition_to_slot_via_block
 from eth_consensus_specs.test.helpers.withdrawals import (
     prepare_withdrawal_request,
     set_compounding_withdrawal_credential,
@@ -34,19 +35,27 @@ from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_re
 )
 
 
-def run_parent_execution_requests_processing(spec, state, requests):
+def run_parent_execution_requests_processing(
+    spec, state, requests, committed_requests=None, valid=True
+):
     """
-    Mark the parent block as full with a bid that commits to ``requests``, then
-    run ``process_parent_execution_payload`` for a child block that carries them.
+    Mark the parent block as full with a bid that commits to
+    ``committed_requests``, which default to ``requests``, then run
+    ``process_parent_execution_payload`` for a child block that carries
+    ``requests``.
     """
+    if committed_requests is None:
+        committed_requests = requests
     set_parent_block_full(spec, state)
-    state.latest_execution_payload_bid.execution_requests_root = spec.hash_tree_root(requests)
+    state.latest_execution_payload_bid.execution_requests_root = spec.hash_tree_root(
+        committed_requests
+    )
 
     block = build_empty_block_for_next_slot(spec, state)
     block.body.parent_execution_requests = requests
 
     spec.process_slots(state, block.slot)
-    yield from run_parent_execution_payload_processing(spec, state, block)
+    yield from run_parent_execution_payload_processing(spec, state, block, valid=valid)
 
 
 @with_heze_and_later
@@ -505,3 +514,158 @@ def test_process_parent_execution_payload__consolidation_and_pq_consolidation_in
 
     assert state.validators[source_index].exit_epoch != spec.FAR_FUTURE_EPOCH
     assert len(state.validator_pq_registrations) == 0
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__empty_parent_with_validator_pq_registration_requests(
+    spec, state
+):
+    """
+    Test that when the parent block was empty, the parent execution requests
+    cannot carry validator PQ registration requests.
+    """
+    set_compounding_withdrawal_credential(spec, state, 0)
+    block = build_empty_block_for_next_slot(spec, state)
+    assert (
+        block.body.signed_execution_payload_bid.message.parent_block_hash
+        != state.latest_execution_payload_bid.block_hash
+    )
+    block.body.parent_execution_requests = spec.ExecutionRequests(
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
+            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80)
+        ),
+    )
+
+    spec.process_slots(state, block.slot)
+    yield from run_parent_execution_payload_processing(spec, state, block, valid=False)
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__empty_parent_with_builder_pq_registration_requests(
+    spec, state
+):
+    """
+    Test that when the parent block was empty, the parent execution requests
+    cannot carry builder PQ registration requests.
+    """
+    block = build_empty_block_for_next_slot(spec, state)
+    assert (
+        block.body.signed_execution_payload_bid.message.parent_block_hash
+        != state.latest_execution_payload_bid.block_hash
+    )
+    block.body.parent_execution_requests = spec.ExecutionRequests(
+        builder_pq_registrations=spec.BuilderPQRegistrationRequests.of(
+            prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 40)
+        ),
+    )
+
+    spec.process_slots(state, block.slot)
+    yield from run_parent_execution_payload_processing(spec, state, block, valid=False)
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__requests_root_missing_pq_registration(spec, state):
+    """
+    Test that a block is rejected if it omits a validator PQ registration
+    request that the parent bid commits to.
+    """
+    set_compounding_withdrawal_credential(spec, state, 0)
+    committed_requests = spec.ExecutionRequests(
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
+            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80)
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(
+        spec,
+        state,
+        spec.ExecutionRequests(),
+        committed_requests=committed_requests,
+        valid=False,
+    )
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__requests_root_extra_pq_registration(spec, state):
+    """
+    Test that a block is rejected if it adds a builder PQ registration request
+    that the parent bid does not commit to.
+    """
+    requests = spec.ExecutionRequests(
+        builder_pq_registrations=spec.BuilderPQRegistrationRequests.of(
+            prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 40)
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(
+        spec,
+        state,
+        requests,
+        committed_requests=spec.ExecutionRequests(),
+        valid=False,
+    )
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__pq_consolidation_into_target_activating_at_child_epoch(
+    spec, state
+):
+    """
+    Test that a validator can register a PQ consolidation into a target that
+    becomes active in the epoch of the child block, because the parent's
+    execution requests are processed at the child's slot.
+    """
+    transition_to_slot_via_block(spec, state, spec.SLOTS_PER_EPOCH - 1)
+    child_epoch = spec.get_current_epoch(state) + 1
+    set_compounding_withdrawal_credential(spec, state, 0)
+    set_compounding_withdrawal_credential(spec, state, 1)
+    state.validators[1].activation_epoch = child_epoch
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x33" * 80)
+    )
+    assert not spec.is_active_validator(state.validators[1], spec.get_current_epoch(state))
+    requests = spec.ExecutionRequests(
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
+            prepare_validator_pq_consolidation_request(spec, state, 0, 1)
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(spec, state, requests)
+
+    assert spec.get_current_epoch(state) == child_epoch
+    assert get_validator_pq_registrations(state) == [
+        (1, 1, b"\x33" * 80, 32),
+        (0, 1, b"\x00" * 80, 0),
+    ]
+    assert state.validator_pq_registrations[1].slot == state.slot
+
+
+@with_heze_and_later
+@spec_state_test
+def test_max_validator_pq_registration_requests(spec, state):
+    requests = spec.ExecutionRequests(
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests(
+            data=[spec.ValidatorPQRegistrationRequest()]
+            * spec.MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(spec, state, requests)
+
+
+@with_heze_and_later
+@spec_state_test
+def test_max_builder_pq_registration_requests(spec, state):
+    requests = spec.ExecutionRequests(
+        builder_pq_registrations=spec.BuilderPQRegistrationRequests(
+            data=[spec.BuilderPQRegistrationRequest()]
+            * spec.MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(spec, state, requests)
