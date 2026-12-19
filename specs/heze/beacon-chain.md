@@ -579,10 +579,13 @@ def process_validator_pq_registration_request(
         if request.sweep_threshold != 0:
             return
 
-        # Verify the target is active and has not initiated an exit
         target_validator = state.validators[target_index]
+
+        # Verify the target is active
         if not is_active_validator(target_validator, get_current_epoch(state)):
             return
+
+        # Verify the target has not initiated an exit
         if target_validator.exit_epoch != FAR_FUTURE_EPOCH:
             return
 
