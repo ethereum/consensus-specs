@@ -19,6 +19,7 @@ from eth_consensus_specs.test.helpers.builder_deposit_requests import (
 from eth_consensus_specs.test.helpers.constants import MINIMAL
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
 from eth_consensus_specs.test.helpers.keys import pubkeys
+from eth_consensus_specs.test.helpers.state import transition_to_slot_via_block
 from eth_consensus_specs.test.helpers.withdrawals import (
     prepare_withdrawal_request,
     set_compounding_withdrawal_credential,
@@ -34,19 +35,40 @@ from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_re
 )
 
 
-def run_parent_execution_requests_processing(spec, state, requests):
+def run_parent_execution_requests_processing(
+    spec, state, requests, committed_requests=None, valid=True
+):
     """
-    Mark the parent block as full with a bid that commits to ``requests``, then
-    run ``process_parent_execution_payload`` for a child block that carries them.
+    Mark the parent block as full with a bid that commits to
+    ``committed_requests``, which default to ``requests``, then run
+    ``process_parent_execution_payload`` for a child block that carries
+    ``requests``.
     """
+    if committed_requests is None:
+        committed_requests = requests
     set_parent_block_full(spec, state)
-    state.latest_execution_payload_bid.execution_requests_root = spec.hash_tree_root(requests)
+    state.latest_execution_payload_bid.execution_requests_root = spec.hash_tree_root(
+        committed_requests
+    )
 
     block = build_empty_block_for_next_slot(spec, state)
     block.body.parent_execution_requests = requests
 
     spec.process_slots(state, block.slot)
-    yield from run_parent_execution_payload_processing(spec, state, block)
+    yield from run_parent_execution_payload_processing(spec, state, block, valid=valid)
+
+
+def get_validator_pq_registrations_with_slots(state):
+    return [
+        (
+            registration.validator_index,
+            registration.target_index,
+            registration.pq_data,
+            registration.sweep_threshold,
+            registration.slot,
+        )
+        for registration in state.validator_pq_registrations
+    ]
 
 
 @with_heze_and_later
@@ -55,22 +77,25 @@ def test_process_parent_execution_payload__full_exit_and_pq_registration(spec, s
     """
     Test that a validator cannot register PQ data in the same payload as its
     full exit, because withdrawal requests are processed before validator PQ
-    registration requests.
+    registration requests. Another validator can then register the same PQ
+    data later in the payload.
     """
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
     set_compounding_withdrawal_credential(spec, state, 0)
+    set_compounding_withdrawal_credential(spec, state, 1)
     requests = spec.ExecutionRequests(
         withdrawals=spec.WithdrawalRequests.of(prepare_withdrawal_request(spec, state, 0)),
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80)
+            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80),
+            prepare_validator_pq_registration_request(spec, state, 1, b"\x33" * 80),
         ),
     )
 
     yield from run_parent_execution_requests_processing(spec, state, requests)
 
     assert state.validators[0].exit_epoch != spec.FAR_FUTURE_EPOCH
-    assert len(state.validator_pq_registrations) == 0
+    assert get_validator_pq_registrations(state) == [(1, 1, b"\x33" * 80, 32)]
 
 
 @with_heze_and_later
@@ -86,16 +111,19 @@ def test_process_parent_execution_payload__consolidation_and_source_pq_registrat
     """
     Test that a consolidation source cannot register PQ data in the same
     payload as its consolidation, because consolidation requests are processed
-    before validator PQ registration requests.
+    before validator PQ registration requests. Another validator can then
+    register the same PQ data later in the payload.
     """
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
     current_epoch = spec.get_current_epoch(state)
-    source_index = spec.get_active_validator_indices(state, current_epoch)[0]
-    target_index = spec.get_active_validator_indices(state, current_epoch)[1]
+    source_index, target_index, other_index = spec.get_active_validator_indices(
+        state, current_epoch
+    )[:3]
     source_address = b"\x22" * 20
     set_compounding_withdrawal_credential(spec, state, source_index, address=source_address)
     set_compounding_withdrawal_credential(spec, state, target_index)
+    set_compounding_withdrawal_credential(spec, state, other_index)
     requests = spec.ExecutionRequests(
         consolidations=spec.ConsolidationRequests.of(
             spec.ConsolidationRequest(
@@ -105,14 +133,15 @@ def test_process_parent_execution_payload__consolidation_and_source_pq_registrat
             )
         ),
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, source_index, b"\x33" * 80)
+            prepare_validator_pq_registration_request(spec, state, source_index, b"\x33" * 80),
+            prepare_validator_pq_registration_request(spec, state, other_index, b"\x33" * 80),
         ),
     )
 
     yield from run_parent_execution_requests_processing(spec, state, requests)
 
     assert state.validators[source_index].exit_epoch != spec.FAR_FUTURE_EPOCH
-    assert len(state.validator_pq_registrations) == 0
+    assert get_validator_pq_registrations(state) == [(other_index, other_index, b"\x33" * 80, 32)]
 
 
 @with_heze_and_later
@@ -211,7 +240,8 @@ def test_process_parent_execution_payload__builder_exit_and_pq_registration(spec
     """
     Test that a builder cannot register PQ data in the same payload as its
     exit, because builder exit requests are processed before builder PQ
-    registration requests.
+    registration requests. Another builder can then register the same PQ data
+    later in the payload.
     """
     # Finalize the builder's deposit epoch so that it is active
     state.finalized_checkpoint.epoch = state.builders[0].deposit_epoch + 1
@@ -224,14 +254,18 @@ def test_process_parent_execution_payload__builder_exit_and_pq_registration(spec
             )
         ),
         builder_pq_registrations=spec.BuilderPQRegistrationRequests.of(
-            prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 40)
+            prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 40),
+            prepare_builder_pq_registration_request(spec, state, 1, b"\x33" * 40),
         ),
     )
 
     yield from run_parent_execution_requests_processing(spec, state, requests)
 
     assert state.builders[0].withdrawable_epoch != spec.FAR_FUTURE_EPOCH
-    assert len(state.builder_pq_registrations) == 0
+    assert [
+        (registration.builder_pubkey, registration.pq_data)
+        for registration in state.builder_pq_registrations
+    ] == [(state.builders[1].pubkey, b"\x33" * 40)]
 
 
 @with_heze_and_later
@@ -505,3 +539,367 @@ def test_process_parent_execution_payload__consolidation_and_pq_consolidation_in
 
     assert state.validators[source_index].exit_epoch != spec.FAR_FUTURE_EPOCH
     assert len(state.validator_pq_registrations) == 0
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__pq_registrations_after_full_exit_swap(spec, state):
+    """
+    Test that after a full exit moves the last PQ registration into the removed
+    slot, a later request in the same payload overwrites the moved entry in its
+    new position, and another validator can register the PQ data of the exited
+    validator.
+    """
+    # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    for validator_index in range(4):
+        set_compounding_withdrawal_credential(spec, state, validator_index)
+    for validator_index in range(3):
+        spec.process_validator_pq_registration_request(
+            state,
+            prepare_validator_pq_registration_request(
+                spec, state, validator_index, bytes([0x31 + validator_index]) * 80
+            ),
+        )
+    pre_slot = state.slot
+    requests = spec.ExecutionRequests(
+        withdrawals=spec.WithdrawalRequests.of(prepare_withdrawal_request(spec, state, 0)),
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
+            # Overwrites the entry that the exit moved to the front
+            prepare_validator_pq_registration_request(spec, state, 2, b"\x77" * 80),
+            # Registers the PQ data of the exited validator
+            prepare_validator_pq_registration_request(spec, state, 3, b"\x31" * 80),
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(spec, state, requests)
+
+    assert state.validators[0].exit_epoch != spec.FAR_FUTURE_EPOCH
+    assert get_validator_pq_registrations_with_slots(state) == [
+        (2, 2, b"\x77" * 80, 32, state.slot),
+        (1, 1, b"\x32" * 80, 32, pre_slot),
+        (3, 3, b"\x31" * 80, 32, state.slot),
+    ]
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__pq_data_reused_after_overwrite(spec, state):
+    """
+    Test that PQ data released by an overwrite earlier in the same payload can
+    be registered by another validator, while PQ data still held by a
+    registration keeps blocking later requests. An ignored request leaves the
+    registration of its validator unchanged.
+    """
+    for validator_index in range(6):
+        set_compounding_withdrawal_credential(spec, state, validator_index)
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 2, b"\x44" * 80)
+    )
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x55" * 80)
+    )
+    pre_slot = state.slot
+    requests = spec.ExecutionRequests(
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
+            # Appended, then overwritten, which releases 0x33
+            prepare_validator_pq_registration_request(spec, state, 1, b"\x33" * 80),
+            prepare_validator_pq_registration_request(spec, state, 1, b"\x66" * 80),
+            # Ignored, because 0x66 is held by validator 1
+            prepare_validator_pq_registration_request(
+                spec, state, 2, b"\x66" * 80, sweep_threshold=64
+            ),
+            # Overwrites the middle entry with a consolidation, which releases 0x55
+            prepare_validator_pq_consolidation_request(spec, state, 0, 2),
+            prepare_validator_pq_registration_request(spec, state, 3, b"\x33" * 80),
+            prepare_validator_pq_registration_request(spec, state, 4, b"\x55" * 80),
+            # Ignored, because 0x44 is still held by validator 2
+            prepare_validator_pq_registration_request(spec, state, 5, b"\x44" * 80),
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(spec, state, requests)
+
+    assert get_validator_pq_registrations_with_slots(state) == [
+        (2, 2, b"\x44" * 80, 32, pre_slot),
+        (0, 2, b"\x00" * 80, 0, state.slot),
+        (1, 1, b"\x66" * 80, 32, state.slot),
+        (3, 3, b"\x33" * 80, 32, state.slot),
+        (4, 4, b"\x55" * 80, 32, state.slot),
+    ]
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__pq_consolidation_target_status_changes_in_same_payload(
+    spec, state
+):
+    """
+    Test that a PQ consolidation checks whether its target is registered for
+    itself after the earlier requests in the same payload. A validator that
+    switches to a consolidation stops being a valid target and releases its PQ
+    data, and a validator that switches from a consolidation becomes a valid
+    target.
+    """
+    for validator_index in range(6):
+        set_compounding_withdrawal_credential(spec, state, validator_index)
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x22" * 80)
+    )
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 2, b"\x33" * 80)
+    )
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_consolidation_request(spec, state, 3, 2)
+    )
+    pre_slot = state.slot
+    requests = spec.ExecutionRequests(
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
+            prepare_validator_pq_consolidation_request(spec, state, 1, 2),
+            # Ignored, because validator 1 is no longer registered for itself
+            prepare_validator_pq_consolidation_request(spec, state, 0, 1),
+            prepare_validator_pq_registration_request(spec, state, 3, b"\x44" * 80),
+            prepare_validator_pq_consolidation_request(spec, state, 4, 3),
+            prepare_validator_pq_registration_request(spec, state, 5, b"\x22" * 80),
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(spec, state, requests)
+
+    assert get_validator_pq_registrations_with_slots(state) == [
+        (1, 2, b"\x00" * 80, 0, state.slot),
+        (2, 2, b"\x33" * 80, 32, pre_slot),
+        (3, 3, b"\x44" * 80, 32, state.slot),
+        (4, 3, b"\x00" * 80, 0, state.slot),
+        (5, 5, b"\x22" * 80, 32, state.slot),
+    ]
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__builder_exit_frees_pq_data(spec, state):
+    """
+    Test that a builder can register the PQ data of a builder whose exit is
+    earlier in the same payload.
+    """
+    # Finalize the builders' deposit epochs so that they are active
+    state.finalized_checkpoint.epoch = 1
+    spec.process_builder_pq_registration_request(
+        state, prepare_builder_pq_registration_request(spec, state, 1, b"\x33" * 40)
+    )
+    builder = state.builders[1]
+    requests = spec.ExecutionRequests(
+        builder_exits=spec.BuilderExitRequests.of(
+            spec.BuilderExitRequest(
+                source_address=builder.execution_address,
+                pubkey=builder.pubkey,
+            )
+        ),
+        builder_pq_registrations=spec.BuilderPQRegistrationRequests.of(
+            prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 40)
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(spec, state, requests)
+
+    assert state.builders[1].withdrawable_epoch != spec.FAR_FUTURE_EPOCH
+    assert [
+        (registration.builder_pubkey, registration.pq_data, registration.slot)
+        for registration in state.builder_pq_registrations
+    ] == [(state.builders[0].pubkey, b"\x33" * 40, state.slot)]
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__builder_deposit_reusing_index_and_pq_registrations(
+    spec, state
+):
+    """
+    Test that after a new builder reuses the index of a swept builder earlier in
+    the same payload, a PQ registration request for the old public key is
+    ignored and one for the new public key is accepted.
+    """
+    reused_index = 0
+    state.builders[reused_index].withdrawable_epoch = spec.get_current_epoch(state)
+    state.builders[reused_index].balance = spec.Gwei(0)
+    old_pubkey = state.builders[reused_index].pubkey
+    deposit_request = prepare_process_builder_deposit_request(spec, state, signed=True)
+    new_pubkey = deposit_request.pubkey
+    address = deposit_request.withdrawal_credentials[12:]
+    requests = spec.ExecutionRequests(
+        builder_deposits=spec.BuilderDepositRequests.of(deposit_request),
+        builder_pq_registrations=spec.BuilderPQRegistrationRequests.of(
+            *[
+                spec.BuilderPQRegistrationRequest(
+                    source_address=address,
+                    builder_pubkey=pubkey,
+                    pq_data=b"\x33" * 40,
+                )
+                for pubkey in (old_pubkey, new_pubkey)
+            ]
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(spec, state, requests)
+
+    assert state.builders[reused_index].pubkey == new_pubkey
+    assert old_pubkey not in [builder.pubkey for builder in state.builders]
+    assert [
+        (registration.builder_pubkey, registration.pq_data, registration.slot)
+        for registration in state.builder_pq_registrations
+    ] == [(new_pubkey, b"\x33" * 40, state.slot)]
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__empty_parent_with_validator_pq_registration_requests(
+    spec, state
+):
+    """
+    Test that when the parent block was empty, the parent execution requests
+    cannot carry validator PQ registration requests.
+    """
+    set_compounding_withdrawal_credential(spec, state, 0)
+    block = build_empty_block_for_next_slot(spec, state)
+    assert (
+        block.body.signed_execution_payload_bid.message.parent_block_hash
+        != state.latest_execution_payload_bid.block_hash
+    )
+    block.body.parent_execution_requests = spec.ExecutionRequests(
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
+            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80)
+        ),
+    )
+
+    spec.process_slots(state, block.slot)
+    yield from run_parent_execution_payload_processing(spec, state, block, valid=False)
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__empty_parent_with_builder_pq_registration_requests(
+    spec, state
+):
+    """
+    Test that when the parent block was empty, the parent execution requests
+    cannot carry builder PQ registration requests.
+    """
+    block = build_empty_block_for_next_slot(spec, state)
+    assert (
+        block.body.signed_execution_payload_bid.message.parent_block_hash
+        != state.latest_execution_payload_bid.block_hash
+    )
+    block.body.parent_execution_requests = spec.ExecutionRequests(
+        builder_pq_registrations=spec.BuilderPQRegistrationRequests.of(
+            prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 40)
+        ),
+    )
+
+    spec.process_slots(state, block.slot)
+    yield from run_parent_execution_payload_processing(spec, state, block, valid=False)
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__requests_root_missing_pq_registration(spec, state):
+    """
+    Test that a block is rejected if it omits a validator PQ registration
+    request that the parent bid commits to.
+    """
+    set_compounding_withdrawal_credential(spec, state, 0)
+    committed_requests = spec.ExecutionRequests(
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
+            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80)
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(
+        spec,
+        state,
+        spec.ExecutionRequests(),
+        committed_requests=committed_requests,
+        valid=False,
+    )
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__requests_root_extra_pq_registration(spec, state):
+    """
+    Test that a block is rejected if it adds a builder PQ registration request
+    that the parent bid does not commit to.
+    """
+    requests = spec.ExecutionRequests(
+        builder_pq_registrations=spec.BuilderPQRegistrationRequests.of(
+            prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 40)
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(
+        spec,
+        state,
+        requests,
+        committed_requests=spec.ExecutionRequests(),
+        valid=False,
+    )
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_parent_execution_payload__pq_consolidation_into_target_activating_at_child_epoch(
+    spec, state
+):
+    """
+    Test that a validator can register a PQ consolidation into a target that
+    becomes active in the epoch of the child block, because the parent's
+    execution requests are processed at the child's slot.
+    """
+    transition_to_slot_via_block(spec, state, spec.SLOTS_PER_EPOCH - 1)
+    child_epoch = spec.get_current_epoch(state) + 1
+    set_compounding_withdrawal_credential(spec, state, 0)
+    set_compounding_withdrawal_credential(spec, state, 1)
+    state.validators[1].activation_epoch = child_epoch
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 1, b"\x33" * 80)
+    )
+    assert not spec.is_active_validator(state.validators[1], spec.get_current_epoch(state))
+    requests = spec.ExecutionRequests(
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
+            prepare_validator_pq_consolidation_request(spec, state, 0, 1)
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(spec, state, requests)
+
+    assert spec.get_current_epoch(state) == child_epoch
+    assert get_validator_pq_registrations(state) == [
+        (1, 1, b"\x33" * 80, 32),
+        (0, 1, b"\x00" * 80, 0),
+    ]
+    assert state.validator_pq_registrations[1].slot == state.slot
+
+
+@with_heze_and_later
+@spec_state_test
+def test_max_validator_pq_registration_requests(spec, state):
+    requests = spec.ExecutionRequests(
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests(
+            data=[spec.ValidatorPQRegistrationRequest()]
+            * spec.MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(spec, state, requests)
+
+
+@with_heze_and_later
+@spec_state_test
+def test_max_builder_pq_registration_requests(spec, state):
+    requests = spec.ExecutionRequests(
+        builder_pq_registrations=spec.BuilderPQRegistrationRequests(
+            data=[spec.BuilderPQRegistrationRequest()]
+            * spec.MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD
+        ),
+    )
+
+    yield from run_parent_execution_requests_processing(spec, state, requests)
