@@ -77,22 +77,25 @@ def test_process_parent_execution_payload__full_exit_and_pq_registration(spec, s
     """
     Test that a validator cannot register PQ data in the same payload as its
     full exit, because withdrawal requests are processed before validator PQ
-    registration requests.
+    registration requests. Another validator can then register the same PQ
+    data later in the payload.
     """
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
     set_compounding_withdrawal_credential(spec, state, 0)
+    set_compounding_withdrawal_credential(spec, state, 1)
     requests = spec.ExecutionRequests(
         withdrawals=spec.WithdrawalRequests.of(prepare_withdrawal_request(spec, state, 0)),
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80)
+            prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80),
+            prepare_validator_pq_registration_request(spec, state, 1, b"\x33" * 80),
         ),
     )
 
     yield from run_parent_execution_requests_processing(spec, state, requests)
 
     assert state.validators[0].exit_epoch != spec.FAR_FUTURE_EPOCH
-    assert len(state.validator_pq_registrations) == 0
+    assert get_validator_pq_registrations(state) == [(1, 1, b"\x33" * 80, 32)]
 
 
 @with_heze_and_later
@@ -108,16 +111,19 @@ def test_process_parent_execution_payload__consolidation_and_source_pq_registrat
     """
     Test that a consolidation source cannot register PQ data in the same
     payload as its consolidation, because consolidation requests are processed
-    before validator PQ registration requests.
+    before validator PQ registration requests. Another validator can then
+    register the same PQ data later in the payload.
     """
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
     current_epoch = spec.get_current_epoch(state)
-    source_index = spec.get_active_validator_indices(state, current_epoch)[0]
-    target_index = spec.get_active_validator_indices(state, current_epoch)[1]
+    source_index, target_index, other_index = spec.get_active_validator_indices(
+        state, current_epoch
+    )[:3]
     source_address = b"\x22" * 20
     set_compounding_withdrawal_credential(spec, state, source_index, address=source_address)
     set_compounding_withdrawal_credential(spec, state, target_index)
+    set_compounding_withdrawal_credential(spec, state, other_index)
     requests = spec.ExecutionRequests(
         consolidations=spec.ConsolidationRequests.of(
             spec.ConsolidationRequest(
@@ -127,14 +133,15 @@ def test_process_parent_execution_payload__consolidation_and_source_pq_registrat
             )
         ),
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, source_index, b"\x33" * 80)
+            prepare_validator_pq_registration_request(spec, state, source_index, b"\x33" * 80),
+            prepare_validator_pq_registration_request(spec, state, other_index, b"\x33" * 80),
         ),
     )
 
     yield from run_parent_execution_requests_processing(spec, state, requests)
 
     assert state.validators[source_index].exit_epoch != spec.FAR_FUTURE_EPOCH
-    assert len(state.validator_pq_registrations) == 0
+    assert get_validator_pq_registrations(state) == [(other_index, other_index, b"\x33" * 80, 32)]
 
 
 @with_heze_and_later
@@ -233,7 +240,8 @@ def test_process_parent_execution_payload__builder_exit_and_pq_registration(spec
     """
     Test that a builder cannot register PQ data in the same payload as its
     exit, because builder exit requests are processed before builder PQ
-    registration requests.
+    registration requests. Another builder can then register the same PQ data
+    later in the payload.
     """
     # Finalize the builder's deposit epoch so that it is active
     state.finalized_checkpoint.epoch = state.builders[0].deposit_epoch + 1
@@ -246,14 +254,18 @@ def test_process_parent_execution_payload__builder_exit_and_pq_registration(spec
             )
         ),
         builder_pq_registrations=spec.BuilderPQRegistrationRequests.of(
-            prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 40)
+            prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 40),
+            prepare_builder_pq_registration_request(spec, state, 1, b"\x33" * 40),
         ),
     )
 
     yield from run_parent_execution_requests_processing(spec, state, requests)
 
     assert state.builders[0].withdrawable_epoch != spec.FAR_FUTURE_EPOCH
-    assert len(state.builder_pq_registrations) == 0
+    assert [
+        (registration.builder_pubkey, registration.pq_data)
+        for registration in state.builder_pq_registrations
+    ] == [(state.builders[1].pubkey, b"\x33" * 40)]
 
 
 @with_heze_and_later
