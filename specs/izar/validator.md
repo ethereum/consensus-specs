@@ -296,6 +296,44 @@ def get_signed_proposer_preferences(
     return SignedProposerPreferences(message=preferences, signature=signature)
 ```
 
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def get_signed_proposer_preferences(
+     store: Store,
+     state: BeaconState,
+     head_root: Root,
+     proposal_slot: Slot,
+     validator_index: ValidatorIndex,
+     fee_recipient: ExecutionAddress,
+     target_gas_limit: Uint64,
+-    privkey: int,
++    privkey: Bytes32,
++    leaf_index: Uint64,
+ ) -> SignedProposerPreferences:
+     proposal_epoch = compute_epoch_at_slot(proposal_slot)
+     dependent_root = get_shuffling_dependent_root(store, head_root, proposal_epoch)
+     preferences = ProposerPreferences(
+         dependent_root=dependent_root,
+         proposal_slot=proposal_slot,
+         validator_index=validator_index,
+         fee_recipient=fee_recipient,
+         target_gas_limit=target_gas_limit,
+     )
+     domain = compute_domain(
+         DOMAIN_PROPOSER_PREFERENCES,
+         compute_fork_version(proposal_epoch),
+         state.genesis_validators_root,
+     )
+     signing_root = compute_signing_root(preferences, domain)
+-    signature = bls.Sign(privkey, signing_root)
++    signature = xmss_sign(privkey, leaf_index, signing_root)
+     return SignedProposerPreferences(message=preferences, signature=signature)
+```
+
+</details>
+
 #### Constructing the `BeaconBlockBody`
 
 ##### Randao reveal
@@ -338,6 +376,42 @@ def compute_on_chain_aggregate(network_aggregates: Sequence[Attestation]) -> Att
         committee_bits=CommitteeBits(data=committee_bits),
     )
 ```
+
+<details>
+<summary>Diff from Electra</summary>
+
+```diff
+-def compute_on_chain_aggregate(network_aggregates: Sequence[Attestation]) -> Attestation | None:
++def compute_on_chain_aggregate(network_aggregates: Sequence[Attestation]) -> Attestation:
+     aggregates = sorted(
+         network_aggregates, key=lambda a: get_committee_indices(a.committee_bits)[0]
+     )
+
+     data = aggregates[0].data
+     aggregation_bits = AggregationBits()
+     for a in aggregates:
+         for b in a.aggregation_bits:
+             aggregation_bits.append(b)
+
+-    signature = bls_aggregate_signatures([aggregate.signature for aggregate in aggregates])
+-    if signature is None:
+-        return None
+-
+     committee_indices = [
+         get_committee_indices(aggregate.committee_bits)[0] for aggregate in aggregates
+     ]
+     committee_flags = [(index in committee_indices) for index in range(MAX_COMMITTEES_PER_SLOT)]
+     committee_bits = CommitteeBits(data=committee_flags)
+
+     return Attestation(
+         aggregation_bits=AggregationBits(data=aggregation_bits),
+         data=data,
+-        signature=signature,
+         committee_bits=CommitteeBits(data=committee_bits),
+     )
+```
+
+</details>
 
 ##### Voluntary exits
 
@@ -491,6 +565,90 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
     )
 ```
 
+<details>
+<summary>Diff from Heze</summary>
+
+```diff
+ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> ExecutionRequests:
+     deposits = DepositRequests()
+     withdrawals = WithdrawalRequests()
+     consolidations = ConsolidationRequests()
+     builder_deposits = BuilderDepositRequests()
+     builder_exits = BuilderExitRequests()
+     validator_pq_registrations = ValidatorPQRegistrationRequests()
+     builder_pq_registrations = BuilderPQRegistrationRequests()
++    validator_preregistrations = ValidatorPreregistrationRequests()
++    builder_preregistrations = BuilderPreregistrationRequests()
++    voluntary_exits = VoluntaryExitRequests()
++    sweep_thresholds = SweepThresholdRequests()
+
+     request_types = [
+         DEPOSIT_REQUEST_TYPE,
+         WITHDRAWAL_REQUEST_TYPE,
+         CONSOLIDATION_REQUEST_TYPE,
+         BUILDER_DEPOSIT_REQUEST_TYPE,
+         BUILDER_EXIT_REQUEST_TYPE,
+         VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
+         BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
++        VALIDATOR_PREREGISTRATION_REQUEST_TYPE,
++        BUILDER_PREREGISTRATION_REQUEST_TYPE,
++        VOLUNTARY_EXIT_REQUEST_TYPE,
++        SWEEP_THRESHOLD_REQUEST_TYPE,
+     ]
+
+     prev_request_type = None
+     for request in execution_requests_list:
+         request_type, request_data = request[0:1], request[1:]
+
+         assert request_type in request_types
+         assert len(request_data) != 0
+         assert prev_request_type is None or prev_request_type < request_type
+         prev_request_type = request_type
+
+         if request_type == DEPOSIT_REQUEST_TYPE:
+             deposits = ssz_deserialize(DepositRequests, request_data)
+         elif request_type == WITHDRAWAL_REQUEST_TYPE:
+             withdrawals = ssz_deserialize(WithdrawalRequests, request_data)
+         elif request_type == CONSOLIDATION_REQUEST_TYPE:
+             consolidations = ssz_deserialize(ConsolidationRequests, request_data)
+         elif request_type == BUILDER_DEPOSIT_REQUEST_TYPE:
+             builder_deposits = ssz_deserialize(BuilderDepositRequests, request_data)
+         elif request_type == BUILDER_EXIT_REQUEST_TYPE:
+             builder_exits = ssz_deserialize(BuilderExitRequests, request_data)
+         elif request_type == VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE:
+             validator_pq_registrations = ssz_deserialize(
+                 ValidatorPQRegistrationRequests, request_data
+             )
+         elif request_type == BUILDER_PQ_REGISTRATION_REQUEST_TYPE:
+             builder_pq_registrations = ssz_deserialize(BuilderPQRegistrationRequests, request_data)
++        elif request_type == VALIDATOR_PREREGISTRATION_REQUEST_TYPE:
++            validator_preregistrations = ssz_deserialize(
++                ValidatorPreregistrationRequests, request_data
++            )
++        elif request_type == BUILDER_PREREGISTRATION_REQUEST_TYPE:
++            builder_preregistrations = ssz_deserialize(BuilderPreregistrationRequests, request_data)
++        elif request_type == VOLUNTARY_EXIT_REQUEST_TYPE:
++            voluntary_exits = ssz_deserialize(VoluntaryExitRequests, request_data)
++        elif request_type == SWEEP_THRESHOLD_REQUEST_TYPE:
++            sweep_thresholds = ssz_deserialize(SweepThresholdRequests, request_data)
+
+     return ExecutionRequests(
+         deposits=deposits,
+         withdrawals=withdrawals,
+         consolidations=consolidations,
+         builder_deposits=builder_deposits,
+         builder_exits=builder_exits,
+         validator_pq_registrations=validator_pq_registrations,
+         builder_pq_registrations=builder_pq_registrations,
++        validator_preregistrations=validator_preregistrations,
++        builder_preregistrations=builder_preregistrations,
++        voluntary_exits=voluntary_exits,
++        sweep_thresholds=sweep_thresholds,
+     )
+```
+
+</details>
+
 #### Packaging into a `SignedBeaconBlock`
 
 ##### State root
@@ -505,6 +663,20 @@ def compute_new_state_root(state: BeaconState, block: BeaconBlock) -> Root:
     state_transition(temp_state, signed_block, validate_result=False)
     return hash_tree_root(temp_state)
 ```
+
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def compute_new_state_root(state: BeaconState, block: BeaconBlock) -> Root:
+     temp_state: BeaconState = state.copy()
+-    signed_block = SignedBeaconBlock(message=block, signature=BLSSignature())
++    signed_block = SignedBeaconBlock(message=block, signature=XMSSSignature())
+     state_transition(temp_state, signed_block, validate_result=False)
+     return hash_tree_root(temp_state)
+```
+
+</details>
 
 ##### Signature
 
@@ -527,6 +699,25 @@ def get_block_signature(
     # [Modified in Izar:EIP8530]
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
+
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+-def get_block_signature(state: BeaconState, block: BeaconBlock, privkey: int) -> BLSSignature:
++def get_block_signature(
++    state: BeaconState,
++    block: BeaconBlock,
++    privkey: Bytes32,
++    leaf_index: Uint64,
++) -> XMSSSignature:
+     domain = get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))
+     signing_root = compute_signing_root(block, domain)
+-    return bls.Sign(privkey, signing_root)
++    return xmss_sign(privkey, leaf_index, signing_root)
+```
+
+</details>
 
 ### Attesting
 
@@ -553,6 +744,26 @@ def get_attestation_signature(
     # [Modified in Izar:EIP8530]
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
+
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def get_attestation_signature(
+-    state: BeaconState, attestation_data: AttestationData, privkey: int
+-) -> BLSSignature:
++    state: BeaconState,
++    attestation_data: AttestationData,
++    privkey: Bytes32,
++    leaf_index: Uint64,
++) -> XMSSSignature:
+     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, attestation_data.target.epoch)
+     signing_root = compute_signing_root(attestation_data, domain)
+-    return bls.Sign(privkey, signing_root)
++    return xmss_sign(privkey, leaf_index, signing_root)
+```
+
+</details>
 
 ### Attestation aggregation
 
@@ -589,6 +800,26 @@ def get_payload_attestation_message_signature(
     # [Modified in Izar:EIP8530]
     return xmss_sign(privkey, leaf_index, signing_root)
 ```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def get_payload_attestation_message_signature(
+-    state: BeaconState, attestation: PayloadAttestationMessage, privkey: int
+-) -> BLSSignature:
++    state: BeaconState,
++    attestation: PayloadAttestationMessage,
++    privkey: Bytes32,
++    leaf_index: Uint64,
++) -> XMSSSignature:
+     domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(attestation.data.slot))
+     signing_root = compute_signing_root(attestation.data, domain)
+-    return bls.Sign(privkey, signing_root)
++    return xmss_sign(privkey, leaf_index, signing_root)
+```
+
+</details>
 
 ## Protection best practices
 
