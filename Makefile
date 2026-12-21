@@ -168,6 +168,7 @@ lint: sync
 	@uv run ruff check --fix --quiet $(CURDIR)/tests $(CURDIR)/pysetup $(CURDIR)/specs
 	@uv run ruff format --quiet $(CURDIR)/tests $(CURDIR)/pysetup
 	@uv run ruff format --preview --quiet $(CURDIR)/specs
+	@uv run python -m scripts.gen_diff_details
 	@$(MAKE) --no-print-directory --assume-old=sync build
 	@uv run ruff check --quiet \
 		$(PYSPEC_DIR)/eth_consensus_specs/*/mainnet.py \
