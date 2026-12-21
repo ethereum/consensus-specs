@@ -8,8 +8,6 @@
 - [Configs](#configs)
 - [Helpers](#helpers)
   - [Validators](#validators)
-    - [New `get_eligible_validator_pq_registrations`](#new-get_eligible_validator_pq_registrations)
-    - [New `get_eligible_validator_pq_consolidations`](#new-get_eligible_validator_pq_consolidations)
     - [New `get_upgrade_sweep_threshold`](#new-get_upgrade_sweep_threshold)
     - [New `upgrade_validators_to_izar`](#new-upgrade_validators_to_izar)
     - [New `is_legacy_validator`](#new-is_legacy_validator)
@@ -48,58 +46,6 @@ Warning: this configuration is not definitive.
 
 ### Validators
 
-#### New `get_eligible_validator_pq_registrations`
-
-*Note*: A validator's registration for itself is eligible only if its latest
-write occurred at or before the finalized slot. An update after that slot
-overwrites the earlier registration, even if it was finalized.
-
-*Note*: A validator keeps its eligible registration even if it has initiated an
-exit. This ensures that an exit alone cannot change the public key assigned to
-the validator at the upgrade.
-
-```python
-def get_eligible_validator_pq_registrations(
-    pre: heze.BeaconState,
-) -> Sequence[heze.ValidatorPQRegistration]:
-    finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
-    return [
-        registration
-        for registration in pre.validator_pq_registrations
-        # Record is finalized
-        if registration.slot <= finalized_slot
-        # Record is a PQ registration
-        and registration.validator_index == registration.target_index
-    ]
-```
-
-#### New `get_eligible_validator_pq_consolidations`
-
-*Note*: A consolidation via PQ registration is eligible only if the source's
-latest registration was written at or before the finalized slot. An update after
-that slot overwrites the earlier registration, even if it was finalized.
-
-*Note*: A source that has initiated an exit is ineligible for consolidation via
-PQ registration. `is_valid_consolidation` separately checks that the target has
-not initiated an exit.
-
-```python
-def get_eligible_validator_pq_consolidations(
-    pre: heze.BeaconState,
-) -> Sequence[heze.ValidatorPQRegistration]:
-    finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
-    return [
-        registration
-        for registration in pre.validator_pq_registrations
-        # Record is finalized
-        if registration.slot <= finalized_slot
-        # Source did not initiated an exit
-        and pre.validators[registration.validator_index].exit_epoch == FAR_FUTURE_EPOCH
-        # Record is a PQ consolidation
-        and registration.validator_index != registration.target_index
-    ]
-```
-
 #### New `get_upgrade_sweep_threshold`
 
 *Note*: A sweep threshold below the effective balance is raised to it, so that a
@@ -122,6 +68,14 @@ def get_upgrade_sweep_threshold(
 ```
 
 #### New `upgrade_validators_to_izar`
+
+*Note*: A validator's registration for itself is eligible only if its latest
+write occurred at or before the finalized slot. An update after that slot
+overwrites the earlier registration, even if it was finalized.
+
+*Note*: A validator keeps its eligible registration even if it has initiated an
+exit. This ensures that an exit alone cannot change the public key assigned to
+the validator at the upgrade.
 
 *Note*: A validator with BLS withdrawal credentials cannot hold a PQ
 registration and receives no execution address at the upgrade. Since withdrawal
@@ -160,8 +114,16 @@ def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
             )
         )
 
-    # Apply validator PQ registrations
-    for registration in get_eligible_validator_pq_registrations(pre):
+    # Apply finalized self-registrations
+    finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
+    for registration in pre.validator_pq_registrations:
+        # Skip non-finalized records
+        if registration.slot > finalized_slot:
+            continue
+        # Skip PQ consolidations
+        if registration.validator_index != registration.target_index:
+            continue
+
         validators[registration.validator_index].pubkey = XMSSPubkey(registration.pq_data[:40])
         validators[registration.validator_index].vrf_root = VRFRoot(registration.pq_data[40:])
         validators[
@@ -244,6 +206,13 @@ def apply_consolidation(
 consolidations via PQ registration in registration order. Consolidations consume
 no additional churn. Consolidation churn already consumed is not released.
 
+*Note*: A consolidation via PQ registration is eligible only if the source's
+latest registration was written at or before the finalized slot. An update after
+that slot overwrites the earlier registration, even if it was finalized.
+
+*Note*: A source that has initiated an exit is ineligible for consolidation via
+PQ registration. This restriction does not apply to pending consolidations.
+
 *Note*: A consolidation source must have activated, so that balance that was
 never active cannot skip the activation delay. A slashed source retains its
 balance so that it remains subject to slashing penalties. A consolidation target
@@ -268,15 +237,23 @@ those that cannot be applied or can only be applied partially.
 
 ```python
 def process_consolidations(pre: heze.BeaconState, post: BeaconState) -> None:
-    # 1. Collect pending consolidations
+    # Collect pending consolidations
     consolidations = [
         (pending_consolidation.source_index, pending_consolidation.target_index)
         for pending_consolidation in pre.pending_consolidations
     ]
-    # 2. Collect PQ consolidations
+
+    # Collect finalized PQ consolidations
+    finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
     consolidations.extend(
         (registration.validator_index, registration.target_index)
-        for registration in get_eligible_validator_pq_consolidations(pre)
+        for registration in pre.validator_pq_registrations
+        # Record finalized
+        if registration.slot <= finalized_slot
+        # Record is a PQ consolidation
+        and registration.validator_index != registration.target_index
+        # The source has not initiated an exit
+        and pre.validators[registration.validator_index].exit_epoch == FAR_FUTURE_EPOCH
     )
 
     # Apply consolidations
