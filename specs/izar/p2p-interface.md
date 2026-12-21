@@ -509,7 +509,7 @@ def validate_proposer_slashing_gossip(
 
 ##### Modified `attester_slashing`
 
-*[Modified in Izar:EIP8560]*
+*[Modified in Izar:EIP8530:EIP8560]*
 
 *Note*: Attester slashings are enabled again.
 
@@ -545,7 +545,8 @@ def validate_attester_slashing_gossip(
     if not is_slashable_attestation_data(attestation_1.data, attestation_2.data):
         raise GossipReject("attestation data is not slashable")
 
-    state = store.block_states[get_head(store).root]
+    # [Modified in Izar:EIP8530]
+    state = get_head_state(store)
 
     # [REJECT] All validator indices in the first indexed attestation are valid
     if any(index >= len(state.validators) for index in attestation_1.attesting_indices):
@@ -609,7 +610,8 @@ def validate_attester_slashing_gossip(
      if not is_slashable_attestation_data(attestation_1.data, attestation_2.data):
          raise GossipReject("attestation data is not slashable")
 
-     state = store.block_states[get_head(store).root]
+-    state = store.block_states[get_head(store).root]
++    state = get_head_state(store)
 
      if any(index >= len(state.validators) for index in attestation_1.attesting_indices):
          raise GossipReject("validator index out of range in indexed attestation 1")
