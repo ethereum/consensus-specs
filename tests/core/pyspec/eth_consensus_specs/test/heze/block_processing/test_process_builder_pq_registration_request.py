@@ -190,3 +190,66 @@ def test_process_builder_pq_registration_request__exited_builder(spec, state):
     request = prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
 
     yield from run_builder_pq_registration_request_processing(spec, state, request, valid=False)
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_builder_pq_registration_request__overwritten_pq_data_can_be_registered(
+    spec, state
+):
+    spec.process_builder_pq_registration_request(
+        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
+    )
+    spec.process_builder_pq_registration_request(
+        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x33" * 40)
+    )
+    request = prepare_builder_pq_registration_request(spec, state, 1, b"\x22" * 40)
+
+    yield from run_builder_pq_registration_request_processing(spec, state, request)
+
+    assert [
+        (registration.builder_pubkey, registration.pq_data)
+        for registration in state.builder_pq_registrations
+    ] == [
+        (state.builders[0].pubkey, b"\x33" * 40),
+        (state.builders[1].pubkey, b"\x22" * 40),
+    ]
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_builder_pq_registration_request__zero_prefix_pq_data(spec, state):
+    # Unlike a validator request, a builder request is never a consolidation
+    pq_data = b"\x00" * 32 + b"\x11" * 8
+    request = prepare_builder_pq_registration_request(spec, state, 0, pq_data)
+
+    yield from run_builder_pq_registration_request_processing(spec, state, request)
+
+    assert [
+        (registration.builder_pubkey, registration.pq_data)
+        for registration in state.builder_pq_registrations
+    ] == [(state.builders[0].pubkey, pq_data)]
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_builder_pq_registration_request__pq_data_already_registered_keeps_existing(
+    spec, state
+):
+    spec.process_builder_pq_registration_request(
+        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
+    )
+    spec.process_builder_pq_registration_request(
+        state, prepare_builder_pq_registration_request(spec, state, 1, b"\x33" * 40)
+    )
+    request = prepare_builder_pq_registration_request(spec, state, 1, b"\x22" * 40)
+
+    yield from run_builder_pq_registration_request_processing(spec, state, request, valid=False)
+
+    assert [
+        (registration.builder_pubkey, registration.pq_data)
+        for registration in state.builder_pq_registrations
+    ] == [
+        (state.builders[0].pubkey, b"\x22" * 40),
+        (state.builders[1].pubkey, b"\x33" * 40),
+    ]
