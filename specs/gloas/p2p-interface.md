@@ -35,6 +35,7 @@
     - [Global topics](#global-topics)
       - [Modified `beacon_block`](#modified-beacon_block)
       - [Modified `beacon_aggregate_and_proof`](#modified-beacon_aggregate_and_proof)
+      - [Modified `attester_slashing`](#modified-attester_slashing)
       - [New `execution_payload`](#new-execution_payload)
       - [New `payload_attestation_message`](#new-payload_attestation_message)
       - [New `execution_payload_bid`](#new-execution_payload_bid)
@@ -681,6 +682,11 @@ def validate_beacon_block_gossip(
         if not is_payload_verified(store, block.parent_root):
             raise GossipIgnore("parent payload is not verified")
 
+    # [New in Gloas:EIP8560]
+    # [REJECT] The block contains no attester slashings
+    if len(block.body.attester_slashings) > 0:
+        raise GossipReject("block contains attester slashings")
+
     # [REJECT] The block is from a higher slot than its parent
     if block.slot <= store.blocks[block.parent_root].slot:
         raise GossipReject("block is not from a higher slot than its parent")
@@ -856,6 +862,23 @@ def validate_beacon_aggregate_and_proof_gossip(
     if aggregate_cache_key not in seen.aggregate_data_roots:
         seen.aggregate_data_roots[aggregate_cache_key] = set()
     seen.aggregate_data_roots[aggregate_cache_key].add(aggregate_bits)
+```
+
+##### Modified `attester_slashing`
+
+```python
+def validate_attester_slashing_gossip(
+    seen: Seen,  # noqa: ARG001
+    store: Store,  # noqa: ARG001
+    attester_slashing: AttesterSlashing,  # noqa: ARG001
+) -> None:
+    """
+    Validate an AttesterSlashing for gossip propagation.
+    Raises GossipIgnore or GossipReject on validation failure.
+    """
+    # [New in Gloas:EIP8560]
+    # [IGNORE] Attester slashings are disabled
+    raise GossipIgnore("attester slashings are disabled")
 ```
 
 ##### New `execution_payload`
