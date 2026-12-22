@@ -77,12 +77,12 @@
     - [New `compute_deposit_vrf_root`](#new-compute_deposit_vrf_root)
     - [New `compute_pre_fork_execution_requests_root`](#new-compute_pre_fork_execution_requests_root)
   - [Predicates](#predicates)
-    - [New `is_legacy_pubkey`](#new-is_legacy_pubkey)
-    - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
     - [Modified `is_pending_validator`](#modified-is_pending_validator)
     - [Modified `is_valid_indexed_attestation`](#modified-is_valid_indexed_attestation)
     - [Modified `is_fully_withdrawable_validator`](#modified-is_fully_withdrawable_validator)
     - [Modified `is_partially_withdrawable_validator`](#modified-is_partially_withdrawable_validator)
+    - [New `is_legacy_pubkey`](#new-is_legacy_pubkey)
+    - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
   - [Beacon state accessors](#beacon-state-accessors)
     - [Modified `get_indexed_attestation`](#modified-get_indexed_attestation)
     - [Modified `get_flag_index_deltas`](#modified-get_flag_index_deltas)
@@ -1557,43 +1557,6 @@ def compute_pre_fork_execution_requests_root(requests: ExecutionRequests) -> Roo
 
 ### Predicates
 
-#### New `is_legacy_pubkey`
-
-*[New in Izar:EIP8530]*
-
-```python
-def is_legacy_pubkey(pubkey: Bytes48) -> bool:
-    """
-    Check if ``pubkey`` is a BLS public key rather than an XMSS public key.
-    """
-    return pubkey[:8] != XMSS_DEPOSIT_PREFIX
-```
-
-#### New `is_valid_vrf_proof`
-
-*[New in Izar:EIP8530]*
-
-```python
-def is_valid_vrf_proof(
-    state: BeaconState,
-    validator_index: ValidatorIndex,
-    slot: Slot,
-    proof: VRFProof,
-) -> bool:
-    """
-    Check that ``proof`` reveals the secret that the leaf at index ``slot`` of
-    the tree under the VRF root of the validator at ``validator_index`` commits
-    to.
-    """
-    value = compute_vrf_leaf(proof[0], Uint64(slot))
-    for height in range(VRF_TREE_DEPTH):
-        if slot // (2**height) % 2:
-            value = shake256(proof[height + 1] + value)
-        else:
-            value = shake256(value + proof[height + 1])
-    return value == state.validators[validator_index].vrf_root
-```
-
 #### Modified `is_pending_validator`
 
 *[Modified in Izar:EIP8530]*
@@ -1778,6 +1741,43 @@ def is_partially_withdrawable_validator(validator: Validator, balance: Gwei) -> 
 ```
 
 </details>
+
+#### New `is_legacy_pubkey`
+
+*[New in Izar:EIP8530]*
+
+```python
+def is_legacy_pubkey(pubkey: Bytes48) -> bool:
+    """
+    Check if ``pubkey`` is a BLS public key rather than an XMSS public key.
+    """
+    return pubkey[:8] != XMSS_DEPOSIT_PREFIX
+```
+
+#### New `is_valid_vrf_proof`
+
+*[New in Izar:EIP8530]*
+
+```python
+def is_valid_vrf_proof(
+    state: BeaconState,
+    validator_index: ValidatorIndex,
+    slot: Slot,
+    proof: VRFProof,
+) -> bool:
+    """
+    Check that ``proof`` reveals the secret that the leaf at index ``slot`` of
+    the tree under the VRF root of the validator at ``validator_index`` commits
+    to.
+    """
+    value = compute_vrf_leaf(proof[0], Uint64(slot))
+    for height in range(VRF_TREE_DEPTH):
+        if slot // (2**height) % 2:
+            value = shake256(proof[height + 1] + value)
+        else:
+            value = shake256(value + proof[height + 1])
+    return value == state.validators[validator_index].vrf_root
+```
 
 ### Beacon state accessors
 
