@@ -214,12 +214,12 @@ that slot overwrites the earlier registration, even if it was finalized.
 PQ registration. This restriction does not apply to pending consolidations.
 
 *Note*: A consolidation source must have reached its activation epoch so that
-consolidation cannot bypass the activation delay. The activation epoch may
-equal the fork epoch. A slashed source retains its
-balance so that it remains subject to slashing penalties. A consolidation target
-must hold a PQ registration for itself and must not have initiated an exit. This
-prevents a consolidation from making stake withdrawable through an exiting
-validator. See `is_valid_consolidation`.
+consolidation cannot bypass the activation delay. The activation epoch may equal
+the fork epoch. A slashed source retains its balance so that it remains subject
+to slashing penalties. A consolidation target must hold a PQ registration for
+itself and must not have initiated an exit. This prevents a consolidation from
+making stake withdrawable through an exiting validator. See
+`is_valid_consolidation`.
 
 *Note*: Sweep thresholds are fixed by `upgrade_validators_to_izar` before
 consolidations are applied, so that no one can raise the threshold of another
@@ -483,13 +483,13 @@ change is made to upgrade to Izar.
 
 *Note*: A validator PQ registration counts only once finalized. Two branches
 with the same finalized checkpoint cannot assign different registered public
-keys to the same validator. One branch may assign a derived public key while
-the other assigns the registered public key.
+keys to the same validator. One branch may assign a derived public key while the
+other assigns the registered public key.
 
 *Note*: The upgrade ignores a validator PQ registration last updated after the
 finalized slot, even if an earlier version was finalized. The last update must
-therefore occur by the first slot of epoch `IZAR_FORK_EPOCH - 2`, or earlier
-if finality lags.
+therefore occur by the first slot of epoch `IZAR_FORK_EPOCH - 2`, or earlier if
+finality lags.
 
 *Note*: `latest_execution_payload_bid` keeps its `execution_requests_root`,
 which may commit to the Heze `ExecutionRequests` type, whose root differs from
