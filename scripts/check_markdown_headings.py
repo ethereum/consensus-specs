@@ -23,18 +23,29 @@ def check_file(file_path):
     # Pattern to match markdown headings (must be at start of line)
     heading_pattern = r"^(#{1,6})\s+(.+)$"
 
-    in_code_block = False
+    fence_pattern = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+    fence_char = ""
+    fence_len = 0
     prev_level = 0
 
     for line_num, line in enumerate(lines, 1):
         stripped = line.rstrip()
 
-        # Track code blocks to skip headings inside them
-        if stripped.startswith("```"):
-            in_code_block = not in_code_block
-            continue
+        # Track fenced code blocks per CommonMark (matching char and length >= opening fence)
+        fence_match = fence_pattern.match(stripped)
+        if fence_match:
+            marker, info = fence_match.groups()
+            if not fence_char:
+                if marker[0] == "~" or "`" not in info:
+                    fence_char = marker[0]
+                    fence_len = len(marker)
+                    continue
+            elif marker[0] == fence_char and len(marker) >= fence_len and not info.strip():
+                fence_char = ""
+                fence_len = 0
+                continue
 
-        if in_code_block:
+        if fence_char:
             continue
 
         match = re.match(heading_pattern, stripped)
