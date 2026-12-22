@@ -152,9 +152,9 @@ CONSOLIDATION_CHURN_LIMIT_QUOTIENT: 32
 MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS: 128000000000
 
 # Izar
-# 7 * 2**10 (= 7,168) validators in the core
+# 7 * 2**10 (= 7,168) validators
 CORE_SIZE: 7168
-# 1 * 2**10 (= 1,024) validators in the orbit
+# 1 * 2**10 (= 1,024) validators
 ORBIT_SIZE: 1024
 
 # Fork choice
