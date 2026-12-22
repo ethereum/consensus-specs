@@ -192,6 +192,7 @@ get_attesting_indices = cache_this(
             "is_finality_update",
             "is_next_sync_committee_known",
             "is_non_strict_superset",
+            "is_pending_validator",
             "is_sync_committee_aggregator",
             "is_sync_committee_update",
             "is_valid_builder_deposit_signature",
