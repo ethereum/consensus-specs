@@ -86,30 +86,30 @@
     - [New `compute_deposit_vrf_root`](#new-compute_deposit_vrf_root)
     - [New `compute_pre_fork_execution_requests_root`](#new-compute_pre_fork_execution_requests_root)
   - [Predicates](#predicates)
-    - [New `is_legacy_pubkey`](#new-is_legacy_pubkey)
-    - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
     - [Modified `is_pending_validator`](#modified-is_pending_validator)
     - [Modified `is_valid_indexed_attestation`](#modified-is_valid_indexed_attestation)
     - [Modified `is_fully_withdrawable_validator`](#modified-is_fully_withdrawable_validator)
     - [Modified `is_partially_withdrawable_validator`](#modified-is_partially_withdrawable_validator)
+    - [New `is_legacy_pubkey`](#new-is_legacy_pubkey)
+    - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
   - [Beacon state accessors](#beacon-state-accessors)
-    - [New `get_attesting_set`](#new-get_attesting_set)
     - [Modified `get_active_validator_indices`](#modified-get_active_validator_indices)
     - [Modified `get_eligible_validator_indices`](#modified-get_eligible_validator_indices)
+    - [Modified `get_beacon_proposer_indices`](#modified-get_beacon_proposer_indices)
+    - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
+    - [Modified `get_flag_index_deltas`](#modified-get_flag_index_deltas)
+    - [New `get_attesting_set`](#new-get_attesting_set)
     - [New `get_attesting_candidates`](#new-get_attesting_candidates)
     - [New `get_total_active_stake`](#new-get_total_active_stake)
     - [New `get_total_core_balance`](#new-get_total_core_balance)
     - [New `get_core_target_balance`](#new-get_core_target_balance)
-    - [Modified `get_beacon_proposer_indices`](#modified-get_beacon_proposer_indices)
     - [New `get_core_entry_churn_limit`](#new-get_core_entry_churn_limit)
     - [New `get_core_rank`](#new-get_core_rank)
     - [New `get_attestation_signature_count`](#new-get_attestation_signature_count)
     - [New `get_attester_slashing_signature_count`](#new-get_attester_slashing_signature_count)
     - [New `get_orbit_attestation_signature_count`](#new-get_orbit_attestation_signature_count)
     - [New `has_valid_signature_counts`](#new-has_valid_signature_counts)
-    - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
     - [New `get_attester_base_reward`](#new-get_attester_base_reward)
-    - [Modified `get_flag_index_deltas`](#modified-get_flag_index_deltas)
     - [New `get_validator_preregistration`](#new-get_validator_preregistration)
     - [New `get_builder_preregistration`](#new-get_builder_preregistration)
   - [Beacon state mutators](#beacon-state-mutators)
@@ -1762,43 +1762,6 @@ def compute_pre_fork_execution_requests_root(requests: ExecutionRequests) -> Roo
 
 ### Predicates
 
-#### New `is_legacy_pubkey`
-
-*[New in Izar:EIP8530]*
-
-```python
-def is_legacy_pubkey(pubkey: Bytes48) -> bool:
-    """
-    Check if ``pubkey`` is a BLS public key rather than an XMSS public key.
-    """
-    return pubkey[:8] != XMSS_DEPOSIT_PREFIX
-```
-
-#### New `is_valid_vrf_proof`
-
-*[New in Izar:EIP8530]*
-
-```python
-def is_valid_vrf_proof(
-    state: BeaconState,
-    validator_index: ValidatorIndex,
-    slot: Slot,
-    proof: VRFProof,
-) -> bool:
-    """
-    Check that ``proof`` reveals the secret that the leaf at index ``slot`` of
-    the tree under the VRF root of the validator at ``validator_index`` commits
-    to.
-    """
-    value = compute_vrf_leaf(proof[0], Uint64(slot))
-    for height in range(VRF_TREE_DEPTH):
-        if slot // (2**height) % 2:
-            value = shake256(proof[height + 1] + value)
-        else:
-            value = shake256(value + proof[height + 1])
-    return value == state.validators[validator_index].vrf_root
-```
-
 #### Modified `is_pending_validator`
 
 *[Modified in Izar:EIP8530]*
@@ -1995,21 +1958,44 @@ def is_partially_withdrawable_validator(validator: Validator, balance: Gwei) -> 
 
 </details>
 
-### Beacon state accessors
+#### New `is_legacy_pubkey`
 
-#### New `get_attesting_set`
-
-*[New in Izar:EIP8558]*
+*[New in Izar:EIP8530]*
 
 ```python
-def get_attesting_set(state: BeaconState, epoch: Epoch) -> AttestingSet:
+def is_legacy_pubkey(pubkey: Bytes48) -> bool:
     """
-    Return the attesting set of ``epoch``.
+    Check if ``pubkey`` is a BLS public key rather than an XMSS public key.
     """
-    attesting_set = state.attesting_sets[epoch % ATTESTING_SET_EPOCHS]
-    assert attesting_set.epoch == epoch
-    return attesting_set
+    return pubkey[:8] != XMSS_DEPOSIT_PREFIX
 ```
+
+#### New `is_valid_vrf_proof`
+
+*[New in Izar:EIP8530]*
+
+```python
+def is_valid_vrf_proof(
+    state: BeaconState,
+    validator_index: ValidatorIndex,
+    slot: Slot,
+    proof: VRFProof,
+) -> bool:
+    """
+    Check that ``proof`` reveals the secret that the leaf at index ``slot`` of
+    the tree under the VRF root of the validator at ``validator_index`` commits
+    to.
+    """
+    value = compute_vrf_leaf(proof[0], Uint64(slot))
+    for height in range(VRF_TREE_DEPTH):
+        if slot // (2**height) % 2:
+            value = shake256(proof[height + 1] + value)
+        else:
+            value = shake256(value + proof[height + 1])
+    return value == state.validators[validator_index].vrf_root
+```
+
+### Beacon state accessors
 
 #### Modified `get_active_validator_indices`
 
@@ -2083,6 +2069,193 @@ def get_eligible_validator_indices(state: BeaconState) -> Sequence[ValidatorInde
 
 </details>
 
+#### Modified `get_beacon_proposer_indices`
+
+*[Modified in Izar:EIP8558]*
+
+*Note*: Proposers are drawn from all attesting candidates, not only the
+attesting set.
+
+```python
+def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerIndices:
+    """
+    Return the proposer indices for the given ``epoch``.
+    """
+    # [Modified in Izar:EIP8558]
+    indices = get_attesting_candidates(state, epoch)
+    seed = get_seed(state, epoch, DOMAIN_BEACON_PROPOSER)
+    return compute_proposer_indices(state, epoch, seed, indices)
+```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerIndices:
+     """
+     Return the proposer indices for the given ``epoch``.
+     """
+-    indices = [
+-        index
+-        for index in get_active_validator_indices(state, epoch)
+-        if not state.validators[index].slashed
+-    ]
++    indices = get_attesting_candidates(state, epoch)
+     seed = get_seed(state, epoch, DOMAIN_BEACON_PROPOSER)
+     return compute_proposer_indices(state, epoch, seed, indices)
+```
+
+</details>
+
+#### Modified `get_base_reward_per_increment`
+
+*[Modified in Izar:EIP8558]*
+
+*Note*: The base reward is computed from all active stake, not only the
+attesting set.
+
+```python
+def get_base_reward_per_increment(state: BeaconState) -> Gwei:
+    return Gwei(
+        EFFECTIVE_BALANCE_INCREMENT
+        * BASE_REWARD_FACTOR
+        # [Modified in Izar:EIP8558]
+        // integer_squareroot(get_total_active_stake(state))
+    )
+```
+
+<details>
+<summary>Diff from Altair</summary>
+
+```diff
+ def get_base_reward_per_increment(state: BeaconState) -> Gwei:
+     return Gwei(
+         EFFECTIVE_BALANCE_INCREMENT
+         * BASE_REWARD_FACTOR
+-        // integer_squareroot(get_total_active_balance(state))
++        // integer_squareroot(get_total_active_stake(state))
+     )
+```
+
+</details>
+
+#### Modified `get_flag_index_deltas`
+
+*[Modified in Izar:EIP8390:EIP8558]*
+
+*Note*: Participation in the previous epoch is weighed against the stake of the
+previous epoch's attesting set. The rewards and penalties of an orbit validator
+are multiplied by `orbit_candidate_count` over the orbit size; inactivity
+penalties are not.
+
+```python
+def get_flag_index_deltas(
+    state: BeaconState,
+    flag_index: int,
+) -> tuple[Sequence[Gwei], Sequence[Gwei]]:
+    """
+    Return the deltas for a given ``flag_index`` by scanning through the
+    participation flags.
+    """
+    rewards = [Gwei(0)] * len(state.validators)
+    penalties = [Gwei(0)] * len(state.validators)
+    previous_epoch = get_previous_epoch(state)
+    unslashed_participating_indices = get_unslashed_participating_indices(
+        state, flag_index, previous_epoch
+    )
+    # [Modified in Izar:EIP8390]
+    weight = PARTICIPATION_FLAG_WEIGHTS_IZAR[flag_index]
+    unslashed_participating_balance = get_total_balance(state, unslashed_participating_indices)
+    unslashed_participating_increments = (
+        unslashed_participating_balance // EFFECTIVE_BALANCE_INCREMENT
+    )
+    # [Modified in Izar:EIP8558]
+    previous_attesting_balance = get_total_balance(
+        state, set(get_active_validator_indices(state, previous_epoch))
+    )
+    active_increments = previous_attesting_balance // EFFECTIVE_BALANCE_INCREMENT
+    for index in get_eligible_validator_indices(state):
+        base_reward = get_base_reward(state, index)
+        if index in unslashed_participating_indices:
+            if not is_in_inactivity_leak(state):
+                reward_numerator = base_reward * weight * unslashed_participating_increments
+                rewards[index] += reward_numerator // (active_increments * WEIGHT_DENOMINATOR)
+        elif flag_index != TIMELY_HEAD_FLAG_INDEX:
+            penalties[index] += base_reward * weight // WEIGHT_DENOMINATOR
+    # [New in Izar:EIP8558]
+    attesting_set = get_attesting_set(state, previous_epoch)
+    orbit = attesting_set.orbit
+    count = attesting_set.orbit_candidate_count
+    for index in orbit:
+        rewards[index] = Gwei(rewards[index] * count // len(orbit))
+        penalties[index] = Gwei(penalties[index] * count // len(orbit))
+    return rewards, penalties
+```
+
+<details>
+<summary>Diff from Altair</summary>
+
+```diff
+ def get_flag_index_deltas(
+-    state: BeaconState, flag_index: int
++    state: BeaconState,
++    flag_index: int,
+ ) -> tuple[Sequence[Gwei], Sequence[Gwei]]:
+     """
+-    Return the deltas for a given ``flag_index`` by scanning through the participation flags.
++    Return the deltas for a given ``flag_index`` by scanning through the
++    participation flags.
+     """
+     rewards = [Gwei(0)] * len(state.validators)
+     penalties = [Gwei(0)] * len(state.validators)
+     previous_epoch = get_previous_epoch(state)
+     unslashed_participating_indices = get_unslashed_participating_indices(
+         state, flag_index, previous_epoch
+     )
+-    weight = PARTICIPATION_FLAG_WEIGHTS[flag_index]
++    weight = PARTICIPATION_FLAG_WEIGHTS_IZAR[flag_index]
+     unslashed_participating_balance = get_total_balance(state, unslashed_participating_indices)
+     unslashed_participating_increments = (
+         unslashed_participating_balance // EFFECTIVE_BALANCE_INCREMENT
+     )
+-    active_increments = get_total_active_balance(state) // EFFECTIVE_BALANCE_INCREMENT
++    previous_attesting_balance = get_total_balance(
++        state, set(get_active_validator_indices(state, previous_epoch))
++    )
++    active_increments = previous_attesting_balance // EFFECTIVE_BALANCE_INCREMENT
+     for index in get_eligible_validator_indices(state):
+         base_reward = get_base_reward(state, index)
+         if index in unslashed_participating_indices:
+             if not is_in_inactivity_leak(state):
+                 reward_numerator = base_reward * weight * unslashed_participating_increments
+                 rewards[index] += reward_numerator // (active_increments * WEIGHT_DENOMINATOR)
+         elif flag_index != TIMELY_HEAD_FLAG_INDEX:
+             penalties[index] += base_reward * weight // WEIGHT_DENOMINATOR
++    attesting_set = get_attesting_set(state, previous_epoch)
++    orbit = attesting_set.orbit
++    count = attesting_set.orbit_candidate_count
++    for index in orbit:
++        rewards[index] = Gwei(rewards[index] * count // len(orbit))
++        penalties[index] = Gwei(penalties[index] * count // len(orbit))
+     return rewards, penalties
+```
+
+</details>
+
+#### New `get_attesting_set`
+
+*[New in Izar:EIP8558]*
+
+```python
+def get_attesting_set(state: BeaconState, epoch: Epoch) -> AttestingSet:
+    """
+    Return the attesting set of ``epoch``.
+    """
+    attesting_set = state.attesting_sets[epoch % ATTESTING_SET_EPOCHS]
+    assert attesting_set.epoch == epoch
+    return attesting_set
+```
+
 #### New `get_attesting_candidates`
 
 *[New in Izar:EIP8558]*
@@ -2146,44 +2319,6 @@ def get_core_target_balance(state: BeaconState, epoch: Epoch) -> Gwei:
     core_participants = participants.intersection(get_attesting_set(state, epoch).core)
     return get_total_balance(state, core_participants)
 ```
-
-#### Modified `get_beacon_proposer_indices`
-
-*[Modified in Izar:EIP8558]*
-
-*Note*: Proposers are drawn from all attesting candidates, not only the
-attesting set.
-
-```python
-def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerIndices:
-    """
-    Return the proposer indices for the given ``epoch``.
-    """
-    # [Modified in Izar:EIP8558]
-    indices = get_attesting_candidates(state, epoch)
-    seed = get_seed(state, epoch, DOMAIN_BEACON_PROPOSER)
-    return compute_proposer_indices(state, epoch, seed, indices)
-```
-
-<details>
-<summary>Diff from Gloas</summary>
-
-```diff
- def get_beacon_proposer_indices(state: BeaconState, epoch: Epoch) -> ProposerIndices:
-     """
-     Return the proposer indices for the given ``epoch``.
-     """
--    indices = [
--        index
--        for index in get_active_validator_indices(state, epoch)
--        if not state.validators[index].slashed
--    ]
-+    indices = get_attesting_candidates(state, epoch)
-     seed = get_seed(state, epoch, DOMAIN_BEACON_PROPOSER)
-     return compute_proposer_indices(state, epoch, seed, indices)
-```
-
-</details>
 
 #### New `get_core_entry_churn_limit`
 
@@ -2298,38 +2433,6 @@ def has_valid_signature_counts(body: BeaconBlockBody) -> bool:
     )
 ```
 
-#### Modified `get_base_reward_per_increment`
-
-*[Modified in Izar:EIP8558]*
-
-*Note*: The base reward is computed from all active stake, not only the
-attesting set.
-
-```python
-def get_base_reward_per_increment(state: BeaconState) -> Gwei:
-    return Gwei(
-        EFFECTIVE_BALANCE_INCREMENT
-        * BASE_REWARD_FACTOR
-        # [Modified in Izar:EIP8558]
-        // integer_squareroot(get_total_active_stake(state))
-    )
-```
-
-<details>
-<summary>Diff from Altair</summary>
-
-```diff
- def get_base_reward_per_increment(state: BeaconState) -> Gwei:
-     return Gwei(
-         EFFECTIVE_BALANCE_INCREMENT
-         * BASE_REWARD_FACTOR
--        // integer_squareroot(get_total_active_balance(state))
-+        // integer_squareroot(get_total_active_stake(state))
-     )
-```
-
-</details>
-
 #### New `get_attester_base_reward`
 
 *[New in Izar:EIP8558]*
@@ -2349,109 +2452,6 @@ def get_attester_base_reward(state: BeaconState, index: ValidatorIndex, epoch: E
         return base_reward
     return Gwei(base_reward * attesting_set.orbit_candidate_count // len(attesting_set.orbit))
 ```
-
-#### Modified `get_flag_index_deltas`
-
-*[Modified in Izar:EIP8390:EIP8558]*
-
-*Note*: Participation in the previous epoch is weighed against the stake of the
-previous epoch's attesting set. The rewards and penalties of an orbit validator
-are multiplied by `orbit_candidate_count` over the orbit size; inactivity
-penalties are not.
-
-```python
-def get_flag_index_deltas(
-    state: BeaconState,
-    flag_index: int,
-) -> tuple[Sequence[Gwei], Sequence[Gwei]]:
-    """
-    Return the deltas for a given ``flag_index`` by scanning through the
-    participation flags.
-    """
-    rewards = [Gwei(0)] * len(state.validators)
-    penalties = [Gwei(0)] * len(state.validators)
-    previous_epoch = get_previous_epoch(state)
-    unslashed_participating_indices = get_unslashed_participating_indices(
-        state, flag_index, previous_epoch
-    )
-    # [Modified in Izar:EIP8390]
-    weight = PARTICIPATION_FLAG_WEIGHTS_IZAR[flag_index]
-    unslashed_participating_balance = get_total_balance(state, unslashed_participating_indices)
-    unslashed_participating_increments = (
-        unslashed_participating_balance // EFFECTIVE_BALANCE_INCREMENT
-    )
-    # [Modified in Izar:EIP8558]
-    previous_attesting_balance = get_total_balance(
-        state, set(get_active_validator_indices(state, previous_epoch))
-    )
-    active_increments = previous_attesting_balance // EFFECTIVE_BALANCE_INCREMENT
-    for index in get_eligible_validator_indices(state):
-        base_reward = get_base_reward(state, index)
-        if index in unslashed_participating_indices:
-            if not is_in_inactivity_leak(state):
-                reward_numerator = base_reward * weight * unslashed_participating_increments
-                rewards[index] += reward_numerator // (active_increments * WEIGHT_DENOMINATOR)
-        elif flag_index != TIMELY_HEAD_FLAG_INDEX:
-            penalties[index] += base_reward * weight // WEIGHT_DENOMINATOR
-    # [New in Izar:EIP8558]
-    attesting_set = get_attesting_set(state, previous_epoch)
-    orbit = attesting_set.orbit
-    count = attesting_set.orbit_candidate_count
-    for index in orbit:
-        rewards[index] = Gwei(rewards[index] * count // len(orbit))
-        penalties[index] = Gwei(penalties[index] * count // len(orbit))
-    return rewards, penalties
-```
-
-<details>
-<summary>Diff from Altair</summary>
-
-```diff
- def get_flag_index_deltas(
--    state: BeaconState, flag_index: int
-+    state: BeaconState,
-+    flag_index: int,
- ) -> tuple[Sequence[Gwei], Sequence[Gwei]]:
-     """
--    Return the deltas for a given ``flag_index`` by scanning through the participation flags.
-+    Return the deltas for a given ``flag_index`` by scanning through the
-+    participation flags.
-     """
-     rewards = [Gwei(0)] * len(state.validators)
-     penalties = [Gwei(0)] * len(state.validators)
-     previous_epoch = get_previous_epoch(state)
-     unslashed_participating_indices = get_unslashed_participating_indices(
-         state, flag_index, previous_epoch
-     )
--    weight = PARTICIPATION_FLAG_WEIGHTS[flag_index]
-+    weight = PARTICIPATION_FLAG_WEIGHTS_IZAR[flag_index]
-     unslashed_participating_balance = get_total_balance(state, unslashed_participating_indices)
-     unslashed_participating_increments = (
-         unslashed_participating_balance // EFFECTIVE_BALANCE_INCREMENT
-     )
--    active_increments = get_total_active_balance(state) // EFFECTIVE_BALANCE_INCREMENT
-+    previous_attesting_balance = get_total_balance(
-+        state, set(get_active_validator_indices(state, previous_epoch))
-+    )
-+    active_increments = previous_attesting_balance // EFFECTIVE_BALANCE_INCREMENT
-     for index in get_eligible_validator_indices(state):
-         base_reward = get_base_reward(state, index)
-         if index in unslashed_participating_indices:
-             if not is_in_inactivity_leak(state):
-                 reward_numerator = base_reward * weight * unslashed_participating_increments
-                 rewards[index] += reward_numerator // (active_increments * WEIGHT_DENOMINATOR)
-         elif flag_index != TIMELY_HEAD_FLAG_INDEX:
-             penalties[index] += base_reward * weight // WEIGHT_DENOMINATOR
-+    attesting_set = get_attesting_set(state, previous_epoch)
-+    orbit = attesting_set.orbit
-+    count = attesting_set.orbit_candidate_count
-+    for index in orbit:
-+        rewards[index] = Gwei(rewards[index] * count // len(orbit))
-+        penalties[index] = Gwei(penalties[index] * count // len(orbit))
-     return rewards, penalties
-```
-
-</details>
 
 #### New `get_validator_preregistration`
 
