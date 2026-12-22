@@ -53,6 +53,14 @@ get_attesting_indices = cache_this(
     _get_attesting_indices, lru_size=SLOTS_PER_EPOCH * MAX_COMMITTEES_PER_SLOT * 3)"""
 
     @classmethod
+    def hardcoded_ssz_dep_constants(cls) -> dict[str, str]:
+        return {
+            "ATTESTING_SET_GINDEX_PQ": "GeneralizedIndex(11892)",
+            "RANDAO_MIXES_GINDEX_PQ": "GeneralizedIndex(360)",
+            "EXECUTION_BLOCK_HASH_GINDEX_PQ": "GeneralizedIndex(2856)",
+        }
+
+    @classmethod
     def deprecate_presets(cls) -> set[str]:
         return {
             "MAX_ATTESTATIONS_ELECTRA",

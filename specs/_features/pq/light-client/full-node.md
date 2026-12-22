@@ -1,0 +1,232 @@
+# PQ Light Client -- Full Node
+
+*Note*: This document is a work-in-progress for researchers and implementers.
+
+<!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
+
+- [Introduction](#introduction)
+- [Helpers](#helpers)
+  - [`get_randao_mix_for_epoch`](#get_randao_mix_for_epoch)
+  - [`block_to_light_client_core_header`](#block_to_light_client_core_header)
+- [Deriving light client data](#deriving-light-client-data)
+  - [`create_core_set_snapshot`](#create_core_set_snapshot)
+  - [`create_light_client_core_bootstrap`](#create_light_client_core_bootstrap)
+  - [`create_light_client_head_confirmation`](#create_light_client_head_confirmation)
+  - [`create_core_set_delta`](#create_core_set_delta)
+  - [`create_light_client_core_set_update`](#create_light_client_core_set_update)
+
+<!-- mdformat-toc end -->
+
+## Introduction
+
+This document provides helper functions to enable full nodes to serve light
+client data under PQ Orbit. Serving it is optional, as it is for the Altair
+light client protocol. A node that serves it uses the containers of the
+[sync protocol](./sync-protocol.md).
+
+A node that serves set updates and bootstraps keeps the `CoreMembers` of every
+attesting set it holds, computed by `compute_core_members` in
+`process_attesting_set_update` or `initialize_attesting_sets` when the set was
+fixed: the effective balances of core members can change after that, so the
+members cannot always be recomputed from a later state.
+
+## Helpers
+
+### `get_randao_mix_for_epoch`
+
+```python
+def get_randao_mix_for_epoch(state: BeaconState, epoch: Epoch) -> Bytes32:
+    """
+    Return the randao mix that seeds the attestation committees of ``epoch``.
+    """
+    return get_randao_mix(
+        state, Epoch(epoch + EPOCHS_PER_HISTORICAL_VECTOR - MIN_SEED_LOOKAHEAD - 1)
+    )
+```
+
+### `block_to_light_client_core_header`
+
+```python
+def block_to_light_client_core_header(block: SignedBeaconBlock) -> LightClientCoreHeader:
+    """
+    Return the light client header of ``block``, with the ``parent_block_hash``
+    of its payload bid and the branch that proves it.
+    """
+    return LightClientCoreHeader(
+        beacon=BeaconBlockHeader(
+            slot=block.message.slot,
+            proposer_index=block.message.proposer_index,
+            parent_root=block.message.parent_root,
+            state_root=block.message.state_root,
+            body_root=hash_tree_root(block.message.body),
+        ),
+        execution_block_hash=block.message.body.signed_execution_payload_bid.message.parent_block_hash,
+        execution_branch=ExecutionBlockHashBranch(
+            data=compute_merkle_proof(block.message.body, EXECUTION_BLOCK_HASH_GINDEX_PQ)
+        ),
+    )
+```
+
+## Deriving light client data
+
+### `create_core_set_snapshot`
+
+```python
+def create_core_set_snapshot(
+    state: BeaconState, epoch: Epoch, core_members: CoreMembers
+) -> CoreSetSnapshot:
+    """
+    Return the snapshot of the attesting set of ``epoch`` held by ``state``,
+    with ``core_members`` the members the set commits to.
+    """
+    attesting_set = get_attesting_set(state, epoch)
+    assert hash_tree_root(core_members) == attesting_set.core_root
+    return CoreSetSnapshot(
+        attesting_set=attesting_set,
+        attesting_set_branch=AttestingSetBranch(
+            data=compute_merkle_proof(state, get_attesting_set_gindex(epoch))
+        ),
+        core_members=core_members,
+        randao_mix=get_randao_mix_for_epoch(state, epoch),
+        randao_mix_branch=RandaoMixBranch(
+            data=compute_merkle_proof(state, get_randao_mix_gindex(epoch))
+        ),
+    )
+```
+
+### `create_light_client_core_bootstrap`
+
+```python
+def create_light_client_core_bootstrap(
+    state: BeaconState, block: SignedBeaconBlock, core_members: CoreMembers
+) -> LightClientCoreBootstrap:
+    """
+    Return the bootstrap for ``block``, whose post-state is ``state``, with
+    ``core_members`` those of the core of the block's epoch.
+    """
+    assert compute_epoch_at_slot(state.slot) >= PQ_FORK_EPOCH
+
+    assert state.slot == state.latest_block_header.slot
+    header = state.latest_block_header.copy()
+    header.state_root = hash_tree_root(state)
+    assert hash_tree_root(header) == hash_tree_root(block.message)
+
+    return LightClientCoreBootstrap(
+        header=block_to_light_client_core_header(block),
+        snapshot=create_core_set_snapshot(
+            state, compute_epoch_at_slot(block.message.slot), core_members
+        ),
+    )
+```
+
+### `create_light_client_head_confirmation`
+
+*Note*: The node collects the single attestations of the attestation subnet. For
+a block, it takes the votes of core members for that block or a descendant of
+it, groups them by `AttestationData` and orders them by position in the core
+members. It SHOULD prefer the votes of the heaviest members until the threshold
+is reached, so the confirmation stays small.
+
+```python
+def create_light_client_head_confirmation(
+    attested_header: LightClientCoreHeader,
+    head_chain: Sequence[BeaconBlockHeader],
+    attesting_set: AttestingSet,
+    core_members: CoreMembers,
+    attestations: Sequence[SingleAttestation],
+) -> LightClientHeadConfirmation:
+    """
+    Return the confirmation of ``attested_header`` by the core votes in
+    ``attestations``, all of one slot, that name the last block of
+    ``head_chain`` or, when it is empty, ``attested_header``.
+    """
+    position_of = {member.validator_index: position for position, member in enumerate(core_members)}
+    groups: dict[AttestationData, dict[int, XMSSSignature]] = {}
+    for attestation in attestations:
+        if attestation.attester_index not in position_of:
+            continue
+        group = groups.setdefault(attestation.data, {})
+        group[position_of[attestation.attester_index]] = attestation.signature
+
+    compact = []
+    for data, votes in groups.items():
+        positions = sorted(votes)
+        participation = CoreParticipation(
+            data=[position in votes for position in range(len(core_members))]
+        )
+        compact.append(
+            CompactCoreAttestation(
+                data=data,
+                participation=participation,
+                signatures=XMSSSignatures(data=[votes[position] for position in positions]),
+            )
+        )
+
+    return LightClientHeadConfirmation(
+        attested_header=attested_header,
+        head_chain=HeadChain(data=list(head_chain)),
+        core_root=attesting_set.core_root,
+        attestations=CoreAttestations(data=compact),
+    )
+```
+
+### `create_core_set_delta`
+
+```python
+def create_core_set_delta(previous: CoreMembers, next: CoreMembers) -> CoreSetDelta:
+    """
+    Return the delta that ``apply_core_set_delta`` turns ``previous`` into
+    ``next`` with.
+    """
+    before = {member.validator_index: member for member in previous}
+    after = {member.validator_index: member for member in next}
+    return CoreSetDelta(
+        base_root=hash_tree_root(previous),
+        removed=AttestingSetIndices(data=sorted(index for index in before if index not in after)),
+        upserted=CoreMembers(
+            data=[
+                after[index]
+                for index in sorted(after)
+                if index not in before or before[index] != after[index]
+            ]
+        ),
+    )
+```
+
+### `create_light_client_core_set_update`
+
+```python
+def create_light_client_core_set_update(
+    state: BeaconState,
+    block: SignedBeaconBlock,
+    confirmation: LightClientHeadConfirmation,
+    core_members: CoreMembers,
+    next_core_members: CoreMembers,
+) -> LightClientCoreSetUpdate:
+    """
+    Return the set update from the epoch of ``block``, whose post-state is
+    ``state`` and whose confirmation under the core of that epoch is
+    ``confirmation``, to the next epoch. ``core_members`` are the members of
+    the block's epoch and ``next_core_members`` those of the next.
+    """
+    epoch = compute_epoch_at_slot(block.message.slot)
+    next_epoch = Epoch(epoch + 1)
+    attesting_set = get_attesting_set(state, next_epoch)
+    assert hash_tree_root(core_members) == get_attesting_set(state, epoch).core_root
+    assert hash_tree_root(next_core_members) == attesting_set.core_root
+    assert confirmation.attested_header == block_to_light_client_core_header(block)
+
+    return LightClientCoreSetUpdate(
+        attested_header=confirmation.attested_header,
+        confirmation=confirmation,
+        attesting_set=attesting_set,
+        attesting_set_branch=AttestingSetBranch(
+            data=compute_merkle_proof(state, get_attesting_set_gindex(next_epoch))
+        ),
+        randao_mix=get_randao_mix_for_epoch(state, next_epoch),
+        randao_mix_branch=RandaoMixBranch(
+            data=compute_merkle_proof(state, get_randao_mix_gindex(next_epoch))
+        ),
+        delta=create_core_set_delta(core_members, next_core_members),
+    )
+```
