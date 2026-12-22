@@ -73,3 +73,30 @@ def test_fork_in_past_starts_from_core_of_config(spec, state):
     current_epoch = spec.get_current_epoch(state)
     for epoch in (current_epoch - 1, current_epoch, current_epoch + 1):
         assert set(get_core(spec, state, epoch)) == set(genesis_core)
+
+
+@with_phases([PQ])
+@spec_test
+@with_config_overrides({"CORE_SIZE": CAP, "ORBIT_SIZE": 4})
+@with_state
+@single_phase
+def test_initialize_attesting_sets_commits_to_core_members(spec, state):
+    """
+    An upgrade after genesis leaves an empty set for the epoch before, whose
+    core root is that of an empty ``CoreMembers``, and sets of the current
+    epoch and the next whose core roots commit to the upgrade core with the
+    keys and effective balances of the upgraded state.
+    """
+    spec.process_slots(state, state.slot + spec.SLOTS_PER_EPOCH)
+    epoch = spec.get_current_epoch(state)
+    spec.initialize_attesting_sets(state)
+
+    previous = spec.get_attesting_set(state, epoch - 1)
+    assert len(previous.core) == 0
+    assert previous.core_root == spec.hash_tree_root(spec.CoreMembers())
+    for set_epoch in (epoch, epoch + 1):
+        attesting_set = spec.get_attesting_set(state, set_epoch)
+        members = spec.compute_core_members(state, list(attesting_set.core))
+        assert len(members) == spec.config.CORE_SIZE
+        assert attesting_set.core_root == spec.hash_tree_root(members)
+        assert attesting_set.core_root != previous.core_root

@@ -55,6 +55,7 @@ def initialize_attesting_sets(state: BeaconState) -> None:
             core=AttestingSetIndices(),
             orbit=AttestingSetIndices(),
             orbit_candidate_count=Uint64(0),
+            core_root=hash_tree_root(CoreMembers()),
         )
     eligible = {
         index
@@ -77,6 +78,7 @@ def initialize_attesting_sets(state: BeaconState) -> None:
                 data=compute_orbit_indices(state, next_epoch, orbit_candidates)
             ),
             orbit_candidate_count=Uint64(len(orbit_candidates)),
+            core_root=hash_tree_root(compute_core_members(state, upgrade_core)),
         )
 ```
 

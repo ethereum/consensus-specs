@@ -446,3 +446,61 @@ def test_larger_entrant_waits_for_churn_over_freed_seat(spec, state):
     assert outside[1] not in core
     assert len(core) == CAP - 1
     assert state.core_entry_balance == 32 * ETH
+
+
+@with_phases([PQ])
+@spec_configured_state_test({**fork_epochs_at_genesis(PQ), **NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
+def test_core_root_commits_to_core_members(spec, state):
+    """
+    The set fixed for the epoch after next commits to its core members: the
+    hash tree root of the ``CoreMembers`` of the core, sorted by validator
+    index, with the keys and effective balances of the state that fixed it.
+    """
+    next_epoch(spec, state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    set_effective_balance(spec, state, outside[0], 40)
+    epoch = target_epoch(spec, state)
+
+    yield from run_attesting_set_update(spec, state)
+
+    attesting_set = spec.get_attesting_set(state, epoch)
+    core = list(attesting_set.core)
+    members = spec.compute_core_members(state, core)
+    assert attesting_set.core_root == spec.hash_tree_root(members)
+    assert len(members) == len(core) == CAP
+    assert [member.validator_index for member in members] == sorted(core)
+    assert core != sorted(core)
+    for member in members:
+        validator = state.validators[member.validator_index]
+        assert member.pubkey == validator.pubkey
+        assert member.effective_balance == validator.effective_balance
+    assert any(member.effective_balance == 40 * ETH for member in members)
+
+
+@with_phases([PQ])
+@spec_configured_state_test(
+    {**fork_epochs_at_genesis(PQ), **NO_ORBIT, **NO_CHURN, "CORE_SIZE": CAP}
+)
+def test_core_root_follows_effective_balances(spec, state):
+    """
+    With the same core, the committed root changes when a core member's
+    effective balance changes before the update, and stays the same when only
+    the balance of a validator outside the core changes.
+    """
+    next_epoch(spec, state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    epoch = target_epoch(spec, state)
+    previous = get_core(spec, state, epoch - 1)
+
+    yield from run_attesting_set_update(spec, state)
+
+    assert set(get_core(spec, state, epoch)) == set(previous)
+    root = spec.get_attesting_set(state, epoch).core_root
+    changed = state.copy()
+    set_effective_balance(spec, changed, previous[0], 40)
+    assert spec.hash_tree_root(spec.compute_core_members(changed, previous)) != root
+    unchanged = state.copy()
+    set_effective_balance(spec, unchanged, outside[0], 40)
+    assert spec.hash_tree_root(spec.compute_core_members(unchanged, previous)) == root

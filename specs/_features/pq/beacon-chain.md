@@ -10,6 +10,7 @@
   - [New `XMSSSignatures`](#new-xmsssignatures)
   - [New `AttestingSetIndices`](#new-attestingsetindices)
   - [New `AttestingSets`](#new-attestingsets)
+  - [New `CoreMembers`](#new-coremembers)
 - [Constants](#constants)
   - [Domains](#domains)
 - [Presets](#presets)
@@ -24,6 +25,7 @@
     - [`BeaconState`](#beaconstate)
     - [`IndexedAttestation`](#indexedattestation)
   - [New containers](#new-containers)
+    - [`CoreMember`](#coremember)
     - [`AttestingSet`](#attestingset)
 - [Helpers](#helpers)
   - [Predicates](#predicates)
@@ -31,6 +33,7 @@
   - [Beacon state accessors](#beacon-state-accessors)
     - [Modified `get_indexed_attestation`](#modified-get_indexed_attestation)
     - [New `get_attesting_set`](#new-get_attesting_set)
+    - [New `compute_core_members`](#new-compute_core_members)
     - [Modified `get_active_validator_indices`](#modified-get_active_validator_indices)
     - [Modified `get_eligible_validator_indices`](#modified-get_eligible_validator_indices)
     - [New `get_attesting_candidates`](#new-get_attesting_candidates)
@@ -144,6 +147,20 @@ class AttestingSets(Vector[AttestingSet]):
     """
 
     LENGTH = ATTESTING_SET_EPOCHS
+```
+
+### New `CoreMembers`
+
+*[New in PQ:EIP8558]*
+
+```python
+class CoreMembers(ProgressiveList[CoreMember]):
+    """
+    The members of a core with their public keys and effective balances, sorted
+    by validator index.
+    """
+
+    LIMIT = ATTESTING_SET_LIMIT
 ```
 
 ## Constants
@@ -421,13 +438,32 @@ class IndexedAttestation(ProgressiveContainer):
 
 ### New containers
 
+#### `CoreMember`
+
+*[New in PQ:EIP8558]*
+
+*Note*: A core member as the attesting set commits to it: the validator's index,
+its public key and its effective balance as of the update that fixed the set. A
+verifier that holds the `CoreMembers` of a core can weigh and check the
+attestations of its members without the validator registry.
+
+```python
+class CoreMember(Container):
+    validator_index: ValidatorIndex
+    pubkey: XMSSPubkey
+    effective_balance: Gwei
+```
+
 #### `AttestingSet`
 
 *[New in PQ:EIP8558]*
 
 *Note*: `core` is in core rank order, best first, as of the last update that
 ranked it. `orbit` is sorted by validator index. `orbit_candidate_count` is the
-number of candidates the orbit was drawn from.
+number of candidates the orbit was drawn from. `core_root` is the hash tree root
+of the `CoreMembers` of `core`, with public keys and effective balances as of
+the update that fixed the set; the live balances of the core, which
+justification and fork choice weigh, can differ from them.
 
 ```python
 class AttestingSet(Container):
@@ -435,6 +471,7 @@ class AttestingSet(Container):
     core: AttestingSetIndices
     orbit: AttestingSetIndices
     orbit_candidate_count: Uint64
+    core_root: Root
 ```
 
 ## Helpers
@@ -553,6 +590,28 @@ def get_attesting_set(state: BeaconState, epoch: Epoch) -> AttestingSet:
     attesting_set = state.attesting_sets[epoch % ATTESTING_SET_EPOCHS]
     assert attesting_set.epoch == epoch
     return attesting_set
+```
+
+#### New `compute_core_members`
+
+*[New in PQ:EIP8558]*
+
+```python
+def compute_core_members(state: BeaconState, core: Sequence[ValidatorIndex]) -> CoreMembers:
+    """
+    Return the members of ``core`` with their public keys and effective
+    balances, sorted by validator index.
+    """
+    return CoreMembers(
+        data=[
+            CoreMember(
+                validator_index=index,
+                pubkey=state.validators[index].pubkey,
+                effective_balance=state.validators[index].effective_balance,
+            )
+            for index in sorted(core)
+        ]
+    )
 ```
 
 #### Modified `get_active_validator_indices`
@@ -1203,6 +1262,7 @@ def process_attesting_set_update(state: BeaconState) -> None:
         core=AttestingSetIndices(data=core),
         orbit=AttestingSetIndices(data=compute_orbit_indices(state, epoch, orbit_candidates)),
         orbit_candidate_count=Uint64(len(orbit_candidates)),
+        core_root=hash_tree_root(compute_core_members(state, core)),
     )
 ```
 
