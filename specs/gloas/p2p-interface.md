@@ -641,6 +641,11 @@ def validate_beacon_block_gossip(
     if proposer_slot_key in seen.proposer_slots:
         raise GossipIgnore("block is not the first valid block for this slot and proposer")
 
+    # [New in Gloas:EIP8560]
+    # [REJECT] The block contains no attester slashings
+    if len(block.body.attester_slashings) > 0:
+        raise GossipReject("block contains attester slashings")
+
     # [IGNORE] The block is not from a future slot
     # (MAY be queued for processing at the appropriate slot)
     if is_future_slot(store, block.slot, current_time_ms):
@@ -681,11 +686,6 @@ def validate_beacon_block_gossip(
     if is_parent_node_full(store, block):
         if not is_payload_verified(store, block.parent_root):
             raise GossipIgnore("parent payload is not verified")
-
-    # [New in Gloas:EIP8560]
-    # [REJECT] The block contains no attester slashings
-    if len(block.body.attester_slashings) > 0:
-        raise GossipReject("block contains attester slashings")
 
     # [REJECT] The block is from a higher slot than its parent
     if block.slot <= store.blocks[block.parent_root].slot:
