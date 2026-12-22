@@ -352,32 +352,29 @@ def process_legacy_partial_withdrawals(pre: heze.BeaconState, post: BeaconState)
 
 #### New `get_eligible_builder_pq_registrations`
 
+*Note*: The upgrade uses the latest builder PQ registration even if it is
+unfinalized. Two branches with the same finalized checkpoint can therefore
+assign different registered public keys to the same builder.
+
 *Note*: A builder that has not initiated an exit can inherit a PQ registration
 for its BLS public key, even if the registration predates the creation of the
 current builder registry entry.
-
-*Note*: A builder PQ registration is eligible only if its latest write occurred
-at or before the finalized slot. If the builder updates its registration after
-that slot, the upgrade ignores the update and does not restore the earlier
-registration.
 
 ```python
 def get_eligible_builder_pq_registrations(
     pre: heze.BeaconState,
 ) -> Sequence[heze.BuilderPQRegistration]:
     """
-    Return finalized registrations for builders that have not initiated an exit.
+    Return registrations for builders that have not initiated an exit.
     """
-    finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
     not_exiting_builder_pubkeys = {
         builder.pubkey for builder in pre.builders if builder.withdrawable_epoch == FAR_FUTURE_EPOCH
     }
     return [
         registration
         for registration in pre.builder_pq_registrations
-        # Record is finalized
-        if registration.slot <= finalized_slot
-        and registration.builder_pubkey in not_exiting_builder_pubkeys
+        # Builder has not initiated an exit
+        if registration.builder_pubkey in not_exiting_builder_pubkeys
     ]
 ```
 
@@ -483,14 +480,15 @@ If `state.slot % SLOTS_PER_EPOCH == 0` and
 `compute_epoch_at_slot(state.slot) == IZAR_FORK_EPOCH`, an irregular state
 change is made to upgrade to Izar.
 
-*Note*: A PQ registration counts only once finalized. Two branches with the same
-finalized checkpoint cannot assign different registered public keys to the same
-validator or builder. One branch may assign a derived public key while the other
-assigns the registered public key.
+*Note*: A validator PQ registration counts only once finalized. Two branches
+with the same finalized checkpoint cannot assign different registered public
+keys to the same validator. One branch may assign a derived public key while
+the other assigns the registered public key.
 
-*Note*: A registration last updated after the finalized slot is ignored, even if
-an earlier version was finalized. The last update must therefore occur by the
-first slot of epoch `IZAR_FORK_EPOCH - 2`, or earlier if finality lags.
+*Note*: The upgrade ignores a validator PQ registration last updated after the
+finalized slot, even if an earlier version was finalized. The last update must
+therefore occur by the first slot of epoch `IZAR_FORK_EPOCH - 2`, or earlier
+if finality lags.
 
 *Note*: `latest_execution_payload_bid` keeps its `execution_requests_root`,
 which may commit to the Heze `ExecutionRequests` type, whose root differs from
