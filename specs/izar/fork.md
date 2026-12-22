@@ -88,10 +88,8 @@ credentials with a nonzero execution address before the upgrade.
 def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
     """
     Return the validators with their XMSS public keys and VRF roots. An
-    unregistered validator gets keys derived from its BLS public key and is
-    exited.
+    unregistered validator gets keys derived from its BLS public key.
     """
-
     validators = Validators()
     for validator in pre.validators:
         if heze.has_execution_withdrawal_credential(validator):
@@ -132,6 +130,15 @@ def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
 ```
 
 #### New `is_legacy_validator`
+
+*Note*: A validator without an eligible registration for itself is assigned the
+XMSS public key derived from its BLS public key. Legacy validators are
+identified by checking for that derived key. This works only because a
+registered XMSS public key can never be a derived one. The PQ registration
+system contract checks a proof of possession for each registered XMSS public
+key. Producing one for a derived XMSS public key would require an XMSS secret
+key whose public key equals a hash of a BLS public key. Finding such a key is
+computationally infeasible.
 
 ```python
 def is_legacy_validator(
@@ -267,23 +274,17 @@ def initiate_legacy_validator_exits(pre: heze.BeaconState, post: BeaconState) ->
     for index, post_validator in enumerate(post.validators):
         validator_index = ValidatorIndex(index)
         pre_validator = pre.validators[validator_index]
-        # Skip PQ validators
         if not is_legacy_validator(pre, post, validator_index):
             continue
-        # Skip slashed validators
         if pre_validator.slashed:
             continue
-        # Skip validators already withdrawable before the fork
         if pre_validator.withdrawable_epoch < current_epoch:
             continue
 
         if pre_validator.exit_epoch == FAR_FUTURE_EPOCH:
-            # Initiate validator exit at the current epoch
             post_validator.exit_epoch = current_epoch
             post_validator.withdrawable_epoch = withdrawable_epoch
         else:
-            # Update exit and withdrawable epochs
-            # if a validator already initiated an exit
             post_validator.exit_epoch = min(pre_validator.exit_epoch, current_epoch)
             post_validator.withdrawable_epoch = max(
                 pre_validator.withdrawable_epoch, withdrawable_epoch
