@@ -297,9 +297,11 @@ def produce_block(
     for a in attestation_in_block:
         block.body.attestations.append(a)
 
-    # Add attester slashings
-    limit = get_max_attester_slashings(spec)
-    attester_slashings_in_block = attester_slashings[:limit]
+    # Add attester slashings, which blocks cannot contain from Gloas
+    attester_slashings_in_block = []
+    if not is_post_gloas(spec):
+        limit = get_max_attester_slashings(spec)
+        attester_slashings_in_block = attester_slashings[:limit]
     for s in attester_slashings_in_block:
         block.body.attester_slashings.append(s)
 

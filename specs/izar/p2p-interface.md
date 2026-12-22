@@ -317,10 +317,11 @@ committees are removed.
 
 ##### Modified `beacon_block`
 
-*[Modified in Izar:EIP8530:EIP8558]*
+*[Modified in Izar:EIP8530:EIP8558:EIP8560]*
 
-*Note*: No SSZ type bounds the signatures of a block, so the topic checks them
-after decoding with `has_valid_signature_counts`, as block processing does.
+*Note*: Attester slashings are enabled again. No SSZ type bounds the signatures
+of a block, so the topic checks them after decoding with
+`has_valid_signature_counts`, as block processing does.
 
 ```python
 def validate_beacon_block_gossip(
@@ -476,6 +477,9 @@ def validate_beacon_block_gossip(
      if is_parent_node_full(store, block):
          if not is_payload_verified(store, block.parent_root):
              raise GossipIgnore("parent payload is not verified")
+-
+-    if len(block.body.attester_slashings) > 0:
+-        raise GossipReject("block contains attester slashings")
 
      if block.slot <= store.blocks[block.parent_root].slot:
          raise GossipReject("block is not from a higher slot than its parent")
@@ -636,22 +640,29 @@ def validate_proposer_slashing_gossip(
 
 ##### Modified `attester_slashing`
 
-*[Modified in Izar:EIP8558]*
+*[Modified in Izar:EIP8530:EIP8558:EIP8560]*
 
-*Note*: The topic rejects an attester slashing with more than
-`MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures, which no block could
-include, see [Attester slashings](./validator.md#attester-slashings).
+*Note*: Attester slashings are enabled again. The topic rejects an attester
+slashing with more than `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures,
+which no block could include, see
+[Attester slashings](./validator.md#attester-slashings).
 
 ```python
 def validate_attester_slashing_gossip(
     seen: Seen,
     store: Store,
     attester_slashing: AttesterSlashing,
+    current_time_ms: Uint64,
 ) -> None:
     """
     Validate an AttesterSlashing for gossip propagation.
     Raises GossipIgnore or GossipReject on validation failure.
     """
+    # [Modified in Izar:EIP8560]
+    # [IGNORE] The current epoch is at or after the Izar fork epoch
+    if is_future_epoch(store, IZAR_FORK_EPOCH, current_time_ms):
+        raise GossipIgnore("attester slashings are disabled")
+
     attestation_1 = attester_slashing.attestation_1
     attestation_2 = attester_slashing.attestation_2
 
@@ -676,7 +687,7 @@ def validate_attester_slashing_gossip(
     if not is_slashable_attestation_data(attestation_1.data, attestation_2.data):
         raise GossipReject("attestation data is not slashable")
 
-    # [Modified in Izar:EIP8558]
+    # [Modified in Izar:EIP8530]
     state = get_head_state(store)
 
     # [REJECT] All validator indices in the first indexed attestation are valid
@@ -727,18 +738,23 @@ def validate_attester_slashing_gossip(
 ```
 
 <details>
-<summary>Diff from Phase0</summary>
+<summary>Diff from Gloas</summary>
 
 ```diff
  def validate_attester_slashing_gossip(
      seen: Seen,
      store: Store,
      attester_slashing: AttesterSlashing,
+     current_time_ms: Uint64,
  ) -> None:
      """
      Validate an AttesterSlashing for gossip propagation.
      Raises GossipIgnore or GossipReject on validation failure.
      """
+-    if not is_future_epoch(store, GLOAS_FORK_EPOCH, current_time_ms):
++    if is_future_epoch(store, IZAR_FORK_EPOCH, current_time_ms):
+         raise GossipIgnore("attester slashings are disabled")
+
      attestation_1 = attester_slashing.attestation_1
      attestation_2 = attester_slashing.attestation_2
 

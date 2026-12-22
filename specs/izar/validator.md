@@ -26,8 +26,8 @@
     - [Broadcasting `SignedProposerPreferences`](#broadcasting-signedproposerpreferences)
     - [Constructing the `BeaconBlockBody`](#constructing-the-beaconblockbody)
       - [Randao reveal](#randao-reveal)
-      - [Attestations](#attestations)
       - [Attester slashings](#attester-slashings)
+      - [Attestations](#attestations)
       - [Voluntary exits](#voluntary-exits)
       - [Sync committee](#sync-committee)
       - [BLS to execution changes](#bls-to-execution-changes)
@@ -367,6 +367,23 @@ def get_signed_proposer_preferences(
 Set `block.body.randao_reveal` to `compute_vrf_proof(vrf_seed, block.slot)`, the
 proposer's VRF proof for `block.slot`.
 
+##### Attester slashings
+
+*[Modified in Izar:EIP8558:EIP8560]*
+
+Attester slashings are enabled again, so proposers MAY include them in blocks.
+
+Each attesting index of an attester slashing carries its own signature, so any
+subset of the indices that both attestations share is itself a valid attester
+slashing. A validator that builds or includes an attester slashing keeps only
+the shared indices, and splits them into attester slashings of at most
+`MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK // 2` indices each.
+
+The proposer includes attester slashings first, up to
+`MAX_ATTESTER_SLASHINGS_IZAR` of them with at most
+`MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures in all, and the
+attestations get the signatures left, see `compute_block_attestations`.
+
 ##### Attestations
 
 *[Modified in Izar:EIP8530:EIP8558]*
@@ -514,21 +531,6 @@ attestations by the reward they bring:
 2. Among those, the previous slot's come first, then those still timely for the
    source flag, then the rest, those with a target in the previous epoch first.
 3. Within a slot, data with more attesters comes first.
-
-##### Attester slashings
-
-*[New in Izar:EIP8558]*
-
-Each attesting index of an attester slashing carries its own signature, so any
-subset of the indices that both attestations share is itself a valid attester
-slashing. A validator that builds or includes an attester slashing keeps only
-the shared indices, and splits them into attester slashings of at most
-`MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK // 2` indices each.
-
-The proposer includes attester slashings first, up to
-`MAX_ATTESTER_SLASHINGS_IZAR` of them with at most
-`MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures in all, and the
-attestations get the signatures left, see `compute_block_attestations`.
 
 ##### Voluntary exits
 

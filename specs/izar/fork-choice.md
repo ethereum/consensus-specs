@@ -46,7 +46,9 @@ upgrade epoch and caches it there.
 
 ### Modified `on_block`
 
-*[Modified in Izar:EIP8530]*
+*[Modified in Izar:EIP8530:EIP8560]*
+
+*Note*: Attester slashings are enabled again.
 
 ```python
 def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
@@ -145,6 +147,8 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
      )
      assert store.finalized_checkpoint.root == finalized_checkpoint_block
 
+-    assert len(block.body.attester_slashings) == 0
+-
      state = store.block_states[block.parent_root].copy()
 
      state_transition(state, signed_block, validate_result=True)
