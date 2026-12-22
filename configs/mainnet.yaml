@@ -155,6 +155,12 @@ CONSOLIDATION_CHURN_LIMIT_QUOTIENT: 65536
 # 2**8 * 10**9 (= 256,000,000,000) Gwei
 MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS: 256000000000
 
+# Izar
+# 7 * 2**10 (= 7,168) validators
+CORE_SIZE: 7168
+# 1 * 2**10 (= 1,024) validators
+ORBIT_SIZE: 1024
+
 # Fork choice
 # ---------------------------------------------------------------
 # 40%
@@ -231,6 +237,12 @@ MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS: 4096
 MAX_REQUEST_PAYLOADS: 128
 # 2**12 (= 4,096) gas
 MIN_TRANSACTION_GAS: 4096
+
+# Izar
+# 1 subnet
+ATTESTATION_SUBNET_COUNT_IZAR: 1
+# 1 subnet per node
+SUBNETS_PER_NODE_IZAR: 1
 
 # EIP7805
 # 2**4 (= 16) inclusion lists

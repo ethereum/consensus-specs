@@ -16,6 +16,46 @@ from eth_consensus_specs.utils import xmss
 """
 
     @classmethod
+    def sundry_functions(cls) -> str:
+        return """
+def _registry_key(state):
+    return (
+        state.validators.hash_tree_root(),
+        state.attesting_sets.hash_tree_root(),
+    )
+
+_get_total_active_stake = get_total_active_stake
+get_total_active_stake = cache_this(
+    lambda state: (_registry_key(state), compute_epoch_at_slot(state.slot)),
+    _get_total_active_stake, lru_size=10)
+
+get_total_active_balance = cache_this(
+    lambda state: (_registry_key(state), compute_epoch_at_slot(state.slot)),
+    _get_total_active_balance, lru_size=10)
+
+get_base_reward = cache_this(
+    lambda state, index, *args: (_registry_key(state), state.slot, index, *args),
+    _get_base_reward, lru_size=2048)
+
+get_committee_count_per_slot = cache_this(
+    lambda state, epoch: (_registry_key(state), epoch),
+    _get_committee_count_per_slot, lru_size=SLOTS_PER_EPOCH * 3)
+
+get_active_validator_indices = cache_this(
+    lambda state, epoch: (_registry_key(state), epoch),
+    _get_active_validator_indices, lru_size=3)
+
+get_beacon_committee = cache_this(
+    lambda state, slot, index: (_registry_key(state), state.randao_mixes.hash_tree_root(), slot, index),
+    _get_beacon_committee, lru_size=SLOTS_PER_EPOCH * MAX_COMMITTEES_PER_SLOT * 3)
+
+get_attesting_indices = cache_this(
+    lambda state, attestation: (
+        state.randao_mixes.hash_tree_root(), _registry_key(state), attestation.hash_tree_root()
+    ),
+    _get_attesting_indices, lru_size=SLOTS_PER_EPOCH * MAX_COMMITTEES_PER_SLOT * 3)"""
+
+    @classmethod
     def deprecate_constants(cls) -> set[str]:
         return {
             "COMPOUNDING_WITHDRAWAL_PREFIX",
@@ -41,6 +81,7 @@ from eth_consensus_specs.utils import xmss
     def deprecate_presets(cls) -> set[str]:
         return {
             "EPOCHS_PER_SYNC_COMMITTEE_PERIOD",
+            "MAX_ATTESTATIONS_ELECTRA",
             "MAX_BLS_TO_EXECUTION_CHANGES",
             "MAX_PAYLOAD_ATTESTATIONS",
             "MAX_VOLUNTARY_EXITS",
@@ -55,6 +96,7 @@ from eth_consensus_specs.utils import xmss
         return {
             "AGGREGATE_DUE_BPS_GLOAS",
             "CONTRIBUTION_DUE_BPS_GLOAS",
+            "SUBNETS_PER_NODE",
             "SYNC_MESSAGE_DUE_BPS_GLOAS",
         }
 
@@ -108,6 +150,7 @@ from eth_consensus_specs.utils import xmss
             "apply_light_client_update",
             "block_to_light_client_header",
             "bls_aggregate_signatures",
+            "compute_on_chain_aggregate",
             "compute_subnets_for_sync_committee",
             "compute_sync_committee_period",
             "compute_sync_committee_period_at_slot",
