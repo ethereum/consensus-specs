@@ -54,7 +54,8 @@ registration cannot be used to withdraw counted stake without consuming churn.
 
 ```python
 def get_upgrade_sweep_threshold(
-    pre: heze.BeaconState, registration: heze.ValidatorPQRegistration
+    pre: heze.BeaconState,
+    registration: heze.ValidatorPQRegistration,
 ) -> Gwei:
     """
     Return the sweep threshold for the validator of ``registration``: the one
@@ -141,7 +142,9 @@ computationally infeasible.
 
 ```python
 def is_legacy_validator(
-    pre: heze.BeaconState, post: BeaconState, validator_index: ValidatorIndex
+    pre: heze.BeaconState,
+    post: BeaconState,
+    validator_index: ValidatorIndex,
 ) -> bool:
     legacy_pubkey = compute_legacy_xmss_pubkey(pre.validators[validator_index].pubkey)
     return post.validators[validator_index].pubkey == legacy_pubkey
