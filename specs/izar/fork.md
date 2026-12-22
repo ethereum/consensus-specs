@@ -361,40 +361,40 @@ slot's committees can draw a PTC.
 ```python
 def initialize_attesting_sets(state: BeaconState) -> None:
     """
-    Set an empty attesting set for the epoch before the current one, if any,
-    and compute the attesting sets of the current epoch and the next. Used to
-    initialize the ``attesting_sets`` field in the beacon state at genesis and
-    after forks.
+    Initialize ``state.attesting_sets`` for a state that has none yet.
     """
     epoch = get_current_epoch(state)
     if epoch > GENESIS_EPOCH:
-        previous_epoch = Epoch(epoch - 1)
-        state.attesting_sets[previous_epoch % ATTESTING_SET_EPOCHS] = AttestingSet(
+        previous_epoch = epoch - 1
+        previous_epoch_index = previous_epoch % ATTESTING_SET_EPOCHS
+        state.attesting_sets[previous_epoch_index] = AttestingSet(
             epoch=previous_epoch,
             core=AttestingSetIndices(),
             orbit=AttestingSetIndices(),
             orbit_candidate_count=Uint64(0),
         )
-    eligible = {
-        index
-        for index in get_attesting_candidates(state, epoch)
-        if state.validators[index].exit_epoch == FAR_FUTURE_EPOCH
-    }
-    ranked = sorted(eligible, key=lambda index: get_core_rank(state, epoch, index))
-    upgrade_core = ranked[:CORE_SIZE]
-    core_indices = set(upgrade_core)
-    for next_epoch in (epoch, Epoch(epoch + 1)):
-        orbit_candidates = [
-            index
-            for index in get_attesting_candidates(state, next_epoch)
-            if index not in core_indices
-        ]
-        state.attesting_sets[next_epoch % ATTESTING_SET_EPOCHS] = AttestingSet(
+
+    core_candidates: list[ValidatorIndex] = []
+    for index in get_attesting_candidates(state, epoch):
+        if state.validators[index].exit_epoch == FAR_FUTURE_EPOCH:
+            core_candidates.append(index)
+
+    rank = lambda index: get_core_rank(state, epoch, index)
+    ranked_core_candidates = sorted(core_candidates, key=rank)
+    core_indices = ranked_core_candidates[:CORE_SIZE]
+
+    for next_epoch in (epoch, epoch + 1):
+        orbit_candidates: list[ValidatorIndex] = []
+        for index in get_attesting_candidates(state, next_epoch):
+            if index not in core_indices:
+                orbit_candidates.append(index)
+
+        orbit_indices = compute_orbit_indices(state, next_epoch, orbit_candidates)
+        next_epoch_index = next_epoch % ATTESTING_SET_EPOCHS
+        state.attesting_sets[next_epoch_index] = AttestingSet(
             epoch=next_epoch,
-            core=AttestingSetIndices(data=upgrade_core),
-            orbit=AttestingSetIndices(
-                data=compute_orbit_indices(state, next_epoch, orbit_candidates)
-            ),
+            core=AttestingSetIndices(data=core_indices),
+            orbit=AttestingSetIndices(data=orbit_indices),
             orbit_candidate_count=Uint64(len(orbit_candidates)),
         )
 ```
