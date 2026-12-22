@@ -1087,9 +1087,10 @@ def process_justification_and_finalization(state: BeaconState) -> None:
 *[Modified in PQ:EIP8558]*
 
 *Note*: Participation in the previous epoch is weighed against the stake of the
-previous epoch's attesting set. The rewards and penalties of an orbit validator
-are multiplied by `orbit_candidate_count` over the orbit size; inactivity
-penalties are not.
+previous epoch's attesting set. The rewards and penalties of an unslashed orbit
+validator are multiplied by `orbit_candidate_count` over the orbit size;
+inactivity penalties are not. A slashed validator pays the flag penalty every
+epoch whether or not it is in the orbit, so it is not multiplied.
 
 ```python
 def get_flag_index_deltas(
@@ -1129,6 +1130,9 @@ def get_flag_index_deltas(
     orbit = attesting_set.orbit
     count = attesting_set.orbit_candidate_count
     for index in orbit:
+        # [New] A slashed validator already pays the flag penalty every epoch
+        if state.validators[index].slashed:
+            continue
         rewards[index] = Gwei(rewards[index] * count // len(orbit))
         penalties[index] = Gwei(penalties[index] * count // len(orbit))
     return rewards, penalties
@@ -1176,6 +1180,8 @@ def get_flag_index_deltas(
 +    orbit = attesting_set.orbit
 +    count = attesting_set.orbit_candidate_count
 +    for index in orbit:
++        if state.validators[index].slashed:
++            continue
 +        rewards[index] = Gwei(rewards[index] * count // len(orbit))
 +        penalties[index] = Gwei(penalties[index] * count // len(orbit))
      return rewards, penalties

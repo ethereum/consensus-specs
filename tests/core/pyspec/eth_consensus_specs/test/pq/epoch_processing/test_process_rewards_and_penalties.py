@@ -111,3 +111,39 @@ def test_orbit_inactivity_penalty_not_scaled_in_leak(spec, state):
     yield from run_epoch_processing_with(spec, state, "process_rewards_and_penalties")
 
     assert pre - int(state.balances[miss]) == flag_penalty + inactivity_penalty
+
+
+@with_phases([PQ])
+@spec_state_test
+def test_slashed_orbit_validator_flag_penalty_not_multiplied(spec, state):
+    """
+    A slashed validator pays the flag penalty every epoch, in the orbit or not.
+    Drawing it into the orbit does not multiply that penalty, while an unslashed
+    orbit validator's penalty is multiplied by the orbit's scale, 8/2 here.
+    """
+    next_epoch(spec, state)
+    next_epoch(spec, state)
+    count = len(state.validators)
+    core = list(range(count - 8))
+    drawn, undrawn, unslashed = count - 8, count - 7, count - 6
+    for index in (drawn, undrawn):
+        state.validators[index].slashed = True
+    previous_epoch = spec.get_previous_epoch(state)
+    state.attesting_sets[previous_epoch % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
+        epoch=previous_epoch,
+        core=spec.AttestingSetIndices(data=core),
+        orbit=spec.AttestingSetIndices(data=[drawn, unslashed]),
+        orbit_candidate_count=spec.Uint64(8),
+    )
+    set_previous_participation(spec, state, set(core))
+    assert not spec.is_in_inactivity_leak(state)
+    base = int(spec.get_base_reward(state, undrawn))
+    unscaled = sum(base * weight // 64 for weight in FLAG_WEIGHTS[:2])
+    pre = [int(balance) for balance in state.balances]
+
+    yield from run_epoch_processing_with(spec, state, "process_rewards_and_penalties")
+
+    assert pre[undrawn] - int(state.balances[undrawn]) == unscaled > 0
+    assert pre[drawn] - int(state.balances[drawn]) == unscaled
+    expected = sum(base * weight // 64 * 8 // 2 for weight in FLAG_WEIGHTS[:2])
+    assert pre[unslashed] - int(state.balances[unslashed]) == expected
