@@ -213,8 +213,9 @@ that slot overwrites the earlier registration, even if it was finalized.
 *Note*: A source that has initiated an exit is ineligible for consolidation via
 PQ registration. This restriction does not apply to pending consolidations.
 
-*Note*: A consolidation source must have activated, so that balance that was
-never active cannot skip the activation delay. A slashed source retains its
+*Note*: A consolidation source must have reached its activation epoch so that
+consolidation cannot bypass the activation delay. The activation epoch may
+equal the fork epoch. A slashed source retains its
 balance so that it remains subject to slashing penalties. A consolidation target
 must hold a PQ registration for itself and must not have initiated an exit. This
 prevents a consolidation from making stake withdrawable through an exiting
