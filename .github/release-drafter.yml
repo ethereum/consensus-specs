@@ -67,6 +67,6 @@ filter-by-commitish: true
 include-pre-releases: true
 sort-direction: ascending
 change-title-escapes: '\<*_&'
-change-template: '- $TITLE (#$NUMBER)'
+change-template: '- $CHANGE_TITLE ($CHANGE_REFERENCE)'
 template: |
   $CHANGES
