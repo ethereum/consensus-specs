@@ -9,6 +9,7 @@ from eth_consensus_specs.test.helpers.withdrawals import (
     set_parent_block_full,
 )
 from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_registration_request import (
+    get_validator_pq_registrations,
     prepare_validator_pq_registration_request,
 )
 
@@ -19,16 +20,23 @@ def test_voluntary_exit_after_parent_payload_pq_registration(spec, state):
     """
     Test that the parent payload's PQ registration is processed before
     the validator's voluntary exit in the same block and survives the exit.
+    A later request in the same payload from another validator for the
+    same PQ data is ignored.
     """
-    validator_index = spec.get_active_validator_indices(state, spec.get_current_epoch(state))[-1]
+    active_indices = spec.get_active_validator_indices(state, spec.get_current_epoch(state))
+    registered_index, competing_index = active_indices[:2]
+    validator_index = active_indices[-1]
 
     # Move state forward SHARD_COMMITTEE_PERIOD epochs so the validator can exit
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
 
-    set_compounding_withdrawal_credential(spec, state, validator_index)
+    for index in (registered_index, competing_index, validator_index):
+        set_compounding_withdrawal_credential(spec, state, index)
     requests = spec.ExecutionRequests(
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
-            prepare_validator_pq_registration_request(spec, state, validator_index, b"\x33" * 80)
+            prepare_validator_pq_registration_request(spec, state, registered_index, b"\x22" * 80),
+            prepare_validator_pq_registration_request(spec, state, validator_index, b"\x33" * 80),
+            prepare_validator_pq_registration_request(spec, state, competing_index, b"\x33" * 80),
         ),
     )
     set_parent_block_full(spec, state)
@@ -46,14 +54,20 @@ def test_voluntary_exit_after_parent_payload_pq_registration(spec, state):
     yield "post", state
 
     assert state.validators[validator_index].exit_epoch != spec.FAR_FUTURE_EPOCH
-    expected_registration = spec.ValidatorPQRegistration(
-        validator_index=validator_index,
-        pq_data=b"\x33" * 80,
-        target_index=validator_index,
-        sweep_threshold=32,
-        slot=block.slot,
-    )
-    assert list(state.validator_pq_registrations) == [expected_registration]
+    expected_registrations = [
+        spec.ValidatorPQRegistration(
+            validator_index=index,
+            pq_data=pq_data,
+            target_index=index,
+            sweep_threshold=32,
+            slot=block.slot,
+        )
+        for index, pq_data in [
+            (registered_index, b"\x22" * 80),
+            (validator_index, b"\x33" * 80),
+        ]
+    ]
+    assert list(state.validator_pq_registrations) == expected_registrations
 
 
 @with_heze_and_later
@@ -63,56 +77,74 @@ def test_bls_to_execution_change_and_parent_payload_pq_registration(spec, state)
     Test that a validator with BLS credentials cannot register PQ data with
     parent payload requests processed in the same block as its BLS to execution
     change, because the parent's execution requests are processed before the
-    block's operations. The same requests in that block's own payload are
-    processed in the next block, after the change, and succeed.
+    block's operations. A later request in the payload from another validator
+    for the same PQ data is therefore accepted. A request from the validator in
+    that block's own payload is processed in the next block, after the change,
+    and succeeds.
     """
     validator_index = 0
+    competing_index = 1
     validator = state.validators[validator_index]
     assert validator.withdrawal_credentials[:1] == spec.BLS_WITHDRAWAL_PREFIX
 
     address = b"\x22" * 20
-    requests = spec.ExecutionRequests(
+    set_compounding_withdrawal_credential(spec, state, competing_index)
+    requests_1 = spec.ExecutionRequests(
         validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
             spec.ValidatorPQRegistrationRequest(
                 source_address=address,
                 validator_pubkey=validator.pubkey,
                 pq_data=b"\x33" * 80,
                 sweep_threshold=32,
+            ),
+            prepare_validator_pq_registration_request(spec, state, competing_index, b"\x33" * 80),
+        ),
+    )
+    requests_2 = spec.ExecutionRequests(
+        validator_pq_registrations=spec.ValidatorPQRegistrationRequests.of(
+            spec.ValidatorPQRegistrationRequest(
+                source_address=address,
+                validator_pubkey=validator.pubkey,
+                pq_data=b"\x44" * 80,
+                sweep_threshold=32,
             )
         ),
     )
     set_parent_block_full(spec, state)
-    state.latest_execution_payload_bid.execution_requests_root = spec.hash_tree_root(requests)
+    state.latest_execution_payload_bid.execution_requests_root = spec.hash_tree_root(requests_1)
 
     block_1 = build_empty_block_for_next_slot(spec, state)
-    block_1.body.parent_execution_requests = requests
+    block_1.body.parent_execution_requests = requests_1
     block_1.body.bls_to_execution_changes = spec.BLSToExecutionChanges.of(
         get_signed_address_change(spec, state, validator_index, to_execution_address=address)
     )
-    # The payload of this block delivers the same requests to the next block
+    # The payload of this block delivers the validator's request to the next block
     bid = block_1.body.signed_execution_payload_bid.message
-    bid.execution_requests_root = spec.hash_tree_root(requests)
+    bid.execution_requests_root = spec.hash_tree_root(requests_2)
     bid.block_hash = spec.Hash32(b"\x42" * 32)
 
     yield "pre", state
     signed_block_1 = state_transition_and_sign_block(spec, state, block_1)
 
     assert spec.has_eth1_withdrawal_credential(state.validators[validator_index])
-    assert len(state.validator_pq_registrations) == 0
+    assert get_validator_pq_registrations(state) == [
+        (competing_index, competing_index, b"\x33" * 80, 32)
+    ]
 
     block_2 = build_empty_block_for_next_slot(spec, state)
     block_2.body.signed_execution_payload_bid.message.parent_block_hash = (
         state.latest_execution_payload_bid.block_hash
     )
-    block_2.body.parent_execution_requests = requests
+    block_2.body.parent_execution_requests = requests_2
     signed_block_2 = state_transition_and_sign_block(spec, state, block_2)
 
     yield "blocks", [signed_block_1, signed_block_2]
     yield "post", state
 
     assert spec.has_eth1_withdrawal_credential(state.validators[validator_index])
-    assert [registration.validator_index for registration in state.validator_pq_registrations] == [
-        validator_index
+    assert get_validator_pq_registrations(state) == [
+        (competing_index, competing_index, b"\x33" * 80, 32),
+        (validator_index, validator_index, b"\x44" * 80, 32),
     ]
 
 

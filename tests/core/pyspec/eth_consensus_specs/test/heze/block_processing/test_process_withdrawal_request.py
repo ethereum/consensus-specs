@@ -67,3 +67,32 @@ def test_process_withdrawal_request__full_exit_keeps_pq_consolidations_into_vali
         (0, 0, b"\x33" * 80, 32),
         (1, 0, b"\x00" * 80, 0),
     ]
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_withdrawal_request__partial_withdrawal_keeps_pq_registration(spec, state):
+    """
+    Test that an accepted partial withdrawal request preserves the validator's
+    PQ registration.
+    """
+    # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for withdrawal requests
+    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    address = b"\x22" * 20
+    amount = spec.EFFECTIVE_BALANCE_INCREMENT
+    state.balances[0] += amount
+    set_compounding_withdrawal_credential(spec, state, 0, address=address)
+    spec.process_validator_pq_registration_request(
+        state, prepare_validator_pq_registration_request(spec, state, 0, b"\x33" * 80)
+    )
+    withdrawal_request = spec.WithdrawalRequest(
+        source_address=address,
+        validator_pubkey=state.validators[0].pubkey,
+        amount=amount,
+    )
+
+    yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
+
+    assert len(state.pending_partial_withdrawals) == 1
+    assert state.validators[0].exit_epoch == spec.FAR_FUTURE_EPOCH
+    assert get_validator_pq_registrations(state) == [(0, 0, b"\x33" * 80, 32)]

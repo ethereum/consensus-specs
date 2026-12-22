@@ -1,18 +1,13 @@
 from eth_consensus_specs.test.context import (
     always_bls,
     spec_state_test,
-    spec_test,
     with_heze_and_later,
-    with_phases,
-    with_state,
 )
-from eth_consensus_specs.test.helpers.constants import GLOAS, HEZE
 from eth_consensus_specs.test.helpers.deposits import (
     prepare_pending_deposit,
     run_pending_deposit_applying,
 )
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
-from eth_consensus_specs.test.helpers.genesis import create_genesis_state
 from eth_consensus_specs.test.helpers.keys import pubkeys
 
 
@@ -114,31 +109,108 @@ def test_bls_withdrawal_credentials_followed_by_eth1_deposit(spec, state):
     assert state.pending_deposits == spec.PendingDeposits()
 
 
-@with_phases(phases=[HEZE], other_phases=[GLOAS])
-@spec_test
-@with_state
+@with_heze_and_later
+@spec_state_test
 @always_bls
-def test_bls_withdrawal_credentials_queued_before_heze(spec, phases, state):
-    pre_spec = phases[GLOAS]
-    pre_state = create_genesis_state(
-        pre_spec, list(state.balances), pre_spec.MIN_ACTIVATION_BALANCE
-    )
-    validator_index = len(pre_state.validators)
-    withdrawal_credentials = (
-        pre_spec.BLS_WITHDRAWAL_PREFIX + pre_spec.sha256(pubkeys[validator_index])[1:]
-    )
-    deposit = prepare_pending_deposit(
-        pre_spec,
+def test_new_bls_withdrawal_credentials_consumes_churn(spec, state):
+    """
+    A skipped deposit with BLS withdrawal credentials still consumes churn, so
+    the deposit after it does not fit in the remaining churn.
+    """
+    validator_index = len(state.validators)
+    increment = spec.EFFECTIVE_BALANCE_INCREMENT
+    churn_limit = spec.get_activation_churn_limit(state)
+    withdrawal_credentials = spec.BLS_WITHDRAWAL_PREFIX + spec.sha256(pubkeys[validator_index])[1:]
+    # The skipped deposit leaves one increment of churn, the top-up needs two
+    bls_deposit = prepare_pending_deposit(
+        spec,
         validator_index,
-        pre_spec.MIN_ACTIVATION_BALANCE,
+        churn_limit - increment,
         withdrawal_credentials=withdrawal_credentials,
         signed=True,
     )
-    pre_state.pending_deposits.append(deposit)
-    state = spec.upgrade_to_heze(pre_state)
+    top_up = prepare_pending_deposit(spec, 0, 2 * increment)
+    state.pending_deposits = spec.PendingDeposits.of(bls_deposit, top_up)
+    pre_balance = state.balances[0]
 
     yield from run_epoch_processing_with(spec, state, "process_pending_deposits")
 
     assert len(state.validators) == validator_index
-    assert len(state.balances) == validator_index
+    assert state.balances[0] == pre_balance
+    assert state.deposit_balance_to_consume == increment
+    assert list(state.pending_deposits) == [top_up]
+
+
+@with_heze_and_later
+@spec_state_test
+@always_bls
+def test_new_bls_withdrawal_credentials_count_toward_deposit_limit(spec, state):
+    """
+    Skipped deposits with BLS withdrawal credentials count toward the per-epoch
+    deposit limit, so a deposit queued after the limit is not processed.
+    """
+    pre_validator_count = len(state.validators)
+    amount = spec.EFFECTIVE_BALANCE_INCREMENT
+    for i in range(spec.MAX_PENDING_DEPOSITS_PER_EPOCH):
+        validator_index = pre_validator_count + i
+        withdrawal_credentials = (
+            spec.BLS_WITHDRAWAL_PREFIX + spec.sha256(pubkeys[validator_index])[1:]
+        )
+        state.pending_deposits.append(
+            prepare_pending_deposit(
+                spec,
+                validator_index,
+                amount,
+                withdrawal_credentials=withdrawal_credentials,
+                signed=True,
+            )
+        )
+    top_up = prepare_pending_deposit(spec, 0, amount)
+    state.pending_deposits.append(top_up)
+    pre_balance = state.balances[0]
+
+    yield from run_epoch_processing_with(spec, state, "process_pending_deposits")
+
+    assert len(state.validators) == pre_validator_count
+    assert state.balances[0] == pre_balance
+    # The limit was reached before the churn limit
+    assert state.deposit_balance_to_consume == 0
+    assert list(state.pending_deposits) == [top_up]
+
+
+@with_heze_and_later
+@spec_state_test
+@always_bls
+def test_bls_withdrawal_credentials_top_up_after_new_validator_same_epoch(spec, state):
+    """
+    A deposit with BLS withdrawal credentials tops up the validator that an
+    earlier deposit for the same pubkey created in the same epoch.
+    """
+    validator_index = len(state.validators)
+    eth1_credentials = spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x42" * 20
+    bls_credentials = spec.BLS_WITHDRAWAL_PREFIX + spec.sha256(pubkeys[validator_index])[1:]
+    eth1_deposit = prepare_pending_deposit(
+        spec,
+        validator_index,
+        spec.MIN_ACTIVATION_BALANCE,
+        withdrawal_credentials=eth1_credentials,
+        signed=True,
+    )
+    bls_deposit = prepare_pending_deposit(
+        spec,
+        validator_index,
+        spec.EFFECTIVE_BALANCE_INCREMENT,
+        withdrawal_credentials=bls_credentials,
+        signed=True,
+    )
+    state.pending_deposits = spec.PendingDeposits.of(eth1_deposit, bls_deposit)
+
+    yield from run_epoch_processing_with(spec, state, "process_pending_deposits")
+
+    assert len(state.validators) == validator_index + 1
+    assert state.validators[validator_index].withdrawal_credentials == eth1_credentials
+    assert (
+        state.balances[validator_index]
+        == spec.MIN_ACTIVATION_BALANCE + spec.EFFECTIVE_BALANCE_INCREMENT
+    )
     assert state.pending_deposits == spec.PendingDeposits()

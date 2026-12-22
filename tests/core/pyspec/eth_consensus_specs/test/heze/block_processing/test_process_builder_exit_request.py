@@ -45,3 +45,26 @@ def test_process_builder_exit_request__no_pq_registration(spec, state):
 
     assert len(state.builder_pq_registrations) == 1
     assert state.builder_pq_registrations[0].builder_pubkey == state.builders[1].pubkey
+
+
+@with_heze_and_later
+@spec_state_test
+def test_process_builder_exit_request__rejected_exit_keeps_pq_registration(spec, state):
+    """
+    Test that an exit request from the wrong source address is ignored, so the
+    PQ registration of the builder is kept.
+    """
+    advance_past_finalization(spec, state)
+    assert spec.is_active_builder(state, 0)
+    spec.process_builder_pq_registration_request(
+        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
+    )
+    wrong_address = spec.ExecutionAddress(b"\x42" * 20)
+    assert state.builders[0].execution_address != wrong_address
+    request = prepare_builder_exit_request(spec, state, 0, source_address=wrong_address)
+
+    yield from run_builder_exit_request_processing(spec, state, request, valid=False)
+
+    assert [registration.builder_pubkey for registration in state.builder_pq_registrations] == [
+        state.builders[0].pubkey
+    ]
