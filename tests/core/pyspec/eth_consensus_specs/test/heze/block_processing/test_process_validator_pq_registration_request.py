@@ -600,7 +600,7 @@ def test_process_validator_pq_registration_request__consolidation_unregistered_t
 def test_process_validator_pq_registration_request__consolidation_target_initiated_exit(
     spec, state
 ):
-    # The registration of the target is removed when it initiates an exit
+    # Initiating an exit makes the target ineligible even though it remains registered
     set_compounding_withdrawal_address(spec, state, 0, b"\x11" * 20)
     set_compounding_withdrawal_address(spec, state, 1, b"\x11" * 20)
     spec.process_validator_pq_registration_request(

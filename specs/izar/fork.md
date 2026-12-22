@@ -7,19 +7,23 @@
 - [Introduction](#introduction)
 - [Configs](#configs)
 - [Helpers](#helpers)
-  - [New `remove_unfinalized_pq_registrations`](#new-remove_unfinalized_pq_registrations)
-  - [New `get_consolidation_targets`](#new-get_consolidation_targets)
-  - [New `apply_upgrade_consolidation`](#new-apply_upgrade_consolidation)
-  - [New `process_validator_pq_registrations`](#new-process_validator_pq_registrations)
-  - [New `get_validator_pq_registrations`](#new-get_validator_pq_registrations)
-  - [New `get_builder_pq_registrations`](#new-get_builder_pq_registrations)
-  - [New `get_upgrade_sweep_threshold`](#new-get_upgrade_sweep_threshold)
-  - [New `compute_validators`](#new-compute_validators)
-  - [New `compute_builders`](#new-compute_builders)
-  - [New `compute_pending_deposits`](#new-compute_pending_deposits)
-  - [New `compute_builder_pending_withdrawals`](#new-compute_builder_pending_withdrawals)
-  - [New `compute_builder_pending_payments`](#new-compute_builder_pending_payments)
-  - [New `initialize_attesting_sets`](#new-initialize_attesting_sets)
+  - [Validators](#validators)
+    - [New `get_upgrade_sweep_threshold`](#new-get_upgrade_sweep_threshold)
+    - [New `upgrade_validators_to_izar`](#new-upgrade_validators_to_izar)
+    - [New `is_legacy_validator`](#new-is_legacy_validator)
+    - [New `is_valid_consolidation`](#new-is_valid_consolidation)
+    - [New `apply_consolidation`](#new-apply_consolidation)
+    - [New `process_consolidations`](#new-process_consolidations)
+    - [New `initiate_legacy_validator_exits`](#new-initiate_legacy_validator_exits)
+    - [New `process_legacy_deposits`](#new-process_legacy_deposits)
+    - [New `process_legacy_partial_withdrawals`](#new-process_legacy_partial_withdrawals)
+    - [New `initialize_attesting_sets`](#new-initialize_attesting_sets)
+  - [Builders](#builders)
+    - [New `get_eligible_builder_pq_registrations`](#new-get_eligible_builder_pq_registrations)
+    - [New `upgrade_builders_to_izar`](#new-upgrade_builders_to_izar)
+    - [New `compute_builder_pending_withdrawals`](#new-compute_builder_pending_withdrawals)
+    - [New `compute_builder_pending_payments`](#new-compute_builder_pending_payments)
+    - [New `process_builder_payments`](#new-process_builder_payments)
 - [Fork to Izar](#fork-to-izar)
   - [Fork trigger](#fork-trigger)
   - [Upgrading the state](#upgrading-the-state)
@@ -41,233 +45,17 @@ Warning: this configuration is not definitive.
 
 ## Helpers
 
-### New `remove_unfinalized_pq_registrations`
+### Validators
 
-*[New in Izar:EIP8530]*
-
-*Note*: A registration counts only once finalized, as a pending deposit is
-processed only once finalized. Branches that agree on finality then give each
-validator or builder the same key, or the derived key on one of them, never two
-keys anyone can sign with. A registration last written after the finalized slot
-is dropped, even if an earlier version of it was finalized. So a registration
-must be written by the first slot of epoch `IZAR_FORK_EPOCH - 2`, or earlier if
-finality lags.
-
-```python
-def remove_unfinalized_pq_registrations(pre: heze.BeaconState) -> None:
-    """
-    Remove every validator and builder registration last written after the
-    finalized slot of ``pre``.
-    """
-    finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
-    pre.validator_pq_registrations = heze.ValidatorPQRegistrations(
-        data=[
-            registration
-            for registration in pre.validator_pq_registrations
-            if registration.slot <= finalized_slot
-        ]
-    )
-    pre.builder_pq_registrations = heze.BuilderPQRegistrations(
-        data=[
-            registration
-            for registration in pre.builder_pq_registrations
-            if registration.slot <= finalized_slot
-        ]
-    )
-```
-
-### New `get_consolidation_targets`
-
-*[New in Izar:EIP8530]*
-
-*Note*: A consolidation via PQ registration is ignored if its source has not
-activated, so that balance that was never active cannot skip the activation
-delay. The source is then unregistered.
-
-```python
-def get_consolidation_targets(
-    pre: heze.BeaconState,
-) -> Sequence[tuple[ValidatorIndex, ValidatorIndex]]:
-    """
-    Return the source and target of each consolidation into a validator that
-    holds a registration for itself. Consolidations via PQ registration whose
-    source has activated come first, ordered by the slot of their latest write
-    and then by source index. Pending consolidations whose source is not slashed
-    follow, in queue order.
-    """
-    epoch = heze.get_current_epoch(pre)
-    registered = {
-        registration.validator_index for registration in get_validator_pq_registrations(pre)
-    }
-    registrations = sorted(
-        pre.validator_pq_registrations,
-        key=lambda registration: (registration.slot, registration.validator_index),
-    )
-    consolidations: list[tuple[ValidatorIndex, ValidatorIndex]] = []
-    for registration in registrations:
-        if registration.target_index == registration.validator_index:
-            continue
-        if registration.target_index not in registered:
-            continue
-        if pre.validators[registration.validator_index].activation_epoch > epoch:
-            continue
-        consolidations.append((
-            registration.validator_index,
-            registration.target_index,
-        ))
-    for pending_consolidation in pre.pending_consolidations:
-        if pre.validators[pending_consolidation.source_index].slashed:
-            continue
-        if pending_consolidation.target_index not in registered:
-            continue
-        consolidations.append((
-            pending_consolidation.source_index,
-            pending_consolidation.target_index,
-        ))
-    return consolidations
-```
-
-### New `apply_upgrade_consolidation`
-
-*[New in Izar:EIP8530]*
-
-```python
-def apply_upgrade_consolidation(
-    pre: heze.BeaconState, source: ValidatorIndex, target: ValidatorIndex, amount: Gwei
-) -> None:
-    """
-    Move ``amount`` of ``source``'s balance into ``target``.
-    """
-    heze.increase_balance(pre, target, amount)
-    heze.decrease_balance(pre, source, amount)
-    source_validator = pre.validators[source]
-    balance = pre.balances[source]
-    floored_balance = balance - balance % EFFECTIVE_BALANCE_INCREMENT
-    source_validator.effective_balance = min(source_validator.effective_balance, floored_balance)
-```
-
-### New `process_validator_pq_registrations`
-
-*[New in Izar:EIP8148:EIP8530:EIP8561]*
-
-*Note*: Consolidations consume no churn. Consolidations via PQ registration are
-considered by the slot of their latest write, since Heze reorders
-`validator_pq_registrations` when it removes one, then pending consolidations in
-queue order. Sweep thresholds are fixed first, so that no one can raise the
-threshold of another validator by consolidating into it. A source moves as much
-of its balance as fits below the threshold of its target, and the sweep
-withdraws the rest as for any unregistered validator. A pending consolidation
-stays in the queue only if its source is slashed or its target does not hold a
-registration for itself.
-
-*Note*: The source of a pending consolidation has no registration, so it exits
-at the upgrade. Applying the consolidation then keeps its stake from sitting
-idle until its withdrawable epoch. Consolidation churn that it consumed is not
-released.
-
-*Note*: Heze ensures that a validator that registered a consolidation is not the
-source of a pending consolidation, and that a target still registered for itself
-is active. A pending deposit for a consolidated source stays on the source to be
-withdrawn by the sweep, and its pending partial withdrawals are not processed,
-since it has exited.
-
-```python
-def process_validator_pq_registrations(pre: heze.BeaconState) -> dict[ValidatorIndex, Gwei]:
-    """
-    Fix the sweep threshold of each validator that holds a registration for
-    itself, then apply consolidations via PQ registration and pending
-    consolidations into those validators, each up to the threshold of its
-    target. Return the thresholds.
-    """
-    sweep_thresholds = {
-        registration.validator_index: get_upgrade_sweep_threshold(pre, registration)
-        for registration in get_validator_pq_registrations(pre)
-    }
-
-    sources: set[ValidatorIndex] = set()
-    targets: set[ValidatorIndex] = set()
-    for source, target in get_consolidation_targets(pre):
-        sources.add(source)
-        if pre.balances[target] >= sweep_thresholds[target]:
-            continue
-        amount = min(pre.balances[source], sweep_thresholds[target] - pre.balances[target])
-        apply_upgrade_consolidation(pre, source, target, amount)
-        targets.add(target)
-
-    # A pending consolidation considered above leaves the queue
-    pre.pending_consolidations = heze.PendingConsolidations(
-        data=[
-            pending_consolidation
-            for pending_consolidation in pre.pending_consolidations
-            if pending_consolidation.source_index not in sources
-        ]
-    )
-
-    # A target counts its consolidated balance at once
-    for target in sorted(targets):
-        validator = pre.validators[target]
-        balance = pre.balances[target]
-        floored_balance = balance - balance % EFFECTIVE_BALANCE_INCREMENT
-        validator.effective_balance = floored_balance
-
-    return sweep_thresholds
-```
-
-### New `get_validator_pq_registrations`
-
-*[New in Izar:EIP8530]*
-
-*Note*: Anyone can compute the key derived from a validator's BLS public key, so
-a registration of it is ignored. Otherwise, two validators could share the same
-XMSS public key.
-
-```python
-def get_validator_pq_registrations(
-    pre: heze.BeaconState,
-) -> Sequence[heze.ValidatorPQRegistration]:
-    """
-    Return the registrations of validators for themselves, except those whose
-    XMSS public key is derived from the BLS public key of a validator.
-    """
-    legacy_pubkeys = [compute_legacy_xmss_pubkey(validator.pubkey) for validator in pre.validators]
-    return [
-        registration
-        for registration in pre.validator_pq_registrations
-        if registration.target_index == registration.validator_index
-        and XMSSPubkey(registration.pq_data[:40]) not in legacy_pubkeys
-    ]
-```
-
-### New `get_builder_pq_registrations`
-
-*[New in Izar:EIP8530]*
-
-```python
-def get_builder_pq_registrations(
-    pre: heze.BeaconState,
-) -> Sequence[heze.BuilderPQRegistration]:
-    """
-    Return the builder registrations, except those whose XMSS public key is
-    derived from the BLS public key of a builder.
-    """
-    legacy_pubkeys = [compute_legacy_xmss_pubkey(builder.pubkey) for builder in pre.builders]
-    return [
-        registration
-        for registration in pre.builder_pq_registrations
-        if XMSSPubkey(registration.pq_data) not in legacy_pubkeys
-    ]
-```
-
-### New `get_upgrade_sweep_threshold`
-
-*[New in Izar:EIP8148:EIP8561]*
+#### New `get_upgrade_sweep_threshold`
 
 *Note*: A sweep threshold below the effective balance is raised to it, so that a
 registration cannot be used to withdraw counted stake without consuming churn.
 
 ```python
 def get_upgrade_sweep_threshold(
-    pre: heze.BeaconState, registration: heze.ValidatorPQRegistration
+    pre: heze.BeaconState,
+    registration: heze.ValidatorPQRegistration,
 ) -> Gwei:
     """
     Return the sweep threshold for the validator of ``registration``: the one
@@ -281,83 +69,369 @@ def get_upgrade_sweep_threshold(
     return max(sweep_threshold, validator.effective_balance)
 ```
 
-### New `compute_validators`
+#### New `upgrade_validators_to_izar`
 
-*[New in Izar:EIP8148:EIP8530]*
+*Note*: A validator's registration for itself is eligible only if its latest
+write occurred at or before the finalized slot. An update after that slot
+overwrites the earlier registration, even if it was finalized.
 
-*Note*: A slashed validator without a PQ registration keeps its withdrawable
-epoch, so `process_slashings` still applies its penalty.
+*Note*: A validator keeps its eligible registration even if it has initiated an
+exit. This ensures that an exit alone cannot change the public key assigned to
+the validator at the upgrade.
 
 *Note*: A validator with BLS withdrawal credentials cannot hold a PQ
-registration, so it is exited. It gets no execution address, and its credentials
-can no longer be changed, so its balance is locked. To avoid this, it must
-change its credentials before the upgrade, early enough to then register, see
-`remove_unfinalized_pq_registrations`.
+registration and receives no execution address at the upgrade. Since withdrawal
+credentials can no longer be changed after the upgrade, its balance remains
+locked. To avoid this, the validator must switch to execution withdrawal
+credentials with a nonzero execution address before the upgrade.
 
 ```python
-def compute_validators(
-    pre: heze.BeaconState, sweep_thresholds: dict[ValidatorIndex, Gwei]
-) -> Validators:
+def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
     """
-    Return the validators with their XMSS public keys, VRF roots, execution
-    addresses and maximum effective balances, taking those of registered
-    validators from ``sweep_thresholds``. An unregistered validator gets keys
-    derived from its BLS public key and is exited.
+    Return the validators with their XMSS public keys and VRF roots. An
+    unregistered validator gets keys derived from its BLS public key.
     """
-    epoch = heze.get_current_epoch(pre)
-    registered = {
-        registration.validator_index: registration
-        for registration in get_validator_pq_registrations(pre)
-    }
     validators = Validators()
-    for index, validator in enumerate(pre.validators):
-        if ValidatorIndex(index) in registered:
-            registration = registered[ValidatorIndex(index)]
-            pubkey = XMSSPubkey(registration.pq_data[:40])
-            vrf_root = VRFRoot(registration.pq_data[40:])
-            sweep_threshold = sweep_thresholds[ValidatorIndex(index)]
-            exit_epoch = validator.exit_epoch
-            withdrawable_epoch = validator.withdrawable_epoch
-        else:
-            pubkey = compute_legacy_xmss_pubkey(validator.pubkey)
-            vrf_root = compute_legacy_vrf_root(validator.pubkey)
-            sweep_threshold = heze.get_max_effective_balance(validator)
-            exit_epoch = min(validator.exit_epoch, epoch)
-            if validator.slashed:
-                withdrawable_epoch = validator.withdrawable_epoch
-            else:
-                withdrawable_epoch = min(
-                    validator.withdrawable_epoch,
-                    Epoch(epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY),
-                )
+    for validator in pre.validators:
         if heze.has_execution_withdrawal_credential(validator):
             execution_address = ExecutionAddress(validator.withdrawal_credentials[12:])
         else:
             execution_address = ExecutionAddress()
+
         validators.append(
             Validator(
                 version=Uint8(0),
-                pubkey=pubkey,
-                vrf_root=vrf_root,
+                pubkey=compute_legacy_xmss_pubkey(validator.pubkey),
+                vrf_root=compute_legacy_vrf_root(validator.pubkey),
                 execution_address=execution_address,
-                max_effective_balance=sweep_threshold,
+                max_effective_balance=heze.get_max_effective_balance(validator),
                 effective_balance=validator.effective_balance,
                 slashed=validator.slashed,
                 activation_eligibility_epoch=validator.activation_eligibility_epoch,
                 activation_epoch=validator.activation_epoch,
-                exit_epoch=exit_epoch,
-                withdrawable_epoch=withdrawable_epoch,
+                exit_epoch=validator.exit_epoch,
+                withdrawable_epoch=validator.withdrawable_epoch,
             )
         )
+
+    finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
+    for registration in pre.validator_pq_registrations:
+        if registration.slot > finalized_slot:
+            continue
+        if registration.validator_index != registration.target_index:
+            continue
+
+        validator = validators[registration.validator_index]
+        validator.pubkey = XMSSPubkey(registration.pq_data[:40])
+        validator.vrf_root = VRFRoot(registration.pq_data[40:])
+        validator.max_effective_balance = get_upgrade_sweep_threshold(pre, registration)
+
     return validators
 ```
 
-### New `compute_builders`
+#### New `is_legacy_validator`
 
-*[New in Izar:EIP8530]*
+*Note*: A validator without an eligible registration for itself is assigned the
+XMSS public key derived from its BLS public key. Legacy validators are
+identified by checking for that derived key. This works only because a
+registered XMSS public key can never be a derived one. The PQ registration
+system contract checks a proof of possession for each registered XMSS public
+key. Producing one for a derived XMSS public key would require an XMSS secret
+key whose public key equals a hash of a BLS public key. Finding such a key is
+computationally infeasible.
 
 ```python
-def compute_builders(pre: heze.BeaconState) -> Builders:
+def is_legacy_validator(
+    pre: heze.BeaconState,
+    post: BeaconState,
+    validator_index: ValidatorIndex,
+) -> bool:
+    legacy_pubkey = compute_legacy_xmss_pubkey(pre.validators[validator_index].pubkey)
+    return post.validators[validator_index].pubkey == legacy_pubkey
+```
+
+#### New `is_valid_consolidation`
+
+```python
+def is_valid_consolidation(
+    pre: heze.BeaconState,
+    post: BeaconState,
+    source_index: ValidatorIndex,
+    target_index: ValidatorIndex,
+) -> bool:
+    source_validator = post.validators[source_index]
+    target_validator = post.validators[target_index]
+
+    if source_validator.activation_epoch > get_current_epoch(post):
+        return False
+    if source_validator.slashed:
+        return False
+    if target_validator.exit_epoch != FAR_FUTURE_EPOCH:
+        return False
+    if is_legacy_validator(pre, post, target_index):
+        return False
+
+    return True
+```
+
+#### New `apply_consolidation`
+
+```python
+def apply_consolidation(
+    pre: heze.BeaconState,
+    post: BeaconState,
+    source_index: ValidatorIndex,
+    target_index: ValidatorIndex,
+) -> None:
+    target_validator = post.validators[target_index]
+    target_balance = post.balances[target_index]
+    target_capacity = saturating_sub(target_validator.max_effective_balance, target_balance)
+    locked_balance = heze.get_pending_balance_to_withdraw(pre, source_index)
+    unlocked_balance = saturating_sub(post.balances[source_index], locked_balance)
+    amount = min(target_capacity, unlocked_balance)
+    decrease_balance(post, source_index, amount)
+    increase_balance(post, target_index, amount)
+```
+
+#### New `process_consolidations`
+
+*Note*: Pending consolidations are considered first, in queue order, followed by
+consolidations via PQ registration in registration order. Consolidations consume
+no additional churn. Consolidation churn already consumed is not released.
+
+*Note*: A consolidation via PQ registration is eligible only if the source's
+latest registration was written at or before the finalized slot. An update after
+that slot overwrites the earlier registration, even if it was finalized.
+
+*Note*: A source that has initiated an exit is ineligible for consolidation via
+PQ registration. This restriction does not apply to pending consolidations.
+
+*Note*: A consolidation source must have reached its activation epoch so that
+consolidation cannot bypass the activation delay. The activation epoch may equal
+the fork epoch. A slashed source retains its balance so that it remains subject
+to slashing penalties. A consolidation target must hold a PQ registration for
+itself and must not have initiated an exit. This prevents a consolidation from
+making stake withdrawable through an exiting validator. See
+`is_valid_consolidation`.
+
+*Note*: Sweep thresholds are fixed by `upgrade_validators_to_izar` before
+consolidations are applied, so that no one can raise the threshold of another
+validator by consolidating into it.
+
+*Note*: A source transfers as much of its balance as fits below the sweep
+threshold of its target, excluding the balance committed to pending partial
+withdrawals before the upgrade. The remaining balance stays with the source.
+This ensures that consolidations cannot increase the excess balance of the
+target. See `apply_consolidation`.
+
+*Note*: Applying a pending consolidation at the upgrade allows its balance to
+contribute to the effective balance of the target without waiting for the source
+to become withdrawable. No pending consolidation survives the upgrade, including
+those that cannot be applied or can only be applied partially.
+
+```python
+def process_consolidations(pre: heze.BeaconState, post: BeaconState) -> None:
+    consolidations: list[tuple[ValidatorIndex, ValidatorIndex]] = []
+    for consolidation in pre.pending_consolidations:
+        consolidations.append((consolidation.source_index, consolidation.target_index))
+
+    finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
+    for registration in pre.validator_pq_registrations:
+        if registration.slot > finalized_slot:
+            continue
+        if registration.validator_index == registration.target_index:
+            continue
+        if pre.validators[registration.validator_index].exit_epoch != FAR_FUTURE_EPOCH:
+            continue
+        consolidations.append((registration.validator_index, registration.target_index))
+
+    for source_index, target_index in consolidations:
+        if is_valid_consolidation(pre, post, source_index, target_index):
+            apply_consolidation(pre, post, source_index, target_index)
+```
+
+#### New `initiate_legacy_validator_exits`
+
+*Note*: A non-slashed legacy validator that has not initiated an exit exits at
+the upgrade epoch and becomes withdrawable
+`UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later.
+
+*Note*: If a non-slashed legacy validator has already initiated an exit, the
+upgrade brings any later exit forward to the upgrade epoch without releasing
+exit churn already consumed. The same withdrawal delay applies unless the
+validator was already withdrawable before the upgrade. A later withdrawal date
+is preserved.
+
+*Note*: A slashed legacy validator keeps its exit and withdrawable epochs so
+that `process_slashings` applies its penalty on schedule.
+
+```python
+def initiate_legacy_validator_exits(pre: heze.BeaconState, post: BeaconState) -> None:
+    current_epoch = get_current_epoch(post)
+    withdrawable_epoch = Epoch(current_epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)
+    for index, post_validator in enumerate(post.validators):
+        validator_index = ValidatorIndex(index)
+        pre_validator = pre.validators[validator_index]
+        if not is_legacy_validator(pre, post, validator_index):
+            continue
+        if pre_validator.slashed:
+            continue
+        if pre_validator.withdrawable_epoch < current_epoch:
+            continue
+
+        if pre_validator.exit_epoch == FAR_FUTURE_EPOCH:
+            post_validator.exit_epoch = current_epoch
+            post_validator.withdrawable_epoch = withdrawable_epoch
+        else:
+            if pre_validator.exit_epoch > current_epoch:
+                post_validator.exit_epoch = current_epoch
+            if pre_validator.withdrawable_epoch < withdrawable_epoch:
+                post_validator.withdrawable_epoch = withdrawable_epoch
+```
+
+#### New `process_legacy_deposits`
+
+*Note*: A pending deposit for an existing validator is updated to its XMSS
+public key. A deposit for a consolidation source stays with the source, even if
+its entire balance was consolidated at the upgrade.
+
+*Note*: A pending deposit for a validator that does not exist yet keeps its BLS
+public key. The validator it creates after the upgrade is exited at once, so the
+deposit is refunded to the execution address of its withdrawal credentials. A
+deposit with BLS withdrawal credentials creates no validator and is not
+refunded.
+
+*Note*: A pending deposit naming an XMSS public key is invalid before the
+upgrade and is removed, as it could otherwise create the validator through which
+a subsequent deposit is refunded.
+
+```python
+def process_legacy_deposits(pre: heze.BeaconState, post: BeaconState) -> None:
+    pending_deposits = PendingDeposits()
+    validator_bls_pubkeys = [validator.pubkey for validator in pre.validators]
+    for deposit in pre.pending_deposits:
+        if deposit.pubkey in validator_bls_pubkeys:
+            validator_index = ValidatorIndex(validator_bls_pubkeys.index(deposit.pubkey))
+            pubkey = Bytes48(XMSS_DEPOSIT_PREFIX + post.validators[validator_index].pubkey)
+        elif is_legacy_pubkey(deposit.pubkey):
+            pubkey = deposit.pubkey
+        else:
+            continue
+
+        pending_deposits.append(
+            PendingDeposit(
+                pubkey=pubkey,
+                withdrawal_credentials=deposit.withdrawal_credentials,
+                amount=deposit.amount,
+                signature=deposit.signature,
+                slot=deposit.slot,
+            )
+        )
+
+    post.pending_deposits = pending_deposits
+```
+
+#### New `process_legacy_partial_withdrawals`
+
+*Note*: Pending partial withdrawals of legacy validators are discarded, since
+these validators have initiated an exit by the end of the upgrade. The balance
+reserved for these withdrawals is excluded from consolidations by
+`apply_consolidation` and remains with the validator.
+
+```python
+def process_legacy_partial_withdrawals(pre: heze.BeaconState, post: BeaconState) -> None:
+    pending_partial_withdrawals = PendingPartialWithdrawals()
+    for withdrawal in pre.pending_partial_withdrawals:
+        if not is_legacy_validator(pre, post, withdrawal.validator_index):
+            pending_partial_withdrawals.append(withdrawal)
+
+    post.pending_partial_withdrawals = pending_partial_withdrawals
+```
+
+#### New `initialize_attesting_sets`
+
+*[New in Izar:EIP8558]*
+
+*Note*: The core of the current epoch is its largest non-exiting candidates,
+with no entry budget, and the next epoch keeps that core. Attesting sets have
+`MIN_SEED_LOOKAHEAD` epochs of lookahead, so both epochs are computed here. Each
+needs at least `SLOTS_PER_EPOCH` active, unslashed candidates, so that each
+slot's committees can draw a PTC.
+
+```python
+def initialize_attesting_sets(state: BeaconState) -> None:
+    """
+    Initialize ``state.attesting_sets`` for a state that has none yet.
+    """
+    epoch = get_current_epoch(state)
+    if epoch > GENESIS_EPOCH:
+        previous_epoch = epoch - 1
+        previous_epoch_index = previous_epoch % ATTESTING_SET_EPOCHS
+        state.attesting_sets[previous_epoch_index] = AttestingSet(
+            epoch=previous_epoch,
+            core=AttestingSetIndices(),
+            orbit=AttestingSetIndices(),
+            orbit_candidate_count=Uint64(0),
+        )
+
+    core_candidates: list[ValidatorIndex] = []
+    for index in get_attesting_candidates(state, epoch):
+        if state.validators[index].exit_epoch == FAR_FUTURE_EPOCH:
+            core_candidates.append(index)
+
+    rank = lambda index: get_core_rank(state, epoch, index)
+    ranked_core_candidates = sorted(core_candidates, key=rank)
+    core_indices = ranked_core_candidates[:CORE_SIZE]
+
+    for next_epoch in (epoch, epoch + 1):
+        orbit_candidates: list[ValidatorIndex] = []
+        for index in get_attesting_candidates(state, next_epoch):
+            if index not in core_indices:
+                orbit_candidates.append(index)
+
+        orbit_indices = compute_orbit_indices(state, next_epoch, orbit_candidates)
+        next_epoch_index = next_epoch % ATTESTING_SET_EPOCHS
+        state.attesting_sets[next_epoch_index] = AttestingSet(
+            epoch=next_epoch,
+            core=AttestingSetIndices(data=core_indices),
+            orbit=AttestingSetIndices(data=orbit_indices),
+            orbit_candidate_count=Uint64(len(orbit_candidates)),
+        )
+```
+
+### Builders
+
+#### New `get_eligible_builder_pq_registrations`
+
+*Note*: The upgrade uses the latest builder PQ registration even if it is
+unfinalized. Two branches with the same finalized checkpoint can therefore
+assign different registered public keys to the same builder.
+
+*Note*: A builder that has not initiated an exit can inherit a PQ registration
+for its BLS public key, even if the registration predates the creation of the
+current builder registry entry.
+
+```python
+def get_eligible_builder_pq_registrations(
+    pre: heze.BeaconState,
+) -> Sequence[heze.BuilderPQRegistration]:
+    """
+    Return registrations for builders that have not initiated an exit.
+    """
+    not_exiting_builder_pubkeys = {
+        builder.pubkey for builder in pre.builders if builder.withdrawable_epoch == FAR_FUTURE_EPOCH
+    }
+    return [
+        registration
+        for registration in pre.builder_pq_registrations
+        if registration.builder_pubkey in not_exiting_builder_pubkeys
+    ]
+```
+
+#### New `upgrade_builders_to_izar`
+
+```python
+def upgrade_builders_to_izar(pre: heze.BeaconState) -> Builders:
     """
     Return the builders with their XMSS public keys. An unregistered builder
     gets a key derived from its BLS public key and is exited.
@@ -365,7 +439,7 @@ def compute_builders(pre: heze.BeaconState) -> Builders:
     epoch = heze.get_current_epoch(pre)
     registered = {
         registration.builder_pubkey: registration.pq_data
-        for registration in get_builder_pq_registrations(pre)
+        for registration in get_eligible_builder_pq_registrations(pre)
     }
     builders = Builders()
     for builder in pre.builders:
@@ -388,49 +462,7 @@ def compute_builders(pre: heze.BeaconState) -> Builders:
     return builders
 ```
 
-### New `compute_pending_deposits`
-
-*[New in Izar:EIP8530]*
-
-*Note*: A pending deposit for a validator that does not exist yet keeps its BLS
-public key. The validator it creates after the upgrade is exited at once, so the
-deposit is refunded to the execution address of its withdrawal credentials. A
-deposit with BLS withdrawal credentials creates no validator and is not
-refunded. One that names an XMSS public key is not valid before the upgrade and
-is removed, as it could otherwise create the validator that a deposit behind it
-is refunded through.
-
-```python
-def compute_pending_deposits(pre: heze.BeaconState, validators: Validators) -> PendingDeposits:
-    """
-    Return the pending deposits, with those for existing validators updated to
-    their XMSS public keys and the others that name an XMSS public key removed.
-    """
-    validator_pubkeys = [validator.pubkey for validator in pre.validators]
-    pending_deposits = PendingDeposits()
-    for deposit in pre.pending_deposits:
-        if deposit.pubkey in validator_pubkeys:
-            validator = validators[validator_pubkeys.index(deposit.pubkey)]
-            pubkey = Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey)
-        elif is_legacy_pubkey(deposit.pubkey):
-            pubkey = deposit.pubkey
-        else:
-            continue
-        pending_deposits.append(
-            PendingDeposit(
-                pubkey=pubkey,
-                withdrawal_credentials=deposit.withdrawal_credentials,
-                amount=deposit.amount,
-                signature=deposit.signature,
-                slot=deposit.slot,
-            )
-        )
-    return pending_deposits
-```
-
-### New `compute_builder_pending_withdrawals`
-
-*[New in Izar:EIP8530]*
+#### New `compute_builder_pending_withdrawals`
 
 ```python
 def compute_builder_pending_withdrawals(
@@ -441,7 +473,7 @@ def compute_builder_pending_withdrawals(
     unregistered builders that reached the quorum appended.
     """
     builder_pubkeys = [
-        registration.builder_pubkey for registration in get_builder_pq_registrations(pre)
+        registration.builder_pubkey for registration in get_eligible_builder_pq_registrations(pre)
     ]
     quorum = heze.get_builder_payment_quorum_threshold(pre)
     withdrawals = pre.builder_pending_withdrawals.copy()
@@ -454,9 +486,7 @@ def compute_builder_pending_withdrawals(
     return withdrawals
 ```
 
-### New `compute_builder_pending_payments`
-
-*[New in Izar:EIP8530]*
+#### New `compute_builder_pending_payments`
 
 ```python
 def compute_builder_pending_payments(pre: heze.BeaconState) -> BuilderPendingPayments:
@@ -465,7 +495,7 @@ def compute_builder_pending_payments(pre: heze.BeaconState) -> BuilderPendingPay
     cleared.
     """
     builder_pubkeys = [
-        registration.builder_pubkey for registration in get_builder_pq_registrations(pre)
+        registration.builder_pubkey for registration in get_eligible_builder_pq_registrations(pre)
     ]
     payments = []
     for payment in pre.builder_pending_payments:
@@ -480,55 +510,12 @@ def compute_builder_pending_payments(pre: heze.BeaconState) -> BuilderPendingPay
     return BuilderPendingPayments(data=payments)
 ```
 
-### New `initialize_attesting_sets`
-
-*[New in Izar:EIP8558]*
-
-*Note*: The core of the current epoch is its largest non-exiting candidates,
-with no entry budget, and the next epoch keeps that core. Attesting sets have
-`MIN_SEED_LOOKAHEAD` epochs of lookahead, so both epochs are computed here. Each
-needs at least `SLOTS_PER_EPOCH` active, unslashed candidates, so that each
-slot's committees can draw a PTC.
+#### New `process_builder_payments`
 
 ```python
-def initialize_attesting_sets(state: BeaconState) -> None:
-    """
-    Set an empty attesting set for the epoch before the current one, if any,
-    and compute the attesting sets of the current epoch and the next. Used to
-    initialize the ``attesting_sets`` field in the beacon state at genesis and
-    after forks.
-    """
-    epoch = get_current_epoch(state)
-    if epoch > GENESIS_EPOCH:
-        previous_epoch = Epoch(epoch - 1)
-        state.attesting_sets[previous_epoch % ATTESTING_SET_EPOCHS] = AttestingSet(
-            epoch=previous_epoch,
-            core=AttestingSetIndices(),
-            orbit=AttestingSetIndices(),
-            orbit_candidate_count=Uint64(0),
-        )
-    eligible = {
-        index
-        for index in get_attesting_candidates(state, epoch)
-        if state.validators[index].exit_epoch == FAR_FUTURE_EPOCH
-    }
-    ranked = sorted(eligible, key=lambda index: get_core_rank(state, epoch, index))
-    upgrade_core = ranked[:CORE_SIZE]
-    core_indices = set(upgrade_core)
-    for next_epoch in (epoch, Epoch(epoch + 1)):
-        orbit_candidates = [
-            index
-            for index in get_attesting_candidates(state, next_epoch)
-            if index not in core_indices
-        ]
-        state.attesting_sets[next_epoch % ATTESTING_SET_EPOCHS] = AttestingSet(
-            epoch=next_epoch,
-            core=AttestingSetIndices(data=upgrade_core),
-            orbit=AttestingSetIndices(
-                data=compute_orbit_indices(state, next_epoch, orbit_candidates)
-            ),
-            orbit_candidate_count=Uint64(len(orbit_candidates)),
-        )
+def process_builder_payments(pre: heze.BeaconState, post: BeaconState) -> None:
+    post.builder_pending_payments = compute_builder_pending_payments(pre)
+    post.builder_pending_withdrawals = compute_builder_pending_withdrawals(pre)
 ```
 
 ## Fork to Izar
@@ -542,6 +529,16 @@ The fork is triggered at epoch `IZAR_FORK_EPOCH`.
 If `state.slot % SLOTS_PER_EPOCH == 0` and
 `compute_epoch_at_slot(state.slot) == IZAR_FORK_EPOCH`, an irregular state
 change is made to upgrade to Izar.
+
+*Note*: A validator PQ registration counts only once finalized. Two branches
+with the same finalized checkpoint cannot assign different registered public
+keys to the same validator. One branch may assign a derived public key while the
+other assigns the registered public key.
+
+*Note*: The upgrade ignores a validator PQ registration last updated after the
+finalized slot, even if an earlier version was finalized. The last update must
+therefore occur by the first slot of epoch `IZAR_FORK_EPOCH - 2`, or earlier if
+finality lags.
 
 *Note*: `latest_execution_payload_bid` keeps its `execution_requests_root`,
 which may commit to the Heze `ExecutionRequests` type, whose root differs from
@@ -559,12 +556,8 @@ selects for the smaller committee, assuming `PTC_SIZE_IZAR <= PTC_SIZE`.
 ```python
 def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
     epoch = heze.get_current_epoch(pre)
-    # [New in Izar:EIP8530]
-    remove_unfinalized_pq_registrations(pre)
-    # [New in Izar:EIP8148:EIP8530:EIP8561]
-    sweep_thresholds = process_validator_pq_registrations(pre)
-    # [New in Izar:EIP8148:EIP8530]
-    validators = compute_validators(pre, sweep_thresholds)
+    validators = upgrade_validators_to_izar(pre)
+    builders = upgrade_builders_to_izar(pre)
 
     post = BeaconState(
         genesis_time=pre.genesis_time,
@@ -606,25 +599,23 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
         consolidation_balance_to_consume=pre.consolidation_balance_to_consume,
         earliest_consolidation_epoch=pre.earliest_consolidation_epoch,
         # [Modified in Izar:EIP8530]
-        pending_deposits=compute_pending_deposits(pre, validators),
-        pending_partial_withdrawals=pre.pending_partial_withdrawals,
-        pending_consolidations=pre.pending_consolidations,
+        pending_deposits=PendingDeposits(),
+        pending_partial_withdrawals=PendingPartialWithdrawals(),
+        pending_consolidations=PendingConsolidations(),
         # [Modified in Izar:EIP8530]
         proposer_lookahead=ProposerLookahead(),
         # [Modified in Izar:EIP8530]
-        builders=compute_builders(pre),
+        builders=builders,
         next_withdrawal_builder_index=pre.next_withdrawal_builder_index,
         execution_payload_availability=pre.execution_payload_availability,
         # [Modified in Izar:EIP8530]
-        builder_pending_payments=compute_builder_pending_payments(pre),
+        builder_pending_payments=BuilderPendingPayments(),
         # [Modified in Izar:EIP8530]
-        builder_pending_withdrawals=compute_builder_pending_withdrawals(pre),
+        builder_pending_withdrawals=BuilderPendingWithdrawals(),
         latest_execution_payload_bid=pre.latest_execution_payload_bid,
         payload_expected_withdrawals=pre.payload_expected_withdrawals,
         # [Modified in Izar]
-        ptc_window=PayloadTimelinessCommitteeWindow(
-            data=[PayloadTimelinessCommittee(data=ptc[:PTC_SIZE_IZAR]) for ptc in pre.ptc_window]
-        ),
+        ptc_window=PayloadTimelinessCommitteeWindow(),
         # [Modified in Izar:EIP8530]
         # Removed `validator_pq_registrations`
         # [Modified in Izar:EIP8530]
@@ -635,18 +626,28 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
         core_entry_balance=Gwei(0),
     )
 
-    # [New in Izar:EIP8558]
+    process_consolidations(pre, post)
+    process_legacy_deposits(pre, post)
+    process_legacy_partial_withdrawals(pre, post)
+    initiate_legacy_validator_exits(pre, post)
+    process_effective_balance_updates(post)
+    process_builder_payments(pre, post)
     initialize_attesting_sets(post)
 
-    # [New in Izar:EIP8530:EIP8558]
-    lookahead: list[ValidatorIndex] = []
+    # Recompute the proposer lookahead
+    proposer_lookahead: list[ValidatorIndex] = []
     for i in range(MIN_SEED_LOOKAHEAD + 1):
-        lookahead.extend(get_beacon_proposer_indices(post, Epoch(epoch + i)))
-    post.proposer_lookahead = ProposerLookahead(data=lookahead)
+        proposer_lookahead.extend(get_beacon_proposer_indices(post, epoch + i))
+    post.proposer_lookahead = ProposerLookahead(data=proposer_lookahead)
 
-    # [New in Izar:EIP8530:EIP8558]
+    # Truncate the PTCs of the previous epoch
+    for offset in range(SLOTS_PER_EPOCH):
+        truncated_ptc = pre.ptc_window[offset][:PTC_SIZE_IZAR]
+        post.ptc_window[offset] = PayloadTimelinessCommittee(data=truncated_ptc)
+
+    # Recompute the PTCs of the current and lookahead epochs
     for offset in range(SLOTS_PER_EPOCH, len(post.ptc_window)):
-        slot = Slot(compute_start_slot_at_epoch(epoch) + offset - SLOTS_PER_EPOCH)
+        slot = compute_start_slot_at_epoch(epoch) + offset - SLOTS_PER_EPOCH
         post.ptc_window[offset] = compute_ptc(post, slot)
 
     return post

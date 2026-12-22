@@ -11,7 +11,7 @@ from eth_consensus_specs.test.heze.block_processing.test_process_builder_pq_regi
 
 @with_heze_and_later
 @spec_state_test
-def test_process_builder_exit_request__removes_pq_registration(spec, state):
+def test_process_builder_exit_request__keeps_pq_registration(spec, state):
     advance_past_finalization(spec, state)
     spec.process_builder_pq_registration_request(
         state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
@@ -21,33 +21,15 @@ def test_process_builder_exit_request__removes_pq_registration(spec, state):
     )
     request = prepare_builder_exit_request(spec, state, 0)
 
-    yield from run_builder_exit_request_processing(spec, state, request)
-
-    assert len(state.builder_pq_registrations) == 1
-    assert state.builder_pq_registrations[0].builder_pubkey == state.builders[1].pubkey
-
-
-@with_heze_and_later
-@spec_state_test
-def test_process_builder_exit_request__swaps_last_pq_registration(spec, state):
-    advance_past_finalization(spec, state)
-    spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
-    )
-    spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 1, b"\x33" * 40)
-    )
-    spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 2, b"\x44" * 40)
-    )
-    request = prepare_builder_exit_request(spec, state, 0)
-
-    yield from run_builder_exit_request_processing(spec, state, request)
-
-    assert [registration.builder_pubkey for registration in state.builder_pq_registrations] == [
-        state.builders[2].pubkey,
+    registrations = state.builder_pq_registrations.copy()
+    assert [registration.builder_pubkey for registration in registrations] == [
+        state.builders[0].pubkey,
         state.builders[1].pubkey,
     ]
+
+    yield from run_builder_exit_request_processing(spec, state, request)
+
+    assert state.builder_pq_registrations == registrations
 
 
 @with_heze_and_later
@@ -85,27 +67,4 @@ def test_process_builder_exit_request__rejected_exit_keeps_pq_registration(spec,
 
     assert [registration.builder_pubkey for registration in state.builder_pq_registrations] == [
         state.builders[0].pubkey
-    ]
-
-
-@with_heze_and_later
-@spec_state_test
-def test_process_builder_exit_request__removes_last_pq_registration(spec, state):
-    advance_past_finalization(spec, state)
-    spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
-    )
-    spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 1, b"\x33" * 40)
-    )
-    spec.process_builder_pq_registration_request(
-        state, prepare_builder_pq_registration_request(spec, state, 2, b"\x44" * 40)
-    )
-    request = prepare_builder_exit_request(spec, state, 2)
-
-    yield from run_builder_exit_request_processing(spec, state, request)
-
-    assert [registration.builder_pubkey for registration in state.builder_pq_registrations] == [
-        state.builders[0].pubkey,
-        state.builders[1].pubkey,
     ]

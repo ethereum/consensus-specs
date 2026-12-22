@@ -32,7 +32,7 @@ from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_re
 )
 @spec_test
 @single_phase
-def test_process_consolidation_request__removes_source_pq_registration(spec, state):
+def test_process_consolidation_request__keeps_source_pq_registration(spec, state):
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
     current_epoch = spec.get_current_epoch(state)
@@ -55,8 +55,9 @@ def test_process_consolidation_request__removes_source_pq_registration(spec, sta
 
     yield from run_consolidation_processing(spec, state, consolidation)
 
-    assert [registration.validator_index for registration in state.validator_pq_registrations] == [
-        target_index
+    assert get_validator_pq_registrations(state) == [
+        (source_index, source_index, b"\x33" * 80, 32),
+        (target_index, target_index, b"\x44" * 80, 32),
     ]
 
 
@@ -91,10 +92,10 @@ def test_process_consolidation_request__switch_to_compounding_keeps_pq_registrat
 )
 @spec_test
 @single_phase
-def test_process_consolidation_request__removes_source_pq_consolidation(spec, state):
+def test_process_consolidation_request__keeps_source_pq_consolidation(spec, state):
     """
-    Test that a consolidation request removes a PQ consolidation that its
-    source has registered into another validator.
+    Test that a pending consolidation and a PQ consolidation can share
+    a source even when their targets differ.
     """
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
@@ -122,7 +123,8 @@ def test_process_consolidation_request__removes_source_pq_consolidation(spec, st
     yield from run_consolidation_processing(spec, state, consolidation)
 
     assert get_validator_pq_registrations(state) == [
-        (pq_target_index, pq_target_index, b"\x33" * 80, 32)
+        (pq_target_index, pq_target_index, b"\x33" * 80, 32),
+        (source_index, pq_target_index, b"\x00" * 80, 0),
     ]
 
 
@@ -136,9 +138,8 @@ def test_process_consolidation_request__removes_source_pq_consolidation(spec, st
 @single_phase
 def test_process_consolidation_request__keeps_pq_consolidations_into_source(spec, state):
     """
-    Test that a consolidation request removes the PQ registration of its
-    source, and keeps the PQ consolidations that other validators have
-    registered into its source.
+    Test that a consolidation request preserves the source's PQ registration
+    and any PQ consolidations into the source.
     """
     # Move state forward SHARD_COMMITTEE_PERIOD epochs to allow for consolidation
     state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
@@ -166,7 +167,8 @@ def test_process_consolidation_request__keeps_pq_consolidations_into_source(spec
     yield from run_consolidation_processing(spec, state, consolidation)
 
     assert get_validator_pq_registrations(state) == [
-        (pq_source_index, source_index, b"\x00" * 80, 0)
+        (source_index, source_index, b"\x33" * 80, 32),
+        (pq_source_index, source_index, b"\x00" * 80, 0),
     ]
 
 

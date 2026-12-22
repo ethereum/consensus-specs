@@ -215,8 +215,6 @@ get_attesting_indices = cache_this(
             "process_validator_pq_registration_request",
             "process_voluntary_exit",
             "queue_excess_active_balance",
-            "remove_builder_pq_registration",
-            "remove_validator_pq_registration",
             "switch_to_compounding_validator",
             "upgrade_attestation_to_gloas",
             "upgrade_attester_slashing_to_gloas",
