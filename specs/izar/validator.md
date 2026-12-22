@@ -18,13 +18,14 @@
       - [New `compute_vrf_root`](#new-compute_vrf_root)
       - [New `compute_vrf_proof`](#new-compute_vrf_proof)
     - [XMSS public key](#xmss-public-key)
-  - [Preregister](#preregister)
   - [Submit deposit](#submit-deposit)
+- [Validator assignments](#validator-assignments)
 - [Beacon chain responsibilities](#beacon-chain-responsibilities)
   - [Block and sidecar proposal](#block-and-sidecar-proposal)
     - [Broadcasting `SignedProposerPreferences`](#broadcasting-signedproposerpreferences)
     - [Constructing the `BeaconBlockBody`](#constructing-the-beaconblockbody)
       - [Randao reveal](#randao-reveal)
+      - [Attester slashings](#attester-slashings)
       - [Attestations](#attestations)
       - [Voluntary exits](#voluntary-exits)
       - [Sync committee](#sync-committee)
@@ -39,6 +40,8 @@
   - [Attesting](#attesting)
     - [Construct attestation](#construct-attestation)
       - [Signature](#signature-1)
+    - [Broadcast attestation](#broadcast-attestation)
+      - [Modified `compute_subnet_for_attestation`](#modified-compute_subnet_for_attestation)
   - [Attestation aggregation](#attestation-aggregation)
   - [Sync committees](#sync-committees)
   - [Payload timeliness attestation](#payload-timeliness-attestation)
@@ -202,27 +205,6 @@ leanXMSS key is derived. It must be securely generated along with the resultant
 XMSS public key. This `privkey` must be "hot", that is, constantly available to
 sign data throughout the lifetime of the validator.
 
-### Preregister
-
-*[New in Izar:EIP8205]*
-
-A deposit carries no signature, so anyone who sees the first deposit for a new
-XMSS public key before it is included could get in first with a deposit of their
-own withdrawal credentials and VRF root. To prevent this, a validator first
-preregisters, binding its XMSS public key to its withdrawal credentials and VRF
-root. It signs the binding at a new leaf and submits it with the signature to
-the system contract, which verifies the signature and emits a
-`ValidatorPreregistrationRequest` without it.
-
-The validator waits until its binding is in `state.validator_preregistrations`,
-then submits its deposit before the binding's `expiry_epoch`. If the binding is
-not stored, a deposit for the key may already be pending, so the validator
-generates a new key and preregisters that one instead.
-
-To renew an expired binding, the validator resubmits the same request after the
-binding's `expiry_epoch`. To change its binding, it generates a new key, since
-anyone can resubmit the old binding once it expires.
-
 ### Submit deposit
 
 *[Modified in Izar:EIP8530]*
@@ -231,8 +213,7 @@ After the upgrade, a deposit carries no signature. Its `pubkey` is
 `XMSS_DEPOSIT_PREFIX`, 8 zero bytes, followed by the validator's XMSS public
 key, and its `signature` holds the validator's VRF root followed by 56 zero
 bytes. A deposit whose XMSS public key is already in `state.validators` tops up
-that validator. While the key has a validator preregistration, a deposit for it
-is discarded unless its withdrawal credentials and VRF root match the binding.
+that validator.
 
 The last 20 bytes of the withdrawal credentials of a deposit that creates a
 validator become its execution address, and bytes 1 and 2 can set its sweep
@@ -243,14 +224,34 @@ validator.
 *Note*: A deposit whose `pubkey` does not start with 8 zero bytes names a BLS
 public key. It is ignored, and its amount is not credited.
 
+## Validator assignments
+
+A validator attests in an epoch only if it is in that epoch's attesting set,
+`get_attesting_set(state, epoch)`, in its core or its orbit. The attesting set
+of the next epoch is in the state from the start of the current one. A validator
+outside the attesting set still proposes in the slots that
+`state.proposer_lookahead` gives it.
+
+The upgrade empties the attesting set of the epoch before it, and changes the
+attesting sets and proposers of the upgrade epoch and the next after their seeds
+are fixed. A client computes the shufflings, committees and stake totals of
+these three epochs, and the proposer lookahead, from the upgraded state, see
+`upgrade_to_izar`, and reads their payload timeliness committees from its
+`ptc_window`. The upgrade draws those of the upgrade epoch and the next again
+from the upgraded state. A client never reuses any of these computed from a
+state before the upgrade, including caches keyed only by the seed and caches
+carried through the upgrade. After the upgrade, no attestation whose target is
+before the upgrade epoch is included in a block.
+
+The upgrade draws the proposers of the upgrade epoch again, so a validator
+learns whether it proposes in that epoch only near the end of the epoch before,
+by processing its head state through `upgrade_to_izar`, and checks again if that
+head changes. A validator outside the core keeps its client running, since it is
+drawn into the orbit and gets proposer slots without acting.
+
 ## Beacon chain responsibilities
 
 All validator responsibilities remain unchanged other than those noted below.
-
-*Note*: The upgrade draws the proposers and payload timeliness committees of the
-upgrade epoch and the next again, so a validator learns its duties in those
-epochs from its head state processed through `upgrade_to_izar`, not from a state
-before the upgrade.
 
 ### Block and sidecar proposal
 
@@ -343,75 +344,170 @@ def get_signed_proposer_preferences(
 Set `block.body.randao_reveal` to `compute_vrf_proof(vrf_seed, block.slot)`, the
 proposer's VRF proof for `block.slot`.
 
+##### Attester slashings
+
+*[Modified in Izar:EIP8558:EIP8560]*
+
+Attester slashings are enabled again, so proposers MAY include them in blocks.
+
+Each attesting index of an attester slashing carries its own signature, so any
+subset of the indices that both attestations share is itself a valid attester
+slashing. A validator that builds or includes an attester slashing keeps only
+the shared indices, and splits them into attester slashings of at most
+`MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK // 2` indices each.
+
+The proposer includes attester slashings first, up to
+`MAX_ATTESTER_SLASHINGS_IZAR` of them with at most
+`MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures in all, and the
+attestations get the signatures left, see `compute_block_attestations`.
+
 ##### Attestations
 
-*[Modified in Izar:EIP8530]*
+*[Modified in Izar:EIP8530:EIP8558]*
 
-Attestations no longer carry a signature, so the proposer no longer aggregates
-signatures when it constructs an on chain aggregate:
+Attestations are not aggregated on the network. The proposer builds the block's
+attestations with `compute_block_attestations`, from the `SingleAttestation`s it
+received that are valid for inclusion in the block, in order of priority, within
+the signatures the block's attester slashings leave. A node that already
+verified the same signature bytes for the same public key and signing root need
+not verify them again. XMSS signatures are not unique, so the bytes must match,
+not only the key and the message.
 
 ```python
-def compute_on_chain_aggregate(network_aggregates: Sequence[Attestation]) -> Attestation:
-    aggregates = sorted(
-        network_aggregates, key=lambda a: get_committee_indices(a.committee_bits)[0]
+def is_valid_single_attestation_for_block(
+    state: BeaconState,
+    single_attestation: SingleAttestation,
+) -> bool:
+    """
+    Check that the attester of ``single_attestation`` is in its committee in
+    ``state``, and that its signature verifies against its public key in
+    ``state``.
+    """
+    data = single_attestation.data
+    committee_index = single_attestation.committee_index
+    attester_index = single_attestation.attester_index
+    if committee_index >= get_committee_count_per_slot(state, compute_epoch_at_slot(data.slot)):
+        return False
+    if attester_index not in get_beacon_committee(state, data.slot, committee_index):
+        return False
+    domain = get_domain(state, DOMAIN_BEACON_ATTESTER, data.target.epoch)
+    return xmss_verify(
+        state.validators[attester_index].pubkey,
+        compute_signing_root(data, domain),
+        single_attestation.signature,
     )
+```
 
-    data = aggregates[0].data
-    aggregation_bits = AggregationBits()
-    for a in aggregates:
-        for b in a.aggregation_bits:
-            aggregation_bits.append(b)
+```python
+def group_single_attestations(
+    state: BeaconState,
+    single_attestations: Sequence[SingleAttestation],
+    signature_budget: Uint64,
+) -> Sequence[Sequence[SingleAttestation]]:
+    """
+    Return the valid ``single_attestations`` grouped by data, in order of the
+    first single attestation with each data, keeping the first single
+    attestation of each attester for each data, within ``signature_budget``
+    signatures, ``MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK`` of them of the
+    orbit, and ``MAX_ATTESTATIONS_IZAR`` attestations.
+    """
+    data_roots: list[Root] = []
+    groups: list[list[SingleAttestation]] = []
+    signature_count = 0
+    orbit_signature_count = 0
+    for single_attestation in single_attestations:
+        if signature_count == signature_budget:
+            break
+        if not is_valid_single_attestation_for_block(state, single_attestation):
+            continue
+        epoch = compute_epoch_at_slot(single_attestation.data.slot)
+        is_orbit = single_attestation.attester_index in get_attesting_set(state, epoch).orbit
+        if is_orbit and orbit_signature_count == MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK:
+            continue
+        data_root = hash_tree_root(single_attestation.data)
+        if data_root not in data_roots:
+            if len(groups) == MAX_ATTESTATIONS_IZAR:
+                continue
+            data_roots.append(data_root)
+            groups.append([])
+        group = groups[data_roots.index(data_root)]
+        attester_indices = [single.attester_index for single in group]
+        if single_attestation.attester_index not in attester_indices:
+            group.append(single_attestation)
+            signature_count += 1
+            if is_orbit:
+                orbit_signature_count += 1
+    return groups
+```
 
-    committee_indices = [
-        get_committee_indices(aggregate.committee_bits)[0] for aggregate in aggregates
+```python
+def compute_attestation_from_group(
+    state: BeaconState,
+    group: Sequence[SingleAttestation],
+) -> Attestation:
+    """
+    Return the attestation that ``group``, single attestations with the same
+    data from distinct attesters, makes up.
+    """
+    data = group[0].data
+    committee_indices = sorted({single.committee_index for single in group})
+    attester_indices = [single.attester_index for single in group]
+
+    aggregation_bits = []
+    for committee_index in committee_indices:
+        for validator_index in get_beacon_committee(state, data.slot, committee_index):
+            aggregation_bits.append(validator_index in attester_indices)
+
+    signature = [
+        single.signature for single in sorted(group, key=lambda single: single.attester_index)
     ]
-    committee_flags = [(index in committee_indices) for index in range(MAX_COMMITTEES_PER_SLOT)]
-    committee_bits = CommitteeBits(data=committee_flags)
 
     return Attestation(
         aggregation_bits=AggregationBits(data=aggregation_bits),
         data=data,
-        # [Modified in Izar:EIP8530]
-        # Removed `signature`
-        committee_bits=CommitteeBits(data=committee_bits),
+        signature=XMSSSignatures(data=signature),
+        committee_bits=CommitteeBits(
+            data=[index in committee_indices for index in range(MAX_COMMITTEES_PER_SLOT)]
+        ),
     )
 ```
 
-<details>
-<summary>Diff from Electra</summary>
-
-```diff
--def compute_on_chain_aggregate(network_aggregates: Sequence[Attestation]) -> Attestation | None:
-+def compute_on_chain_aggregate(network_aggregates: Sequence[Attestation]) -> Attestation:
-     aggregates = sorted(
-         network_aggregates, key=lambda a: get_committee_indices(a.committee_bits)[0]
-     )
-
-     data = aggregates[0].data
-     aggregation_bits = AggregationBits()
-     for a in aggregates:
-         for b in a.aggregation_bits:
-             aggregation_bits.append(b)
-
--    signature = bls_aggregate_signatures([aggregate.signature for aggregate in aggregates])
--    if signature is None:
--        return None
--
-     committee_indices = [
-         get_committee_indices(aggregate.committee_bits)[0] for aggregate in aggregates
-     ]
-     committee_flags = [(index in committee_indices) for index in range(MAX_COMMITTEES_PER_SLOT)]
-     committee_bits = CommitteeBits(data=committee_flags)
-
-     return Attestation(
-         aggregation_bits=AggregationBits(data=aggregation_bits),
-         data=data,
--        signature=signature,
-         committee_bits=CommitteeBits(data=committee_bits),
-     )
+```python
+def compute_block_attestations(
+    state: BeaconState,
+    single_attestations: Sequence[SingleAttestation],
+    attester_slashings: Sequence[AttesterSlashing],
+) -> Sequence[Attestation]:
+    """
+    Return the attestations that ``single_attestations`` make up, in order of
+    the first single attestation with each data, within the signatures that
+    ``attester_slashings``, the block's attester slashings, leave.
+    """
+    slashing_signature_count = sum(
+        len(attester_slashing.attestation_1.attesting_indices)
+        + len(attester_slashing.attestation_2.attesting_indices)
+        for attester_slashing in attester_slashings
+    )
+    signature_budget = MAX_ATTESTATION_SIGNATURES_PER_BLOCK - slashing_signature_count
+    attestations = []
+    for group in group_single_attestations(state, single_attestations, signature_budget):
+        attestations.append(compute_attestation_from_group(state, group))
+    return attestations
 ```
 
-</details>
+A block holds at most `MAX_ATTESTATIONS_IZAR` attestations, one per data, and
+`MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures, counting those of its
+attester slashings, of which at most
+`MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` are attestation signatures of the
+orbit. After missed slots, the single attestations of several slots wait for one
+block and can exceed these limits, so the proposer orders the single
+attestations by the reward they bring:
+
+1. Only those that would earn their attester a flag it does not yet have for the
+   data's target epoch are included.
+2. Among those, the previous slot's come first, then those still timely for the
+   source flag, then the rest, those with a target in the previous epoch first.
+3. Within a slot, data with more attesters comes first.
 
 ##### Voluntary exits
 
@@ -458,13 +554,13 @@ zero bytes, and the `bid.value` MUST be zero. All other conditions on
 When building on a full parent from before the fork,
 `store.payloads[head.root].execution_requests` has the Heze `ExecutionRequests`
 type. The proposer converts it to the Izar type by copying its request lists and
-leaving the preregistration, voluntary exit, and sweep threshold request lists
-empty, both for `parent_execution_requests` and for the call to
-`apply_parent_execution_payload` in `prepare_execution_payload`.
+leaving the voluntary exit and sweep threshold request lists empty, both for
+`parent_execution_requests` and for the call to `apply_parent_execution_payload`
+in `prepare_execution_payload`.
 
 ##### Execution requests
 
-*[Modified in Izar:EIP8148:EIP8205:EIP8531]*
+*[Modified in Izar:EIP8148:EIP8531]*
 
 ```python
 def get_execution_requests(execution_requests_list: Sequence[bytes]) -> ExecutionRequests:
@@ -475,10 +571,6 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
     builder_exits = BuilderExitRequests()
     validator_pq_registrations = ValidatorPQRegistrationRequests()
     builder_pq_registrations = BuilderPQRegistrationRequests()
-    # [New in Izar:EIP8205]
-    validator_preregistrations = ValidatorPreregistrationRequests()
-    # [New in Izar:EIP8205]
-    builder_preregistrations = BuilderPreregistrationRequests()
     # [New in Izar:EIP8531]
     voluntary_exits = VoluntaryExitRequests()
     # [New in Izar:EIP8148]
@@ -492,10 +584,6 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         BUILDER_EXIT_REQUEST_TYPE,
         VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
         BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
-        # [New in Izar:EIP8205]
-        VALIDATOR_PREREGISTRATION_REQUEST_TYPE,
-        # [New in Izar:EIP8205]
-        BUILDER_PREREGISTRATION_REQUEST_TYPE,
         # [New in Izar:EIP8531]
         VOLUNTARY_EXIT_REQUEST_TYPE,
         # [New in Izar:EIP8148]
@@ -531,14 +619,6 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
             )
         elif request_type == BUILDER_PQ_REGISTRATION_REQUEST_TYPE:
             builder_pq_registrations = ssz_deserialize(BuilderPQRegistrationRequests, request_data)
-        # [New in Izar:EIP8205]
-        elif request_type == VALIDATOR_PREREGISTRATION_REQUEST_TYPE:
-            validator_preregistrations = ssz_deserialize(
-                ValidatorPreregistrationRequests, request_data
-            )
-        # [New in Izar:EIP8205]
-        elif request_type == BUILDER_PREREGISTRATION_REQUEST_TYPE:
-            builder_preregistrations = ssz_deserialize(BuilderPreregistrationRequests, request_data)
         # [New in Izar:EIP8531]
         elif request_type == VOLUNTARY_EXIT_REQUEST_TYPE:
             voluntary_exits = ssz_deserialize(VoluntaryExitRequests, request_data)
@@ -554,10 +634,6 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         builder_exits=builder_exits,
         validator_pq_registrations=validator_pq_registrations,
         builder_pq_registrations=builder_pq_registrations,
-        # [New in Izar:EIP8205]
-        validator_preregistrations=validator_preregistrations,
-        # [New in Izar:EIP8205]
-        builder_preregistrations=builder_preregistrations,
         # [New in Izar:EIP8531]
         voluntary_exits=voluntary_exits,
         # [New in Izar:EIP8148]
@@ -577,8 +653,6 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
      builder_exits = BuilderExitRequests()
      validator_pq_registrations = ValidatorPQRegistrationRequests()
      builder_pq_registrations = BuilderPQRegistrationRequests()
-+    validator_preregistrations = ValidatorPreregistrationRequests()
-+    builder_preregistrations = BuilderPreregistrationRequests()
 +    voluntary_exits = VoluntaryExitRequests()
 +    sweep_thresholds = SweepThresholdRequests()
 
@@ -590,8 +664,6 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
          BUILDER_EXIT_REQUEST_TYPE,
          VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
          BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
-+        VALIDATOR_PREREGISTRATION_REQUEST_TYPE,
-+        BUILDER_PREREGISTRATION_REQUEST_TYPE,
 +        VOLUNTARY_EXIT_REQUEST_TYPE,
 +        SWEEP_THRESHOLD_REQUEST_TYPE,
      ]
@@ -621,12 +693,6 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
              )
          elif request_type == BUILDER_PQ_REGISTRATION_REQUEST_TYPE:
              builder_pq_registrations = ssz_deserialize(BuilderPQRegistrationRequests, request_data)
-+        elif request_type == VALIDATOR_PREREGISTRATION_REQUEST_TYPE:
-+            validator_preregistrations = ssz_deserialize(
-+                ValidatorPreregistrationRequests, request_data
-+            )
-+        elif request_type == BUILDER_PREREGISTRATION_REQUEST_TYPE:
-+            builder_preregistrations = ssz_deserialize(BuilderPreregistrationRequests, request_data)
 +        elif request_type == VOLUNTARY_EXIT_REQUEST_TYPE:
 +            voluntary_exits = ssz_deserialize(VoluntaryExitRequests, request_data)
 +        elif request_type == SWEEP_THRESHOLD_REQUEST_TYPE:
@@ -640,8 +706,6 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
          builder_exits=builder_exits,
          validator_pq_registrations=validator_pq_registrations,
          builder_pq_registrations=builder_pq_registrations,
-+        validator_preregistrations=validator_preregistrations,
-+        builder_preregistrations=builder_preregistrations,
 +        voluntary_exits=voluntary_exits,
 +        sweep_thresholds=sweep_thresholds,
      )
@@ -727,8 +791,8 @@ def get_block_signature(
 
 *[Modified in Izar:EIP8530]*
 
-An attestation carries no signature. The validator broadcasts it as a
-`SingleAttestation`, whose `signature` is obtained from:
+The validator broadcasts its attestation as a `SingleAttestation`, whose
+`signature` is obtained from:
 
 ```python
 def get_attestation_signature(
@@ -761,6 +825,55 @@ def get_attestation_signature(
      signing_root = compute_signing_root(attestation_data, domain)
 -    return bls.Sign(privkey, signing_root)
 +    return xmss_sign(privkey, leaf_index, signing_root)
+```
+
+</details>
+
+#### Broadcast attestation
+
+##### Modified `compute_subnet_for_attestation`
+
+*[Modified in Izar:EIP8558]*
+
+*Note*: With one subnet, every attestation goes to subnet 0.
+
+```python
+def compute_subnet_for_attestation(
+    committees_per_slot: Uint64,
+    slot: Slot,
+    committee_index: CommitteeIndex,
+) -> SubnetID:
+    """
+    Compute the correct subnet for an attestation.
+    """
+    slots_since_epoch_start = Uint64(slot % SLOTS_PER_EPOCH)
+    committees_since_epoch_start = committees_per_slot * slots_since_epoch_start
+
+    # [Modified in Izar:EIP8558]
+    return SubnetID(
+        (committees_since_epoch_start + committee_index) % ATTESTATION_SUBNET_COUNT_IZAR
+    )
+```
+
+<details>
+<summary>Diff from Phase0</summary>
+
+```diff
+ def compute_subnet_for_attestation(
+     committees_per_slot: Uint64,
+     slot: Slot,
+     committee_index: CommitteeIndex,
+ ) -> SubnetID:
+     """
+     Compute the correct subnet for an attestation.
+     """
+     slots_since_epoch_start = Uint64(slot % SLOTS_PER_EPOCH)
+     committees_since_epoch_start = committees_per_slot * slots_since_epoch_start
+
+-    return SubnetID((committees_since_epoch_start + committee_index) % ATTESTATION_SUBNET_COUNT)
++    return SubnetID(
++        (committees_since_epoch_start + committee_index) % ATTESTATION_SUBNET_COUNT_IZAR
++    )
 ```
 
 </details>
@@ -830,5 +943,4 @@ exposes the leaf and lets others forge signatures at it. A validator client
 SHOULD therefore sign each message at a new leaf, for example one from
 `get_next_xmss_leaf_index`, and record that the leaf is used before releasing
 the signature. Like the slashing protection database, this record must survive
-restarts and move with the key. It covers every message the key signs, including
-its preregistration, which is signed before the validator exists.
+restarts and move with the key. It covers every message the key signs.

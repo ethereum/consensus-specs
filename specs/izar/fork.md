@@ -17,6 +17,7 @@
     - [New `initiate_legacy_validator_exits`](#new-initiate_legacy_validator_exits)
     - [New `process_legacy_deposits`](#new-process_legacy_deposits)
     - [New `process_legacy_partial_withdrawals`](#new-process_legacy_partial_withdrawals)
+    - [New `initialize_attesting_sets`](#new-initialize_attesting_sets)
   - [Builders](#builders)
     - [New `get_eligible_builder_pq_registrations`](#new-get_eligible_builder_pq_registrations)
     - [New `upgrade_builders_to_izar`](#new-upgrade_builders_to_izar)
@@ -369,6 +370,57 @@ def process_legacy_partial_withdrawals(pre: heze.BeaconState, post: BeaconState)
     post.pending_partial_withdrawals = pending_partial_withdrawals
 ```
 
+#### New `initialize_attesting_sets`
+
+*[New in Izar:EIP8558]*
+
+*Note*: The core of the current epoch is its largest non-exiting candidates,
+with no entry budget, and the next epoch keeps that core. Attesting sets have
+`MIN_SEED_LOOKAHEAD` epochs of lookahead, so both epochs are computed here. Each
+needs at least `SLOTS_PER_EPOCH` active, unslashed candidates, so that each
+slot's committees can draw a PTC.
+
+```python
+def initialize_attesting_sets(state: BeaconState) -> None:
+    """
+    Set an empty attesting set for the epoch before the current one, if any,
+    and compute the attesting sets of the current epoch and the next. Used to
+    initialize the ``attesting_sets`` field in the beacon state at genesis and
+    after forks.
+    """
+    epoch = get_current_epoch(state)
+    if epoch > GENESIS_EPOCH:
+        previous_epoch = Epoch(epoch - 1)
+        state.attesting_sets[previous_epoch % ATTESTING_SET_EPOCHS] = AttestingSet(
+            epoch=previous_epoch,
+            core=AttestingSetIndices(),
+            orbit=AttestingSetIndices(),
+            orbit_candidate_count=Uint64(0),
+        )
+    eligible = {
+        index
+        for index in get_attesting_candidates(state, epoch)
+        if state.validators[index].exit_epoch == FAR_FUTURE_EPOCH
+    }
+    ranked = sorted(eligible, key=lambda index: get_core_rank(state, epoch, index))
+    upgrade_core = ranked[:CORE_SIZE]
+    core_indices = set(upgrade_core)
+    for next_epoch in (epoch, Epoch(epoch + 1)):
+        orbit_candidates = [
+            index
+            for index in get_attesting_candidates(state, next_epoch)
+            if index not in core_indices
+        ]
+        state.attesting_sets[next_epoch % ATTESTING_SET_EPOCHS] = AttestingSet(
+            epoch=next_epoch,
+            core=AttestingSetIndices(data=upgrade_core),
+            orbit=AttestingSetIndices(
+                data=compute_orbit_indices(state, next_epoch, orbit_candidates)
+            ),
+            orbit_candidate_count=Uint64(len(orbit_candidates)),
+        )
+```
+
 ### Builders
 
 #### New `get_eligible_builder_pq_registrations`
@@ -517,11 +569,12 @@ that of the upgraded type even for identical content. The upgrade cannot
 recompute it because the state stores only the commitment.
 
 *Note*: The proposers and the payload timeliness committees of the upgrade epoch
-and the next are drawn again from the upgraded state, since those drawn before
-the upgrade can include validators that it exits, which cannot sign. Each
-committee of the epoch before the upgrade keeps its first `PTC_SIZE_IZAR`
-members, which are the members that the Heze `compute_ptc` selects for the
-smaller committee, assuming `PTC_SIZE_IZAR <= PTC_SIZE`.
+and the next are drawn again from the upgraded state, since committees are drawn
+from the attesting sets and proposers from the attesting candidates, and those
+drawn before the upgrade can include validators that it exits, which cannot
+sign. Each committee of the epoch before the upgrade keeps its first
+`PTC_SIZE_IZAR` members, which are the members that the Heze `compute_ptc`
+selects for the smaller committee, assuming `PTC_SIZE_IZAR <= PTC_SIZE`.
 
 ```python
 def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
@@ -590,10 +643,10 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
         # Removed `validator_pq_registrations`
         # [Modified in Izar:EIP8530]
         # Removed `builder_pq_registrations`
-        # [New in Izar:EIP8205]
-        validator_preregistrations=ValidatorPreregistrations(),
-        # [New in Izar:EIP8205]
-        builder_preregistrations=BuilderPreregistrations(),
+        # [New in Izar:EIP8558]
+        attesting_sets=AttestingSets(),
+        # [New in Izar:EIP8558]
+        core_entry_balance=Gwei(0),
     )
 
     # Process regular and PQ consolidations
@@ -610,6 +663,8 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
     # Process builder payments
     process_builder_payments(pre, post)
 
+    initialize_attesting_sets(post)
+
     # Update proposer lookahead
     lookahead: list[ValidatorIndex] = []
     for i in range(MIN_SEED_LOOKAHEAD + 1):
@@ -620,6 +675,7 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
     for offset in range(SLOTS_PER_EPOCH):
         ptc = pre.ptc_window[offset]
         post.ptc_window[offset] = PayloadTimelinessCommittee(data=ptc[:PTC_SIZE_IZAR])
+
     for offset in range(SLOTS_PER_EPOCH, len(post.ptc_window)):
         slot = Slot(compute_start_slot_at_epoch(epoch) + offset - SLOTS_PER_EPOCH)
         post.ptc_window[offset] = compute_ptc(post, slot)

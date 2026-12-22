@@ -19,6 +19,7 @@
       - [Parent execution requests](#parent-execution-requests)
       - [Execution requests](#execution-requests)
       - [ExecutionPayload](#executionpayload)
+      - [Attester slashings](#attester-slashings)
       - [Voluntary exits](#voluntary-exits)
   - [Payload timeliness attestation](#payload-timeliness-attestation)
     - [Constructing the `PayloadAttestationMessage`](#constructing-the-payloadattestationmessage)
@@ -400,6 +401,12 @@ def prepare_execution_payload(
         custody_columns=None,
     )
 ```
+
+##### Attester slashings
+
+*[Modified in Gloas:EIP8560]*
+
+Attester slashings are disabled, so proposers MUST NOT include them in blocks.
 
 ##### Voluntary exits
 

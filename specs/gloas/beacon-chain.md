@@ -174,6 +174,8 @@ Gloas is a consensus-layer upgrade containing a number of features. Including:
 - [EIP-8261](https://eips.ethereum.org/EIPS/eip-8261): Gas Limit Schedule
 - [EIP-8282](https://eips.ethereum.org/EIPS/eip-8282): Builder Execution
   Requests
+- [EIP-8560](https://eips.ethereum.org/EIPS/eip-8560): Temporarily Disable
+  Attester Slashings
 
 ## Types
 
