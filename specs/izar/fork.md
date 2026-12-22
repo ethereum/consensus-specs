@@ -632,22 +632,22 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
     initiate_legacy_validator_exits(pre, post)
     process_effective_balance_updates(post)
     process_builder_payments(pre, post)
-
     initialize_attesting_sets(post)
 
-    # Update proposer lookahead
-    lookahead: list[ValidatorIndex] = []
+    # Recompute the proposer lookahead
+    proposer_lookahead: list[ValidatorIndex] = []
     for i in range(MIN_SEED_LOOKAHEAD + 1):
-        lookahead.extend(get_beacon_proposer_indices(post, Epoch(epoch + i)))
-    post.proposer_lookahead = ProposerLookahead(data=lookahead)
+        proposer_lookahead.extend(get_beacon_proposer_indices(post, epoch + i))
+    post.proposer_lookahead = ProposerLookahead(data=proposer_lookahead)
 
-    # Update PTC window
+    # Truncate the PTCs of the previous epoch
     for offset in range(SLOTS_PER_EPOCH):
-        ptc = pre.ptc_window[offset]
-        post.ptc_window[offset] = PayloadTimelinessCommittee(data=ptc[:PTC_SIZE_IZAR])
+        truncated_ptc = pre.ptc_window[offset][:PTC_SIZE_IZAR]
+        post.ptc_window[offset] = PayloadTimelinessCommittee(data=truncated_ptc)
 
+    # Recompute the PTCs of the current and lookahead epochs
     for offset in range(SLOTS_PER_EPOCH, len(post.ptc_window)):
-        slot = Slot(compute_start_slot_at_epoch(epoch) + offset - SLOTS_PER_EPOCH)
+        slot = compute_start_slot_at_epoch(epoch) + offset - SLOTS_PER_EPOCH
         post.ptc_window[offset] = compute_ptc(post, slot)
 
     return post
