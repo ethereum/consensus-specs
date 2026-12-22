@@ -2,6 +2,9 @@ from eth_consensus_specs.test.context import (
     spec_state_test,
     with_gloas_and_later,
 )
+from eth_consensus_specs.test.helpers.attester_slashings import (
+    get_valid_attester_slashing,
+)
 from eth_consensus_specs.test.helpers.block import (
     build_empty_block_for_next_slot,
 )
@@ -10,10 +13,14 @@ from eth_consensus_specs.test.helpers.execution_payload import (
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
     add_execution_payload,
+    check_head_against_root,
     output_head_check,
     setup_one_block_store,
     tick_and_add_block,
     tick_store_to_slot,
+)
+from eth_consensus_specs.test.helpers.proposer_slashings import (
+    get_valid_proposer_slashing,
 )
 from eth_consensus_specs.test.helpers.state import (
     state_transition_and_sign_block,
@@ -71,5 +78,56 @@ def test_on_block_parent_full_accepts_verified_payload(spec, state):
     signed_child = state_transition_and_sign_block(spec, child_state, child)
 
     yield from tick_and_add_block(spec, store, signed_child, test_steps)
+    output_head_check(spec, store, test_steps)
+    yield "steps", test_steps
+
+
+@with_gloas_and_later
+@spec_state_test
+def test_on_block_rejects_attester_slashing(spec, state):
+    """
+    Test that on_block rejects a block with an attester slashing, and accepts
+    the same block without it.
+    """
+    store, block_root, block_state, _, test_steps = yield from setup_one_block_store(spec, state)
+
+    # The block is valid apart from its attester slashing
+    attester_slashing = get_valid_attester_slashing(spec, block_state, signed_1=True, signed_2=True)
+    slashing_state = block_state.copy()
+    slashing_block = build_empty_block_for_next_slot(spec, slashing_state)
+    slashing_block.body.attester_slashings = spec.AttesterSlashings(data=[attester_slashing])
+    signed_slashing_block = state_transition_and_sign_block(spec, slashing_state, slashing_block)
+
+    yield from tick_and_add_block(spec, store, signed_slashing_block, test_steps, valid=False)
+    assert len(store.equivocating_indices) == 0
+    check_head_against_root(spec, store, block_root)
+
+    child_state = block_state.copy()
+    child = build_empty_block_for_next_slot(spec, child_state)
+    signed_child = state_transition_and_sign_block(spec, child_state, child)
+
+    yield from tick_and_add_block(spec, store, signed_child, test_steps)
+    check_head_against_root(spec, store, signed_child.message.hash_tree_root())
+    output_head_check(spec, store, test_steps)
+    yield "steps", test_steps
+
+
+@with_gloas_and_later
+@spec_state_test
+def test_on_block_accepts_proposer_slashing(spec, state):
+    """
+    Test that on_block accepts a block with a proposer slashing, since only
+    attester slashings are disabled.
+    """
+    store, _, block_state, _, test_steps = yield from setup_one_block_store(spec, state)
+
+    proposer_slashing = get_valid_proposer_slashing(spec, block_state, signed_1=True, signed_2=True)
+    child_state = block_state.copy()
+    child = build_empty_block_for_next_slot(spec, child_state)
+    child.body.proposer_slashings = spec.ProposerSlashings(data=[proposer_slashing])
+    signed_child = state_transition_and_sign_block(spec, child_state, child)
+
+    yield from tick_and_add_block(spec, store, signed_child, test_steps)
+    check_head_against_root(spec, store, signed_child.message.hash_tree_root())
     output_head_check(spec, store, test_steps)
     yield "steps", test_steps

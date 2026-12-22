@@ -1,3 +1,5 @@
+import random
+
 from eth_utils import encode_hex
 
 from eth_consensus_specs.test.context import (
@@ -7,10 +9,12 @@ from eth_consensus_specs.test.context import (
     with_presets,
 )
 from eth_consensus_specs.test.helpers.attestations import (
+    get_valid_attestation,
     next_epoch_with_attestations,
     next_slots_with_attestations,
 )
 from eth_consensus_specs.test.helpers.block import (
+    apply_empty_block,
     build_empty_block,
     build_empty_block_for_next_slot,
     sign_block,
@@ -22,6 +26,7 @@ from eth_consensus_specs.test.helpers.execution_payload import (
     compute_el_block_hash_for_block,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
+    add_attestation,
     add_block,
     apply_next_epoch_with_attestations,
     apply_next_slots_with_attestations,
@@ -31,6 +36,7 @@ from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
     is_ready_to_justify,
     on_tick_and_append_step,
+    output_head_check,
     tick_and_add_block,
 )
 from eth_consensus_specs.test.helpers.forks import (
@@ -1569,5 +1575,86 @@ def test_pull_up_on_tick(spec, state):
     assert store.justified_checkpoint.epoch == 5
     # There's no new finality, so no finality updates expected
     assert store.finalized_checkpoint.epoch == 3
+
+    yield "steps", test_steps
+
+
+@with_altair_and_later
+@spec_state_test
+def test_on_block_with_attester_slashing(spec, state):
+    """
+    Test that before Gloas a block with an attester slashing discards the votes
+    of the validators it slashes, and from Gloas it is rejected and keeps them.
+    """
+    test_steps = []
+    genesis_state = state.copy()
+
+    # Initialization
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    yield "anchor_state", state
+    yield "anchor_block", anchor_block
+
+    # Build block_1, which the equivocating validators vote for
+    state_1 = genesis_state.copy()
+    next_slots(spec, state_1, 2)
+    block_1 = build_empty_block_for_next_slot(spec, state_1)
+    signed_block_1 = state_transition_and_sign_block(spec, state_1, block_1)
+
+    # Build the conflicting votes of the same validators
+    state_eqv = state_1.copy()
+    block_eqv = apply_empty_block(spec, state_eqv, state_eqv.slot + 1)
+    attestation_eqv = get_valid_attestation(spec, state_eqv, slot=block_eqv.slot, signed=True)
+
+    next_slots(spec, state_1, 1)
+    attestation = get_valid_attestation(spec, state_1, slot=block_eqv.slot, signed=True)
+    assert spec.is_slashable_attestation_data(attestation.data, attestation_eqv.data)
+
+    indexed_attestation = spec.get_indexed_attestation(state_1, attestation)
+    indexed_attestation_eqv = spec.get_indexed_attestation(state_eqv, attestation_eqv)
+    attester_slashing = spec.AttesterSlashing(
+        attestation_1=indexed_attestation, attestation_2=indexed_attestation_eqv
+    )
+
+    # Build block_2, a sibling of block_1 that wins a tie
+    state_2 = genesis_state.copy()
+    next_slots(spec, state_2, 3)
+    block_2 = build_empty_block_for_next_slot(spec, state_2)
+    rng = random.Random(1001)
+    while True:
+        block_2_state = state_2.copy()
+        signed_block_2 = state_transition_and_sign_block(spec, block_2_state, block_2)
+        if spec.hash_tree_root(block_1) < spec.hash_tree_root(block_2):
+            break
+        block_2.body.graffiti = spec.Bytes32(f"{rng.getrandbits(8 * 32):064x}")
+
+    # Build block_3 on block_2, with the attester slashing
+    block_3 = build_empty_block_for_next_slot(spec, block_2_state)
+    block_3.body.attester_slashings.append(attester_slashing)
+    signed_block_3 = state_transition_and_sign_block(spec, block_2_state, block_3)
+
+    # Tick past all blocks so that none of them is boosted
+    time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, block_3.slot + 1)
+    on_tick_and_append_step(spec, store, time_ms, test_steps)
+
+    yield from add_block(spec, store, signed_block_1, test_steps)
+    yield from add_block(spec, store, signed_block_2, test_steps)
+    check_head_against_root(spec, store, spec.hash_tree_root(block_2))
+
+    # The votes of the equivocating validators make block_1 the head
+    yield from add_attestation(spec, store, attestation, test_steps)
+    check_head_against_root(spec, store, spec.hash_tree_root(block_1))
+    output_head_check(spec, store, test_steps)
+
+    if is_post_gloas(spec):
+        # Attester slashings are disabled, so block_3 is rejected
+        yield from add_block(spec, store, signed_block_3, test_steps, valid=False)
+        assert len(store.equivocating_indices) == 0
+        check_head_against_root(spec, store, spec.hash_tree_root(block_1))
+    else:
+        # Without the discarded votes, block_2 wins the tie and block_3 is the head
+        yield from add_block(spec, store, signed_block_3, test_steps)
+        assert len(store.equivocating_indices) > 0
+        check_head_against_root(spec, store, spec.hash_tree_root(block_3))
+    output_head_check(spec, store, test_steps)
 
     yield "steps", test_steps

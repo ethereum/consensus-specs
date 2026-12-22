@@ -512,15 +512,15 @@ def test_gossip_beacon_block__valid_max_proposer_slashings(spec, state):
 
 @with_gloas_and_later
 @spec_state_test
-def test_gossip_beacon_block__valid_max_attester_slashings(spec, state):
-    """A block with the maximum number of attester slashings is valid."""
+def test_gossip_beacon_block__reject_attester_slashing(spec, state):
+    """A block with an attester slashing is rejected."""
 
     def mutate(spec, block):
-        block.body.attester_slashings = make_progressive_list(
-            spec.AttesterSlashings, spec.MAX_ATTESTER_SLASHINGS_ELECTRA
-        )
+        block.body.attester_slashings = make_progressive_list(spec.AttesterSlashings, 1)
 
-    yield from _assert_beacon_block_gossip(spec, state, mutate, "valid")
+    yield from _assert_beacon_block_gossip(
+        spec, state, mutate, "reject", "block contains attester slashings"
+    )
 
 
 @with_gloas_and_later

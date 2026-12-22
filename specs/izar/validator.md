@@ -25,6 +25,7 @@
     - [Broadcasting `SignedProposerPreferences`](#broadcasting-signedproposerpreferences)
     - [Constructing the `BeaconBlockBody`](#constructing-the-beaconblockbody)
       - [Randao reveal](#randao-reveal)
+      - [Attester slashings](#attester-slashings)
       - [Attestations](#attestations)
       - [Voluntary exits](#voluntary-exits)
       - [Sync committee](#sync-committee)
@@ -342,6 +343,12 @@ def get_signed_proposer_preferences(
 
 Set `block.body.randao_reveal` to `compute_vrf_proof(vrf_seed, block.slot)`, the
 proposer's VRF proof for `block.slot`.
+
+##### Attester slashings
+
+*[Modified in Izar:EIP8560]*
+
+Attester slashings are enabled again, so proposers MAY include them in blocks.
 
 ##### Attestations
 
