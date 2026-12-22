@@ -231,19 +231,19 @@ those that cannot be applied or can only be applied partially.
 
 ```python
 def process_consolidations(pre: heze.BeaconState, post: BeaconState) -> None:
-    consolidations = [
-        (pending_consolidation.source_index, pending_consolidation.target_index)
-        for pending_consolidation in pre.pending_consolidations
-    ]
+    consolidations: list[tuple[ValidatorIndex, ValidatorIndex]] = []
+    for consolidation in pre.pending_consolidations:
+        consolidations.append((consolidation.source_index, consolidation.target_index))
 
     finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
-    consolidations.extend(
-        (registration.validator_index, registration.target_index)
-        for registration in pre.validator_pq_registrations
-        if registration.slot <= finalized_slot
-        and registration.validator_index != registration.target_index
-        and pre.validators[registration.validator_index].exit_epoch == FAR_FUTURE_EPOCH
-    )
+    for registration in pre.validator_pq_registrations:
+        if registration.slot > finalized_slot:
+            continue
+        if registration.validator_index == registration.target_index:
+            continue
+        if pre.validators[registration.validator_index].exit_epoch != FAR_FUTURE_EPOCH:
+            continue
+        consolidations.append((registration.validator_index, registration.target_index))
 
     for source_index, target_index in consolidations:
         if is_valid_consolidation(pre, post, source_index, target_index):
@@ -283,7 +283,8 @@ def initiate_legacy_validator_exits(pre: heze.BeaconState, post: BeaconState) ->
             post_validator.exit_epoch = current_epoch
             post_validator.withdrawable_epoch = withdrawable_epoch
         else:
-            post_validator.exit_epoch = min(pre_validator.exit_epoch, current_epoch)
+            if pre_validator.exit_epoch > current_epoch:
+                post_validator.exit_epoch = current_epoch
             if pre_validator.withdrawable_epoch < withdrawable_epoch:
                 post_validator.withdrawable_epoch = withdrawable_epoch
 ```
