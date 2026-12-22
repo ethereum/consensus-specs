@@ -265,27 +265,47 @@ def process_consolidations(pre: heze.BeaconState, post: BeaconState) -> None:
 
 #### New `initiate_legacy_validator_exits`
 
-*Note*: A slashed validator without a PQ registration keeps its withdrawable
-epoch, so `process_slashings` still applies its penalty.
+*Note*: A non-slashed legacy validator that has not initiated an exit exits at
+the upgrade epoch and becomes withdrawable
+`UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later.
+
+*Note*: If a non-slashed legacy validator has already initiated an exit, the
+upgrade brings any later exit forward to the upgrade epoch without releasing
+exit churn already consumed. The same withdrawal delay applies unless the
+validator was already withdrawable before the upgrade. A later withdrawal date
+is preserved.
+
+*Note*: A slashed legacy validator keeps its exit and withdrawable epochs so
+that `process_slashings` applies its penalty on schedule.
 
 ```python
 def initiate_legacy_validator_exits(pre: heze.BeaconState, post: BeaconState) -> None:
     current_epoch = get_current_epoch(post)
-    for index, validator in enumerate(post.validators):
+    withdrawable_epoch = Epoch(current_epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)
+    for index, post_validator in enumerate(post.validators):
         validator_index = ValidatorIndex(index)
-        if is_legacy_validator(pre, post, validator_index):
-            if post.validators[validator_index].slashed:
-                continue
-            if pre.validators[validator_index].exit_epoch == FAR_FUTURE_EPOCH:
-                validator.exit_epoch = min(validator.exit_epoch, current_epoch)
-                validator.withdrawable_epoch = Epoch(
-                    current_epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
-                )
-            elif pre.validators[validator_index].withdrawable_epoch >= current_epoch:
-                validator.withdrawable_epoch = max(
-                    validator.withdrawable_epoch,
-                    Epoch(current_epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY),
-                )
+        pre_validator = pre.validators[validator_index]
+        # Skip PQ validators
+        if not is_legacy_validator(pre, post, validator_index):
+            continue
+        # Skip slashed validators
+        if pre_validator.slashed:
+            continue
+        # Skip validators already withdrawable before the fork
+        if pre_validator.withdrawable_epoch < current_epoch:
+            continue
+
+        if pre_validator.exit_epoch == FAR_FUTURE_EPOCH:
+            # Initiate validator exit at the current epoch
+            post_validator.exit_epoch = current_epoch
+            post_validator.withdrawable_epoch = withdrawable_epoch
+        else:
+            # Update exit and withdrawable epochs
+            # if a validator already initiated an exit
+            post_validator.exit_epoch = min(pre_validator.exit_epoch, current_epoch)
+            post_validator.withdrawable_epoch = max(
+                pre_validator.withdrawable_epoch, withdrawable_epoch
+            )
 ```
 
 #### New `process_legacy_deposits`
