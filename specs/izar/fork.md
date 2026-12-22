@@ -120,11 +120,10 @@ def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
         if registration.validator_index != registration.target_index:
             continue
 
-        validators[registration.validator_index].pubkey = XMSSPubkey(registration.pq_data[:40])
-        validators[registration.validator_index].vrf_root = VRFRoot(registration.pq_data[40:])
-        validators[
-            registration.validator_index
-        ].max_effective_balance = get_upgrade_sweep_threshold(pre, registration)
+        validator = validators[registration.validator_index]
+        validator.pubkey = XMSSPubkey(registration.pq_data[:40])
+        validator.vrf_root = VRFRoot(registration.pq_data[40:])
+        validator.max_effective_balance = get_upgrade_sweep_threshold(pre, registration)
 
     return validators
 ```
@@ -182,17 +181,13 @@ def apply_consolidation(
     target_index: ValidatorIndex,
 ) -> None:
     target_validator = post.validators[target_index]
-    target_capacity = saturating_sub(
-        target_validator.max_effective_balance, post.balances[target_index]
-    )
-    unlocked_balance = min(
-        target_capacity,
-        saturating_sub(
-            post.balances[source_index], heze.get_pending_balance_to_withdraw(pre, source_index)
-        ),
-    )
-    decrease_balance(post, source_index, unlocked_balance)
-    increase_balance(post, target_index, unlocked_balance)
+    target_balance = post.balances[target_index]
+    target_capacity = saturating_sub(target_validator.max_effective_balance, target_balance)
+    locked_balance = heze.get_pending_balance_to_withdraw(pre, source_index)
+    unlocked_balance = saturating_sub(post.balances[source_index], locked_balance)
+    amount = min(target_capacity, unlocked_balance)
+    decrease_balance(post, source_index, amount)
+    increase_balance(post, target_index, amount)
 ```
 
 #### New `process_consolidations`
@@ -286,9 +281,8 @@ def initiate_legacy_validator_exits(pre: heze.BeaconState, post: BeaconState) ->
             post_validator.withdrawable_epoch = withdrawable_epoch
         else:
             post_validator.exit_epoch = min(pre_validator.exit_epoch, current_epoch)
-            post_validator.withdrawable_epoch = max(
-                pre_validator.withdrawable_epoch, withdrawable_epoch
-            )
+            if pre_validator.withdrawable_epoch < withdrawable_epoch:
+                post_validator.withdrawable_epoch = withdrawable_epoch
 ```
 
 #### New `process_legacy_deposits`
