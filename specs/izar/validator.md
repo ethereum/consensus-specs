@@ -18,7 +18,6 @@
       - [New `compute_vrf_root`](#new-compute_vrf_root)
       - [New `compute_vrf_proof`](#new-compute_vrf_proof)
     - [XMSS public key](#xmss-public-key)
-  - [Preregister](#preregister)
   - [Submit deposit](#submit-deposit)
 - [Validator assignments](#validator-assignments)
 - [Beacon chain responsibilities](#beacon-chain-responsibilities)
@@ -206,27 +205,6 @@ leanXMSS key is derived. It must be securely generated along with the resultant
 XMSS public key. This `privkey` must be "hot", that is, constantly available to
 sign data throughout the lifetime of the validator.
 
-### Preregister
-
-*[New in Izar:EIP8205]*
-
-A deposit carries no signature, so anyone who sees the first deposit for a new
-XMSS public key before it is included could get in first with a deposit of their
-own withdrawal credentials and VRF root. To prevent this, a validator first
-preregisters, binding its XMSS public key to its withdrawal credentials and VRF
-root. It signs the binding at a new leaf and submits it with the signature to
-the system contract, which verifies the signature and emits a
-`ValidatorPreregistrationRequest` without it.
-
-The validator waits until its binding is in `state.validator_preregistrations`,
-then submits its deposit before the binding's `expiry_epoch`. If the binding is
-not stored, a deposit for the key may already be pending, so the validator
-generates a new key and preregisters that one instead.
-
-To renew an expired binding, the validator resubmits the same request after the
-binding's `expiry_epoch`. To change its binding, it generates a new key, since
-anyone can resubmit the old binding once it expires.
-
 ### Submit deposit
 
 *[Modified in Izar:EIP8530]*
@@ -235,8 +213,7 @@ After the upgrade, a deposit carries no signature. Its `pubkey` is
 `XMSS_DEPOSIT_PREFIX`, 8 zero bytes, followed by the validator's XMSS public
 key, and its `signature` holds the validator's VRF root followed by 56 zero
 bytes. A deposit whose XMSS public key is already in `state.validators` tops up
-that validator. While the key has a validator preregistration, a deposit for it
-is discarded unless its withdrawal credentials and VRF root match the binding.
+that validator.
 
 The last 20 bytes of the withdrawal credentials of a deposit that creates a
 validator become its execution address, and bytes 1 and 2 can set its sweep
@@ -577,13 +554,13 @@ zero bytes, and the `bid.value` MUST be zero. All other conditions on
 When building on a full parent from before the fork,
 `store.payloads[head.root].execution_requests` has the Heze `ExecutionRequests`
 type. The proposer converts it to the Izar type by copying its request lists and
-leaving the preregistration, voluntary exit, and sweep threshold request lists
-empty, both for `parent_execution_requests` and for the call to
-`apply_parent_execution_payload` in `prepare_execution_payload`.
+leaving the voluntary exit and sweep threshold request lists empty, both for
+`parent_execution_requests` and for the call to `apply_parent_execution_payload`
+in `prepare_execution_payload`.
 
 ##### Execution requests
 
-*[Modified in Izar:EIP8148:EIP8205:EIP8531]*
+*[Modified in Izar:EIP8148:EIP8531]*
 
 ```python
 def get_execution_requests(execution_requests_list: Sequence[bytes]) -> ExecutionRequests:
@@ -594,10 +571,6 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
     builder_exits = BuilderExitRequests()
     validator_pq_registrations = ValidatorPQRegistrationRequests()
     builder_pq_registrations = BuilderPQRegistrationRequests()
-    # [New in Izar:EIP8205]
-    validator_preregistrations = ValidatorPreregistrationRequests()
-    # [New in Izar:EIP8205]
-    builder_preregistrations = BuilderPreregistrationRequests()
     # [New in Izar:EIP8531]
     voluntary_exits = VoluntaryExitRequests()
     # [New in Izar:EIP8148]
@@ -611,10 +584,6 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         BUILDER_EXIT_REQUEST_TYPE,
         VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
         BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
-        # [New in Izar:EIP8205]
-        VALIDATOR_PREREGISTRATION_REQUEST_TYPE,
-        # [New in Izar:EIP8205]
-        BUILDER_PREREGISTRATION_REQUEST_TYPE,
         # [New in Izar:EIP8531]
         VOLUNTARY_EXIT_REQUEST_TYPE,
         # [New in Izar:EIP8148]
@@ -650,14 +619,6 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
             )
         elif request_type == BUILDER_PQ_REGISTRATION_REQUEST_TYPE:
             builder_pq_registrations = ssz_deserialize(BuilderPQRegistrationRequests, request_data)
-        # [New in Izar:EIP8205]
-        elif request_type == VALIDATOR_PREREGISTRATION_REQUEST_TYPE:
-            validator_preregistrations = ssz_deserialize(
-                ValidatorPreregistrationRequests, request_data
-            )
-        # [New in Izar:EIP8205]
-        elif request_type == BUILDER_PREREGISTRATION_REQUEST_TYPE:
-            builder_preregistrations = ssz_deserialize(BuilderPreregistrationRequests, request_data)
         # [New in Izar:EIP8531]
         elif request_type == VOLUNTARY_EXIT_REQUEST_TYPE:
             voluntary_exits = ssz_deserialize(VoluntaryExitRequests, request_data)
@@ -673,10 +634,6 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         builder_exits=builder_exits,
         validator_pq_registrations=validator_pq_registrations,
         builder_pq_registrations=builder_pq_registrations,
-        # [New in Izar:EIP8205]
-        validator_preregistrations=validator_preregistrations,
-        # [New in Izar:EIP8205]
-        builder_preregistrations=builder_preregistrations,
         # [New in Izar:EIP8531]
         voluntary_exits=voluntary_exits,
         # [New in Izar:EIP8148]
@@ -696,8 +653,6 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
      builder_exits = BuilderExitRequests()
      validator_pq_registrations = ValidatorPQRegistrationRequests()
      builder_pq_registrations = BuilderPQRegistrationRequests()
-+    validator_preregistrations = ValidatorPreregistrationRequests()
-+    builder_preregistrations = BuilderPreregistrationRequests()
 +    voluntary_exits = VoluntaryExitRequests()
 +    sweep_thresholds = SweepThresholdRequests()
 
@@ -709,8 +664,6 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
          BUILDER_EXIT_REQUEST_TYPE,
          VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
          BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
-+        VALIDATOR_PREREGISTRATION_REQUEST_TYPE,
-+        BUILDER_PREREGISTRATION_REQUEST_TYPE,
 +        VOLUNTARY_EXIT_REQUEST_TYPE,
 +        SWEEP_THRESHOLD_REQUEST_TYPE,
      ]
@@ -740,12 +693,6 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
              )
          elif request_type == BUILDER_PQ_REGISTRATION_REQUEST_TYPE:
              builder_pq_registrations = ssz_deserialize(BuilderPQRegistrationRequests, request_data)
-+        elif request_type == VALIDATOR_PREREGISTRATION_REQUEST_TYPE:
-+            validator_preregistrations = ssz_deserialize(
-+                ValidatorPreregistrationRequests, request_data
-+            )
-+        elif request_type == BUILDER_PREREGISTRATION_REQUEST_TYPE:
-+            builder_preregistrations = ssz_deserialize(BuilderPreregistrationRequests, request_data)
 +        elif request_type == VOLUNTARY_EXIT_REQUEST_TYPE:
 +            voluntary_exits = ssz_deserialize(VoluntaryExitRequests, request_data)
 +        elif request_type == SWEEP_THRESHOLD_REQUEST_TYPE:
@@ -759,8 +706,6 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
          builder_exits=builder_exits,
          validator_pq_registrations=validator_pq_registrations,
          builder_pq_registrations=builder_pq_registrations,
-+        validator_preregistrations=validator_preregistrations,
-+        builder_preregistrations=builder_preregistrations,
 +        voluntary_exits=voluntary_exits,
 +        sweep_thresholds=sweep_thresholds,
      )
@@ -998,5 +943,4 @@ exposes the leaf and lets others forge signatures at it. A validator client
 SHOULD therefore sign each message at a new leaf, for example one from
 `get_next_xmss_leaf_index`, and record that the leaf is used before releasing
 the signature. Like the slashing protection database, this record must survive
-restarts and move with the key. It covers every message the key signs, including
-its preregistration, which is signed before the validator exists.
+restarts and move with the key. It covers every message the key signs.

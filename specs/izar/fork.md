@@ -629,10 +629,6 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
         # Removed `validator_pq_registrations`
         # [Modified in Izar:EIP8530]
         # Removed `builder_pq_registrations`
-        # [New in Izar:EIP8205]
-        validator_preregistrations=ValidatorPreregistrations(),
-        # [New in Izar:EIP8205]
-        builder_preregistrations=BuilderPreregistrations(),
         # [New in Izar:EIP8558]
         attesting_sets=AttestingSets(),
         # [New in Izar:EIP8558]
