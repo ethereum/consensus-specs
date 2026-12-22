@@ -115,13 +115,10 @@ def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
             )
         )
 
-    # Apply finalized self-registrations
     finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
     for registration in pre.validator_pq_registrations:
-        # Skip non-finalized records
         if registration.slot > finalized_slot:
             continue
-        # Skip PQ consolidations
         if registration.validator_index != registration.target_index:
             continue
 
@@ -156,19 +153,12 @@ def is_valid_consolidation(
     source_validator = post.validators[source_index]
     target_validator = post.validators[target_index]
 
-    # Source must be activated
     if source_validator.activation_epoch > get_current_epoch(post):
         return False
-
-    # Source must not be slashed
     if source_validator.slashed:
         return False
-
-    # Target must not initiate an exit yet
     if target_validator.exit_epoch != FAR_FUTURE_EPOCH:
         return False
-
-    # Target must be a PQ validator
     if is_legacy_validator(pre, post, target_index):
         return False
 
@@ -185,18 +175,15 @@ def apply_consolidation(
     target_index: ValidatorIndex,
 ) -> None:
     target_validator = post.validators[target_index]
-    # Compute target capacity
     target_capacity = saturating_sub(
         target_validator.max_effective_balance, post.balances[target_index]
     )
-    # Subtract the locked balance
     unlocked_balance = min(
         target_capacity,
         saturating_sub(
             post.balances[source_index], heze.get_pending_balance_to_withdraw(pre, source_index)
         ),
     )
-    # Move the balance
     decrease_balance(post, source_index, unlocked_balance)
     increase_balance(post, target_index, unlocked_balance)
 ```
@@ -239,26 +226,20 @@ those that cannot be applied or can only be applied partially.
 
 ```python
 def process_consolidations(pre: heze.BeaconState, post: BeaconState) -> None:
-    # Collect pending consolidations
     consolidations = [
         (pending_consolidation.source_index, pending_consolidation.target_index)
         for pending_consolidation in pre.pending_consolidations
     ]
 
-    # Collect finalized PQ consolidations
     finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
     consolidations.extend(
         (registration.validator_index, registration.target_index)
         for registration in pre.validator_pq_registrations
-        # Record finalized
         if registration.slot <= finalized_slot
-        # Record is a PQ consolidation
         and registration.validator_index != registration.target_index
-        # The source has not initiated an exit
         and pre.validators[registration.validator_index].exit_epoch == FAR_FUTURE_EPOCH
     )
 
-    # Apply consolidations
     for source_index, target_index in consolidations:
         if is_valid_consolidation(pre, post, source_index, target_index):
             apply_consolidation(pre, post, source_index, target_index)
@@ -331,11 +312,9 @@ def process_legacy_deposits(pre: heze.BeaconState, post: BeaconState) -> None:
     validator_bls_pubkeys = [validator.pubkey for validator in pre.validators]
     for deposit in pre.pending_deposits:
         if deposit.pubkey in validator_bls_pubkeys:
-            # Update to XMSS pubkey
             validator_index = ValidatorIndex(validator_bls_pubkeys.index(deposit.pubkey))
             pubkey = Bytes48(XMSS_DEPOSIT_PREFIX + post.validators[validator_index].pubkey)
         elif is_legacy_pubkey(deposit.pubkey):
-            # Preserve BLS pubkey
             pubkey = deposit.pubkey
         else:
             continue
@@ -446,7 +425,6 @@ def get_eligible_builder_pq_registrations(
     return [
         registration
         for registration in pre.builder_pq_registrations
-        # Builder has not initiated an exit
         if registration.builder_pubkey in not_exiting_builder_pubkeys
     ]
 ```
@@ -649,18 +627,11 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
         core_entry_balance=Gwei(0),
     )
 
-    # Process regular and PQ consolidations
     process_consolidations(pre, post)
-    # Process legacy pending deposits
     process_legacy_deposits(pre, post)
-    # Process legacy partial withdrawals
     process_legacy_partial_withdrawals(pre, post)
-    # Initiate exits for legacy validators
     initiate_legacy_validator_exits(pre, post)
-    # Update effective balances
     process_effective_balance_updates(post)
-
-    # Process builder payments
     process_builder_payments(pre, post)
 
     initialize_attesting_sets(post)
