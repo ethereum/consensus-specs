@@ -12,6 +12,8 @@ import pytest
 from eth_consensus_specs.test.context import get_copy_of_spec, spec_with_config_overrides
 from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
 from eth_consensus_specs.test.helpers.genesis import create_genesis_state
+from eth_consensus_specs.test.helpers.keys import privkeys, pubkeys
+from eth_consensus_specs.utils import bls
 
 F = 6
 FIRST, SECOND = b"\x01" + b"\x00" * 11 + b"\xa1" * 20, b"\x01" + b"\x00" * 11 + b"\xa2" * 20
@@ -87,3 +89,47 @@ def test_pending_deposits_create_the_same_validators_on_all_branches(specs, depo
             expected = validators
         assert validators == expected
     assert len(expected) > 0
+
+
+def test_legacy_deposit_signature_check_matches_heze(specs):
+    heze, izar = specs
+    amount = heze.MIN_ACTIVATION_BALANCE
+    message = heze.DepositMessage(pubkey=pubkeys[0], withdrawal_credentials=FIRST, amount=amount)
+    domain = heze.compute_domain(heze.DOMAIN_DEPOSIT)
+    root = heze.compute_signing_root(message, domain)
+    signature = bls.Sign(privkeys[0], root)
+    later_domain = heze.compute_domain(heze.DOMAIN_DEPOSIT, heze.config.HEZE_FORK_VERSION)
+    infinity_pubkey, infinity = b"\xc0" + b"\x00" * 47, b"\xc0" + b"\x00" * 95
+
+    cases = [
+        (pubkeys[0], FIRST, amount, signature, True),
+        # The signature covers the public key, the withdrawal credentials and the amount
+        (pubkeys[1], FIRST, amount, signature, False),
+        (pubkeys[0], SECOND, amount, signature, False),
+        (pubkeys[0], FIRST, amount - 1, signature, False),
+        # Signed by another key, over the padded root, or for the domain of one fork
+        (pubkeys[0], FIRST, amount, bls.Sign(privkeys[1], root), False),
+        (pubkeys[0], FIRST, amount, bls.Sign(privkeys[0], root + b"\x00" * 8), False),
+        (
+            pubkeys[0],
+            FIRST,
+            amount,
+            bls.Sign(privkeys[0], heze.compute_signing_root(message, later_domain)),
+            False,
+        ),
+        # Malformed public keys and signatures
+        (b"\x11" * 48, FIRST, amount, signature, False),
+        (b"\xff" * 48, FIRST, amount, signature, False),
+        (infinity_pubkey, FIRST, amount, infinity, False),
+        (pubkeys[0], FIRST, amount, b"\x00" * 96, False),
+        (pubkeys[0], FIRST, amount, b"\x99" * 96, False),
+        (pubkeys[0], FIRST, amount, infinity, False),
+    ]
+    for pubkey, credentials, value, signed, expected in cases:
+        credentials, value = heze.Bytes32(credentials), heze.Gwei(value)
+        assert expected == heze.is_valid_deposit_signature(
+            heze.BLSPubkey(pubkey), credentials, value, heze.BLSSignature(signed)
+        )
+        assert expected == izar.is_valid_legacy_deposit_signature(
+            izar.Bytes48(pubkey), credentials, value, izar.Bytes96(signed)
+        )

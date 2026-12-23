@@ -75,6 +75,7 @@
     - [Modified `is_fully_withdrawable_validator`](#modified-is_fully_withdrawable_validator)
     - [Modified `is_partially_withdrawable_validator`](#modified-is_partially_withdrawable_validator)
     - [New `is_legacy_pubkey`](#new-is_legacy_pubkey)
+    - [New `is_valid_legacy_deposit_signature`](#new-is_valid_legacy_deposit_signature)
     - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
   - [Beacon state accessors](#beacon-state-accessors)
     - [Modified `get_active_validator_indices`](#modified-get_active_validator_indices)
@@ -1623,6 +1624,37 @@ def is_legacy_pubkey(pubkey: Bytes48) -> bool:
     return pubkey[:8] != XMSS_DEPOSIT_PREFIX
 ```
 
+#### New `is_valid_legacy_deposit_signature`
+
+*[New in Izar:EIP8530]*
+
+*Note*: This is the same check as `is_valid_deposit_signature` in Heze. The
+signature is over the 32-byte signing root, which `compute_signing_root` pads to
+40 bytes in Izar, so the root is computed here.
+
+```python
+def is_valid_legacy_deposit_signature(
+    pubkey: Bytes48, withdrawal_credentials: Bytes32, amount: Gwei, signature: Bytes96
+) -> bool:
+    """
+    Check if ``signature`` is a valid BLS signature of the deposit by ``pubkey``.
+    """
+    deposit_message = DepositMessage(
+        pubkey=BLSPubkey(pubkey),
+        withdrawal_credentials=withdrawal_credentials,
+        amount=amount,
+    )
+    # Fork-agnostic domain since deposits are valid across forks
+    domain = compute_domain(DOMAIN_DEPOSIT)
+    signing_root = hash_tree_root(
+        SigningData(
+            object_root=hash_tree_root(deposit_message),
+            domain=domain,
+        )
+    )
+    return bls.Verify(pubkey, signing_root, signature)
+```
+
 #### New `is_valid_vrf_proof`
 
 *[New in Izar:EIP8530]*
@@ -2381,11 +2413,8 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
         # [New in Izar:EIP8530]
         # Verify the signature of a legacy deposit, as in Heze
         if is_legacy_pubkey(deposit.pubkey):
-            if not heze.is_valid_deposit_signature(
-                BLSPubkey(deposit.pubkey),
-                deposit.withdrawal_credentials,
-                deposit.amount,
-                BLSSignature(deposit.signature),
+            if not is_valid_legacy_deposit_signature(
+                deposit.pubkey, deposit.withdrawal_credentials, deposit.amount, deposit.signature
             ):
                 return
         # [New in Izar:EIP8530]
@@ -2432,11 +2461,8 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 -                state, deposit.pubkey, deposit.withdrawal_credentials, deposit.amount
 -            )
 +        if is_legacy_pubkey(deposit.pubkey):
-+            if not heze.is_valid_deposit_signature(
-+                BLSPubkey(deposit.pubkey),
-+                deposit.withdrawal_credentials,
-+                deposit.amount,
-+                BLSSignature(deposit.signature),
++            if not is_valid_legacy_deposit_signature(
++                deposit.pubkey, deposit.withdrawal_credentials, deposit.amount, deposit.signature
 +            ):
 +                return
 +        index = get_index_for_new_validator(state)
