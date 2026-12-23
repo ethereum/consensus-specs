@@ -9,6 +9,7 @@
   - [`get_randao_mix_for_epoch`](#get_randao_mix_for_epoch)
   - [`block_to_light_client_core_header`](#block_to_light_client_core_header)
 - [Deriving light client data](#deriving-light-client-data)
+  - [`create_attesting_set_summary`](#create_attesting_set_summary)
   - [`create_core_set_snapshot`](#create_core_set_snapshot)
   - [`create_light_client_core_bootstrap`](#create_light_client_core_bootstrap)
   - [`create_light_client_head_confirmation`](#create_light_client_head_confirmation)
@@ -70,6 +71,23 @@ def block_to_light_client_core_header(block: SignedBeaconBlock) -> LightClientCo
 
 ## Deriving light client data
 
+### `create_attesting_set_summary`
+
+```python
+def create_attesting_set_summary(attesting_set: AttestingSet) -> AttestingSetSummary:
+    """
+    Return the summary of ``attesting_set``, with the core list replaced by
+    its hash tree root.
+    """
+    return AttestingSetSummary(
+        epoch=attesting_set.epoch,
+        core_list_root=hash_tree_root(attesting_set.core),
+        orbit=attesting_set.orbit,
+        orbit_candidate_count=attesting_set.orbit_candidate_count,
+        core_root=attesting_set.core_root,
+    )
+```
+
 ### `create_core_set_snapshot`
 
 ```python
@@ -83,7 +101,7 @@ def create_core_set_snapshot(
     attesting_set = get_attesting_set(state, epoch)
     assert hash_tree_root(core_members) == attesting_set.core_root
     return CoreSetSnapshot(
-        attesting_set=attesting_set,
+        attesting_set=create_attesting_set_summary(attesting_set),
         attesting_set_branch=AttestingSetBranch(
             data=compute_merkle_proof(state, get_attesting_set_gindex(epoch))
         ),
@@ -132,7 +150,7 @@ is reached, so the confirmation stays small.
 def create_light_client_head_confirmation(
     attested_header: LightClientCoreHeader,
     head_chain: Sequence[BeaconBlockHeader],
-    attesting_set: AttestingSet,
+    attesting_set: AttestingSetSummary,
     core_members: CoreMembers,
     attestations: Sequence[SingleAttestation],
 ) -> LightClientHeadConfirmation:
@@ -203,7 +221,7 @@ before.
 
 ```python
 def create_empty_head_confirmation(
-    attested_header: LightClientCoreHeader, attesting_set: AttestingSet
+    attested_header: LightClientCoreHeader, attesting_set: AttestingSetSummary
 ) -> LightClientHeadConfirmation:
     """
     Return a confirmation of ``attested_header`` under ``attesting_set`` that
@@ -260,7 +278,7 @@ def create_light_client_core_set_update(
     return LightClientCoreSetUpdate(
         attested_header=confirmation.attested_header,
         confirmation=confirmation,
-        attesting_set=attesting_set,
+        attesting_set=create_attesting_set_summary(attesting_set),
         attesting_set_branch=AttestingSetBranch(
             data=compute_merkle_proof(state, get_attesting_set_gindex(next_epoch))
         ),

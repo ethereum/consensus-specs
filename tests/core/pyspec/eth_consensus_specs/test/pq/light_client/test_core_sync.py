@@ -93,7 +93,9 @@ def test_bootstrap_from_block(spec, state):
     store = bootstrap_store(spec, state, signed_block)
 
     epoch = spec.compute_epoch_at_slot(signed_block.message.slot)
-    assert store.attesting_set == spec.get_attesting_set(state, epoch)
+    assert store.attesting_set == spec.create_attesting_set_summary(
+        spec.get_attesting_set(state, epoch)
+    )
     assert spec.hash_tree_root(store.core_members) == store.attesting_set.core_root
     assert store.seed == spec.get_seed(state, epoch, spec.DOMAIN_BEACON_ATTESTER)
     assert store.head == store.header
@@ -105,6 +107,22 @@ def test_bootstrap_from_block(spec, state):
             state, signed_block, core_members_of(spec, state, epoch)
         ),
     )
+
+
+@with_phases([PQ])
+@spec_configured_state_test(fork_epochs_at_genesis(PQ))
+def test_attesting_set_summary_root(spec, state):
+    """
+    The summary of an attesting set, with the core list replaced by its root,
+    yields the hash tree root of the set, so the set's branch proves it.
+    """
+    next_epoch(spec, state)
+    for epoch in range(spec.get_current_epoch(state) - 1, spec.get_current_epoch(state) + 2):
+        attesting_set = spec.get_attesting_set(state, epoch)
+        summary = spec.create_attesting_set_summary(attesting_set)
+        assert spec.compute_attesting_set_root(summary) == spec.hash_tree_root(attesting_set)
+        assert len(summary.orbit) == len(attesting_set.orbit)
+    yield "summary", summary
 
 
 @with_phases([PQ])
@@ -221,7 +239,9 @@ def test_core_set_update_to_next_epoch(spec, state):
     )
     spec.process_core_set_update(store, update, state.slot, state.genesis_validators_root)
 
-    assert store.attesting_set == spec.get_attesting_set(state, epoch + 1)
+    assert store.attesting_set == spec.create_attesting_set_summary(
+        spec.get_attesting_set(state, epoch + 1)
+    )
     assert spec.hash_tree_root(store.core_members) == store.attesting_set.core_root
     assert store.seed == spec.get_seed(state, epoch + 1, spec.DOMAIN_BEACON_ATTESTER)
     assert store.header == spec.block_to_light_client_core_header(signed_block)
@@ -252,7 +272,9 @@ def test_core_set_update_from_bootstrap_header(spec, state):
     )
     spec.process_core_set_update(store, update, state.slot, state.genesis_validators_root)
 
-    assert store.attesting_set == spec.get_attesting_set(state, epoch + 1)
+    assert store.attesting_set == spec.create_attesting_set_summary(
+        spec.get_attesting_set(state, epoch + 1)
+    )
     assert spec.hash_tree_root(store.core_members) == store.attesting_set.core_root
     assert store.seed == spec.get_seed(state, epoch + 1, spec.DOMAIN_BEACON_ATTESTER)
     yield "update", update

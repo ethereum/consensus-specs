@@ -20,6 +20,7 @@
 - [Containers](#containers)
   - [`LightClientCoreHeader`](#lightclientcoreheader)
   - [`CompactCoreAttestation`](#compactcoreattestation)
+  - [`AttestingSetSummary`](#attestingsetsummary)
   - [`CoreSetSnapshot`](#coresetsnapshot)
   - [`LightClientCoreBootstrap`](#lightclientcorebootstrap)
   - [`LightClientHeadConfirmation`](#lightclientheadconfirmation)
@@ -31,6 +32,7 @@
 - [Helpers](#helpers)
   - [`get_attesting_set_gindex`](#get_attesting_set_gindex)
   - [`get_randao_mix_gindex`](#get_randao_mix_gindex)
+  - [`compute_attesting_set_root`](#compute_attesting_set_root)
   - [`compute_attester_seed`](#compute_attester_seed)
   - [`get_slot_core_positions`](#get_slot_core_positions)
   - [`is_valid_light_client_core_header`](#is_valid_light_client_core_header)
@@ -225,15 +227,35 @@ class CompactCoreAttestation(Container):
     signatures: XMSSSignatures
 ```
 
+### `AttestingSetSummary`
+
+*Note*: The fields of an `AttestingSet` that a light client reads, with the core
+list replaced by its hash tree root: the core indices are those of the core
+members, while the orbit indices are needed to recompute the committees of a
+slot, which `get_beacon_committee` draws from core and orbit together.
+`compute_attesting_set_root` gives the root of the `AttestingSet` a summary
+stands for, so one branch proves it. The summary saves the core list, about 57
+KB, in every bootstrap and set update.
+
+```python
+class AttestingSetSummary(Container):
+    epoch: Epoch
+    core_list_root: Root
+    orbit: AttestingSetIndices
+    orbit_candidate_count: Uint64
+    core_root: Root
+```
+
 ### `CoreSetSnapshot`
 
-*Note*: The attesting set of one epoch with its core members and the randao mix
-that seeds its committees, each proven against the state root of a block whose
-state holds them. `hash_tree_root(core_members)` is `attesting_set.core_root`.
+*Note*: The attesting set of one epoch, as its summary, with its core members
+and the randao mix that seeds its committees, each proven against the state root
+of a block whose state holds them. `hash_tree_root(core_members)` is
+`attesting_set.core_root`.
 
 ```python
 class CoreSetSnapshot(Container):
-    attesting_set: AttestingSet
+    attesting_set: AttestingSetSummary
     attesting_set_branch: AttestingSetBranch
     core_members: CoreMembers
     randao_mix: Bytes32
@@ -295,7 +317,7 @@ genesis.
 class LightClientCoreSetUpdate(Container):
     attested_header: LightClientCoreHeader
     confirmation: LightClientHeadConfirmation
-    attesting_set: AttestingSet
+    attesting_set: AttestingSetSummary
     attesting_set_branch: AttestingSetBranch
     randao_mix: Bytes32
     randao_mix_branch: RandaoMixBranch
@@ -344,8 +366,8 @@ class LightClientEpochProof(Container):
 class LightClientCoreStore:
     # Last header whose state supplied the attesting set
     header: LightClientCoreHeader
-    # Attesting set of the epoch the store is in; carries core_root
-    attesting_set: AttestingSet
+    # Attesting set of the epoch the store is in, as its summary; carries core_root
+    attesting_set: AttestingSetSummary
     # Members of its core, hash_tree_root == attesting_set.core_root
     core_members: CoreMembers
     # Seed of the attestation committees of attesting_set.epoch
@@ -388,6 +410,33 @@ def get_randao_mix_gindex(epoch: Epoch) -> GeneralizedIndex:
     return get_generalized_index(BeaconState, "randao_mixes", index)
 ```
 
+### `compute_attesting_set_root`
+
+*Note*: `AttestingSet` has five fields, so its hash tree root is the Merkle root
+of their roots padded to eight leaves. A change to the fields of `AttestingSet`
+changes this function.
+
+```python
+def compute_attesting_set_root(summary: AttestingSetSummary) -> Root:
+    """
+    Return the hash tree root of the ``AttestingSet`` that ``summary`` stands
+    for.
+    """
+    leaves = [
+        hash_tree_root(summary.epoch),
+        summary.core_list_root,
+        hash_tree_root(summary.orbit),
+        hash_tree_root(summary.orbit_candidate_count),
+        summary.core_root,
+        Bytes32(),
+        Bytes32(),
+        Bytes32(),
+    ]
+    while len(leaves) > 1:
+        leaves = [sha256(leaves[i] + leaves[i + 1]) for i in range(0, len(leaves), 2)]
+    return Root(leaves[0])
+```
+
 ### `compute_attester_seed`
 
 ```python
@@ -408,8 +457,8 @@ def get_slot_core_positions(store: LightClientCoreStore, slot: Slot) -> Sequence
     in ``slot``, computed as ``get_beacon_committee`` does over the attesting
     set of the store.
     """
-    attesting_set = store.attesting_set
-    indices = sorted(list(attesting_set.core) + list(attesting_set.orbit))
+    core_indices = [member.validator_index for member in store.core_members]
+    indices = sorted(core_indices + list(store.attesting_set.orbit))
     committees_per_slot = max(
         Uint64(1),
         min(
@@ -464,7 +513,7 @@ def is_valid_core_set_snapshot(snapshot: CoreSetSnapshot, state_root: Root) -> b
     epoch = snapshot.attesting_set.epoch
     gindex = get_attesting_set_gindex(epoch)
     if not is_valid_merkle_branch(
-        leaf=hash_tree_root(snapshot.attesting_set),
+        leaf=compute_attesting_set_root(snapshot.attesting_set),
         branch=snapshot.attesting_set_branch,
         depth=floorlog2(gindex),
         index=get_subtree_index(gindex),
@@ -704,7 +753,7 @@ def process_core_set_update(
     assert update.attesting_set.epoch == next_epoch
     gindex = get_attesting_set_gindex(next_epoch)
     assert is_valid_merkle_branch(
-        leaf=hash_tree_root(update.attesting_set),
+        leaf=compute_attesting_set_root(update.attesting_set),
         branch=update.attesting_set_branch,
         depth=floorlog2(gindex),
         index=get_subtree_index(gindex),
