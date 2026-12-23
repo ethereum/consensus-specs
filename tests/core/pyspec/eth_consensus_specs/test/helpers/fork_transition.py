@@ -39,7 +39,12 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_bellatrix,
     is_post_electra,
     is_post_gloas,
+    is_post_izar,
 )
+from eth_consensus_specs.test.helpers.izar.registrations import (
+    register_xmss_pubkeys,
+)
+from eth_consensus_specs.test.helpers.keys import get_request_pubkey
 from eth_consensus_specs.test.helpers.proposer_slashings import (
     get_valid_proposer_slashing,
 )
@@ -267,6 +272,18 @@ def do_fork_generate(
     operation_dict=None,
     execution_requests=None,
 ):
+    if is_post_izar(post_spec):
+        # Unlike transition vectors, these fork-only cases emit their pre-state
+        # here. Register the validators that are not exiting before that yield.
+        register_xmss_pubkeys(
+            spec,
+            state,
+            [
+                index
+                for index, validator in enumerate(state.validators)
+                if validator.exit_epoch == spec.FAR_FUTURE_EPOCH
+            ],
+        )
     spec.process_slots(state, state.slot + 1)
 
     assert state.slot % spec.SLOTS_PER_EPOCH == 0
@@ -406,11 +423,23 @@ def run_transition_with_operation(
         # avoid slashing the next proposer
         future_state = state.copy()
         next_slot(spec, future_state)
-        proposer_index = spec.get_beacon_proposer_index(future_state)
+        target_spec = spec
+        target_state = state
+        if is_at_fork and is_post_izar(post_spec):
+            # Izar evidence must be signed with the post-upgrade XMSS key and
+            # domain. Prepare it from a copy of the actual fork-slot state.
+            target_spec = post_spec
+            target_state = post_spec.upgrade_to_izar(future_state)
+            future_state = target_state
+        proposer_index = target_spec.get_beacon_proposer_index(future_state)
         selected_validator_index = (proposer_index + 1) % len(state.validators)
         if operation_type == OperationType.PROPOSER_SLASHING:
             proposer_slashing = get_valid_proposer_slashing(
-                spec, state, slashed_index=selected_validator_index, signed_1=True, signed_2=True
+                target_spec,
+                target_state,
+                slashed_index=selected_validator_index,
+                signed_1=True,
+                signed_2=True,
             )
             operation_dict = {"proposer_slashings": [proposer_slashing]}
         else:
@@ -421,9 +450,6 @@ def run_transition_with_operation(
                 target_spec = post_spec
                 target_state = post_spec.upgrade_to_electra(state.copy())
                 target_state.fork = state.fork
-            else:
-                target_spec = spec
-                target_state = state
 
             attester_slashing = get_valid_attester_slashing_by_indices(
                 target_spec,
@@ -467,9 +493,26 @@ def run_transition_with_operation(
         )
     elif operation_type == OperationType.WITHDRAWAL_REQUEST:
         selected_validator_index = 0
-        withdrawal_request = prepare_withdrawal_request(
-            post_spec, state, selected_validator_index, amount=post_spec.FULL_EXIT_REQUEST_AMOUNT
-        )
+        if is_post_izar(post_spec):
+            # The state is before the fork, so its credentials are set by the
+            # spec before it, and the request names the validator's key after it
+            pre_withdrawal_request = prepare_withdrawal_request(
+                spec, state, selected_validator_index, amount=post_spec.FULL_EXIT_REQUEST_AMOUNT
+            )
+            withdrawal_request = post_spec.WithdrawalRequest(
+                source_address=pre_withdrawal_request.source_address,
+                validator_pubkey=get_request_pubkey(
+                    post_spec, state.validators[selected_validator_index].pubkey
+                ),
+                amount=pre_withdrawal_request.amount,
+            )
+        else:
+            withdrawal_request = prepare_withdrawal_request(
+                post_spec,
+                state,
+                selected_validator_index,
+                amount=post_spec.FULL_EXIT_REQUEST_AMOUNT,
+            )
         execution_requests = post_spec.ExecutionRequests(
             withdrawals=post_spec.WithdrawalRequests(data=[withdrawal_request])
         )

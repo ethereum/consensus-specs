@@ -10,6 +10,7 @@ from .constants import (
     FULU,
     GLOAS,
     HEZE,
+    IZAR,
     PHASE0,
     PREVIOUS_FORK_OF,
 )
@@ -61,6 +62,10 @@ def is_post_gloas(spec):
 
 def is_post_heze(spec):
     return is_post_fork(spec.fork, HEZE)
+
+
+def is_post_izar(spec):
+    return is_post_fork(spec.fork, IZAR)
 
 
 def is_post_eip7805(spec):

@@ -1,4 +1,11 @@
-from eth_consensus_specs.test.context import spec_state_test, with_heze_and_later
+from eth_consensus_specs.test.context import (
+    spec_state_test,
+    with_all_phases_from_to,
+)
+from eth_consensus_specs.test.helpers.constants import (
+    HEZE,
+    IZAR,
+)
 
 
 def prepare_builder_pq_registration_request(
@@ -37,7 +44,7 @@ def run_builder_pq_registration_request_processing(spec, state, request, valid=T
         assert state == pre_state
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_builder_pq_registration_request__success(spec, state):
     request = prepare_builder_pq_registration_request(spec, state, 0, b"\x22" * 40)
@@ -49,7 +56,7 @@ def test_process_builder_pq_registration_request__success(spec, state):
     assert state.builder_pq_registrations[0].pq_data == b"\x22" * 40
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_builder_pq_registration_request__overwrites_registration(spec, state):
     spec.process_builder_pq_registration_request(
@@ -63,7 +70,7 @@ def test_process_builder_pq_registration_request__overwrites_registration(spec, 
     assert state.builder_pq_registrations[0].pq_data == b"\x33" * 40
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_builder_pq_registration_request__records_slot(spec, state):
     state.slot += 3
@@ -74,7 +81,7 @@ def test_process_builder_pq_registration_request__records_slot(spec, state):
     assert state.builder_pq_registrations[0].slot == state.slot
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_builder_pq_registration_request__overwrite_updates_slot(spec, state):
     spec.process_builder_pq_registration_request(
@@ -89,7 +96,7 @@ def test_process_builder_pq_registration_request__overwrite_updates_slot(spec, s
     assert state.builder_pq_registrations[0].slot == state.slot
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_builder_pq_registration_request__resubmission_keeps_slot(spec, state):
     spec.process_builder_pq_registration_request(
@@ -104,7 +111,7 @@ def test_process_builder_pq_registration_request__resubmission_keeps_slot(spec, 
     assert state.builder_pq_registrations[0].slot == registered_slot
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_builder_pq_registration_request__registrations_for_two_builders(spec, state):
     spec.process_builder_pq_registration_request(
@@ -120,7 +127,7 @@ def test_process_builder_pq_registration_request__registrations_for_two_builders
     ]
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_builder_pq_registration_request__unknown_pubkey(spec, state):
     request = spec.BuilderPQRegistrationRequest(
@@ -133,7 +140,7 @@ def test_process_builder_pq_registration_request__unknown_pubkey(spec, state):
     yield from run_builder_pq_registration_request_processing(spec, state, request, valid=False)
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_builder_pq_registration_request__wrong_source_address(spec, state):
     request = prepare_builder_pq_registration_request(
@@ -143,7 +150,7 @@ def test_process_builder_pq_registration_request__wrong_source_address(spec, sta
     yield from run_builder_pq_registration_request_processing(spec, state, request, valid=False)
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_builder_pq_registration_request__pq_data_already_registered(spec, state):
     spec.process_builder_pq_registration_request(
@@ -154,7 +161,7 @@ def test_process_builder_pq_registration_request__pq_data_already_registered(spe
     yield from run_builder_pq_registration_request_processing(spec, state, request, valid=False)
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_builder_pq_registration_request__pq_data_registered_by_validator(spec, state):
     state.validator_pq_registrations.append(
@@ -167,7 +174,7 @@ def test_process_builder_pq_registration_request__pq_data_registered_by_validato
     assert len(state.builder_pq_registrations) == 1
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_builder_pq_registration_request__builder_shares_validator_pubkey(spec, state):
     state.builders[0].pubkey = state.validators[0].pubkey
@@ -183,7 +190,7 @@ def test_process_builder_pq_registration_request__builder_shares_validator_pubke
     assert state.builder_pq_registrations[0].builder_pubkey == state.validators[0].pubkey
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_builder_pq_registration_request__exited_builder(spec, state):
     spec.initiate_builder_exit(state, 0)
@@ -192,7 +199,7 @@ def test_process_builder_pq_registration_request__exited_builder(spec, state):
     yield from run_builder_pq_registration_request_processing(spec, state, request, valid=False)
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_builder_pq_registration_request__overwritten_pq_data_can_be_registered(
     spec, state
@@ -216,7 +223,7 @@ def test_process_builder_pq_registration_request__overwritten_pq_data_can_be_reg
     ]
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_builder_pq_registration_request__zero_prefix_pq_data(spec, state):
     # Unlike a validator request, a builder request is never a consolidation
@@ -231,7 +238,7 @@ def test_process_builder_pq_registration_request__zero_prefix_pq_data(spec, stat
     ] == [(state.builders[0].pubkey, pq_data)]
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_builder_pq_registration_request__pq_data_already_registered_keeps_existing(
     spec, state

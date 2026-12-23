@@ -16,7 +16,8 @@ from eth_consensus_specs.test.helpers.fork_transition import (
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=7)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 def test_transition_with_leaking_pre_fork(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
     """
@@ -51,7 +52,8 @@ def test_transition_with_leaking_pre_fork(state, fork_epoch, spec, post_spec, pr
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=6)
         for pre, post in ALL_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 def test_transition_with_leaking_at_fork(state, fork_epoch, spec, post_spec, pre_tag, post_tag):
     """

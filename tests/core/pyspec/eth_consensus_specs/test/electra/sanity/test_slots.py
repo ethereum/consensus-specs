@@ -1,7 +1,9 @@
 from eth_consensus_specs.test.context import (
     spec_state_test,
+    with_all_phases_from_to,
     with_electra_and_later,
 )
+from eth_consensus_specs.test.helpers.constants import ELECTRA, IZAR
 from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
 from eth_consensus_specs.test.helpers.state import transition_to
 
@@ -45,7 +47,7 @@ def test_pending_deposit_extra_gwei(spec, state):
     assert state.validators[index].effective_balance == spec.MIN_ACTIVATION_BALANCE
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_multiple_pending_deposits_same_pubkey(spec, state):
     # Create multiple deposits with the same pubkey
@@ -162,7 +164,7 @@ def test_multiple_pending_deposits_same_pubkey_above_upward_threshold(spec, stat
     )
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_pending_consolidation(spec, state):
     # Create pending consolidation

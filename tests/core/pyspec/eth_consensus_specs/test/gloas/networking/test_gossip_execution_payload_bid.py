@@ -29,6 +29,7 @@ from eth_consensus_specs.test.helpers.gossip import (
     get_seen,
     run_validate_gossip,
 )
+from eth_consensus_specs.test.helpers.keys import get_request_pubkey
 from eth_consensus_specs.test.helpers.state import (
     state_transition_and_sign_block,
 )
@@ -1751,7 +1752,7 @@ def test_gossip_execution_payload_bid__ignore_builder_exit_in_parent_payload(spe
         builder_exits=spec.BuilderExitRequests.of(
             spec.BuilderExitRequest(
                 source_address=builder.execution_address,
-                pubkey=builder.pubkey,
+                pubkey=get_request_pubkey(spec, state.builders[builder_index].pubkey),
             )
         ),
     )
@@ -1910,7 +1911,7 @@ def test_gossip_execution_payload_bid__valid_parent_exit_wrong_source_address(sp
         builder_exits=spec.BuilderExitRequests.of(
             spec.BuilderExitRequest(
                 source_address=wrong_address,
-                pubkey=builder.pubkey,
+                pubkey=get_request_pubkey(spec, state.builders[builder_index].pubkey),
             )
         ),
     )
@@ -1989,7 +1990,7 @@ def test_gossip_execution_payload_bid__ignore_builder_exit_with_pending_balance(
         builder_exits=spec.BuilderExitRequests.of(
             spec.BuilderExitRequest(
                 source_address=builder.execution_address,
-                pubkey=builder.pubkey,
+                pubkey=get_request_pubkey(spec, state.builders[builder_index].pubkey),
             )
         ),
     )

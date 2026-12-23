@@ -14,6 +14,7 @@ from eth_consensus_specs.test.helpers.block import (
 from eth_consensus_specs.test.helpers.constants import (
     DENEB,
     ELECTRA,
+    IZAR,
     PHASE0,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
@@ -27,6 +28,9 @@ from eth_consensus_specs.test.helpers.gossip import (
     wrap_genesis_block,
 )
 from eth_consensus_specs.test.helpers.keys import privkeys
+from eth_consensus_specs.test.helpers.signatures import (
+    get_dummy_signature,
+)
 from eth_consensus_specs.test.helpers.state import (
     next_slot,
     state_transition_and_sign_block,
@@ -527,7 +531,7 @@ def test_gossip_beacon_attestation__ignore_slot_too_old(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_from_to(PHASE0, IZAR)
 @spec_state_test
 def test_gossip_beacon_attestation__reject_epoch_mismatch(spec, state):
     """
@@ -1012,7 +1016,7 @@ def test_gossip_beacon_attestation__reject_invalid_signature(spec, state):
         single_bit[0] = True
         attestation.aggregation_bits = spec.AggregationBits(data=single_bit)
     # Invalid signature (zeros)
-    attestation.signature = spec.BLSSignature(b"\x00" * 96)
+    attestation.signature = get_dummy_signature(spec)
 
     yield get_filename(attestation), attestation
 
