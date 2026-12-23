@@ -540,11 +540,6 @@ finalized slot, even if an earlier version was finalized. The last update must
 therefore occur by the first slot of epoch `IZAR_FORK_EPOCH - 2`, or earlier if
 finality lags.
 
-*Note*: `latest_execution_payload_bid` keeps its `execution_requests_root`,
-which may commit to the Heze `ExecutionRequests` type, whose root differs from
-that of the upgraded type even for identical content. The upgrade cannot
-recompute it because the state stores only the commitment.
-
 *Note*: The proposers and the payload timeliness committees of the upgrade epoch
 and the next are drawn again from the upgraded state, since committees are drawn
 from the attesting sets and proposers from the attesting candidates, and those
