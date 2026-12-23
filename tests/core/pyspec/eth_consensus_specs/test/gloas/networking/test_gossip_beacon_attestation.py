@@ -4,6 +4,7 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.attestations import (
     get_valid_attestation,
+    sign_attestation,
     to_single_attestation,
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
@@ -14,6 +15,7 @@ from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
 )
 from eth_consensus_specs.test.helpers.gossip import (
+    add_pending_block_to_store,
     get_filename,
     get_seen,
     get_spec_block_payload_statuses,
@@ -547,3 +549,83 @@ def test_gossip_beacon_attestation__ignore_payload_status_without_envelope(spec,
     )
 
     yield "messages", "meta", messages
+
+
+def run_data_index_too_high_for_unimported_block(spec, state, pending):
+    """
+    Attest with ``data.index = 2`` to a block that is not imported, at the first
+    slot of epoch 1 so that the block is also the attestation's target. The
+    index check comes before the block check, so the attestation is rejected,
+    not ignored and queued until the block arrives.
+    """
+    anchor_state = state.copy()
+    yield "topic", "meta", "beacon_attestation"
+    yield "state", anchor_state
+
+    seen = get_seen(spec)
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    yield get_filename(signed_anchor), signed_anchor
+    blocks = [{"block": get_filename(signed_anchor)}]
+
+    spec.process_slots(state, spec.Slot(spec.SLOTS_PER_EPOCH - 1))
+    block = build_empty_block_for_next_slot(spec, state)
+    signed_block = state_transition_and_sign_block(spec, state, block)
+    block_root = signed_block.message.hash_tree_root()
+    if pending:
+        add_pending_block_to_store(store, signed_block)
+        yield get_filename(signed_block), signed_block
+        blocks.append({"block": get_filename(signed_block), "pending": True})
+    yield "blocks", "meta", blocks
+
+    attestation = get_valid_attestation(
+        spec, state, beacon_block_root=block_root, payload_index=0, signed=False
+    )
+    attestation.data.index = spec.CommitteeIndex(2)
+    attestation.data.target = spec.Checkpoint(epoch=spec.get_current_epoch(state), root=block_root)
+    sign_attestation(spec, state, attestation)
+    attestation = to_single_attestation(spec, state, attestation)
+    yield get_filename(attestation), attestation
+
+    subnet_id = get_correct_subnet(spec, state, attestation)
+    current_time_ms = (
+        spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot) + 500
+    )
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        attestation=attestation,
+        current_time_ms=current_time_ms,
+        subnet_id=subnet_id,
+        block_payload_statuses={},
+    )
+    assert result == "reject"
+    assert reason == "attestation data index must be 0 or 1"
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "subnet_id": int(subnet_id),
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(attestation),
+                "expected": result,
+                "reason": reason,
+            }
+        ],
+    )
+
+
+@with_gloas_and_later
+@spec_state_test
+def test_gossip_beacon_attestation__reject_data_index_too_high_block_unseen(spec, state):
+    """data.index >= 2 is rejected even when the voted block has not been seen."""
+    yield from run_data_index_too_high_for_unimported_block(spec, state, pending=False)
+
+
+@with_gloas_and_later
+@spec_state_test
+def test_gossip_beacon_attestation__reject_data_index_too_high_block_pending(spec, state):
+    """data.index >= 2 is rejected even when the voted block is seen but not yet imported."""
+    yield from run_data_index_too_high_for_unimported_block(spec, state, pending=True)
