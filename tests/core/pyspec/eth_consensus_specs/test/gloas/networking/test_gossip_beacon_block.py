@@ -1,4 +1,5 @@
 from eth_consensus_specs.test.context import (
+    spec_configured_state_test,
     spec_state_test,
     with_all_phases_from_to,
     with_gloas_and_later,
@@ -516,7 +517,7 @@ def test_gossip_beacon_block__valid_max_proposer_slashings(spec, state):
 
 
 @with_all_phases_from_to(GLOAS, IZAR)
-@spec_state_test
+@spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 0}, activate_at_genesis=True)
 def test_gossip_beacon_block__reject_attester_slashing(spec, state):
     """A block with an attester slashing is rejected."""
 
