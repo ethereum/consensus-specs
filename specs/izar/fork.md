@@ -250,16 +250,16 @@ def process_consolidations(pre: heze.BeaconState, post: BeaconState) -> None:
             pq_consolidations.append((source, target))
 
     destinations = dict(pq_consolidations)
-    pending: list[tuple[ValidatorIndex, ValidatorIndex]] = []
+    pending_consolidations: list[tuple[ValidatorIndex, ValidatorIndex]] = []
     for consolidation in reversed(pre.pending_consolidations):
         source = consolidation.source_index
         target = consolidation.target_index
         destination = destinations.get(target, target)
         if is_valid_consolidation(pre, post, source, destination):
             destinations[source] = destination
-            pending.append((source, destination))
+            pending_consolidations.append((source, destination))
 
-    for source, target in reversed(pending):
+    for source, target in reversed(pending_consolidations):
         apply_consolidation(pre, post, source, target)
     for source, target in pq_consolidations:
         apply_consolidation(pre, post, source, target)
