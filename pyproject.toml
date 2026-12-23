@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eth-consensus-specs"
-version = "1.7.1"
+version = "1.7.2"
 authors = [{ name = "ethereum" }]
 description = "Ethereum consensus layer specifications package"
 license = "CC0-1.0"
@@ -69,6 +69,7 @@ namespaces = true
 
 [tool.setuptools.package-data]
 configs = ["*.yaml"]
+eth_consensus_specs = ["test/helpers/xmss_pubkeys.bin"]
 presets = ["**/*.yaml", "**/*.json"]
 specs = ["**/*.md"]
 
@@ -128,6 +129,7 @@ ignore = [
 
   # Specific rules:
   "E501",    # https://docs.astral.sh/ruff/rules/line-too-long/
+  "E731",    # https://docs.astral.sh/ruff/rules/lambda-assignment/
   "E741",    # https://docs.astral.sh/ruff/rules/ambiguous-variable-name/
   "FBT001",  # https://docs.astral.sh/ruff/rules/boolean-type-hint-positional-argument/
   "FBT002",  # https://docs.astral.sh/ruff/rules/boolean-default-value-positional-argument/

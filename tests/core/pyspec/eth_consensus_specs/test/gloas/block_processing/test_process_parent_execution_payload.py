@@ -1,20 +1,25 @@
 from eth_consensus_specs.test.context import (
     expect_assertion_error,
     spec_state_test,
+    with_all_phases_from_to,
     with_gloas_and_later,
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.builder_deposit_requests import (
     prepare_process_builder_deposit_request,
 )
+from eth_consensus_specs.test.helpers.constants import GLOAS, IZAR
 from eth_consensus_specs.test.helpers.deposits import (
     make_withdrawal_credentials,
     prepare_deposit_request,
 )
-from eth_consensus_specs.test.helpers.execution_requests import (
-    get_non_empty_execution_requests,
+from eth_consensus_specs.test.helpers.execution_requests import get_non_empty_execution_requests
+from eth_consensus_specs.test.helpers.forks import is_post_izar
+from eth_consensus_specs.test.helpers.keys import (
+    get_deposit_pubkey,
+    get_request_pubkey,
+    pubkeys,
 )
-from eth_consensus_specs.test.helpers.keys import pubkeys
 from eth_consensus_specs.test.helpers.withdrawals import set_parent_block_full
 
 
@@ -236,7 +241,7 @@ def test_process_parent_execution_payload__full_parent_self_build_zero_value(spe
     assert state.latest_block_hash == parent_bid.block_hash
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_parent_execution_payload__full_parent_with_execution_requests(spec, state):
     """
@@ -245,10 +250,14 @@ def test_process_parent_execution_payload__full_parent_with_execution_requests(s
     appended to ``pending_deposits``; withdrawal and consolidation requests with
     unknown pubkeys are no-ops.
     """
+    deposit_pubkey = spec.BLSPubkey(b"\x01" * 48)
+    if is_post_izar(spec):
+        # Deposit requests named by a BLS public key are ignored from Izar
+        deposit_pubkey = spec.BLSPubkey(spec.XMSS_DEPOSIT_PREFIX + b"\x01" * 40)
     requests = spec.ExecutionRequests(
         deposits=spec.DepositRequests.of(
             spec.DepositRequest(
-                pubkey=spec.BLSPubkey(b"\x01" * 48),
+                pubkey=deposit_pubkey,
                 withdrawal_credentials=spec.Bytes32(b"\x02" * 32),
                 amount=spec.Gwei(32_000_000_000),
                 signature=spec.BLSSignature(b"\x03" * 96),
@@ -262,14 +271,15 @@ def test_process_parent_execution_payload__full_parent_with_execution_requests(s
                 amount=spec.Gwei(16_000_000_000),
             )
         ),
-        consolidations=spec.ConsolidationRequests.of(
+    )
+    if not is_post_izar(spec):
+        requests.consolidations = spec.ConsolidationRequests.of(
             spec.ConsolidationRequest(
                 source_address=spec.ExecutionAddress(b"\x06" * 20),
                 source_pubkey=spec.BLSPubkey(b"\x07" * 48),
                 target_pubkey=spec.BLSPubkey(b"\x08" * 48),
             )
-        ),
-    )
+        )
 
     _commit_parent_requests(spec, state, requests)
     deposit_request = requests.deposits[0]
@@ -344,7 +354,6 @@ def test_process_parent_execution_payload__builder_credential_deposits_queued(sp
     requests = spec.ExecutionRequests(
         deposits=spec.DepositRequests.of(deposit_request_1, deposit_request_2),
         withdrawals=spec.WithdrawalRequests(),
-        consolidations=spec.ConsolidationRequests(),
     )
 
     _commit_parent_requests(spec, state, requests)
@@ -462,7 +471,8 @@ def test_process_parent_execution_payload__older_than_previous_epoch_builder_exi
         builder_exits=spec.BuilderExitRequests(
             data=[
                 spec.BuilderExitRequest(
-                    source_address=builder.execution_address, pubkey=builder.pubkey
+                    source_address=builder.execution_address,
+                    pubkey=get_request_pubkey(spec, state.builders[builder_index].pubkey),
                 )
             ]
         )
@@ -511,7 +521,8 @@ def test_process_parent_execution_payload__older_than_previous_epoch_builder_exi
         builder_exits=spec.BuilderExitRequests(
             data=[
                 spec.BuilderExitRequest(
-                    source_address=builder.execution_address, pubkey=builder.pubkey
+                    source_address=builder.execution_address,
+                    pubkey=get_request_pubkey(spec, state.builders[builder_index].pubkey),
                 )
             ]
         )
@@ -596,7 +607,9 @@ def test_process_parent_execution_payload__new_builder_does_not_reuse_topped_up_
 
     new_builder_index = None
     for i, builder in enumerate(state.builders):
-        if builder.pubkey == builder_deposit_request_2.pubkey:
+        if builder.pubkey == get_deposit_pubkey(
+            spec, builder_deposit_request_2.pubkey, builder_deposit_request_2.withdrawal_credentials
+        ):
             new_builder_index = i
             break
 
@@ -633,7 +646,9 @@ def test_process_parent_execution_payload__duplicate_new_builder_after_slot_reus
         amount=amount,
         signed=True,
     )
-    new_pubkey = builder_deposit_request_1.pubkey
+    new_pubkey = get_deposit_pubkey(
+        spec, builder_deposit_request_1.pubkey, builder_deposit_request_1.withdrawal_credentials
+    )
     assert new_pubkey != reused_pubkey
     builder_deposit_request_2 = prepare_process_builder_deposit_request(
         spec,
@@ -691,7 +706,7 @@ def test_process_parent_execution_payload__builder_exit_request(spec, state):
         builder_exits=spec.BuilderExitRequests.of(
             spec.BuilderExitRequest(
                 source_address=builder.execution_address,
-                pubkey=builder.pubkey,
+                pubkey=get_request_pubkey(spec, state.builders[builder_index].pubkey),
             )
         ),
     )

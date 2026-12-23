@@ -1,5 +1,6 @@
 from eth_consensus_specs.test.context import (
     spec_state_test,
+    with_all_phases_from_to,
     with_gloas_and_later,
 )
 from eth_consensus_specs.test.helpers.attester_slashings import (
@@ -8,6 +9,7 @@ from eth_consensus_specs.test.helpers.attester_slashings import (
 from eth_consensus_specs.test.helpers.block import (
     build_empty_block_for_next_slot,
 )
+from eth_consensus_specs.test.helpers.constants import GLOAS, IZAR
 from eth_consensus_specs.test.helpers.execution_payload import (
     build_signed_execution_payload_envelope,
 )
@@ -82,7 +84,7 @@ def test_on_block_parent_full_accepts_verified_payload(spec, state):
     yield "steps", test_steps
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_on_block_rejects_attester_slashing(spec, state):
     """

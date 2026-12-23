@@ -44,7 +44,8 @@ def mock_activated_validators(spec, state, mock_activations):
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in AFTER_DENEB_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 @with_presets([MINIMAL], reason="churn limit update needs enough validators")
 def test_higher_churn_limit_to_lower(state, fork_epoch, spec, post_spec, pre_tag, post_tag):

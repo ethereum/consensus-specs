@@ -1,5 +1,11 @@
-from eth_consensus_specs.test.context import spec_state_test, with_gloas_and_later
-from eth_consensus_specs.test.helpers.keys import builder_pubkeys
+from eth_consensus_specs.test.context import (
+    spec_state_test,
+    with_gloas_and_later,
+)
+from eth_consensus_specs.test.helpers.keys import (
+    builder_pubkeys,
+    get_request_pubkey,
+)
 from eth_consensus_specs.test.helpers.state import next_slots
 
 
@@ -20,7 +26,7 @@ def prepare_builder_exit_request(spec, state, builder_index, source_address=None
         source_address = builder.execution_address
     return spec.BuilderExitRequest(
         source_address=source_address,
-        pubkey=builder.pubkey,
+        pubkey=get_request_pubkey(spec, state.builders[builder_index].pubkey),
     )
 
 

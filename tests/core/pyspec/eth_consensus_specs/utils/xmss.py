@@ -16,9 +16,11 @@ SIGNATURE_SIZE = 2264
 SEED_SIZE = 32
 
 # A full key hashes all 2**32 one-time keys, which takes hours, so test keys are
-# pruned to their first TEST_KEY_LEAVES leaves. Their public keys are not those
-# of the full keys of the same seeds
-TEST_KEY_LEAVES = 2**10
+# pruned to a tree of height TEST_KEY_HEIGHT, which holds their first
+# TEST_KEY_LEAVES leaves. Their public keys are not those of the full keys of
+# the same seeds
+TEST_KEY_HEIGHT = 10
+TEST_KEY_LEAVES = 2**TEST_KEY_HEIGHT
 
 STUB_SIGNATURE = b"\x11" * SIGNATURE_SIZE
 
@@ -69,7 +71,7 @@ def _secret_key(seed):
     The test key grown from ``seed``, pruned to its first ``TEST_KEY_LEAVES``
     leaves.
     """
-    return leanpq.XmssSecretKey.from_seed_pruned(seed, 0, TEST_KEY_LEAVES - 1)
+    return leanpq.XmssSecretKey.from_seed_pruned(seed, TEST_KEY_HEIGHT)
 
 
 def _verify(PK, message, signature):

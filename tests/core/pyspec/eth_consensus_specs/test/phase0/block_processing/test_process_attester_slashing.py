@@ -23,6 +23,9 @@ from eth_consensus_specs.test.helpers.proposer_slashings import (
     get_min_slashing_penalty_quotient,
     get_whistleblower_reward_quotient,
 )
+from eth_consensus_specs.test.helpers.signatures import (
+    get_empty_aggregate_signature,
+)
 from eth_consensus_specs.test.helpers.state import (
     get_balance,
     next_epoch_via_block,
@@ -49,9 +52,9 @@ def run_attester_slashing_processing(spec, state, attester_slashing, valid=True)
     slashed_indices = get_indexed_attestation_participants(spec, attester_slashing.attestation_1)
 
     proposer_index = spec.get_beacon_proposer_index(state)
-    pre_proposer_balance = get_balance(state, proposer_index)
+    pre_proposer_balance = get_balance(spec, state, proposer_index)
     pre_slashing_balances = {
-        slashed_index: get_balance(state, slashed_index) for slashed_index in slashed_indices
+        slashed_index: get_balance(spec, state, slashed_index) for slashed_index in slashed_indices
     }
     pre_slashing_effectives = {
         slashed_index: state.validators[slashed_index].effective_balance
@@ -87,11 +90,14 @@ def run_attester_slashing_processing(spec, state, attester_slashing, valid=True)
             assert slashed_validator.withdrawable_epoch < spec.FAR_FUTURE_EPOCH
         if slashed_index != proposer_index:
             # NOTE: check proposer balances below
-            assert get_balance(state, slashed_index) < pre_slashing_balances[slashed_index]
+            assert get_balance(spec, state, slashed_index) < pre_slashing_balances[slashed_index]
 
     if proposer_index not in slashed_indices:
         # gained whistleblower reward
-        assert get_balance(state, proposer_index) == pre_proposer_balance + total_proposer_rewards
+        assert (
+            get_balance(spec, state, proposer_index)
+            == pre_proposer_balance + total_proposer_rewards
+        )
     else:
         # gained rewards for all slashings, which may include others. And only lost that of themselves.
         expected_balance = (
@@ -100,7 +106,7 @@ def run_attester_slashing_processing(spec, state, attester_slashing, valid=True)
             - pre_slashing_effectives[proposer_index] // get_min_slashing_penalty_quotient(spec)
         )
 
-        assert get_balance(state, proposer_index) == expected_balance
+        assert get_balance(spec, state, proposer_index) == expected_balance
 
     yield "post", state
 
@@ -330,7 +336,7 @@ def test_invalid_att1_empty_indices(spec, state):
     attester_slashing = get_valid_attester_slashing(spec, state, signed_1=False, signed_2=True)
 
     attester_slashing.attestation_1.attesting_indices = spec.AttestingIndices(data=[])
-    attester_slashing.attestation_1.signature = spec.bls.G2_POINT_AT_INFINITY
+    attester_slashing.attestation_1.signature = get_empty_aggregate_signature(spec)
 
     yield from run_attester_slashing_processing(spec, state, attester_slashing, valid=False)
 
@@ -342,7 +348,7 @@ def test_invalid_att2_empty_indices(spec, state):
     attester_slashing = get_valid_attester_slashing(spec, state, signed_1=True, signed_2=False)
 
     attester_slashing.attestation_2.attesting_indices = spec.AttestingIndices(data=[])
-    attester_slashing.attestation_2.signature = spec.bls.G2_POINT_AT_INFINITY
+    attester_slashing.attestation_2.signature = get_empty_aggregate_signature(spec)
 
     yield from run_attester_slashing_processing(spec, state, attester_slashing, valid=False)
 
@@ -354,10 +360,10 @@ def test_invalid_all_empty_indices(spec, state):
     attester_slashing = get_valid_attester_slashing(spec, state, signed_1=False, signed_2=False)
 
     attester_slashing.attestation_1.attesting_indices = spec.AttestingIndices(data=[])
-    attester_slashing.attestation_1.signature = spec.bls.G2_POINT_AT_INFINITY
+    attester_slashing.attestation_1.signature = get_empty_aggregate_signature(spec)
 
     attester_slashing.attestation_2.attesting_indices = spec.AttestingIndices(data=[])
-    attester_slashing.attestation_2.signature = spec.bls.G2_POINT_AT_INFINITY
+    attester_slashing.attestation_2.signature = get_empty_aggregate_signature(spec)
 
     yield from run_attester_slashing_processing(spec, state, attester_slashing, valid=False)
 
