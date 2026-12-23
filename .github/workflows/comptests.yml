@@ -220,6 +220,8 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJson(needs.config.outputs.matrix) }}
+    env:
+      ARCHIVE: comptests-${{ matrix.config }}-${{ matrix.preset }}-${{ matrix.fork }}-${{ matrix.slice_index }}.tar.gz
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -256,11 +258,20 @@ jobs:
             seed=${{ needs.config.outputs.seed }} \
             "${extra_args[@]}"
 
+      # Artifacts are slow and unreliable with this many small files, so each
+      # job uploads its tests as a single file.
+      - name: Archive compliance tests
+        run: |
+          dir=compliance-spec-tests/${{ matrix.config }}
+          if [[ -d "$dir" ]]; then
+            tar --create --gzip --mode='u=rwX,go=rX' --file="$ARCHIVE" --directory="$dir" .
+          fi
+
       - name: Upload compliance tests
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: comptests-${{ matrix.config }}-${{ matrix.preset }}-${{ matrix.fork }}-${{ matrix.slice_index }}
-          path: compliance-spec-tests/${{ matrix.config }}
+          path: ${{ env.ARCHIVE }}
+          archive: false
           if-no-files-found: ignore
 
   package:

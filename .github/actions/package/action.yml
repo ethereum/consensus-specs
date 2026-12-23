@@ -31,6 +31,16 @@ runs:
         path: ${{ inputs.source-path }}
         merge-multiple: true
 
+    - name: Extract archived artifacts
+      shell: bash
+      run: |
+        # Artifacts uploaded as a single archive are extracted in place.
+        shopt -s nullglob
+        for archive in ${{ inputs.source-path }}/${{ inputs.artifact-prefix }}-${{ inputs.name }}-*.tar.gz; do
+          tar --extract --gzip --file="$archive" --directory=${{ inputs.source-path }}
+          rm "$archive"
+        done
+
     - name: Archive tests
       shell: bash
       run: |
