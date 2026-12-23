@@ -299,16 +299,11 @@ bit 0 only.
 
 ### Topics and messages
 
-*[Modified in Izar:EIP8390:EIP8530:EIP8531]*
+*[Modified in Izar:EIP8390:EIP8530:EIP8558:EIP8560]*
 
 Topics follow the same specification as in prior upgrades. Every topic whose
 message holds a validator or builder signature is updated to the modified type,
-which carries an XMSS signature instead. The `beacon_aggregate_and_proof` topic
-is removed, because XMSS signatures cannot be aggregated like BLS signatures.
-The `bls_to_execution_change` topic is removed, because `BLSToExecutionChange`
-is disabled. The `voluntary_exit` topic is removed, because voluntary exits are
-execution layer requests. The sync committee topics are removed, because sync
-committees are removed.
+which carries an XMSS signature instead.
 
 *Note*: A node validates Izar gossip messages once the store reaches
 `IZAR_FORK_EPOCH`, and MAY queue early messages until then.
@@ -520,10 +515,10 @@ longer used.
 
 ##### Removed `voluntary_exit`
 
-*[Modified in Izar:EIP8531]*
+*[Modified in Izar]*
 
-Voluntary exits are execution layer requests in Izar, so this topic is no longer
-used.
+This topic is removed for simplicity, and validators can exit with withdrawal
+requests. A new voluntary exit execution request will be added later.
 
 ##### Modified `proposer_slashing`
 

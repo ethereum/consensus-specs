@@ -1,15 +1,11 @@
 from eth_consensus_specs.test.context import (
-    expect_assertion_error,
     spec_configured_state_test,
     spec_state_test,
     with_izar_and_later,
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
-from eth_consensus_specs.test.helpers.izar.attesting_set import (
-    advance_past_shard_committee_period,
-    move_outside_attesting_set,
-)
+from eth_consensus_specs.test.helpers.izar.attesting_set import move_outside_attesting_set
 from eth_consensus_specs.test.helpers.keys import (
     builder_pubkeys,
     get_vrf_root,
@@ -21,15 +17,13 @@ from eth_consensus_specs.test.helpers.withdrawals import set_parent_block_full
 ADDRESS = b"\x22" * 20
 
 
-def run_parent_execution_payload_processing(spec, state, requests, requests_root=None, valid=True):
+def run_parent_execution_payload_processing(spec, state, requests):
     """
-    Commit ``requests``, or ``requests_root`` if given, to a full parent and
-    process ``requests`` through the next block.
+    Commit ``requests`` to a full parent and process them through the next
+    block.
     """
     set_parent_block_full(spec, state)
-    if requests_root is None:
-        requests_root = spec.hash_tree_root(requests)
-    state.latest_execution_payload_bid.execution_requests_root = requests_root
+    state.latest_execution_payload_bid.execution_requests_root = spec.hash_tree_root(requests)
 
     block = build_empty_block_for_next_slot(spec, state)
     block.body.parent_execution_requests = requests
@@ -37,11 +31,6 @@ def run_parent_execution_payload_processing(spec, state, requests, requests_root
 
     yield "pre", state
     yield "block", block
-
-    if not valid:
-        expect_assertion_error(lambda: spec.process_parent_execution_payload(state, block))
-        yield "post", None
-        return
 
     spec.process_parent_execution_payload(state, block)
     yield "post", state
@@ -62,14 +51,6 @@ def advance_to_last_pre_fork_slot(spec, state):
     )
     spec.process_slots(state, spec.compute_start_slot_at_epoch(fork_epoch) - 1)
     assert spec.compute_epoch_at_slot(state.latest_execution_payload_bid.slot) < fork_epoch
-
-
-def get_heze_requests_root(spec, requests):
-    """
-    The root of ``requests`` as the Heze ``ExecutionRequests`` that the bid of a
-    parent from before the fork commits to.
-    """
-    return spec.compute_pre_fork_execution_requests_root(requests)
 
 
 def prepare_new_validator_deposit_requests(spec, state):
@@ -186,66 +167,11 @@ def test_parent_payload_builder_pq_registration_ignored(spec, state):
 
 
 @with_izar_and_later
-@spec_state_test
-def test_parent_payload_voluntary_exit_request(spec, state):
-    advance_past_shard_committee_period(spec, state)
-    validator_index = 0
-    requests = spec.ExecutionRequests(
-        voluntary_exits=spec.VoluntaryExitRequests(
-            data=[spec.VoluntaryExitRequest(pubkey=xmss_pubkeys[validator_index])]
-        ),
-    )
-
-    yield from run_parent_execution_payload_processing(spec, state, requests)
-
-    assert state.validators[validator_index].exit_epoch < spec.FAR_FUTURE_EPOCH
-
-
-@with_izar_and_later
-@spec_state_test
-def test_max_voluntary_exit_requests(spec, state):
-    requests = spec.ExecutionRequests(
-        voluntary_exits=spec.VoluntaryExitRequests(
-            data=[spec.VoluntaryExitRequest()] * spec.MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD
-        ),
-    )
-
-    yield from run_parent_execution_payload_processing(spec, state, requests)
-
-
-@with_izar_and_later
-@spec_state_test
-def test_invalid_post_fork_parent_committed_as_heze_type(spec, state):
-    """
-    The bid of a parent from after the fork commits to the Izar
-    ``ExecutionRequests``, so the root of the Heze type does not match.
-    """
-    requests = spec.ExecutionRequests(
-        withdrawals=spec.WithdrawalRequests(
-            data=[
-                spec.WithdrawalRequest(
-                    source_address=ADDRESS,
-                    validator_pubkey=spec.XMSS_DEPOSIT_PREFIX + state.validators[0].pubkey,
-                    amount=spec.FULL_EXIT_REQUEST_AMOUNT,
-                )
-            ]
-        )
-    )
-    heze_root = get_heze_requests_root(spec, requests)
-    assert heze_root != spec.hash_tree_root(requests)
-
-    yield from run_parent_execution_payload_processing(
-        spec, state, requests, requests_root=heze_root, valid=False
-    )
-
-
-@with_izar_and_later
 @spec_configured_state_test({"IZAR_FORK_EPOCH": 1}, activate_at_genesis=True)
-def test_pre_fork_parent_committed_as_heze_type(spec, state):
+def test_pre_fork_parent_requests(spec, state):
     """
-    The bid of a full parent from before the fork commits to the Heze
-    ``ExecutionRequests``. The parent's deposit requests are processed, but
-    its registration requests are not: the keys are those of the upgraded
+    The deposit requests of a full parent from before the fork are processed,
+    but its registration requests are not: the keys are those of the upgraded
     state.
     """
     advance_to_last_pre_fork_slot(spec, state)
@@ -257,62 +183,8 @@ def test_pre_fork_parent_committed_as_heze_type(spec, state):
         ),
     )
     pre_pending_deposits = len(state.pending_deposits)
-    heze_root = get_heze_requests_root(spec, requests)
-    assert heze_root != spec.hash_tree_root(requests)
 
-    yield from run_parent_execution_payload_processing(
-        spec, state, requests, requests_root=heze_root
-    )
+    yield from run_parent_execution_payload_processing(spec, state, requests)
 
     assert len(state.pending_deposits) == pre_pending_deposits + 1
     assert state.validators[validator_index].pubkey != b"\x33" * 40
-
-
-@with_izar_and_later
-@spec_configured_state_test({"IZAR_FORK_EPOCH": 1}, activate_at_genesis=True)
-def test_invalid_pre_fork_parent_committed_as_izar_type(spec, state):
-    """
-    The Izar root of a pre-fork parent's requests does not match its bid.
-    """
-    advance_to_last_pre_fork_slot(spec, state)
-    requests = spec.ExecutionRequests(deposits=prepare_new_validator_deposit_requests(spec, state))
-
-    yield from run_parent_execution_payload_processing(spec, state, requests, valid=False)
-
-
-@with_izar_and_later
-@spec_configured_state_test({"IZAR_FORK_EPOCH": 1}, activate_at_genesis=True)
-def test_invalid_pre_fork_parent_voluntary_exit_request(spec, state):
-    """
-    A parent from before the fork cannot have voluntary exit requests, which
-    the Heze type its bid commits to does not hold.
-    """
-    advance_to_last_pre_fork_slot(spec, state)
-    requests = spec.ExecutionRequests(
-        voluntary_exits=spec.VoluntaryExitRequests(
-            data=[spec.VoluntaryExitRequest(pubkey=xmss_pubkeys[0])]
-        ),
-    )
-
-    yield from run_parent_execution_payload_processing(
-        spec, state, requests, requests_root=get_heze_requests_root(spec, requests), valid=False
-    )
-
-
-@with_izar_and_later
-@spec_configured_state_test({"IZAR_FORK_EPOCH": 1}, activate_at_genesis=True)
-def test_invalid_pre_fork_parent_sweep_threshold_request(spec, state):
-    """
-    A parent from before the fork cannot have sweep threshold requests, which
-    the Heze type its bid commits to does not hold.
-    """
-    advance_to_last_pre_fork_slot(spec, state)
-    requests = spec.ExecutionRequests(
-        sweep_thresholds=spec.SweepThresholdRequests(
-            data=[spec.SetSweepThresholdRequest(validator_pubkey=xmss_pubkeys[0])]
-        ),
-    )
-
-    yield from run_parent_execution_payload_processing(
-        spec, state, requests, requests_root=get_heze_requests_root(spec, requests), valid=False
-    )
