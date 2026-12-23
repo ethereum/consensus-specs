@@ -3,6 +3,7 @@ from eth_consensus_specs.test.context import (
     spec_state_test,
     with_izar_and_later,
 )
+from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
 from eth_consensus_specs.test.helpers.izar.attesting_set import (
     ADDRESS,
     exit_unregistered_validator,
@@ -136,12 +137,52 @@ def test_registration_after_window_ignored(spec, state):
 def test_registration_of_validator_with_other_withdrawable_epoch_ignored(spec, state):
     """
     A validator that is withdrawable at another epoch than the end of the
-    window, such as one that exited before the upgrade, cannot register.
+    window, such as one whose later withdrawal date the upgrade kept, cannot
+    register.
     """
     validator_index = 3
     exit_unregistered_validator(spec, state, validator_index)
-    state.validators[validator_index].withdrawable_epoch -= 1
+    state.validators[validator_index].withdrawable_epoch += 1
     request = prepare_registration_request(spec, validator_index)
+
+    yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
+
+
+@with_izar_and_later
+@spec_state_test
+def test_registration_of_validator_with_other_exit_epoch_ignored(spec, state):
+    """
+    A validator that exited at another epoch than the upgrade epoch, such as
+    one that had already exited before the upgrade, cannot register.
+    """
+    validator_index = 3
+    exit_unregistered_validator(spec, state, validator_index)
+    state.validators[validator_index].exit_epoch += 1
+    request = prepare_registration_request(spec, validator_index)
+
+    yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
+
+
+@with_izar_and_later
+@spec_state_test
+def test_registration_of_validator_created_by_deposit_ignored(spec, state):
+    """
+    A validator created after the upgrade by a pending deposit holds a key
+    derived from the deposit rather than its legacy key, so a request naming
+    the BLS public key of the deposit matches no validator, even when its exit
+    and withdrawable epochs are those of a validator the upgrade exited.
+    """
+    validator_index = len(state.validators)
+    deposit = prepare_pending_deposit(spec, validator_index, spec.MIN_ACTIVATION_BALANCE)
+    deposit.pubkey = pubkeys[validator_index]
+    spec.apply_pending_deposit(state, deposit)
+    validator = state.validators[validator_index]
+    assert validator.exit_epoch == spec.config.IZAR_FORK_EPOCH
+    validator.withdrawable_epoch = (
+        spec.config.IZAR_FORK_EPOCH + spec.config.UNREGISTERED_WITHDRAWABILITY_DELAY
+    )
+    request = prepare_registration_request(spec, validator_index, key_index=validator_index + 1)
+    request.source_address = validator.execution_address
 
     yield from run_validator_pq_registration_request_processing(spec, state, request, valid=False)
 

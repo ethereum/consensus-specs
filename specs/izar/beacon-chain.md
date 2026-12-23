@@ -73,7 +73,6 @@
     - [Modified `is_partially_withdrawable_validator`](#modified-is_partially_withdrawable_validator)
     - [New `is_legacy_pubkey`](#new-is_legacy_pubkey)
     - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
-    - [New `is_eligible_for_pq_registration`](#new-is_eligible_for_pq_registration)
   - [Beacon state accessors](#beacon-state-accessors)
     - [Modified `get_active_validator_indices`](#modified-get_active_validator_indices)
     - [Modified `get_eligible_validator_indices`](#modified-get_eligible_validator_indices)
@@ -1570,28 +1569,6 @@ def is_valid_vrf_proof(
         else:
             value = shake256(value + proof[height + 1])
     return value == state.validators[validator_index].vrf_root
-```
-
-#### New `is_eligible_for_pq_registration`
-
-*[New in Izar]*
-
-*Note*: The upgrade makes an unregistered validator or builder withdrawable
-`UNREGISTERED_WITHDRAWABILITY_DELAY` epochs after it. Until then, it can still
-register PQ material.
-
-```python
-def is_eligible_for_pq_registration(state: BeaconState, withdrawable_epoch: Epoch) -> bool:
-    """
-    Check if an unregistered validator or builder that becomes withdrawable at
-    ``withdrawable_epoch`` can still register PQ material.
-    """
-    deadline = IZAR_FORK_EPOCH + UNREGISTERED_WITHDRAWABILITY_DELAY
-    if withdrawable_epoch != deadline:
-        return False
-    if get_current_epoch(state) >= deadline:
-        return False
-    return True
 ```
 
 ### Beacon state accessors
@@ -3846,9 +3823,10 @@ def process_consolidation_request(
 *[Modified in Izar]*
 
 *Note*: This function is a complete rewrite. A registration is applied at once
-rather than stored. A validator that initiated an exit before the upgrade can
-also register, if the upgrade delayed its withdrawable epoch to the end of the
-window. A consolidation via registration is ignored.
+rather than stored. Only a validator that the upgrade exited for having no
+registration can register, until it becomes withdrawable. This includes one
+whose exit was still pending at the upgrade, but not one that had already
+exited. A consolidation via registration is ignored.
 
 *Note*: A validator that was activated before it exited is active again only
 from `compute_activation_exit_epoch`, so that the attesting sets and proposers
@@ -3859,6 +3837,9 @@ activation queue.
 def process_validator_pq_registration_request(
     state: BeaconState, request: ValidatorPQRegistrationRequest
 ) -> None:
+    deadline = IZAR_FORK_EPOCH + UNREGISTERED_WITHDRAWABILITY_DELAY
+    if get_current_epoch(state) >= deadline:
+        return
     if request.pq_data[:32] == Bytes32():
         return
 
@@ -3873,7 +3854,9 @@ def process_validator_pq_registration_request(
 
     if validator.slashed:
         return
-    if not is_eligible_for_pq_registration(state, validator.withdrawable_epoch):
+    if validator.exit_epoch != IZAR_FORK_EPOCH:
+        return
+    if validator.withdrawable_epoch != deadline:
         return
     if validator.execution_address != request.source_address:
         return
@@ -3898,7 +3881,9 @@ def process_validator_pq_registration_request(
  ) -> None:
 -    validator_pubkeys = [validator.pubkey for validator in state.validators]
 -    if request.validator_pubkey not in validator_pubkeys:
--        return
++    deadline = IZAR_FORK_EPOCH + UNREGISTERED_WITHDRAWABILITY_DELAY
++    if get_current_epoch(state) >= deadline:
+         return
 -    validator_index = ValidatorIndex(validator_pubkeys.index(request.validator_pubkey))
 -    validator = state.validators[validator_index]
 -
@@ -3919,7 +3904,9 @@ def process_validator_pq_registration_request(
 +
 +    if validator.slashed:
 +        return
-+    if not is_eligible_for_pq_registration(state, validator.withdrawable_epoch):
++    if validator.exit_epoch != IZAR_FORK_EPOCH:
++        return
++    if validator.withdrawable_epoch != deadline:
 +        return
 +    if validator.execution_address != request.source_address:
 +        return
@@ -3997,12 +3984,18 @@ def process_validator_pq_registration_request(
 *[Modified in Izar]*
 
 *Note*: This function is a complete rewrite. A registration is applied at once
-rather than stored, so the builder is active again immediately.
+rather than stored, so the builder is active again immediately. Only a builder
+that the upgrade exited for having no registration can register, until it
+becomes withdrawable.
 
 ```python
 def process_builder_pq_registration_request(
     state: BeaconState, request: BuilderPQRegistrationRequest
 ) -> None:
+    deadline = IZAR_FORK_EPOCH + UNREGISTERED_WITHDRAWABILITY_DELAY
+    if get_current_epoch(state) >= deadline:
+        return
+
     legacy_pubkey = compute_legacy_xmss_pubkey(request.builder_pubkey)
     builder_pubkeys = [builder.pubkey for builder in state.builders]
     if legacy_pubkey not in builder_pubkeys:
@@ -4012,7 +4005,7 @@ def process_builder_pq_registration_request(
     builder = state.builders[builder_index]
     xmss_pubkey = XMSSPubkey(request.pq_data)
 
-    if not is_eligible_for_pq_registration(state, builder.withdrawable_epoch):
+    if builder.withdrawable_epoch != deadline:
         return
     if builder.execution_address != request.source_address:
         return
@@ -4030,22 +4023,27 @@ def process_builder_pq_registration_request(
  def process_builder_pq_registration_request(
      state: BeaconState, request: BuilderPQRegistrationRequest
  ) -> None:
-+    legacy_pubkey = compute_legacy_xmss_pubkey(request.builder_pubkey)
-     builder_pubkeys = [builder.pubkey for builder in state.builders]
+-    builder_pubkeys = [builder.pubkey for builder in state.builders]
 -    if request.builder_pubkey not in builder_pubkeys:
 -        return
 -    builder_index = BuilderIndex(builder_pubkeys.index(request.builder_pubkey))
 -    builder = state.builders[builder_index]
 -
 -    if builder.withdrawable_epoch != FAR_FUTURE_EPOCH:
-+    if legacy_pubkey not in builder_pubkeys:
++    deadline = IZAR_FORK_EPOCH + UNREGISTERED_WITHDRAWABILITY_DELAY
++    if get_current_epoch(state) >= deadline:
          return
 
++    legacy_pubkey = compute_legacy_xmss_pubkey(request.builder_pubkey)
++    builder_pubkeys = [builder.pubkey for builder in state.builders]
++    if legacy_pubkey not in builder_pubkeys:
++        return
++
 +    builder_index = builder_pubkeys.index(legacy_pubkey)
 +    builder = state.builders[builder_index]
 +    xmss_pubkey = XMSSPubkey(request.pq_data)
 +
-+    if not is_eligible_for_pq_registration(state, builder.withdrawable_epoch):
++    if builder.withdrawable_epoch != deadline:
 +        return
      if builder.execution_address != request.source_address:
          return
