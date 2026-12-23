@@ -150,6 +150,12 @@ Block files (`block_<root>.ssz_snappy`) serve multiple purposes:
 5. Iterate sequentially through `messages`:
    - Deserialize the message file based on the topic type.
    - Execute the appropriate validation function using the store built above.
+     - For `attester_slashing` validators that take `fork_schedule`, supply it
+       from the full network configuration (`config.cfg`, if present). Map
+       `GENESIS_FORK_VERSION` to epoch zero and each `*_FORK_VERSION` to its
+       corresponding `*_FORK_EPOCH`. Omit entries whose epoch is
+       `FAR_FUTURE_EPOCH`. Do not restrict this schedule to the message's topic
+       or the head state's fork.
      - If the validation function takes `current_time_ms`, pass
        `message.current_time_ms`. Values need not be monotonic.
      - For subnet-scoped topics such as `beacon_attestation`, `blob_sidecar`,

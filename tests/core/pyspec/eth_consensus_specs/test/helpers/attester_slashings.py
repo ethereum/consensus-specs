@@ -26,6 +26,18 @@ def get_valid_attester_slashing(
     )
 
 
+def get_attester_slashing_with_targets(spec, state, target_epochs):
+    slashing = get_valid_attester_slashing(spec, state)
+    for attestation, epoch in zip(
+        (slashing.attestation_1, slashing.attestation_2), target_epochs, strict=True
+    ):
+        attestation.data.slot = spec.compute_start_slot_at_epoch(epoch)
+        attestation.data.target.epoch = epoch
+        sign_indexed_attestation(spec, state, attestation)
+        assert spec.is_valid_indexed_attestation(state, attestation)
+    return spec.AttesterSlashing.decode_bytes(slashing.encode_bytes())
+
+
 def get_valid_attester_slashing_by_indices(
     spec, state, indices_1, indices_2=None, slot=None, signed_1=False, signed_2=False
 ):
