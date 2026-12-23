@@ -440,11 +440,9 @@ def validate_beacon_block_gossip(
      if proposer_slot_key in seen.proposer_slots:
          raise GossipIgnore("block is not the first valid block for this slot and proposer")
 
--    if (
--        compute_epoch_at_slot(block.slot) >= ATTESTER_SLASHINGS_DISABLED_EPOCH
--        and len(block.body.attester_slashings) > 0
--    ):
--        raise GossipReject("block contains attester slashings")
+-    if compute_epoch_at_slot(block.slot) >= ATTESTER_SLASHINGS_DISABLED_EPOCH:
+-        if len(block.body.attester_slashings) > 0:
+-            raise GossipReject("block contains attester slashings")
 -
      if is_future_slot(store, block.slot, current_time_ms):
          raise GossipIgnore("block is from a future slot")
@@ -657,12 +655,10 @@ def validate_attester_slashing_gossip(
     Raises GossipIgnore or GossipReject on validation failure.
     """
     # [Modified in Izar:EIP8560]
-    # [IGNORE] The current epoch is before ATTESTER_SLASHINGS_DISABLED_EPOCH or at
-    # or after the Izar fork epoch
-    if not is_future_epoch(
-        store, ATTESTER_SLASHINGS_DISABLED_EPOCH, current_time_ms
-    ) and is_future_epoch(store, IZAR_FORK_EPOCH, current_time_ms):
-        raise GossipIgnore("attester slashings are disabled")
+    # [IGNORE] Attester slashings are not disabled in the current epoch
+    if not is_future_epoch(store, ATTESTER_SLASHINGS_DISABLED_EPOCH, current_time_ms):
+        if is_future_epoch(store, IZAR_FORK_EPOCH, current_time_ms):
+            raise GossipIgnore("attester slashings are disabled")
 
     attestation_1 = attester_slashing.attestation_1
     attestation_2 = attester_slashing.attestation_2
@@ -752,11 +748,10 @@ def validate_attester_slashing_gossip(
      Validate an AttesterSlashing for gossip propagation.
      Raises GossipIgnore or GossipReject on validation failure.
      """
--    if not is_future_epoch(store, ATTESTER_SLASHINGS_DISABLED_EPOCH, current_time_ms):
-+    if not is_future_epoch(
-+        store, ATTESTER_SLASHINGS_DISABLED_EPOCH, current_time_ms
-+    ) and is_future_epoch(store, IZAR_FORK_EPOCH, current_time_ms):
-         raise GossipIgnore("attester slashings are disabled")
+     if not is_future_epoch(store, ATTESTER_SLASHINGS_DISABLED_EPOCH, current_time_ms):
+-        raise GossipIgnore("attester slashings are disabled")
++        if is_future_epoch(store, IZAR_FORK_EPOCH, current_time_ms):
++            raise GossipIgnore("attester slashings are disabled")
 
      attestation_1 = attester_slashing.attestation_1
      attestation_2 = attester_slashing.attestation_2

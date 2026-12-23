@@ -641,11 +641,9 @@ def validate_beacon_block_gossip(
         raise GossipIgnore("block is not the first valid block for this slot and proposer")
 
     # [REJECT] The block contains no attester slashings
-    if (
-        compute_epoch_at_slot(block.slot) >= ATTESTER_SLASHINGS_DISABLED_EPOCH
-        and len(block.body.attester_slashings) > 0
-    ):
-        raise GossipReject("block contains attester slashings")
+    if compute_epoch_at_slot(block.slot) >= ATTESTER_SLASHINGS_DISABLED_EPOCH:
+        if len(block.body.attester_slashings) > 0:
+            raise GossipReject("block contains attester slashings")
 
     # [IGNORE] The block is not from a future slot
     # (MAY be queued for processing at the appropriate slot)
