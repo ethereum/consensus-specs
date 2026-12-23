@@ -1,5 +1,6 @@
 from eth_consensus_specs.test.context import (
     spec_state_test,
+    with_all_phases_from_to,
     with_gloas_and_later,
 )
 from eth_consensus_specs.test.helpers.block import (
@@ -8,6 +9,7 @@ from eth_consensus_specs.test.helpers.block import (
 from eth_consensus_specs.test.helpers.consolidations import (
     prepare_switch_to_compounding_request,
 )
+from eth_consensus_specs.test.helpers.constants import GLOAS, IZAR
 from eth_consensus_specs.test.helpers.execution_payload import (
     build_signed_execution_payload_envelope,
     commit_bid_to_execution_payload,
@@ -16,6 +18,13 @@ from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
     run_on_block,
     run_on_execution_payload_envelope,
+)
+from eth_consensus_specs.test.helpers.gloas.state import (
+    get_data_availability_timely_threshold,
+    get_ptc_size,
+)
+from eth_consensus_specs.test.helpers.signatures import (
+    get_placeholder_signature,
 )
 from eth_consensus_specs.test.helpers.state import (
     state_transition_and_sign_block,
@@ -61,7 +70,7 @@ def _add_block_to_store(spec, state, execution_requests=None):
         if bid.builder_index == spec.BUILDER_INDEX_SELF_BUILD:
             block.body.signed_execution_payload_bid = spec.SignedExecutionPayloadBid(
                 message=bid,
-                signature=spec.G2_POINT_AT_INFINITY,
+                signature=get_placeholder_signature(spec),
             )
     commit_bid_to_execution_payload(spec, state, block, execution_requests)
 
@@ -95,7 +104,7 @@ def _advance_to_proposal_slot(spec, state, store):
     return proposal_state
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_prepare_execution_payload__extend_payload(spec, state):
     # Give validator[0] 0x01 credentials so the envelope can carry a valid
@@ -217,10 +226,10 @@ def test_prepare_execution_payload__ptc_votes_data_unavailable(spec, state):
 
     # Model a PTC majority that observed the payload but not its blob data.
     # The locally verified payload remains in the store.
-    store.payload_timeliness_vote[block_root] = [True] * spec.PTC_SIZE
-    unavailable_votes = spec.PTC_SIZE // spec.DATA_AVAILABILITY_THRESHOLD_DENOMINATOR + 1
+    store.payload_timeliness_vote[block_root] = [True] * get_ptc_size(spec)
+    unavailable_votes = get_data_availability_timely_threshold(spec) + 1
     store.payload_data_availability_vote[block_root] = [False] * unavailable_votes + [None] * (
-        spec.PTC_SIZE - unavailable_votes
+        get_ptc_size(spec) - unavailable_votes
     )
 
     proposal_state = _advance_to_proposal_slot(spec, state, store)

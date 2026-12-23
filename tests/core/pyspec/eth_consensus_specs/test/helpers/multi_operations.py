@@ -18,10 +18,12 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_fulu,
     is_post_gloas,
     is_post_heze,
+    is_post_izar,
 )
 from eth_consensus_specs.test.helpers.keys import privkeys, pubkeys
 from eth_consensus_specs.test.helpers.proposer_slashings import get_valid_proposer_slashing
 from eth_consensus_specs.test.helpers.state import (
+    advance_past_shard_committee_period,
     state_transition_and_sign_block,
 )
 from eth_consensus_specs.test.helpers.sync_committee import (
@@ -36,7 +38,7 @@ def run_slash_and_exit(spec, state, slash_index, exit_index, valid=True):
     Helper function to run a test that slashes and exits two validators
     """
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
 
     yield "pre", state
 
@@ -86,19 +88,29 @@ def get_random_attester_slashings(spec, state, rng, slashed_indices=None):
     """
     if slashed_indices is None:
         slashed_indices = []
-    num_slashings = rng.randint(0, get_max_attester_slashings(spec))
+    sample_upper_bound = 4
+    max_slashings = get_max_attester_slashings(spec)
+    first_slot = state.slot - spec.SLOTS_PER_HISTORICAL_ROOT + 1
+    if is_post_izar(spec):
+        # Each slashing carries up to two signatures per index, within the
+        # block's attester slashing signature budget, and takes its own slot
+        max_slashings = min(
+            max_slashings,
+            spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK // (2 * (sample_upper_bound - 1)),
+            state.slot - first_slot,
+        )
+    num_slashings = rng.randint(0, max_slashings)
     active_indices = spec.get_active_validator_indices(state, spec.get_current_epoch(state)).copy()
     indices = [
         index
         for index in active_indices
         if (not state.validators[index].slashed and index not in slashed_indices)
     ]
-    sample_upper_bound = 4
     max_slashed_count = num_slashings * sample_upper_bound - 1
     if len(indices) < max_slashed_count:
         return []
 
-    slot_range = list(range(state.slot - spec.SLOTS_PER_HISTORICAL_ROOT + 1, state.slot))
+    slot_range = list(range(first_slot, state.slot))
     slashings = [
         get_valid_attester_slashing_by_indices(
             spec,
@@ -262,6 +274,10 @@ def build_random_block_from_state_for_next_slot(spec, state, rng=None, deposits=
     if deposits:
         block.body.deposits = spec.Deposits(data=deposits)
 
+    # Validators exit through execution requests after Izar
+    if is_post_izar(spec):
+        return block
+
     # cannot include to be slashed indices as exits
     slashed_indices = {
         slashing.signed_header_1.message.proposer_index
@@ -281,7 +297,7 @@ def run_test_full_random_operations(spec, state, rng=None):
     if rng is None:
         rng = Random(2080)
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
-    state.slot += spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    advance_past_shard_committee_period(spec, state)
 
     num_deposits = None
     if is_post_fulu(spec):

@@ -13,6 +13,11 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_gloas,
 )
 from eth_consensus_specs.test.helpers.keys import builder_privkeys, privkeys
+from eth_consensus_specs.test.helpers.signatures import (
+    get_execution_payload_bid_signature,
+    get_execution_payload_envelope_signature,
+    get_placeholder_signature,
+)
 from eth_consensus_specs.test.helpers.withdrawals import get_expected_withdrawals
 
 
@@ -275,10 +280,10 @@ def sign_execution_payload_bid(spec, state, bid):
 
     # For self-builds, use point at infinity signature as per spec
     if bid.builder_index == spec.BUILDER_INDEX_SELF_BUILD:
-        signature = spec.G2_POINT_AT_INFINITY
+        signature = get_placeholder_signature(spec)
     else:
         privkey = builder_privkeys[bid.builder_index]
-        signature = spec.get_execution_payload_bid_signature(state, bid, privkey)
+        signature = get_execution_payload_bid_signature(spec, state, bid, privkey)
 
     return spec.SignedExecutionPayloadBid(
         message=bid,
@@ -442,7 +447,7 @@ def sign_execution_payload_envelope(spec, state, signed_block, envelope):
         privkey = privkeys[signed_block.message.proposer_index]
     else:
         privkey = builder_privkeys[envelope.builder_index]
-    signature = spec.get_execution_payload_envelope_signature(state, envelope, privkey)
+    signature = get_execution_payload_envelope_signature(spec, state, envelope, privkey)
 
     return spec.SignedExecutionPayloadEnvelope(
         message=envelope,

@@ -1,10 +1,12 @@
 from eth_consensus_specs.test.context import (
     spec_state_test,
+    with_all_phases_from_to,
     with_heze_and_later,
 )
 from eth_consensus_specs.test.gloas.networking.test_gossip_execution_payload_envelope import (
     _assert_envelope_requests,
 )
+from eth_consensus_specs.test.helpers.constants import HEZE, IZAR
 from eth_consensus_specs.test.heze.block_processing.test_process_builder_pq_registration_request import (
     prepare_builder_pq_registration_request,
 )
@@ -14,7 +16,7 @@ from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_re
 )
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_gossip_execution_payload_envelope__valid_pq_registration_requests(spec, state):
     """

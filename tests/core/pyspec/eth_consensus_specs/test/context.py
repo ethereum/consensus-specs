@@ -10,7 +10,7 @@ from frozendict import frozendict
 from lru import LRU
 
 from eth_consensus_specs.test.utils.yield_generator import MultiPhaseResult, vector_test
-from eth_consensus_specs.utils import bls
+from eth_consensus_specs.utils import bls, xmss
 
 from .exceptions import SkippedTest
 from .helpers.constants import (
@@ -27,13 +27,16 @@ from .helpers.constants import (
     FULU,
     GLOAS,
     HEZE,
+    IZAR,
     LIGHT_CLIENT_TESTING_FORKS,
     MINIMAL,
     PHASE0,
     POST_FORK_OF,
+    PREVIOUS_FORK_OF,
 )
 from .helpers.forks import is_post_electra, is_post_fork, is_post_gloas
 from .helpers.genesis import create_genesis_state
+from .helpers.izar.registrations import register_xmss_pubkeys
 from .helpers.specs import (
     spec_targets,
 )
@@ -387,12 +390,7 @@ def spec_configured_state_test(conf, *, activate_at_genesis: bool = False):
 
     def decorator(fn):
         def wrapper(*args, spec: Spec, **kw):
-            activate_forks = {
-                f"{f.upper()}_FORK_EPOCH": 0
-                for f in ALL_PHASES
-                if f != PHASE0 and is_post_fork(spec.fork, f)
-            }
-            combined = {**activate_forks, **conf}
+            combined = {**fork_epochs_at_genesis(spec.fork), **conf}
             return _with_config_overrides_emit(combined)(fn)(*args, spec=spec, **kw)
 
         return spec_test(with_state(single_phase(wrapper)))
@@ -417,7 +415,7 @@ def config_fork_epoch_overrides(spec, state):
     for fork in ALL_PHASES:
         if fork != PHASE0 and _check_current_version(spec, state, fork):
             overrides = {}
-            for f in ALL_PHASES:
+            for f in PREVIOUS_FORK_OF:
                 if f != PHASE0 and is_post_fork(fork, f):
                     overrides[f.upper() + "_FORK_EPOCH"] = spec.GENESIS_EPOCH
             return overrides
@@ -463,6 +461,7 @@ def never_bls(fn):
     def entry(*args, **kw):
         # override bls setting
         kw["bls_active"] = False
+        kw["xmss_active"] = False
         return bls_switch(fn)(*args, **kw)
 
     return with_meta_tags({"bls_setting": 2})(entry)
@@ -478,6 +477,7 @@ def always_bls(fn):
     def entry(*args, **kw):
         # override bls setting
         kw["bls_active"] = True
+        kw["xmss_active"] = True
         return bls_switch(fn)(*args, **kw)
 
     return with_meta_tags({"bls_setting": 1})(entry)
@@ -485,19 +485,22 @@ def always_bls(fn):
 
 def bls_switch(fn):
     """
-    Decorator to make a function execute with BLS ON, or BLS off.
-    Based on an optional bool argument ``bls_active``, passed to the function at runtime.
+    Decorator to make a function execute with BLS and XMSS ON, or off.
+    Based on optional bool arguments ``bls_active`` and ``xmss_active``, passed to the function at runtime.
     This decorator may only be applied to yielding spec test functions, and should be wrapped by vector_test,
      as the yielding needs to complete before setting back the BLS setting.
     """
 
     def entry(*args, **kw):
-        old_state = bls.bls_active
+        old_bls_state = bls.bls_active
+        old_xmss_state = xmss.xmss_active
         bls.bls_active = kw.pop("bls_active", True)
+        xmss.xmss_active = kw.pop("xmss_active", True)
         res = fn(*args, **kw)
         if res is not None:
             yield from res
-        bls.bls_active = old_state
+        bls.bls_active = old_bls_state
+        xmss.xmss_active = old_xmss_state
 
     return entry
 
@@ -526,7 +529,8 @@ def with_all_phases_from(earliest_phase, all_phases=ALL_PHASES):
 def with_all_phases_from_to(from_phase, to_phase, other_phases=None, all_phases=ALL_PHASES):
     """
     A decorator factory for running a tests with every phase
-    from a given start phase up to and excluding a given end phase
+    from a given start phase up to and excluding a given end phase.
+    A feature fork counts if it builds on a fork in that range.
     """
 
     def decorator(fn):
@@ -534,11 +538,7 @@ def with_all_phases_from_to(from_phase, to_phase, other_phases=None, all_phases=
             [
                 phase
                 for phase in all_phases
-                if (
-                    phase != to_phase
-                    and is_post_fork(to_phase, phase)
-                    and is_post_fork(phase, from_phase)
-                )
+                if is_post_fork(phase, from_phase) and not is_post_fork(phase, to_phase)
             ],
             other_phases=other_phases,
         )(fn)
@@ -710,6 +710,7 @@ with_heze_and_later = with_all_phases_from(HEZE, all_phases=ALLOWED_TEST_RUNNER_
 with_eip7805_and_later = with_all_phases_from(EIP7805, all_phases=ALLOWED_TEST_RUNNER_FORKS)
 with_eip8025_and_later = with_all_phases_from(EIP8025, all_phases=ALLOWED_TEST_RUNNER_FORKS)
 with_eip8205_and_later = with_all_phases_from(EIP8205, all_phases=ALLOWED_TEST_RUNNER_FORKS)
+with_izar_and_later = with_all_phases_from(IZAR, all_phases=ALLOWED_TEST_RUNNER_FORKS)
 
 with_bellatrix_only = with_phases([BELLATRIX])
 with_electra_only = with_phases([ELECTRA])
@@ -862,6 +863,19 @@ def _with_config_overrides_emit(config_overrides, emitted_fork=None):
     return decorator
 
 
+def fork_epochs_at_genesis(fork):
+    """
+    Config overrides that put every fork up to and including ``fork`` at epoch 0. Unlike
+    ``activate_at_genesis``, entries passed through ``spec_configured_state_test(conf)`` apply
+    before ``with_state`` builds the state, so the state is built under the emitted config.
+    """
+    return {
+        f"{f.upper()}_FORK_EPOCH": 0
+        for f in PREVIOUS_FORK_OF
+        if f != PHASE0 and is_post_fork(fork, f)
+    }
+
+
 def only_generator(reason):
     def _decorator(inner):
         def _wrapper(*args, **kwargs):
@@ -898,7 +912,7 @@ def set_fork_metas(fork_metas: Sequence[ForkMeta]):
     return decorator
 
 
-def with_fork_metas(fork_metas: Sequence[ForkMeta]):
+def with_fork_metas(fork_metas: Sequence[ForkMeta], earlier_forks_at_genesis: bool = False):
     """
     A decorator to construct a "transition" test from one fork to another.
 
@@ -920,8 +934,12 @@ def with_fork_metas(fork_metas: Sequence[ForkMeta]):
         Used to discriminate data during consumption of the generated spec tests.
     `post_tag`: a function to tag data as belonging to `post_fork_name` fork.
         Used to discriminate data during consumption of the generated spec tests.
+
+    With ``earlier_forks_at_genesis``, a transition into Izar runs under a config
+    that puts every earlier fork at epoch 0 and Izar at the meta's ``fork_epoch``,
+    and its pre-state registers every validator's XMSS key.
     """
-    run_yield_fork_meta = yield_fork_meta(fork_metas)
+    run_yield_fork_meta = yield_fork_meta(fork_metas, earlier_forks_at_genesis)
     run_with_phases = with_phases(ALL_PHASES)
     run_set_fork_metas = set_fork_metas(fork_metas)
 
@@ -931,7 +949,7 @@ def with_fork_metas(fork_metas: Sequence[ForkMeta]):
     return decorator
 
 
-def yield_fork_meta(fork_metas: Sequence[ForkMeta]):
+def yield_fork_meta(fork_metas: Sequence[ForkMeta], earlier_forks_at_genesis: bool = False):
     """
     Yield meta fields to `meta.yaml` and pass post spec and meta fields to `fn`.
     """
@@ -946,6 +964,24 @@ def yield_fork_meta(fork_metas: Sequence[ForkMeta]):
                 dump_skipping_message(f"doesn't support this fork: {spec.fork}")
 
             post_spec = phases[fork_meta.post_fork_name]
+
+            if (
+                earlier_forks_at_genesis
+                and is_post_fork(post_spec.fork, IZAR)
+                and not is_post_fork(spec.fork, IZAR)
+            ):
+                # Use the advertised transition schedule in both module copies
+                overrides = {
+                    **fork_epochs_at_genesis(spec.fork),
+                    "IZAR_FORK_EPOCH": fork_meta.fork_epoch,
+                }
+                spec, _ = spec_with_config_overrides(get_copy_of_spec(spec), overrides)
+                post_spec, _ = spec_with_config_overrides(get_copy_of_spec(post_spec), overrides)
+                kw["spec"] = spec
+
+                # Registration must be in the emitted pre-state, not inserted
+                # by do_fork after replay has already started
+                register_xmss_pubkeys(spec, kw["state"])
 
             # Reset counter
             pre_fork_counter = 0

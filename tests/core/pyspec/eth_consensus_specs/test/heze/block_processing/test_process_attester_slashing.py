@@ -1,7 +1,11 @@
-from eth_consensus_specs.test.context import spec_state_test, with_heze_and_later
+from eth_consensus_specs.test.context import (
+    spec_state_test,
+    with_all_phases_from_to,
+)
 from eth_consensus_specs.test.helpers.attester_slashings import (
     get_valid_attester_slashing_by_indices,
 )
+from eth_consensus_specs.test.helpers.constants import HEZE, IZAR
 from eth_consensus_specs.test.helpers.withdrawals import set_compounding_withdrawal_credential
 from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_registration_request import (
     prepare_validator_pq_consolidation_request,
@@ -12,7 +16,7 @@ from eth_consensus_specs.test.phase0.block_processing.test_process_attester_slas
 )
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_attester_slashing__keeps_pq_registrations(spec, state):
     """

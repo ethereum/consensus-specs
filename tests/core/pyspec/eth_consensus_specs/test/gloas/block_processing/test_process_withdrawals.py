@@ -2,9 +2,11 @@ import pytest
 
 from eth_consensus_specs.test.context import (
     spec_state_test,
+    with_all_phases_from_to,
     with_gloas_and_later,
 )
 from eth_consensus_specs.test.helpers.builders import add_builder_to_registry
+from eth_consensus_specs.test.helpers.constants import GLOAS, IZAR
 from eth_consensus_specs.test.helpers.withdrawals import (
     assert_process_withdrawals,
     prepare_process_withdrawals,
@@ -464,7 +466,7 @@ def test_compounding_validator_partial_withdrawal(spec, state):
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_builder_payments_exceed_limit_blocks_other_withdrawals(spec, state):
     """
@@ -1015,7 +1017,7 @@ def test_builder_zero_withdrawal_amount(spec, state):
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_full_builder_payload_reserves_sweep_slot(spec, state):
     """

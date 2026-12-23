@@ -1,10 +1,11 @@
 from eth_consensus_specs.test.context import (
     spec_state_test,
-    with_gloas_and_later,
+    with_all_phases_from_to,
 )
 from eth_consensus_specs.test.helpers.attester_slashings import (
     get_valid_attester_slashing,
 )
+from eth_consensus_specs.test.helpers.constants import GLOAS, IZAR
 from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
@@ -48,7 +49,7 @@ def _run_attester_slashing_gossip(spec, state, attester_slashing):
     return result, reason, seen
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_gossip_attester_slashing__ignore_valid(spec, state):
     """
@@ -62,7 +63,7 @@ def test_gossip_attester_slashing__ignore_valid(spec, state):
     assert len(seen.attester_slashing_indices) == 0
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_gossip_attester_slashing__ignore_not_slashable_data(spec, state):
     """

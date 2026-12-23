@@ -18,6 +18,7 @@ from eth_consensus_specs.test.helpers.constants import (
     CAPELLA,
     FULU,
     GLOAS,
+    IZAR,
     MINIMAL,
 )
 from eth_consensus_specs.test.helpers.deposits import (
@@ -71,7 +72,7 @@ def test_invalid_is_execution_enabled_false(spec, state):
 #
 
 
-@with_capella_and_later
+@with_all_phases_from_to(CAPELLA, IZAR)
 @spec_state_test
 def test_bls_change(spec, state):
     index = 0
@@ -134,7 +135,7 @@ def test_deposit_and_bls_change(spec, state):
     assert validator_credentials[12:] == signed_address_change.message.to_execution_address
 
 
-@with_capella_and_later
+@with_all_phases_from_to(CAPELLA, IZAR)
 @spec_state_test
 def test_exit_and_bls_change(spec, state):
     # move state forward SHARD_COMMITTEE_PERIOD epochs to allow for exit
@@ -163,7 +164,7 @@ def test_exit_and_bls_change(spec, state):
     assert spec.is_fully_withdrawable_validator(validator, balance, validator.withdrawable_epoch)
 
 
-@with_capella_and_later
+@with_all_phases_from_to(CAPELLA, IZAR)
 @spec_state_test
 def test_invalid_duplicate_bls_changes_same_block(spec, state):
     index = 0
@@ -182,7 +183,7 @@ def test_invalid_duplicate_bls_changes_same_block(spec, state):
     yield "post", None
 
 
-@with_capella_and_later
+@with_all_phases_from_to(CAPELLA, IZAR)
 @spec_state_test
 def test_invalid_two_bls_changes_of_different_addresses_same_validator_same_block(spec, state):
     index = 0
@@ -601,7 +602,7 @@ def _run_activate_and_partial_withdrawal(spec, state, initial_balance):
     yield "post", state
 
 
-@with_capella_and_later
+@with_all_phases_from_to(CAPELLA, IZAR)
 @with_presets([MINIMAL], reason="too many validators with mainnet config")
 @spec_state_test
 def test_activate_and_partial_withdrawal_max_effective_balance(spec, state):
@@ -610,7 +611,7 @@ def test_activate_and_partial_withdrawal_max_effective_balance(spec, state):
     )
 
 
-@with_capella_and_later
+@with_all_phases_from_to(CAPELLA, IZAR)
 @with_presets([MINIMAL], reason="too many validators with mainnet config")
 @spec_state_test
 def test_activate_and_partial_withdrawal_overdeposit(spec, state):

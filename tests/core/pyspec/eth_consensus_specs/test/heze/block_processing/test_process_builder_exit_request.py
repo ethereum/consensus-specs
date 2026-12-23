@@ -1,15 +1,16 @@
-from eth_consensus_specs.test.context import spec_state_test, with_heze_and_later
+from eth_consensus_specs.test.context import spec_state_test, with_all_phases_from_to
 from eth_consensus_specs.test.gloas.block_processing.test_process_builder_exit_request import (
     advance_past_finalization,
     prepare_builder_exit_request,
     run_builder_exit_request_processing,
 )
+from eth_consensus_specs.test.helpers.constants import HEZE, IZAR
 from eth_consensus_specs.test.heze.block_processing.test_process_builder_pq_registration_request import (
     prepare_builder_pq_registration_request,
 )
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_builder_exit_request__keeps_pq_registration(spec, state):
     advance_past_finalization(spec, state)
@@ -32,7 +33,7 @@ def test_process_builder_exit_request__keeps_pq_registration(spec, state):
     assert state.builder_pq_registrations == registrations
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_builder_exit_request__no_pq_registration(spec, state):
     advance_past_finalization(spec, state)
@@ -47,7 +48,7 @@ def test_process_builder_exit_request__no_pq_registration(spec, state):
     assert state.builder_pq_registrations[0].builder_pubkey == state.builders[1].pubkey
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_process_builder_exit_request__rejected_exit_keeps_pq_registration(spec, state):
     """

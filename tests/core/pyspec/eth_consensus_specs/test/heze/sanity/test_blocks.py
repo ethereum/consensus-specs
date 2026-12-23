@@ -1,6 +1,7 @@
-from eth_consensus_specs.test.context import spec_state_test, with_heze_and_later
+from eth_consensus_specs.test.context import spec_state_test, with_all_phases_from_to
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.bls_to_execution_changes import get_signed_address_change
+from eth_consensus_specs.test.helpers.constants import HEZE, IZAR
 from eth_consensus_specs.test.helpers.proposer_slashings import get_valid_proposer_slashing
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 from eth_consensus_specs.test.helpers.voluntary_exits import prepare_signed_exits
@@ -14,7 +15,7 @@ from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_re
 )
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_voluntary_exit_after_parent_payload_pq_registration(spec, state):
     """
@@ -70,7 +71,7 @@ def test_voluntary_exit_after_parent_payload_pq_registration(spec, state):
     assert list(state.validator_pq_registrations) == expected_registrations
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_bls_to_execution_change_and_parent_payload_pq_registration(spec, state):
     """
@@ -148,7 +149,7 @@ def test_bls_to_execution_change_and_parent_payload_pq_registration(spec, state)
     ]
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 def test_proposer_slashing_and_voluntary_exits_keep_pq_registrations(spec, state):
     """

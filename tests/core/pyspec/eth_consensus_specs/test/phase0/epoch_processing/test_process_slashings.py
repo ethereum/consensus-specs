@@ -1,6 +1,11 @@
 from random import Random
 
-from eth_consensus_specs.test.context import spec_state_test, with_all_phases
+from eth_consensus_specs.test.context import (
+    spec_state_test,
+    with_all_phases,
+    with_all_phases_from_to,
+)
+from eth_consensus_specs.test.helpers.constants import IZAR, PHASE0
 from eth_consensus_specs.test.helpers.epoch_processing import (
     run_epoch_processing_to,
     run_epoch_processing_with,
@@ -211,7 +216,7 @@ def test_scaled_penalties(spec, state):
         assert state.balances[i] == pre_slash_balances[i] - expected_penalty
 
 
-@with_all_phases
+@with_all_phases_from_to(PHASE0, IZAR)
 @spec_state_test
 def test_slashings_with_random_state(spec, state):
     rng = Random(9998)

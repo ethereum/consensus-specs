@@ -1,11 +1,23 @@
-from eth_consensus_specs.test.context import always_bls, spec_state_test, with_gloas_and_later
+from eth_consensus_specs.test.context import (
+    always_bls,
+    spec_state_test,
+    with_all_phases_from_to,
+    with_gloas_and_later,
+)
 from eth_consensus_specs.test.helpers.builder_deposit_requests import (
     assert_process_builder_deposit_request,
     prepare_process_builder_deposit_request,
     run_builder_deposit_request_processing,
 )
+from eth_consensus_specs.test.helpers.constants import GLOAS, IZAR
 from eth_consensus_specs.test.helpers.deposits import prepare_builder_deposit_request
-from eth_consensus_specs.test.helpers.keys import builder_pubkey_to_privkey, privkeys, pubkeys
+from eth_consensus_specs.test.helpers.forks import is_post_izar
+from eth_consensus_specs.test.helpers.keys import (
+    builder_pubkey_to_privkey,
+    privkeys,
+    pubkeys,
+    xmss_pubkeys,
+)
 from eth_consensus_specs.utils import bls
 
 
@@ -231,7 +243,7 @@ def test_process_builder_deposit_request__new_builder_pubkey_is_validator(spec, 
     registries are keyed independently, so one pubkey may be both.
     """
     validator_pubkey = state.validators[0].pubkey
-    assert validator_pubkey == pubkeys[0]
+    assert validator_pubkey == (xmss_pubkeys[0] if is_post_izar(spec) else pubkeys[0])
     amount = spec.MIN_DEPOSIT_AMOUNT
     pre_builder_count = len(state.builders)
 
@@ -464,7 +476,7 @@ def test_process_builder_deposit_request__top_up_non_builder_withdrawal_prefix(s
 #
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 @always_bls
 def test_process_builder_deposit_request__new_builder_invalid_sig(spec, state):
@@ -478,7 +490,7 @@ def test_process_builder_deposit_request__new_builder_invalid_sig(spec, state):
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 @always_bls
 def test_process_builder_deposit_request__key_validate_invalid_subgroup(spec, state):
@@ -504,7 +516,7 @@ def test_process_builder_deposit_request__key_validate_invalid_subgroup(spec, st
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 @always_bls
 def test_process_builder_deposit_request__key_validate_invalid_decompression(spec, state):
@@ -530,7 +542,7 @@ def test_process_builder_deposit_request__key_validate_invalid_decompression(spe
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 @always_bls
 def test_process_builder_deposit_request__key_validate_invalid_not_on_curve(spec, state):
@@ -556,7 +568,7 @@ def test_process_builder_deposit_request__key_validate_invalid_not_on_curve(spec
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 @always_bls
 def test_process_builder_deposit_request__key_validate_invalid_identity(spec, state):
@@ -582,7 +594,7 @@ def test_process_builder_deposit_request__key_validate_invalid_identity(spec, st
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 @always_bls
 def test_process_builder_deposit_request__new_builder_replayed_validator_sig(spec, state):
