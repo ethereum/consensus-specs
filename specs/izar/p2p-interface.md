@@ -316,7 +316,9 @@ which carries an XMSS signature instead.
 
 *Note*: Attester slashings are enabled again. No SSZ type bounds the signatures
 of a block, so the topic checks them after decoding with
-`has_valid_signature_counts`, as block processing does.
+`has_valid_signature_counts`, as block processing does. That function counts
+attesters, not signatures, so the topic also requires one signature for each
+attester.
 
 ```python
 def validate_beacon_block_gossip(
@@ -353,6 +355,23 @@ def validate_beacon_block_gossip(
     # [REJECT] The block's signature counts are within the limits
     if not has_valid_signature_counts(block.body):
         raise GossipReject("too many signatures")
+
+    # [New in Izar:EIP8558]
+    # [REJECT] Each attestation has one signature for each set aggregation bit
+    for attestation in block.body.attestations:
+        if len(attestation.signature) != get_set_bit_count(attestation.aggregation_bits):
+            raise GossipReject("attestation has the wrong number of signatures")
+
+    # [New in Izar:EIP8558]
+    # [REJECT] Each attester slashing has one signature for each attesting index
+    for attester_slashing in block.body.attester_slashings:
+        attestation_1 = attester_slashing.attestation_1
+        attestation_2 = attester_slashing.attestation_2
+        for number, indexed_attestation in enumerate((attestation_1, attestation_2), start=1):
+            if len(indexed_attestation.signature) != len(indexed_attestation.attesting_indices):
+                raise GossipReject(
+                    f"attester slashing attestation {number} has the wrong number of signatures"
+                )
 
     # [IGNORE] The block's parent has been seen (via gossip or non-gossip sources)
     # (MAY be queued until parent is retrieved)
@@ -452,6 +471,19 @@ def validate_beacon_block_gossip(
 
 +    if not has_valid_signature_counts(block.body):
 +        raise GossipReject("too many signatures")
++
++    for attestation in block.body.attestations:
++        if len(attestation.signature) != get_set_bit_count(attestation.aggregation_bits):
++            raise GossipReject("attestation has the wrong number of signatures")
++
++    for attester_slashing in block.body.attester_slashings:
++        attestation_1 = attester_slashing.attestation_1
++        attestation_2 = attester_slashing.attestation_2
++        for number, indexed_attestation in enumerate((attestation_1, attestation_2), start=1):
++            if len(indexed_attestation.signature) != len(indexed_attestation.attesting_indices):
++                raise GossipReject(
++                    f"attester slashing attestation {number} has the wrong number of signatures"
++                )
 +
      if block.parent_root not in store.blocks:
          raise GossipIgnore("block's parent has not been seen")
