@@ -235,8 +235,10 @@ those that cannot be applied or can only be applied partially.
 
 ```python
 def process_consolidations(pre: heze.BeaconState, post: BeaconState) -> None:
-    pq_consolidations: list[tuple[ValidatorIndex, ValidatorIndex]] = []
     finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
+    pq_consolidations: list[tuple[ValidatorIndex, ValidatorIndex]] = []
+    final_targets: dict[ValidatorIndex, ValidatorIndex] = {}
+
     for registration in pre.validator_pq_registrations:
         source = registration.validator_index
         target = registration.target_index
@@ -248,10 +250,7 @@ def process_consolidations(pre: heze.BeaconState, post: BeaconState) -> None:
             continue
         if is_valid_consolidation(pre, post, source, target):
             pq_consolidations.append((source, target))
-
-    final_targets: dict[ValidatorIndex, ValidatorIndex] = {}
-    for source, target in pq_consolidations:
-        final_targets[source] = target
+            final_targets[source] = target
 
     for consolidation in reversed(pre.pending_consolidations):
         source = consolidation.source_index
