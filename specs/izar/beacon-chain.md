@@ -37,10 +37,8 @@
     - [`BeaconBlockBody`](#beaconblockbody)
     - [`BeaconState`](#beaconstate)
     - [`Builder`](#builder)
-    - [`BuilderDepositRequest`](#builderdepositrequest)
     - [`BuilderExitRequest`](#builderexitrequest)
     - [`ConsolidationRequest`](#consolidationrequest)
-    - [`DepositRequest`](#depositrequest)
     - [`IndexedAttestation`](#indexedattestation)
     - [`PayloadAttestationMessage`](#payloadattestationmessage)
     - [`PendingDeposit`](#pendingdeposit)
@@ -68,7 +66,6 @@
     - [New `compute_legacy_vrf_root`](#new-compute_legacy_vrf_root)
     - [New `compute_deposit_pubkey`](#new-compute_deposit_pubkey)
     - [New `compute_vrf_leaf`](#new-compute_vrf_leaf)
-    - [New `compute_deposit_vrf_root`](#new-compute_deposit_vrf_root)
   - [Predicates](#predicates)
     - [Modified `is_valid_indexed_attestation`](#modified-is_valid_indexed_attestation)
     - [Modified `is_fully_withdrawable_validator`](#modified-is_fully_withdrawable_validator)
@@ -122,12 +119,8 @@
       - [Attestations](#attestations)
         - [Modified `process_attestation`](#modified-process_attestation)
       - [Deposit requests](#deposit-requests)
-        - [Modified `process_deposit_request`](#modified-process_deposit_request)
         - [Modified `get_validator_from_deposit`](#modified-get_validator_from_deposit)
         - [Modified `add_validator_to_registry`](#modified-add_validator_to_registry)
-      - [Builder deposit requests](#builder-deposit-requests)
-        - [Modified `add_builder_to_registry`](#modified-add_builder_to_registry)
-        - [Modified `process_builder_deposit_request`](#modified-process_builder_deposit_request)
       - [Builder exit requests](#builder-exit-requests)
         - [Modified `process_builder_exit_request`](#modified-process_builder_exit_request)
       - [Execution-layer withdrawal requests](#execution-layer-withdrawal-requests)
@@ -718,35 +711,6 @@ class Builder(Container):
 
 </details>
 
-#### `BuilderDepositRequest`
-
-*[Modified in Izar:EIP8530]*
-
-```python
-class BuilderDepositRequest(Container):
-    # [Modified in Izar:EIP8530]
-    pubkey: Bytes48
-    withdrawal_credentials: Bytes32
-    amount: Gwei
-    # [Modified in Izar:EIP8530]
-    signature: Bytes96
-```
-
-<details>
-<summary>Diff from Gloas</summary>
-
-```diff
- class BuilderDepositRequest(Container):
--    pubkey: BLSPubkey
-+    pubkey: Bytes48
-     withdrawal_credentials: Bytes32
-     amount: Gwei
--    signature: BLSSignature
-+    signature: Bytes96
-```
-
-</details>
-
 #### `BuilderExitRequest`
 
 *[Modified in Izar:EIP8530]*
@@ -793,37 +757,6 @@ class ConsolidationRequest(Container):
 -    target_pubkey: BLSPubkey
 +    source_pubkey: Bytes48
 +    target_pubkey: Bytes48
-```
-
-</details>
-
-#### `DepositRequest`
-
-*[Modified in Izar:EIP8530]*
-
-```python
-class DepositRequest(Container):
-    # [Modified in Izar:EIP8530]
-    pubkey: Bytes48
-    withdrawal_credentials: Bytes32
-    amount: Gwei
-    # [Modified in Izar:EIP8530]
-    signature: Bytes96
-    index: Uint64
-```
-
-<details>
-<summary>Diff from Electra</summary>
-
-```diff
- class DepositRequest(Container):
--    pubkey: BLSPubkey
-+    pubkey: Bytes48
-     withdrawal_credentials: Bytes32
-     amount: Gwei
--    signature: BLSSignature
-+    signature: Bytes96
-     index: Uint64
 ```
 
 </details>
@@ -1431,20 +1364,6 @@ def compute_vrf_leaf(secret: Bytes40, index: Uint64) -> Bytes40:
     Return the leaf at ``index`` of a VRF tree, which commits to ``secret``.
     """
     return shake256(VRF_LEAF_DOMAIN + secret + uint_to_bytes(index))
-```
-
-#### New `compute_deposit_vrf_root`
-
-*[New in Izar:EIP8530]*
-
-```python
-def compute_deposit_vrf_root(deposit: PendingDeposit) -> VRFRoot:
-    """
-    Return the VRF root of the validator that ``deposit`` creates.
-    """
-    if is_legacy_pubkey(deposit.pubkey):
-        return compute_legacy_vrf_root(deposit.pubkey)
-    return VRFRoot(deposit.signature[:40])
 ```
 
 ### Predicates
@@ -2336,9 +2255,9 @@ def process_attesting_set_update(state: BeaconState) -> None:
 
 *[Modified in Izar:EIP8530]*
 
-*Note*: Deposits carry no signature, so a deposit for a new validator is not
-verified. The validator of a legacy deposit is exited without consuming exit
-churn, since it was never active.
+*Note*: Only a legacy deposit can create a validator, since no other deposit for
+a new validator is pending after the upgrade. Its signature is not verified, and
+its validator is exited without consuming exit churn, since it was never active.
 
 ```python
 def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
@@ -2360,16 +2279,15 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
             # [Modified in Izar:EIP8530]
             pubkey,
             # [New in Izar:EIP8530]
-            compute_deposit_vrf_root(deposit),
+            compute_legacy_vrf_root(deposit.pubkey),
             deposit.withdrawal_credentials,
             deposit.amount,
         )
         # [New in Izar:EIP8530]
-        if is_legacy_pubkey(deposit.pubkey):
-            epoch = get_current_epoch(state)
-            validator = state.validators[index]
-            validator.exit_epoch = epoch
-            validator.withdrawable_epoch = epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+        epoch = get_current_epoch(state)
+        validator = state.validators[index]
+        validator.exit_epoch = epoch
+        validator.withdrawable_epoch = epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
     else:
         # [Modified in Izar:EIP8530]
         validator_index = ValidatorIndex(validator_pubkeys.index(pubkey))
@@ -2400,15 +2318,14 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 +        add_validator_to_registry(
 +            state,
 +            pubkey,
-+            compute_deposit_vrf_root(deposit),
++            compute_legacy_vrf_root(deposit.pubkey),
 +            deposit.withdrawal_credentials,
 +            deposit.amount,
 +        )
-+        if is_legacy_pubkey(deposit.pubkey):
-+            epoch = get_current_epoch(state)
-+            validator = state.validators[index]
-+            validator.exit_epoch = epoch
-+            validator.withdrawable_epoch = epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
++        epoch = get_current_epoch(state)
++        validator = state.validators[index]
++        validator.exit_epoch = epoch
++        validator.withdrawable_epoch = epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
      else:
 -        validator_index = ValidatorIndex(validator_pubkeys.index(deposit.pubkey))
 +        validator_index = ValidatorIndex(validator_pubkeys.index(pubkey))
@@ -3373,53 +3290,6 @@ def process_attestation(
 
 ##### Deposit requests
 
-###### Modified `process_deposit_request`
-
-*[Modified in Izar:EIP8530]*
-
-*Note*: A deposit request that names a BLS public key is ignored, and its amount
-is not credited, including one from the last payload before the upgrade, which
-is applied after it. Only deposits already pending at the upgrade can name a BLS
-public key, see `compute_pending_deposits`.
-
-```python
-def process_deposit_request(state: BeaconState, deposit_request: DepositRequest) -> None:
-    # [New in Izar:EIP8530]
-    if is_legacy_pubkey(deposit_request.pubkey):
-        return
-
-    state.pending_deposits.append(
-        PendingDeposit(
-            pubkey=deposit_request.pubkey,
-            withdrawal_credentials=deposit_request.withdrawal_credentials,
-            amount=deposit_request.amount,
-            signature=deposit_request.signature,
-            slot=state.slot,
-        )
-    )
-```
-
-<details>
-<summary>Diff from Fulu</summary>
-
-```diff
- def process_deposit_request(state: BeaconState, deposit_request: DepositRequest) -> None:
-+    if is_legacy_pubkey(deposit_request.pubkey):
-+        return
-+
-     state.pending_deposits.append(
-         PendingDeposit(
-             pubkey=deposit_request.pubkey,
-             withdrawal_credentials=deposit_request.withdrawal_credentials,
-             amount=deposit_request.amount,
-             signature=deposit_request.signature,
-             slot=state.slot,
-         )
-     )
-```
-
-</details>
-
 ###### Modified `get_validator_from_deposit`
 
 *[Modified in Izar:EIP8148:EIP8530:EIP8561]*
@@ -3557,169 +3427,6 @@ def add_validator_to_registry(
      set_or_append_list(state.previous_epoch_participation, index, ParticipationFlags(0b0000_0000))
      set_or_append_list(state.current_epoch_participation, index, ParticipationFlags(0b0000_0000))
      set_or_append_list(state.inactivity_scores, index, Uint64(0))
-```
-
-</details>
-
-##### Builder deposit requests
-
-###### Modified `add_builder_to_registry`
-
-*[Modified in Izar:EIP8530]*
-
-```python
-def add_builder_to_registry(
-    state: BeaconState,
-    # [Modified in Izar:EIP8530]
-    pubkey: XMSSPubkey,
-    version: Uint8,
-    execution_address: ExecutionAddress,
-    amount: Gwei,
-    slot: Slot,
-) -> None:
-    set_or_append_list(
-        state.builders,
-        get_index_for_new_builder(state),
-        Builder(
-            pubkey=pubkey,
-            version=version,
-            execution_address=execution_address,
-            balance=amount,
-            deposit_epoch=compute_epoch_at_slot(slot),
-            withdrawable_epoch=FAR_FUTURE_EPOCH,
-        ),
-    )
-```
-
-<details>
-<summary>Diff from Gloas</summary>
-
-```diff
- def add_builder_to_registry(
-     state: BeaconState,
--    pubkey: BLSPubkey,
-+    pubkey: XMSSPubkey,
-     version: Uint8,
-     execution_address: ExecutionAddress,
-     amount: Gwei,
-     slot: Slot,
- ) -> None:
-     set_or_append_list(
-         state.builders,
-         get_index_for_new_builder(state),
-         Builder(
-             pubkey=pubkey,
-             version=version,
-             execution_address=execution_address,
-             balance=amount,
-             deposit_epoch=compute_epoch_at_slot(slot),
-             withdrawable_epoch=FAR_FUTURE_EPOCH,
-         ),
-     )
-```
-
-</details>
-
-###### Modified `process_builder_deposit_request`
-
-*[Modified in Izar:EIP8530]*
-
-*Note*: A builder deposit is processed at once, so anyone who sees a legacy
-deposit could get in first with a deposit naming its key as an XMSS public key
-and their own address. A legacy deposit is therefore ignored, and its amount is
-not credited, if a builder with another address already holds its key.
-
-```python
-def process_builder_deposit_request(state: BeaconState, request: BuilderDepositRequest) -> None:
-    # Ignore deposits with unexpected withdrawal credential prefixes
-    if not is_builder_withdrawal_credential(request.withdrawal_credentials):
-        return
-
-    # [New in Izar:EIP8530]
-    pubkey = compute_deposit_pubkey(request.pubkey, request.withdrawal_credentials)
-    builder_pubkeys = [builder.pubkey for builder in state.builders]
-    # [Modified in Izar:EIP8530]
-    if pubkey not in builder_pubkeys:
-        # [New in Izar:EIP8530]
-        builder_index = get_index_for_new_builder(state)
-        add_builder_to_registry(
-            state,
-            # [Modified in Izar:EIP8530]
-            pubkey,
-            PAYLOAD_BUILDER_VERSION,
-            ExecutionAddress(request.withdrawal_credentials[12:]),
-            request.amount,
-            state.slot,
-        )
-        # [New in Izar:EIP8530]
-        if is_legacy_pubkey(request.pubkey):
-            initiate_builder_exit(state, builder_index)
-    else:
-        # [Modified in Izar:EIP8530]
-        builder_index = BuilderIndex(builder_pubkeys.index(pubkey))
-        builder = state.builders[builder_index]
-
-        # [New in Izar:EIP8530]
-        # A legacy deposit tops up only a builder with its own address
-        address = ExecutionAddress(request.withdrawal_credentials[12:])
-        if is_legacy_pubkey(request.pubkey) and builder.execution_address != address:
-            return
-
-        # If exited and swept, reset the withdrawable epoch
-        if builder.withdrawable_epoch != FAR_FUTURE_EPOCH and builder.balance == 0:
-            epoch = get_current_epoch(state)
-            builder.withdrawable_epoch = epoch + MIN_BUILDER_WITHDRAWABILITY_DELAY
-
-        # Increase balance by deposit amount
-        builder.balance += request.amount
-```
-
-<details>
-<summary>Diff from Gloas</summary>
-
-```diff
- def process_builder_deposit_request(state: BeaconState, request: BuilderDepositRequest) -> None:
-     if not is_builder_withdrawal_credential(request.withdrawal_credentials):
-         return
-
-+    pubkey = compute_deposit_pubkey(request.pubkey, request.withdrawal_credentials)
-     builder_pubkeys = [builder.pubkey for builder in state.builders]
--    if request.pubkey not in builder_pubkeys:
--        if is_valid_builder_deposit_signature(request):
--            add_builder_to_registry(
--                state,
--                request.pubkey,
--                PAYLOAD_BUILDER_VERSION,
--                ExecutionAddress(request.withdrawal_credentials[12:]),
--                request.amount,
--                state.slot,
--            )
-+    if pubkey not in builder_pubkeys:
-+        builder_index = get_index_for_new_builder(state)
-+        add_builder_to_registry(
-+            state,
-+            pubkey,
-+            PAYLOAD_BUILDER_VERSION,
-+            ExecutionAddress(request.withdrawal_credentials[12:]),
-+            request.amount,
-+            state.slot,
-+        )
-+        if is_legacy_pubkey(request.pubkey):
-+            initiate_builder_exit(state, builder_index)
-     else:
--        builder_index = BuilderIndex(builder_pubkeys.index(request.pubkey))
-+        builder_index = BuilderIndex(builder_pubkeys.index(pubkey))
-         builder = state.builders[builder_index]
-+
-+        address = ExecutionAddress(request.withdrawal_credentials[12:])
-+        if is_legacy_pubkey(request.pubkey) and builder.execution_address != address:
-+            return
-
-         if builder.withdrawable_epoch != FAR_FUTURE_EPOCH and builder.balance == 0:
-             epoch = get_current_epoch(state)
-             builder.withdrawable_epoch = epoch + MIN_BUILDER_WITHDRAWABILITY_DELAY
-
-         builder.balance += request.amount
 ```
 
 </details>
@@ -4090,10 +3797,11 @@ def process_consolidation_request(
 
 *[Modified in Izar:EIP8530]*
 
-*Note*: The PQ registration request lists are kept in `ExecutionRequests` but no
-longer processed. They let the first block after the upgrade carry the requests
-of a full parent from before it, and are empty for every later parent, since the
-execution layer no longer produces them.
+*Note*: The deposit, builder deposit, and PQ registration request lists are kept
+in `ExecutionRequests` but no longer processed. They let the first block after
+the upgrade carry the requests of a full parent from before it, whose deposits
+are not credited, and are empty for every later parent, since the execution
+layer no longer produces them.
 
 ```python
 def apply_parent_execution_payload(
@@ -4129,10 +3837,12 @@ def apply_parent_execution_payload(
         for operation in operations:
             fn(state, operation)
 
-    for_ops(requests.deposits, process_deposit_request)
+    # [Modified in Izar]
+    # Removed `process_deposit_request`
     for_ops(requests.withdrawals, process_withdrawal_request)
     for_ops(requests.consolidations, process_consolidation_request)
-    for_ops(requests.builder_deposits, process_builder_deposit_request)
+    # [Modified in Izar]
+    # Removed `process_builder_deposit_request`
     for_ops(requests.builder_exits, process_builder_exit_request)
     # [Modified in Izar:EIP8530]
     # Removed `process_validator_pq_registration_request`
@@ -4175,10 +3885,10 @@ def apply_parent_execution_payload(
          for operation in operations:
              fn(state, operation)
 
-     for_ops(requests.deposits, process_deposit_request)
+-    for_ops(requests.deposits, process_deposit_request)
      for_ops(requests.withdrawals, process_withdrawal_request)
      for_ops(requests.consolidations, process_consolidation_request)
-     for_ops(requests.builder_deposits, process_builder_deposit_request)
+-    for_ops(requests.builder_deposits, process_builder_deposit_request)
      for_ops(requests.builder_exits, process_builder_exit_request)
 -    for_ops(requests.validator_pq_registrations, process_validator_pq_registration_request)
 -    for_ops(requests.builder_pq_registrations, process_builder_pq_registration_request)

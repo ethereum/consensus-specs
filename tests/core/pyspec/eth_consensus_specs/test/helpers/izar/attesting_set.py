@@ -1,4 +1,4 @@
-from eth_consensus_specs.test.helpers.keys import get_vrf_root, pubkeys, xmss_pubkeys
+from eth_consensus_specs.test.helpers.keys import pubkeys
 from eth_consensus_specs.test.helpers.state import advance_past_shard_committee_period  # noqa: F401
 
 ADDRESS = b"\x22" * 20
@@ -137,18 +137,3 @@ def set_previous_participation(spec, state, participants):
         state.previous_epoch_participation[index] = (
             all_flags if index in participants else spec.ParticipationFlags(0)
         )
-
-
-def prepare_xmss_deposit(spec, key_index, eth):
-    """
-    A pending deposit for a new validator named by ``XMSS_DEPOSIT_PREFIX`` and
-    the XMSS public key at ``key_index``, with its VRF root in the first 40
-    bytes of the signature field, and no sweep threshold requested.
-    """
-    return spec.PendingDeposit(
-        pubkey=spec.BLSPubkey(spec.XMSS_DEPOSIT_PREFIX + xmss_pubkeys[key_index]),
-        withdrawal_credentials=b"\x02" + b"\x00" * 11 + ADDRESS,
-        amount=eth * spec.EFFECTIVE_BALANCE_INCREMENT,
-        signature=spec.BLSSignature(get_vrf_root(key_index) + b"\x00" * 56),
-        slot=spec.GENESIS_SLOT,
-    )

@@ -24,6 +24,8 @@ from eth_consensus_specs.test.helpers.forks import is_post_fork
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in AFTER_ELECTRA_PRE_POST_FORKS
+        # Izar disables deposits
+        if not is_post_fork(post, IZAR)
     ],
     earlier_forks_at_genesis=True,
 )

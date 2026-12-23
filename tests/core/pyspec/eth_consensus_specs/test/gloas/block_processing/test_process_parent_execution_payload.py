@@ -314,7 +314,7 @@ def test_process_parent_execution_payload__full_parent_with_execution_requests(s
         assert post_v.withdrawal_credentials == pre_v.withdrawal_credentials
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_parent_execution_payload__builder_credential_deposits_queued(spec, state):
     """
@@ -549,7 +549,7 @@ def test_process_parent_execution_payload__older_than_previous_epoch_builder_exi
     assert not spec.is_active_builder(state, builder_index)
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_parent_execution_payload__new_builder_does_not_reuse_topped_up_builder_slot(
     spec, state
@@ -618,7 +618,7 @@ def test_process_parent_execution_payload__new_builder_does_not_reuse_topped_up_
     assert state.builders[new_builder_index].balance == new_builder_amount
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_parent_execution_payload__duplicate_new_builder_after_slot_reuse(spec, state):
     """

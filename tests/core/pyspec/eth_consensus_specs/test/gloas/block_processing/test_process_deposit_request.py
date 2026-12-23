@@ -1,4 +1,5 @@
-from eth_consensus_specs.test.context import spec_state_test, with_gloas_and_later
+from eth_consensus_specs.test.context import spec_state_test, with_all_phases_from_to
+from eth_consensus_specs.test.helpers.constants import GLOAS, IZAR
 from eth_consensus_specs.test.helpers.deposit_requests import (
     assert_process_deposit_request,
     prepare_process_deposit_request,
@@ -13,7 +14,7 @@ from eth_consensus_specs.test.helpers.deposit_requests import (
 #
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_deposit_request__builder_credentials_queued(spec, state):
     """
@@ -52,7 +53,7 @@ def test_process_deposit_request__builder_credentials_queued(spec, state):
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_deposit_request__builder_pubkey_queued(spec, state):
     """
@@ -94,7 +95,7 @@ def test_process_deposit_request__builder_pubkey_queued(spec, state):
     assert state.builders[0] == pre_state.builders[0]
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_deposit_request__builder_pubkey_validator_credentials(spec, state):
     """

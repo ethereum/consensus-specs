@@ -1,7 +1,6 @@
 from eth_consensus_specs.test.context import (
     spec_state_test,
     with_all_phases_from_to,
-    with_electra_and_later,
 )
 from eth_consensus_specs.test.helpers.constants import ELECTRA, IZAR
 from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
@@ -27,7 +26,7 @@ def run_epoch_processing(spec, state, pending_deposits=None, pending_consolidati
     assert len(state.pending_consolidations) == 0
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_pending_deposit_extra_gwei(spec, state):
     # Deposit where the amount has a little extra gwei
@@ -64,7 +63,7 @@ def test_multiple_pending_deposits_same_pubkey(spec, state):
     assert state.validators[index].effective_balance == spec.MIN_ACTIVATION_BALANCE
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_multiple_pending_deposits_same_pubkey_different_signature(spec, state):
     # Create multiple deposits with the same pubkey, but only the first has a valid signature
@@ -89,7 +88,7 @@ def test_multiple_pending_deposits_same_pubkey_different_signature(spec, state):
     assert state.validators[index].effective_balance == spec.MIN_ACTIVATION_BALANCE
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_multiple_pending_deposits_same_pubkey_compounding(spec, state):
     # Create multiple deposits with the same pubkey and compounding creds
@@ -110,7 +109,7 @@ def test_multiple_pending_deposits_same_pubkey_compounding(spec, state):
     assert state.validators[index].effective_balance == state.balances[index]
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_multiple_pending_deposits_same_pubkey_below_upward_threshold(spec, state):
     # Create multiple deposits with top up lower than the upward threshold
@@ -133,7 +132,7 @@ def test_multiple_pending_deposits_same_pubkey_below_upward_threshold(spec, stat
     assert state.validators[index].effective_balance == deposit_0.amount
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_multiple_pending_deposits_same_pubkey_above_upward_threshold(spec, state):
     # Create multiple deposits with top up greater than the upward threshold

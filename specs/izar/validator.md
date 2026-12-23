@@ -206,22 +206,11 @@ sign data throughout the lifetime of the validator.
 
 ### Submit deposit
 
-*[Modified in Izar:EIP8530]*
+*[Modified in Izar]*
 
-After the upgrade, a deposit carries no signature. Its `pubkey` is
-`XMSS_DEPOSIT_PREFIX`, 8 zero bytes, followed by the validator's XMSS public
-key, and its `signature` holds the validator's VRF root followed by 56 zero
-bytes. A deposit whose XMSS public key is already in `state.validators` tops up
-that validator.
-
-The last 20 bytes of the withdrawal credentials of a deposit that creates a
-validator become its execution address, and bytes 1 and 2 can set its sweep
-threshold in ETH, little-endian, which is otherwise
-`MAX_EFFECTIVE_BALANCE_IZAR`. A deposit with the `0x00` prefix creates no
-validator.
-
-*Note*: A deposit whose `pubkey` does not start with 8 zero bytes names a BLS
-public key. It is ignored, and its amount is not credited.
+Deposits are disabled. A deposit pending at the upgrade is still applied, but
+any other deposit is not credited, including one in the last payload before the
+upgrade, whose requests are applied after it.
 
 ## Validator assignments
 
