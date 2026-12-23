@@ -58,6 +58,7 @@ get_attesting_indices = cache_this(
             "ATTESTING_SET_GINDEX_PQ": "GeneralizedIndex(11892)",
             "RANDAO_MIXES_GINDEX_PQ": "GeneralizedIndex(360)",
             "EXECUTION_BLOCK_HASH_GINDEX_PQ": "GeneralizedIndex(2856)",
+            "FINALIZED_ROOT_GINDEX_PQ": "GeneralizedIndex(735)",
         }
 
     @classmethod

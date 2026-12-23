@@ -9,6 +9,7 @@
   - [`AttestingSetBranch`](#attestingsetbranch)
   - [`RandaoMixBranch`](#randaomixbranch)
   - [`ExecutionBlockHashBranch`](#executionblockhashbranch)
+  - [`FinalizedRootBranch`](#finalizedrootbranch)
   - [`CoreParticipation`](#coreparticipation)
   - [`HeadChain`](#headchain)
   - [`CoreAttestations`](#coreattestations)
@@ -35,6 +36,7 @@
   - [`is_valid_light_client_core_header`](#is_valid_light_client_core_header)
   - [`is_valid_core_set_snapshot`](#is_valid_core_set_snapshot)
   - [`apply_core_set_delta`](#apply_core_set_delta)
+  - [`has_finalized_header`](#has_finalized_header)
   - [`is_supported_proof_system`](#is_supported_proof_system)
   - [`verify_epoch_proof`](#verify_epoch_proof)
 - [Light client initialization](#light-client-initialization)
@@ -59,7 +61,11 @@ its validator index, XMSS public key and effective balance. It confirms a head
 by checking the XMSS signatures of the core members on duty in one slot against
 that set, and it moves to the next epoch's core with a Merkle branch from a
 confirmed state and a delta between the two member lists. A head or a core
-reached this way is confirmed, not justified. Justification and finalization
+reached this way is confirmed, not justified. The state of a confirmed header
+records the finalized checkpoint the chain computed, and a set update proves it
+with a branch, as the Altair protocol does: the light client then holds a
+finalized header with the assurance of the confirmation that led to it, not with
+a verification of the target votes. Verified justification and finalization
 reach a light client only through an epoch proof, an optional extension whose
 statement and public inputs this document fixes while the proof systems that
 produce it are not.
@@ -103,6 +109,17 @@ class ExecutionBlockHashBranch(Vector[Bytes32]):
     """
 
     LENGTH = floorlog2(EXECUTION_BLOCK_HASH_GINDEX_PQ)
+```
+
+### `FinalizedRootBranch`
+
+```python
+class FinalizedRootBranch(Vector[Bytes32]):
+    """
+    A Merkle branch proving ``finalized_checkpoint.root`` within ``BeaconState``.
+    """
+
+    LENGTH = floorlog2(FINALIZED_ROOT_GINDEX_PQ)
 ```
 
 ### `CoreParticipation`
@@ -161,6 +178,7 @@ class EpochProofData(ByteList):
 | `ATTESTING_SET_GINDEX_PQ`        | `get_generalized_index(BeaconState, "attesting_sets", 0)` (= 11,892)                                               |
 | `RANDAO_MIXES_GINDEX_PQ`         | `get_generalized_index(BeaconState, "randao_mixes")` (= 360)                                                       |
 | `EXECUTION_BLOCK_HASH_GINDEX_PQ` | `get_generalized_index(BeaconBlockBody, "signed_execution_payload_bid", "message", "parent_block_hash")` (= 2,856) |
+| `FINALIZED_ROOT_GINDEX_PQ`       | `get_generalized_index(BeaconState, "finalized_checkpoint", "root")` (= 735)                                       |
 
 *Note*: The branches to the three attesting sets have the same length, and so
 have those to the randao mixes; `get_attesting_set_gindex` and
@@ -267,7 +285,11 @@ class CoreSetDelta(Container):
 *Note*: `attested_header` is a block of epoch `e`, confirmed by `confirmation`
 under the core of `e`. Its state holds the attesting set of `e + 1` and the
 randao mix that seeds the committees of `e + 1`, proven here, and `delta` leads
-from the core members of `e` to those of `e + 1`.
+from the core members of `e` to those of `e + 1`. `finalized_header` is the
+block of the finalized checkpoint recorded in that state, proven by
+`finality_branch`; both are empty when the update carries no finality, and
+`finalized_header` alone is empty while the recorded root is the zero root of
+genesis.
 
 ```python
 class LightClientCoreSetUpdate(Container):
@@ -278,6 +300,8 @@ class LightClientCoreSetUpdate(Container):
     randao_mix: Bytes32
     randao_mix_branch: RandaoMixBranch
     delta: CoreSetDelta
+    finalized_header: LightClientCoreHeader
+    finality_branch: FinalizedRootBranch
 ```
 
 ### `EpochProofPublicInputs`
@@ -328,7 +352,11 @@ class LightClientCoreStore:
     seed: Bytes32
     # Latest confirmed head
     head: LightClientCoreHeader
-    # Only from epoch proofs
+    # Block of the finalized checkpoint recorded in the state of an accepted
+    # header; the bootstrap header at initialization. Its assurance is that of
+    # the confirmations that led to it
+    finalized_header: LightClientCoreHeader
+    # Only from epoch proofs, which verify the target votes
     justified: Checkpoint | None
     finalized: Checkpoint | None
 ```
@@ -482,6 +510,17 @@ def apply_core_set_delta(members: CoreMembers, delta: CoreSetDelta) -> CoreMembe
     return CoreMembers(data=[current[index] for index in sorted(current)])
 ```
 
+### `has_finalized_header`
+
+```python
+def has_finalized_header(update: LightClientCoreSetUpdate) -> bool:
+    """
+    Return whether ``update`` proves the finalized checkpoint recorded in the
+    state of its attested header.
+    """
+    return update.finality_branch != FinalizedRootBranch()
+```
+
 ### `is_supported_proof_system`
 
 *Note*: The registry of proof systems is empty in this version, so no epoch
@@ -535,6 +574,7 @@ def initialize_light_client_core_store(
         core_members=snapshot.core_members,
         seed=compute_attester_seed(snapshot.attesting_set.epoch, snapshot.randao_mix),
         head=bootstrap.header,
+        finalized_header=bootstrap.header,
         justified=None,
         finalized=None,
     )
@@ -638,7 +678,9 @@ new votes: its state was accepted with it, so the update MAY carry a
 confirmation without attestations. This is how a light client leaves the epoch
 of its trusted checkpoint without a confirmation of another block of that epoch.
 A light client that missed `n` epochs applies `n` updates in sequence; an epoch
-proof replaces them by one.
+proof replaces them by one. An update that carries finality moves
+`store.finalized_header` forward; the genesis checkpoint is recorded as the zero
+root, so an empty `finalized_header` with a branch proves that root.
 
 ```python
 def process_core_set_update(
@@ -681,12 +723,35 @@ def process_core_set_update(
     core_members = apply_core_set_delta(store.core_members, update.delta)
     assert hash_tree_root(core_members) == update.attesting_set.core_root
 
+    # The finalized checkpoint recorded in the state, if the update carries it
+    if not has_finalized_header(update):
+        assert update.finalized_header == LightClientCoreHeader.empty()
+    else:
+        if update.finalized_header == LightClientCoreHeader.empty():
+            finalized_root = Bytes32()
+        else:
+            assert is_valid_light_client_core_header(update.finalized_header)
+            finalized_root = hash_tree_root(update.finalized_header.beacon)
+        gindex = FINALIZED_ROOT_GINDEX_PQ
+        assert is_valid_merkle_branch(
+            leaf=finalized_root,
+            branch=update.finality_branch,
+            depth=floorlog2(gindex),
+            index=get_subtree_index(gindex),
+            root=header.beacon.state_root,
+        )
+
     store.header = header
     store.attesting_set = update.attesting_set
     store.core_members = core_members
     store.seed = compute_attester_seed(next_epoch, update.randao_mix)
     if header.beacon.slot > store.head.beacon.slot:
         store.head = header
+    if (
+        has_finalized_header(update)
+        and update.finalized_header.beacon.slot > store.finalized_header.beacon.slot
+    ):
+        store.finalized_header = update.finalized_header
 ```
 
 ### `process_epoch_proof`

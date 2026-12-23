@@ -7,7 +7,11 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.attestations import build_attestation_data
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.constants import PQ
-from eth_consensus_specs.test.helpers.pq.attestations import get_single_attestations
+from eth_consensus_specs.test.helpers.pq.attestations import (
+    get_single_attestations,
+    next_epoch_with_attestations,
+    state_transition_with_attestations,
+)
 from eth_consensus_specs.test.helpers.state import (
     next_epoch,
     state_transition_and_sign_block,
@@ -213,6 +217,7 @@ def test_core_set_update_to_next_epoch(spec, state):
         confirmation,
         core_members_of(spec, state, epoch),
         core_members_of(spec, state, epoch + 1),
+        None,
     )
     spec.process_core_set_update(store, update, state.slot, state.genesis_validators_root)
 
@@ -243,6 +248,7 @@ def test_core_set_update_from_bootstrap_header(spec, state):
         confirmation,
         core_members_of(spec, state, epoch),
         core_members_of(spec, state, epoch + 1),
+        None,
     )
     spec.process_core_set_update(store, update, state.slot, state.genesis_validators_root)
 
@@ -273,12 +279,138 @@ def test_core_set_update_without_votes_rejected(spec, state):
         confirmation,
         core_members_of(spec, state, epoch),
         core_members_of(spec, state, epoch + 1),
+        None,
     )
     expect_assertion_error(
         lambda: spec.process_core_set_update(
             store, update, state.slot, state.genesis_validators_root
         )
     )
+    yield "update", update
+
+
+def run_to_finality(spec, state):
+    """
+    Apply epochs with full attestations until the state finalizes a
+    checkpoint. Return the signed blocks by root and the last block, the
+    checkpoint block of the epoch the state is in.
+    """
+    blocks = {}
+    for _ in range(8):
+        for signed_block in next_epoch_with_attestations(
+            spec, state, fill_cur_epoch=True, fill_prev_epoch=True
+        ):
+            blocks[spec.hash_tree_root(signed_block.message)] = signed_block
+        if state.finalized_checkpoint.root != spec.Bytes32():
+            return blocks, signed_block
+    raise AssertionError("no finality within eight epochs")
+
+
+def set_update_with_finality(spec, state, store, signed_block, finalized_block):
+    """
+    The set update from ``signed_block``, confirmed under ``store``, carrying
+    ``finalized_block`` as the finalized header.
+    """
+    epoch = spec.compute_epoch_at_slot(signed_block.message.slot)
+    confirmation = confirm_block(spec, state, store, signed_block)
+    return spec.create_light_client_core_set_update(
+        state,
+        signed_block,
+        confirmation,
+        core_members_of(spec, state, epoch),
+        core_members_of(spec, state, epoch + 1),
+        finalized_block,
+    )
+
+
+def next_update_with_finality(spec, state, blocks, store):
+    """
+    Apply the first block of the next epoch with attestations and return the
+    set update from it, carrying the finalized checkpoint its state records.
+    """
+    signed_block = state_transition_with_attestations(
+        spec, state, fill_cur_epoch=True, fill_prev_epoch=True
+    )
+    blocks[spec.hash_tree_root(signed_block.message)] = signed_block
+    finalized_block = blocks[state.finalized_checkpoint.root]
+    update = set_update_with_finality(spec, state, store, signed_block, finalized_block)
+    for _ in range(spec.SLOTS_PER_EPOCH - 1):
+        later_block = state_transition_with_attestations(
+            spec, state, fill_cur_epoch=True, fill_prev_epoch=True
+        )
+        blocks[spec.hash_tree_root(later_block.message)] = later_block
+    return update, finalized_block
+
+
+@with_phases([PQ])
+@spec_configured_state_test(fork_epochs_at_genesis(PQ))
+def test_core_set_update_with_finality(spec, state):
+    """
+    A set update proves the finalized checkpoint recorded in the state of its
+    attested header. The store starts with the bootstrap header as finalized
+    and moves to a later checkpoint once an update records one.
+    """
+    blocks, checkpoint_block = run_to_finality(spec, state)
+    store = bootstrap_store(spec, state, checkpoint_block)
+    bootstrap_header = store.finalized_header
+
+    for _ in range(6):
+        update, finalized_block = next_update_with_finality(spec, state, blocks, store)
+        assert spec.has_finalized_header(update)
+        spec.process_core_set_update(store, update, state.slot, state.genesis_validators_root)
+        assert store.finalized_header.beacon.slot >= bootstrap_header.beacon.slot
+        if store.finalized_header != bootstrap_header:
+            break
+    else:
+        raise AssertionError("the finalized header never passed the bootstrap header")
+
+    assert store.finalized_header == spec.block_to_light_client_core_header(finalized_block)
+    assert spec.hash_tree_root(store.finalized_header.beacon) == spec.hash_tree_root(
+        finalized_block.message
+    )
+    yield "update", update
+
+
+@with_phases([PQ])
+@spec_configured_state_test(fork_epochs_at_genesis(PQ))
+def test_core_set_update_rejects_wrong_finalized_header(spec, state):
+    """
+    A finalized header that is not the block of the recorded checkpoint fails
+    the finality branch; the same update with the right header passes.
+    """
+    blocks, checkpoint_block = run_to_finality(spec, state)
+    store = bootstrap_store(spec, state, checkpoint_block)
+    update, _ = next_update_with_finality(spec, state, blocks, store)
+
+    wrong = update.copy()
+    wrong.finalized_header = update.attested_header
+    expect_assertion_error(
+        lambda: spec.process_core_set_update(
+            store, wrong, state.slot, state.genesis_validators_root
+        )
+    )
+    spec.process_core_set_update(store, update, state.slot, state.genesis_validators_root)
+    yield "update", wrong
+
+
+@with_phases([PQ])
+@spec_configured_state_test(fork_epochs_at_genesis(PQ))
+def test_core_set_update_without_finality_keeps_finalized_header(spec, state):
+    """
+    An update without a finality branch leaves the stored finalized header,
+    the bootstrap header, untouched.
+    """
+    next_epoch(spec, state)
+    signed_block = apply_block(spec, state)
+    store = bootstrap_store(spec, state, signed_block)
+    bootstrap_header = store.finalized_header
+    signed_block = apply_block(spec, state)
+
+    update = set_update_with_finality(spec, state, store, signed_block, None)
+    assert not spec.has_finalized_header(update)
+    spec.process_core_set_update(store, update, state.slot, state.genesis_validators_root)
+
+    assert store.finalized_header == bootstrap_header
     yield "update", update
 
 

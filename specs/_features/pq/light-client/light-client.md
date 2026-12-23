@@ -50,8 +50,9 @@ with the network under PQ Orbit.
    objects and passes them to
    [`process_head_confirmation`](./sync-protocol.md#process_head_confirmation).
    A confirmed head is not final: applications that move value SHOULD wait for
-   an epoch proof of justification or finality, or use a higher confirmation
-   threshold.
+   `store.finalized_header` to pass the block they rely on, which carries the
+   assurance of the confirmations that led to it, or for an epoch proof of
+   justification or finality, or use a higher confirmation threshold.
 6. At each epoch boundary the light client fetches the set update of the epoch
    that ended, so that its stored set stays the one the current votes are
    weighed with.

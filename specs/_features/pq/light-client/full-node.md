@@ -226,6 +226,7 @@ def create_light_client_core_set_update(
     confirmation: LightClientHeadConfirmation,
     core_members: CoreMembers,
     next_core_members: CoreMembers,
+    finalized_block: SignedBeaconBlock | None,
 ) -> LightClientCoreSetUpdate:
     """
     Return the set update from the epoch of ``block``, whose post-state is
@@ -233,6 +234,9 @@ def create_light_client_core_set_update(
     ``confirmation``, to the next epoch. ``core_members`` are the members of
     the block's epoch and ``next_core_members`` those of the next. For a block
     the light client already holds, ``confirmation`` MAY carry no votes.
+    ``finalized_block`` is the block of ``state.finalized_checkpoint``, or the
+    genesis block while that checkpoint still has the zero root; ``None``
+    leaves finality out of the update.
     """
     epoch = compute_epoch_at_slot(block.message.slot)
     next_epoch = Epoch(epoch + 1)
@@ -240,6 +244,18 @@ def create_light_client_core_set_update(
     assert hash_tree_root(core_members) == get_attesting_set(state, epoch).core_root
     assert hash_tree_root(next_core_members) == attesting_set.core_root
     assert confirmation.attested_header == block_to_light_client_core_header(block)
+
+    finalized_header = LightClientCoreHeader.empty()
+    finality_branch = FinalizedRootBranch()
+    if finalized_block is not None:
+        if state.finalized_checkpoint.root != Bytes32():
+            finalized_header = block_to_light_client_core_header(finalized_block)
+            assert hash_tree_root(finalized_header.beacon) == state.finalized_checkpoint.root
+        else:
+            assert finalized_block.message.slot == GENESIS_SLOT
+        finality_branch = FinalizedRootBranch(
+            data=compute_merkle_proof(state, FINALIZED_ROOT_GINDEX_PQ)
+        )
 
     return LightClientCoreSetUpdate(
         attested_header=confirmation.attested_header,
@@ -253,5 +269,7 @@ def create_light_client_core_set_update(
             data=compute_merkle_proof(state, get_randao_mix_gindex(next_epoch))
         ),
         delta=create_core_set_delta(core_members, next_core_members),
+        finalized_header=finalized_header,
+        finality_branch=finality_branch,
     )
 ```
