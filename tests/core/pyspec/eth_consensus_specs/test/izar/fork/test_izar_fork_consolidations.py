@@ -8,6 +8,8 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.constants import HEZE, IZAR
 from eth_consensus_specs.test.helpers.izar.fork import IZAR_FORK_TEST_META_TAGS, run_fork_test
 from eth_consensus_specs.test.helpers.izar.registrations import register_xmss_pubkeys
+from eth_consensus_specs.test.helpers.keys import xmss_pubkeys
+from eth_consensus_specs.test.helpers.state import next_epoch
 from eth_consensus_specs.test.helpers.withdrawals import (
     set_compounding_withdrawal_credential_with_balance,
 )
@@ -199,3 +201,100 @@ def test_fork_pending_chain_preserves_locked_pq_source_balance(spec, phases, sta
     assert post.balances[first] == 0
     assert post.balances[intermediate] == locked
     assert post.balances[target] == sum(state.balances[:3]) - locked
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_custom_state(default_balances_electra, default_activation_threshold)
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_pq_consolidation_requires_activated_source(spec, phases, state):
+    activating, waiting, target = 0, 1, 2
+    register_xmss_pubkeys(spec, state)
+    state.validator_pq_registrations[target].sweep_threshold = 8192
+    for source in (activating, waiting):
+        request = prepare_validator_pq_consolidation_request(spec, state, source, target)
+        spec.process_validator_pq_registration_request(state, request)
+    next_epoch(spec, state)
+    epoch = spec.get_current_epoch(state)
+    state.validators[activating].activation_epoch = epoch
+    state.validators[waiting].activation_epoch = epoch + 1
+
+    post = yield from run_fork_test(phases[IZAR], state)
+
+    assert post.balances[activating] == 0
+    assert post.balances[waiting] == state.balances[waiting]
+    assert post.balances[target] == state.balances[activating] + state.balances[target]
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_custom_state(default_balances_electra, default_activation_threshold)
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_pq_consolidation_ignores_exiting_target(spec, phases, state):
+    source, target = 0, 1
+    register_xmss_pubkeys(spec, state)
+    state.validator_pq_registrations[target].sweep_threshold = 8192
+    request = prepare_validator_pq_consolidation_request(spec, state, source, target)
+    spec.process_validator_pq_registration_request(state, request)
+    spec.initiate_validator_exit(state, target)
+
+    post = yield from run_fork_test(phases[IZAR], state)
+
+    # The target keeps its registration for itself, but it is exiting.
+    assert post.validators[target].pubkey == xmss_pubkeys[target]
+    assert post.balances[source] == state.balances[source]
+    assert post.balances[target] == state.balances[target]
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_custom_state(default_balances_electra, default_activation_threshold)
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_pq_consolidations_fill_target_in_registration_order(spec, phases, state):
+    target, first, second, third = 0, 3, 1, 2
+    sources = (first, second, third)
+    others = [index for index in range(len(state.validators)) if index not in sources]
+    register_xmss_pubkeys(spec, state, others)
+    state.validator_pq_registrations[target].sweep_threshold = 5120
+    # Each source registers for the first time, so its registration is appended.
+    for source in sources:
+        request = prepare_validator_pq_consolidation_request(spec, state, source, target)
+        spec.process_validator_pq_registration_request(state, request)
+
+    post = yield from run_fork_test(phases[IZAR], state)
+
+    # The first two transfers consume all 3072 ETH of capacity.
+    unit = spec.EFFECTIVE_BALANCE_INCREMENT
+    assert post.balances[first] == 0
+    assert post.balances[second] == 1024 * unit
+    assert post.balances[third] == state.balances[third]
+    assert post.balances[target] == post.validators[target].effective_balance == 5120 * unit
+    assert sum(post.balances) == sum(state.balances)
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_custom_state(default_balances_electra, default_activation_threshold)
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_consolidations_fill_target_to_max_effective_balance(spec, phases, state):
+    first, second, third, fourth, fifth, target = 3, 4, 0, 1, 2, 5
+    unit = spec.EFFECTIVE_BALANCE_INCREMENT
+    register_xmss_pubkeys(spec, state)
+    state.validator_pq_registrations[target].sweep_threshold = 8192
+    set_compounding_withdrawal_credential_with_balance(spec, state, target, balance=1024 * unit)
+    for source in (first, second):
+        spec.initiate_validator_consolidation(state, source, target)
+    for source in (third, fourth, fifth):
+        request = prepare_validator_pq_consolidation_request(spec, state, source, target)
+        spec.process_validator_pq_registration_request(state, request)
+
+    post = yield from run_fork_test(phases[IZAR], state)
+
+    # The sources offer 10240 ETH, but the target has only 7168 ETH of capacity.
+    max_effective_balance = phases[IZAR].MAX_EFFECTIVE_BALANCE_IZAR
+    assert post.balances[first] == post.balances[second] == post.balances[third] == 0
+    assert post.balances[fourth] == 1024 * unit
+    assert post.balances[fifth] == state.balances[fifth]
+    assert post.balances[target] == post.validators[target].effective_balance
+    assert post.balances[target] == max_effective_balance
+    assert sum(post.balances) == sum(state.balances)
