@@ -238,19 +238,17 @@ def process_consolidations(pre: heze.BeaconState, post: BeaconState) -> None:
     pq_consolidations: list[tuple[ValidatorIndex, ValidatorIndex]] = []
     finalized_slot = compute_start_slot_at_epoch(pre.finalized_checkpoint.epoch)
     for registration in pre.validator_pq_registrations:
+        source = registration.validator_index
+        target = registration.target_index
         if registration.slot > finalized_slot:
             continue
-        if registration.validator_index == registration.target_index:
+        if source == target:
             continue
-        if pre.validators[registration.validator_index].exit_epoch != FAR_FUTURE_EPOCH:
+        if pre.validators[source].exit_epoch != FAR_FUTURE_EPOCH:
             continue
-        if is_valid_consolidation(
-            pre, post, registration.validator_index, registration.target_index
-        ):
-            pq_consolidations.append((registration.validator_index, registration.target_index))
+        if is_valid_consolidation(pre, post, source, target):
+            pq_consolidations.append((source, target))
 
-    # Initiating a pending consolidation schedules the source's exit, so any
-    # pending transfers into that source must precede it in the queue.
     destinations = dict(pq_consolidations)
     pending: list[tuple[ValidatorIndex, ValidatorIndex]] = []
     for consolidation in reversed(pre.pending_consolidations):
@@ -261,7 +259,6 @@ def process_consolidations(pre: heze.BeaconState, post: BeaconState) -> None:
             destinations[source] = destination
             pending.append((source, destination))
 
-    # Allocate capacity in the original queue order before PQ consolidations.
     for source, target in reversed(pending):
         apply_consolidation(pre, post, source, target)
     for source, target in pq_consolidations:
