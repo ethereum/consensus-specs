@@ -8,11 +8,11 @@
 - [The gossip domain: gossipsub](#the-gossip-domain-gossipsub)
   - [Topics and messages](#topics-and-messages)
     - [`light_client_head_confirmation`](#light_client_head_confirmation)
-    - [`light_client_core_set_update`](#light_client_core_set_update)
+    - [`light_client_core_update`](#light_client_core_update)
 - [The Req/Resp domain](#the-reqresp-domain)
   - [Messages](#messages)
     - [LightClientCoreBootstrap](#lightclientcorebootstrap)
-    - [LightClientCoreSetUpdatesByRange](#lightclientcoresetupdatesbyrange)
+    - [LightClientCoreUpdatesByRange](#lightclientcoreupdatesbyrange)
     - [LightClientHeadConfirmation](#lightclientheadconfirmation)
     - [LightClientEpochProofByEpoch](#lightclientepochproofbyepoch)
 
@@ -39,9 +39,9 @@ light clients, once per slot, as `light_client_optimistic_update` does today. A
 node that serves it SHOULD publish the confirmation of the head of its fork
 choice as soon as the votes of the slot reach the threshold.
 
-#### `light_client_core_set_update`
+#### `light_client_core_update`
 
-This topic is used to propagate the `LightClientCoreSetUpdate` of the current
+This topic is used to propagate the `LightClientCoreUpdate` of the current
 epoch, once per epoch, as `light_client_finality_update` does today. A node
 SHOULD publish it for the first confirmed block of the epoch.
 
@@ -54,9 +54,9 @@ SHOULD publish it for the first confirmed block of the epoch.
 Requests the `LightClientCoreBootstrap` for a given block root, as
 `LightClientBootstrap` does today.
 
-#### LightClientCoreSetUpdatesByRange
+#### LightClientCoreUpdatesByRange
 
-Requests the `LightClientCoreSetUpdate` objects of a range of epochs
+Requests the `LightClientCoreUpdate` objects of a range of epochs
 `[start_epoch, start_epoch + count)`, in ascending order of epoch, as
 `LightClientUpdatesByRange` does for sync committee periods. The response MUST
 NOT contain more than `MAX_REQUEST_LIGHT_CLIENT_UPDATES` results.

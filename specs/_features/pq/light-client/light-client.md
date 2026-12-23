@@ -33,18 +33,18 @@ with the network under PQ Orbit.
 4. The light client tracks the epoch of its stored attesting set,
    `store.attesting_set.epoch`, against the current epoch. While the store is
    behind, it fetches
-   [`LightClientCoreSetUpdate`](./sync-protocol.md#lightclientcoresetupdate)
-   objects for the missing epochs and passes each to
-   [`process_core_set_update`](./sync-protocol.md#process_core_set_update), in
-   order. The update for the epoch of the bootstrap header MAY name that header
-   with a confirmation without votes, since the store accepted its state at
+   [`LightClientCoreUpdate`](./sync-protocol.md#lightclientcoreupdate) objects
+   for the missing epochs and passes each to
+   [`process_core_update`](./sync-protocol.md#process_core_update), in order.
+   The update for the epoch of the bootstrap header MAY name that header with a
+   confirmation without votes, since the store accepted its state at
    initialization. Where a provider offers
    [`LightClientEpochProof`](./sync-protocol.md#lightclientepochproof) objects
    for a proof system the light client supports, it MAY pass one to
    [`process_epoch_proof`](./sync-protocol.md#process_epoch_proof) instead, then
    load the core of the justified epoch with a
-   [`CoreSetSnapshot`](./sync-protocol.md#coresetsnapshot) proven under the
-   proof's `justified_state_root`.
+   [`CoreSnapshot`](./sync-protocol.md#coresnapshot) proven under the proof's
+   `justified_state_root`.
 5. Once the store is in the current epoch, the light client keeps fetching
    [`LightClientHeadConfirmation`](./sync-protocol.md#lightclientheadconfirmation)
    objects and passes them to

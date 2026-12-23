@@ -10,12 +10,12 @@
   - [`block_to_light_client_core_header`](#block_to_light_client_core_header)
 - [Deriving light client data](#deriving-light-client-data)
   - [`create_attesting_set_summary`](#create_attesting_set_summary)
-  - [`create_core_set_snapshot`](#create_core_set_snapshot)
+  - [`create_core_snapshot`](#create_core_snapshot)
   - [`create_light_client_core_bootstrap`](#create_light_client_core_bootstrap)
   - [`create_light_client_head_confirmation`](#create_light_client_head_confirmation)
-  - [`create_core_set_delta`](#create_core_set_delta)
+  - [`create_core_delta`](#create_core_delta)
   - [`create_empty_head_confirmation`](#create_empty_head_confirmation)
-  - [`create_light_client_core_set_update`](#create_light_client_core_set_update)
+  - [`create_light_client_core_update`](#create_light_client_core_update)
 
 <!-- mdformat-toc end -->
 
@@ -88,19 +88,19 @@ def create_attesting_set_summary(attesting_set: AttestingSet) -> AttestingSetSum
     )
 ```
 
-### `create_core_set_snapshot`
+### `create_core_snapshot`
 
 ```python
-def create_core_set_snapshot(
+def create_core_snapshot(
     state: BeaconState, epoch: Epoch, core_members: CoreMembers
-) -> CoreSetSnapshot:
+) -> CoreSnapshot:
     """
     Return the snapshot of the attesting set of ``epoch`` held by ``state``,
     with ``core_members`` the members the set commits to.
     """
     attesting_set = get_attesting_set(state, epoch)
     assert hash_tree_root(core_members) == attesting_set.core_root
-    return CoreSetSnapshot(
+    return CoreSnapshot(
         attesting_set=create_attesting_set_summary(attesting_set),
         attesting_set_branch=AttestingSetBranch(
             data=compute_merkle_proof(state, get_attesting_set_gindex(epoch))
@@ -132,7 +132,7 @@ def create_light_client_core_bootstrap(
 
     return LightClientCoreBootstrap(
         header=block_to_light_client_core_header(block),
-        snapshot=create_core_set_snapshot(
+        snapshot=create_core_snapshot(
             state, compute_epoch_at_slot(block.message.slot), core_members
         ),
     )
@@ -189,17 +189,17 @@ def create_light_client_head_confirmation(
     )
 ```
 
-### `create_core_set_delta`
+### `create_core_delta`
 
 ```python
-def create_core_set_delta(previous: CoreMembers, next: CoreMembers) -> CoreSetDelta:
+def create_core_delta(previous: CoreMembers, next: CoreMembers) -> CoreDelta:
     """
-    Return the delta that ``apply_core_set_delta`` turns ``previous`` into
+    Return the delta that ``apply_core_delta`` turns ``previous`` into
     ``next`` with.
     """
     before = {member.validator_index: member for member in previous}
     after = {member.validator_index: member for member in next}
-    return CoreSetDelta(
+    return CoreDelta(
         base_root=hash_tree_root(previous),
         removed=AttestingSetIndices(data=sorted(index for index in before if index not in after)),
         upserted=CoreMembers(
@@ -216,8 +216,7 @@ def create_core_set_delta(previous: CoreMembers, next: CoreMembers) -> CoreSetDe
 
 *Note*: For a set update from a header the light client already holds, such as
 its bootstrap header, the node passes a confirmation without attestations;
-`process_core_set_update` accepts it only for a header the store accepted
-before.
+`process_core_update` accepts it only for a header the store accepted before.
 
 ```python
 def create_empty_head_confirmation(
@@ -235,17 +234,17 @@ def create_empty_head_confirmation(
     )
 ```
 
-### `create_light_client_core_set_update`
+### `create_light_client_core_update`
 
 ```python
-def create_light_client_core_set_update(
+def create_light_client_core_update(
     state: BeaconState,
     block: SignedBeaconBlock,
     confirmation: LightClientHeadConfirmation,
     core_members: CoreMembers,
     next_core_members: CoreMembers,
     finalized_block: SignedBeaconBlock | None,
-) -> LightClientCoreSetUpdate:
+) -> LightClientCoreUpdate:
     """
     Return the set update from the epoch of ``block``, whose post-state is
     ``state`` and whose confirmation under the core of that epoch is
@@ -275,8 +274,7 @@ def create_light_client_core_set_update(
             data=compute_merkle_proof(state, FINALIZED_ROOT_GINDEX_PQ)
         )
 
-    return LightClientCoreSetUpdate(
-        attested_header=confirmation.attested_header,
+    return LightClientCoreUpdate(
         confirmation=confirmation,
         attesting_set=create_attesting_set_summary(attesting_set),
         attesting_set_branch=AttestingSetBranch(
@@ -286,7 +284,7 @@ def create_light_client_core_set_update(
         randao_mix_branch=RandaoMixBranch(
             data=compute_merkle_proof(state, get_randao_mix_gindex(next_epoch))
         ),
-        delta=create_core_set_delta(core_members, next_core_members),
+        delta=create_core_delta(core_members, next_core_members),
         finalized_header=finalized_header,
         finality_branch=finality_branch,
     )

@@ -21,11 +21,11 @@
   - [`LightClientCoreHeader`](#lightclientcoreheader)
   - [`CompactCoreAttestation`](#compactcoreattestation)
   - [`AttestingSetSummary`](#attestingsetsummary)
-  - [`CoreSetSnapshot`](#coresetsnapshot)
+  - [`CoreSnapshot`](#coresnapshot)
   - [`LightClientCoreBootstrap`](#lightclientcorebootstrap)
   - [`LightClientHeadConfirmation`](#lightclientheadconfirmation)
-  - [`CoreSetDelta`](#coresetdelta)
-  - [`LightClientCoreSetUpdate`](#lightclientcoresetupdate)
+  - [`CoreDelta`](#coredelta)
+  - [`LightClientCoreUpdate`](#lightclientcoreupdate)
   - [`EpochProofPublicInputs`](#epochproofpublicinputs)
   - [`LightClientEpochProof`](#lightclientepochproof)
   - [`LightClientCoreStore`](#lightclientcorestore)
@@ -36,8 +36,8 @@
   - [`compute_attester_seed`](#compute_attester_seed)
   - [`get_slot_core_positions`](#get_slot_core_positions)
   - [`is_valid_light_client_core_header`](#is_valid_light_client_core_header)
-  - [`is_valid_core_set_snapshot`](#is_valid_core_set_snapshot)
-  - [`apply_core_set_delta`](#apply_core_set_delta)
+  - [`is_valid_core_snapshot`](#is_valid_core_snapshot)
+  - [`apply_core_delta`](#apply_core_delta)
   - [`has_finalized_header`](#has_finalized_header)
   - [`is_supported_proof_system`](#is_supported_proof_system)
   - [`verify_epoch_proof`](#verify_epoch_proof)
@@ -46,7 +46,7 @@
 - [Light client state updates](#light-client-state-updates)
   - [`validate_head_confirmation`](#validate_head_confirmation)
   - [`process_head_confirmation`](#process_head_confirmation)
-  - [`process_core_set_update`](#process_core_set_update)
+  - [`process_core_update`](#process_core_update)
   - [`process_epoch_proof`](#process_epoch_proof)
 
 <!-- mdformat-toc end -->
@@ -246,7 +246,7 @@ class AttestingSetSummary(Container):
     core_root: Root
 ```
 
-### `CoreSetSnapshot`
+### `CoreSnapshot`
 
 *Note*: The attesting set of one epoch, as its summary, with its core members
 and the randao mix that seeds its committees, each proven against the state root
@@ -254,7 +254,7 @@ of a block whose state holds them. `hash_tree_root(core_members)` is
 `attesting_set.core_root`.
 
 ```python
-class CoreSetSnapshot(Container):
+class CoreSnapshot(Container):
     attesting_set: AttestingSetSummary
     attesting_set_branch: AttestingSetBranch
     core_members: CoreMembers
@@ -270,7 +270,7 @@ proven under `header.beacon.state_root`.
 ```python
 class LightClientCoreBootstrap(Container):
     header: LightClientCoreHeader
-    snapshot: CoreSetSnapshot
+    snapshot: CoreSnapshot
 ```
 
 ### `LightClientHeadConfirmation`
@@ -289,59 +289,57 @@ class LightClientHeadConfirmation(Container):
     attestations: CoreAttestations
 ```
 
-### `CoreSetDelta`
+### `CoreDelta`
 
 *Note*: The change from the `CoreMembers` with root `base_root` to the next:
 `removed` holds the validator indices of members that leave, `upserted` the
 members that join and the members whose key or effective balance changes.
 
 ```python
-class CoreSetDelta(Container):
+class CoreDelta(Container):
     base_root: Root
     removed: AttestingSetIndices
     upserted: CoreMembers
 ```
 
-### `LightClientCoreSetUpdate`
+### `LightClientCoreUpdate`
 
-*Note*: `attested_header` is a block of epoch `e`, confirmed by `confirmation`
-under the core of `e`. Its state holds the attesting set of `e + 1` and the
-randao mix that seeds the committees of `e + 1`, proven here, and `delta` leads
-from the core members of `e` to those of `e + 1`. `finalized_header` is the
-block of the finalized checkpoint recorded in that state, proven by
-`finality_branch`; both are empty when the update carries no finality, and
-`finalized_header` alone is empty while the recorded root is the zero root of
-genesis.
+*Note*: `confirmation.attested_header` is a block of epoch `e`, confirmed by
+`confirmation` under the core of `e`. Its state holds the attesting set of
+`e + 1` and the randao mix that seeds the committees of `e + 1`, proven here,
+and `delta` leads from the core members of `e` to those of `e + 1`.
+`finalized_header` is the block of the finalized checkpoint recorded in that
+state, proven by `finality_branch`; both are empty when the update carries no
+finality, and `finalized_header` alone is empty while the recorded root is the
+zero root of genesis.
 
 ```python
-class LightClientCoreSetUpdate(Container):
-    attested_header: LightClientCoreHeader
+class LightClientCoreUpdate(Container):
     confirmation: LightClientHeadConfirmation
     attesting_set: AttestingSetSummary
     attesting_set_branch: AttestingSetBranch
     randao_mix: Bytes32
     randao_mix_branch: RandaoMixBranch
-    delta: CoreSetDelta
+    delta: CoreDelta
     finalized_header: LightClientCoreHeader
     finality_branch: FinalizedRootBranch
 ```
 
 ### `EpochProofPublicInputs`
 
-*Note*: The public inputs of an epoch proof. `origin` and `origin_core_set_root`
+*Note*: The public inputs of an epoch proof. `origin` and `origin_core_root`
 name the checkpoint the proof starts from and the core root of its epoch.
 `justified` is the last checkpoint the proof justifies, `justified_state_root`
-the state root of its block, `core_set_root` the `core_root` of
-`justified.epoch` in that state, and `finalized` the latest checkpoint finalized
-along the way.
+the state root of its block, `core_root` the `core_root` of `justified.epoch` in
+that state, and `finalized` the latest checkpoint finalized along the way.
 
 ```python
 class EpochProofPublicInputs(Container):
     origin: Checkpoint
-    origin_core_set_root: Root
+    origin_core_root: Root
     justified: Checkpoint
     justified_state_root: Root
-    core_set_root: Root
+    core_root: Root
     finalized: Checkpoint
 ```
 
@@ -501,10 +499,10 @@ def is_valid_light_client_core_header(header: LightClientCoreHeader) -> bool:
     )
 ```
 
-### `is_valid_core_set_snapshot`
+### `is_valid_core_snapshot`
 
 ```python
-def is_valid_core_set_snapshot(snapshot: CoreSetSnapshot, state_root: Root) -> bool:
+def is_valid_core_snapshot(snapshot: CoreSnapshot, state_root: Root) -> bool:
     """
     Return whether ``snapshot`` holds the attesting set of its epoch and the
     randao mix that seeds its committees under ``state_root``, and the members
@@ -532,7 +530,7 @@ def is_valid_core_set_snapshot(snapshot: CoreSetSnapshot, state_root: Root) -> b
     return hash_tree_root(snapshot.core_members) == snapshot.attesting_set.core_root
 ```
 
-### `apply_core_set_delta`
+### `apply_core_delta`
 
 *Note*: An index that is both removed and upserted, a duplicate index in either
 list, or a removed index that is not a member makes the delta invalid. The lists
@@ -540,7 +538,7 @@ are bounded only by `ATTESTING_SET_LIMIT`: the core entry churn limits new
 members per epoch, not how many effective balances change.
 
 ```python
-def apply_core_set_delta(members: CoreMembers, delta: CoreSetDelta) -> CoreMembers:
+def apply_core_delta(members: CoreMembers, delta: CoreDelta) -> CoreMembers:
     """
     Return ``members`` without those whose index is in ``delta.removed``, with
     those in ``delta.upserted`` inserted or replaced by validator index, sorted
@@ -562,7 +560,7 @@ def apply_core_set_delta(members: CoreMembers, delta: CoreSetDelta) -> CoreMembe
 ### `has_finalized_header`
 
 ```python
-def has_finalized_header(update: LightClientCoreSetUpdate) -> bool:
+def has_finalized_header(update: LightClientCoreUpdate) -> bool:
     """
     Return whether ``update`` proves the finalized checkpoint recorded in the
     state of its attested header.
@@ -615,7 +613,7 @@ def initialize_light_client_core_store(
 
     snapshot = bootstrap.snapshot
     assert snapshot.attesting_set.epoch == compute_epoch_at_slot(bootstrap.header.beacon.slot)
-    assert is_valid_core_set_snapshot(snapshot, bootstrap.header.beacon.state_root)
+    assert is_valid_core_snapshot(snapshot, bootstrap.header.beacon.state_root)
 
     return LightClientCoreStore(
         header=bootstrap.header,
@@ -719,29 +717,29 @@ def process_head_confirmation(
         store.head = confirmation.attested_header
 ```
 
-### `process_core_set_update`
+### `process_core_update`
 
-*Note*: `attested_header` is any block of the epoch of the stored set. A header
-the store already accepted, the bootstrap header or a confirmed head, needs no
-new votes: its state was accepted with it, so the update MAY carry a
-confirmation without attestations. This is how a light client leaves the epoch
-of its trusted checkpoint without a confirmation of another block of that epoch.
-A light client that missed `n` epochs applies `n` updates in sequence; an epoch
-proof replaces them by one. An update that carries finality moves
-`store.finalized_header` forward; the genesis checkpoint is recorded as the zero
-root, so an empty `finalized_header` with a branch proves that root.
+*Note*: The confirmation's `attested_header` is any block of the epoch of the
+stored set. A header the store already accepted, the bootstrap header or a
+confirmed head, needs no new votes: its state was accepted with it, so the
+update MAY carry a confirmation without attestations. This is how a light client
+leaves the epoch of its trusted checkpoint without a confirmation of another
+block of that epoch. A light client that missed `n` epochs applies `n` updates
+in sequence; an epoch proof replaces them by one. An update that carries
+finality moves `store.finalized_header` forward; the genesis checkpoint is
+recorded as the zero root, so an empty `finalized_header` with a branch proves
+that root.
 
 ```python
-def process_core_set_update(
+def process_core_update(
     store: LightClientCoreStore,
-    update: LightClientCoreSetUpdate,
+    update: LightClientCoreUpdate,
     current_slot: Slot,
     genesis_validators_root: Root,
 ) -> None:
-    header = update.attested_header
+    header = update.confirmation.attested_header
     assert is_valid_light_client_core_header(header)
     assert compute_epoch_at_slot(header.beacon.slot) == store.attesting_set.epoch
-    assert update.confirmation.attested_header == header
     # The state of an accepted header serves the next set without new votes
     if header not in (store.header, store.head):
         validate_head_confirmation(
@@ -769,7 +767,7 @@ def process_core_set_update(
     )
 
     assert update.delta.base_root == store.attesting_set.core_root
-    core_members = apply_core_set_delta(store.core_members, update.delta)
+    core_members = apply_core_delta(store.core_members, update.delta)
     assert hash_tree_root(core_members) == update.attesting_set.core_root
 
     # The finalized checkpoint recorded in the state, if the update carries it
@@ -808,9 +806,9 @@ def process_core_set_update(
 A `LightClientEpochProof` proves this statement: there is a chain of checkpoints
 from `origin` to `justified` in which each checkpoint is justified by core
 target votes as EIP-8558 counts them, starting from the core committed in
-`origin_core_set_root`; `justified_state_root` is the state root of the
-`justified` block, `core_set_root` is the `core_root` of `justified.epoch` in
-that state, and `finalized` is the latest checkpoint finalized along that chain.
+`origin_core_root`; `justified_state_root` is the state root of the `justified`
+block, `core_root` is the `core_root` of `justified.epoch` in that state, and
+`finalized` is the latest checkpoint finalized along that chain.
 
 *Note*: The statement counts target votes with the balances committed in each
 epoch's `core_root`, while `process_justification_and_finalization` weighs the
@@ -830,11 +828,11 @@ def process_epoch_proof(
     store: LightClientCoreStore,
     proof: LightClientEpochProof,
     trusted_origin: Checkpoint,
-    trusted_origin_core_set_root: Root,
+    trusted_origin_core_root: Root,
 ) -> None:
     inputs = proof.public_inputs
     assert inputs.origin == trusted_origin
-    assert inputs.origin_core_set_root == trusted_origin_core_set_root
+    assert inputs.origin_core_root == trusted_origin_core_root
     assert is_supported_proof_system(proof.proof_system, proof.program_hash)
     assert verify_epoch_proof(proof)
     # An older proof never moves the store back
@@ -847,6 +845,6 @@ def process_epoch_proof(
 ```
 
 After a proof, the light client loads the core of `justified.epoch` with a
-`CoreSetSnapshot` that `is_valid_core_set_snapshot` accepts under
+`CoreSnapshot` that `is_valid_core_snapshot` accepts under
 `justified_state_root`, and continues with set updates and head confirmations
 from there.

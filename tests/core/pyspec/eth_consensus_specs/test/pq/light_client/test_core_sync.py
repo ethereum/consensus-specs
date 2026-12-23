@@ -216,7 +216,7 @@ def test_head_confirmation_below_threshold(spec, state):
 
 @with_phases([PQ])
 @spec_configured_state_test(fork_epochs_at_genesis(PQ))
-def test_core_set_update_to_next_epoch(spec, state):
+def test_core_update_to_next_epoch(spec, state):
     """
     A confirmed block of epoch e carries the attesting set of e + 1 and the
     randao mix that seeds its committees in its state; the delta turns the
@@ -229,7 +229,7 @@ def test_core_set_update_to_next_epoch(spec, state):
     epoch = spec.compute_epoch_at_slot(signed_block.message.slot)
 
     confirmation = confirm_block(spec, state, store, signed_block)
-    update = spec.create_light_client_core_set_update(
+    update = spec.create_light_client_core_update(
         state,
         signed_block,
         confirmation,
@@ -237,7 +237,7 @@ def test_core_set_update_to_next_epoch(spec, state):
         core_members_of(spec, state, epoch + 1),
         None,
     )
-    spec.process_core_set_update(store, update, state.slot, state.genesis_validators_root)
+    spec.process_core_update(store, update, state.slot, state.genesis_validators_root)
 
     assert store.attesting_set == spec.create_attesting_set_summary(
         spec.get_attesting_set(state, epoch + 1)
@@ -250,7 +250,7 @@ def test_core_set_update_to_next_epoch(spec, state):
 
 @with_phases([PQ])
 @spec_configured_state_test(fork_epochs_at_genesis(PQ))
-def test_core_set_update_from_bootstrap_header(spec, state):
+def test_core_update_from_bootstrap_header(spec, state):
     """
     The state of the bootstrap header was accepted at initialization, so the
     update that leaves its epoch names that header with a confirmation without
@@ -262,7 +262,7 @@ def test_core_set_update_from_bootstrap_header(spec, state):
     epoch = spec.compute_epoch_at_slot(signed_block.message.slot)
 
     confirmation = spec.create_empty_head_confirmation(store.header, store.attesting_set)
-    update = spec.create_light_client_core_set_update(
+    update = spec.create_light_client_core_update(
         state,
         signed_block,
         confirmation,
@@ -270,7 +270,7 @@ def test_core_set_update_from_bootstrap_header(spec, state):
         core_members_of(spec, state, epoch + 1),
         None,
     )
-    spec.process_core_set_update(store, update, state.slot, state.genesis_validators_root)
+    spec.process_core_update(store, update, state.slot, state.genesis_validators_root)
 
     assert store.attesting_set == spec.create_attesting_set_summary(
         spec.get_attesting_set(state, epoch + 1)
@@ -282,7 +282,7 @@ def test_core_set_update_from_bootstrap_header(spec, state):
 
 @with_phases([PQ])
 @spec_configured_state_test(fork_epochs_at_genesis(PQ))
-def test_core_set_update_without_votes_rejected(spec, state):
+def test_core_update_without_votes_rejected(spec, state):
     """
     A confirmation without votes confirms nothing for a block the store has
     not accepted before.
@@ -295,7 +295,7 @@ def test_core_set_update_without_votes_rejected(spec, state):
 
     header = spec.block_to_light_client_core_header(signed_block)
     confirmation = spec.create_empty_head_confirmation(header, store.attesting_set)
-    update = spec.create_light_client_core_set_update(
+    update = spec.create_light_client_core_update(
         state,
         signed_block,
         confirmation,
@@ -304,9 +304,7 @@ def test_core_set_update_without_votes_rejected(spec, state):
         None,
     )
     expect_assertion_error(
-        lambda: spec.process_core_set_update(
-            store, update, state.slot, state.genesis_validators_root
-        )
+        lambda: spec.process_core_update(store, update, state.slot, state.genesis_validators_root)
     )
     yield "update", update
 
@@ -335,7 +333,7 @@ def set_update_with_finality(spec, state, store, signed_block, finalized_block):
     """
     epoch = spec.compute_epoch_at_slot(signed_block.message.slot)
     confirmation = confirm_block(spec, state, store, signed_block)
-    return spec.create_light_client_core_set_update(
+    return spec.create_light_client_core_update(
         state,
         signed_block,
         confirmation,
@@ -366,7 +364,7 @@ def next_update_with_finality(spec, state, blocks, store):
 
 @with_phases([PQ])
 @spec_configured_state_test(fork_epochs_at_genesis(PQ))
-def test_core_set_update_with_finality(spec, state):
+def test_core_update_with_finality(spec, state):
     """
     A set update proves the finalized checkpoint recorded in the state of its
     attested header. The store starts with the bootstrap header as finalized
@@ -379,7 +377,7 @@ def test_core_set_update_with_finality(spec, state):
     for _ in range(6):
         update, finalized_block = next_update_with_finality(spec, state, blocks, store)
         assert spec.has_finalized_header(update)
-        spec.process_core_set_update(store, update, state.slot, state.genesis_validators_root)
+        spec.process_core_update(store, update, state.slot, state.genesis_validators_root)
         assert store.finalized_header.beacon.slot >= bootstrap_header.beacon.slot
         if store.finalized_header != bootstrap_header:
             break
@@ -395,7 +393,7 @@ def test_core_set_update_with_finality(spec, state):
 
 @with_phases([PQ])
 @spec_configured_state_test(fork_epochs_at_genesis(PQ))
-def test_core_set_update_rejects_wrong_finalized_header(spec, state):
+def test_core_update_rejects_wrong_finalized_header(spec, state):
     """
     A finalized header that is not the block of the recorded checkpoint fails
     the finality branch; the same update with the right header passes.
@@ -405,19 +403,17 @@ def test_core_set_update_rejects_wrong_finalized_header(spec, state):
     update, _ = next_update_with_finality(spec, state, blocks, store)
 
     wrong = update.copy()
-    wrong.finalized_header = update.attested_header
+    wrong.finalized_header = update.confirmation.attested_header
     expect_assertion_error(
-        lambda: spec.process_core_set_update(
-            store, wrong, state.slot, state.genesis_validators_root
-        )
+        lambda: spec.process_core_update(store, wrong, state.slot, state.genesis_validators_root)
     )
-    spec.process_core_set_update(store, update, state.slot, state.genesis_validators_root)
+    spec.process_core_update(store, update, state.slot, state.genesis_validators_root)
     yield "update", wrong
 
 
 @with_phases([PQ])
 @spec_configured_state_test(fork_epochs_at_genesis(PQ))
-def test_core_set_update_without_finality_keeps_finalized_header(spec, state):
+def test_core_update_without_finality_keeps_finalized_header(spec, state):
     """
     An update without a finality branch leaves the stored finalized header,
     the bootstrap header, untouched.
@@ -430,7 +426,7 @@ def test_core_set_update_without_finality_keeps_finalized_header(spec, state):
 
     update = set_update_with_finality(spec, state, store, signed_block, None)
     assert not spec.has_finalized_header(update)
-    spec.process_core_set_update(store, update, state.slot, state.genesis_validators_root)
+    spec.process_core_update(store, update, state.slot, state.genesis_validators_root)
 
     assert store.finalized_header == bootstrap_header
     yield "update", update
@@ -438,7 +434,7 @@ def test_core_set_update_without_finality_keeps_finalized_header(spec, state):
 
 @with_phases([PQ])
 @spec_configured_state_test(fork_epochs_at_genesis(PQ))
-def test_core_set_delta_round_trip(spec, state):
+def test_core_delta_round_trip(spec, state):
     """
     A delta between two member lists removes, inserts and replaces by validator
     index and reproduces the target list; a delta that removes and upserts the
@@ -456,12 +452,12 @@ def test_core_set_delta_round_trip(spec, state):
     )
     target = spec.CoreMembers(data=[changed[0]] + list(changed)[2:])
 
-    delta = spec.create_core_set_delta(members, target)
+    delta = spec.create_core_delta(members, target)
     assert list(delta.removed) == [members[1].validator_index]
     assert list(delta.upserted) == [changed[0]]
-    assert spec.apply_core_set_delta(members, delta) == target
+    assert spec.apply_core_delta(members, delta) == target
 
     bad = delta.copy()
     bad.upserted.append(members[1])
-    expect_assertion_error(lambda: spec.apply_core_set_delta(members, bad))
+    expect_assertion_error(lambda: spec.apply_core_delta(members, bad))
     yield "delta", delta
