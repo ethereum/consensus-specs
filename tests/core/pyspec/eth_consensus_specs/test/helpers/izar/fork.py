@@ -75,8 +75,9 @@ def run_fork_test(post_spec, pre_state):
 
     # A builder that has not initiated an exit takes the key of its latest
     # registration, finalized or not. Any other builder takes a key derived
-    # from its BLS public key and is exited, its payments that reached the
-    # quorum are paid and its other pending payments cleared.
+    # from its BLS public key and is exited, withdrawable after the delay
+    # unless due earlier, its payments that reached the quorum are paid and its
+    # other pending payments cleared.
     builder_keys = {
         registration.builder_pubkey: registration.pq_data
         for registration in pre_state.builder_pq_registrations
@@ -94,8 +95,9 @@ def run_fork_test(post_spec, pre_state):
             assert post_builder.withdrawable_epoch == pre_builder.withdrawable_epoch
         else:
             assert post_builder.pubkey == post_spec.compute_legacy_xmss_pubkey(pre_builder.pubkey)
+            delayed_epoch = fork_epoch + post_spec.config.UNREGISTERED_WITHDRAWABILITY_DELAY
             assert post_builder.withdrawable_epoch == min(
-                pre_builder.withdrawable_epoch, fork_epoch
+                pre_builder.withdrawable_epoch, delayed_epoch
             )
     paid = []
     for pre_payment, post_payment in zip(
@@ -276,9 +278,7 @@ def run_fork_test(post_spec, pre_state):
         else:
             # Exited at the fork, and withdrawable after the delay unless due
             # later
-            delayed_epoch = (
-                fork_epoch + post_spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
-            )
+            delayed_epoch = fork_epoch + post_spec.config.UNREGISTERED_WITHDRAWABILITY_DELAY
             assert post_validator.exit_epoch == min(pre_validator.exit_epoch, fork_epoch)
             if pre_validator.exit_epoch == post_spec.FAR_FUTURE_EPOCH:
                 assert post_validator.withdrawable_epoch == delayed_epoch

@@ -224,13 +224,14 @@ def test_transition_with_unregistered(state, fork_epoch, spec, post_spec, pre_ta
 
 
 @with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=IZAR, fork_epoch=2)])
-def test_transition_full_last_pre_fork_payload_registration_ignored(
+def test_transition_full_last_pre_fork_payload_registration_applied(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
 ):
     """
     Test that a PQ registration request in the full payload of the last Heze
-    block, for a validator that did not register, is ignored by the first Izar
-    block: the upgrade exited the validator, and registration ends at it.
+    block, for a validator that did not register, is applied by the first Izar
+    block: the upgrade exited the validator, and the registration makes it
+    active again after the seed lookahead.
     """
     post_spec, _ = spec_with_config_overrides(
         get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch}
@@ -274,7 +275,12 @@ def test_transition_full_last_pre_fork_payload_registration_ignored(
     block.state_root = state.hash_tree_root()
     blocks.append(post_tag(sign_block(post_spec, state, block)))
 
-    assert state.validators[validator_index].pubkey == legacy_pubkey
+    validator = state.validators[validator_index]
+    assert validator.pubkey == xmss_pubkeys[key_index]
+    assert validator.vrf_root == get_vrf_root(key_index)
+    assert validator.activation_epoch == post_spec.compute_activation_exit_epoch(fork_epoch)
+    assert validator.exit_epoch == post_spec.FAR_FUTURE_EPOCH
+    assert validator.withdrawable_epoch == post_spec.FAR_FUTURE_EPOCH
 
     yield "blocks", blocks
     yield "post", state

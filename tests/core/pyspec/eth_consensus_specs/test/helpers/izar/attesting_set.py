@@ -113,6 +113,24 @@ def move_outside_attesting_set(spec, state, index, registered=True):
     assert index not in spec.get_active_validator_indices(state, epoch)
 
 
+def exit_unregistered_validator(spec, state, index):
+    """
+    Leave the validator at ``index`` as the upgrade leaves one that did not
+    register: with legacy keys and an execution withdrawal address, exited at
+    the upgrade, withdrawable at the end of the registration window, and in no
+    attesting set the state holds.
+    """
+    validator = state.validators[index]
+    validator.execution_address = ADDRESS
+    validator.pubkey = spec.compute_legacy_xmss_pubkey(pubkeys[index])
+    validator.vrf_root = spec.compute_legacy_vrf_root(pubkeys[index])
+    validator.exit_epoch = spec.config.IZAR_FORK_EPOCH
+    validator.withdrawable_epoch = (
+        spec.config.IZAR_FORK_EPOCH + spec.config.UNREGISTERED_WITHDRAWABILITY_DELAY
+    )
+    remove_from_attesting_sets(spec, state, index)
+
+
 def set_fork_in_past(spec, state, epochs=3):
     """
     From genesis, advance ``epochs`` epochs and make the fork the epoch before

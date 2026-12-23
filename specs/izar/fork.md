@@ -8,7 +8,6 @@
 - [Configs](#configs)
 - [Helpers](#helpers)
   - [Validators](#validators)
-    - [New `get_upgrade_sweep_threshold`](#new-get_upgrade_sweep_threshold)
     - [New `upgrade_validators_to_izar`](#new-upgrade_validators_to_izar)
     - [New `is_legacy_validator`](#new-is_legacy_validator)
     - [New `is_valid_consolidation`](#new-is_valid_consolidation)
@@ -46,28 +45,6 @@ Warning: this configuration is not definitive.
 ## Helpers
 
 ### Validators
-
-#### New `get_upgrade_sweep_threshold`
-
-*Note*: A sweep threshold below the effective balance is raised to it, so that a
-registration cannot be used to withdraw counted stake without consuming churn.
-
-```python
-def get_upgrade_sweep_threshold(
-    pre: heze.BeaconState,
-    registration: heze.ValidatorPQRegistration,
-) -> Gwei:
-    """
-    Return the sweep threshold for the validator of ``registration``: the one
-    it registered, or its maximum effective balance when that is out of range,
-    raised to its effective balance when below it.
-    """
-    validator = pre.validators[registration.validator_index]
-    sweep_threshold = Gwei(registration.sweep_threshold) * EFFECTIVE_BALANCE_INCREMENT
-    if sweep_threshold < MIN_ACTIVATION_BALANCE or sweep_threshold > MAX_EFFECTIVE_BALANCE_IZAR:
-        sweep_threshold = heze.get_max_effective_balance(validator)
-    return max(sweep_threshold, validator.effective_balance)
-```
 
 #### New `upgrade_validators_to_izar`
 
@@ -124,7 +101,8 @@ def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
         validator = validators[registration.validator_index]
         validator.pubkey = XMSSPubkey(registration.pq_data[:40])
         validator.vrf_root = VRFRoot(registration.pq_data[40:])
-        validator.max_effective_balance = get_upgrade_sweep_threshold(pre, registration)
+        sweep_threshold = compute_sweep_threshold(validator, registration.sweep_threshold)
+        validator.max_effective_balance = sweep_threshold
 
     return validators
 ```
@@ -253,8 +231,8 @@ def process_consolidations(pre: heze.BeaconState, post: BeaconState) -> None:
 #### New `initiate_legacy_validator_exits`
 
 *Note*: A non-slashed legacy validator that has not initiated an exit exits at
-the upgrade epoch and becomes withdrawable
-`UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later.
+the upgrade epoch and becomes withdrawable `UNREGISTERED_WITHDRAWABILITY_DELAY`
+epochs later. Until then, it can register PQ material to become active again.
 
 *Note*: If a non-slashed legacy validator has already initiated an exit, the
 upgrade brings any later exit forward to the upgrade epoch without releasing
@@ -268,7 +246,7 @@ that `process_slashings` applies its penalty on schedule.
 ```python
 def initiate_legacy_validator_exits(pre: heze.BeaconState, post: BeaconState) -> None:
     current_epoch = get_current_epoch(post)
-    withdrawable_epoch = Epoch(current_epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)
+    withdrawable_epoch = Epoch(current_epoch + UNREGISTERED_WITHDRAWABILITY_DELAY)
     for index, post_validator in enumerate(post.validators):
         validator_index = ValidatorIndex(index)
         pre_validator = pre.validators[validator_index]
@@ -430,6 +408,11 @@ def get_eligible_builder_pq_registrations(
 
 #### New `upgrade_builders_to_izar`
 
+*Note*: An unregistered builder that has not initiated an exit becomes
+withdrawable `UNREGISTERED_WITHDRAWABILITY_DELAY` epochs after the upgrade.
+Until then, it can register PQ material to become active again. One that has
+initiated an exit keeps its withdrawable epoch.
+
 ```python
 def upgrade_builders_to_izar(pre: heze.BeaconState) -> Builders:
     """
@@ -437,6 +420,7 @@ def upgrade_builders_to_izar(pre: heze.BeaconState) -> Builders:
     gets a key derived from its BLS public key and is exited.
     """
     epoch = heze.get_current_epoch(pre)
+    unregistered_withdrawable_epoch = epoch + UNREGISTERED_WITHDRAWABILITY_DELAY
     registered = {
         registration.builder_pubkey: registration.pq_data
         for registration in get_eligible_builder_pq_registrations(pre)
@@ -448,7 +432,7 @@ def upgrade_builders_to_izar(pre: heze.BeaconState) -> Builders:
             withdrawable_epoch = builder.withdrawable_epoch
         else:
             pubkey = compute_legacy_xmss_pubkey(builder.pubkey)
-            withdrawable_epoch = min(builder.withdrawable_epoch, epoch)
+            withdrawable_epoch = min(builder.withdrawable_epoch, unregistered_withdrawable_epoch)
         builders.append(
             Builder(
                 pubkey=pubkey,

@@ -259,7 +259,7 @@ def test_fork_unregistered_exited_validator_keeps_exit(spec, phases, state):
     An unregistered validator that was withdrawable before the upgrade keeps
     its exit and withdrawable epochs. One that exited before the upgrade but is
     not yet withdrawable keeps its exit epoch, and becomes withdrawable after
-    UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY at the earliest. One that exits
+    UNREGISTERED_WITHDRAWABILITY_DELAY at the earliest. One that exits
     after the upgrade is exited at the upgrade epoch, and keeps a withdrawable
     epoch later than the delay.
     """
@@ -278,7 +278,7 @@ def test_fork_unregistered_exited_validator_keeps_exit(spec, phases, state):
 
     post_state = yield from run_fork_test(phases[IZAR], state)
 
-    delay = int(phases[IZAR].config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)
+    delay = int(phases[IZAR].config.UNREGISTERED_WITHDRAWABILITY_DELAY)
     assert 256 < delay < 4 + 2**15
     assert post_state.validators[withdrawable].exit_epoch == epoch - 2
     assert post_state.validators[withdrawable].withdrawable_epoch == epoch - 1

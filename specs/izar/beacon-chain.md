@@ -66,12 +66,14 @@
     - [New `compute_legacy_vrf_root`](#new-compute_legacy_vrf_root)
     - [New `compute_deposit_pubkey`](#new-compute_deposit_pubkey)
     - [New `compute_vrf_leaf`](#new-compute_vrf_leaf)
+    - [New `compute_sweep_threshold`](#new-compute_sweep_threshold)
   - [Predicates](#predicates)
     - [Modified `is_valid_indexed_attestation`](#modified-is_valid_indexed_attestation)
     - [Modified `is_fully_withdrawable_validator`](#modified-is_fully_withdrawable_validator)
     - [Modified `is_partially_withdrawable_validator`](#modified-is_partially_withdrawable_validator)
     - [New `is_legacy_pubkey`](#new-is_legacy_pubkey)
     - [New `is_valid_vrf_proof`](#new-is_valid_vrf_proof)
+    - [New `is_eligible_for_pq_registration`](#new-is_eligible_for_pq_registration)
   - [Beacon state accessors](#beacon-state-accessors)
     - [Modified `get_active_validator_indices`](#modified-get_active_validator_indices)
     - [Modified `get_eligible_validator_indices`](#modified-get_eligible_validator_indices)
@@ -127,6 +129,10 @@
         - [Modified `process_withdrawal_request`](#modified-process_withdrawal_request)
       - [Execution-layer consolidation requests](#execution-layer-consolidation-requests)
         - [Modified `process_consolidation_request`](#modified-process_consolidation_request)
+      - [Validator PQ registration requests](#validator-pq-registration-requests)
+        - [Modified `process_validator_pq_registration_request`](#modified-process_validator_pq_registration_request)
+      - [Builder PQ registration requests](#builder-pq-registration-requests)
+        - [Modified `process_builder_pq_registration_request`](#modified-process_builder_pq_registration_request)
     - [Parent execution payload](#parent-execution-payload)
       - [Modified `apply_parent_execution_payload`](#modified-apply_parent_execution_payload)
       - [Modified `process_parent_execution_payload`](#modified-process_parent_execution_payload)
@@ -458,9 +464,9 @@ validator each, which carry two signatures.
 
 *[New in Izar:EIP8530]*
 
-| Name                                           | Value                     |
-| ---------------------------------------------- | ------------------------- |
-| `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` | `Epoch(2**14)` (= 16,384) |
+| Name                                 | Value                     |
+| ------------------------------------ | ------------------------- |
+| `UNREGISTERED_WITHDRAWABILITY_DELAY` | `Epoch(2**14)` (= 16,384) |
 
 ### Attesting set
 
@@ -1366,6 +1372,26 @@ def compute_vrf_leaf(secret: Bytes40, index: Uint64) -> Bytes40:
     return shake256(VRF_LEAF_DOMAIN + secret + uint_to_bytes(index))
 ```
 
+#### New `compute_sweep_threshold`
+
+*[New in Izar]*
+
+*Note*: A sweep threshold below the effective balance is raised to it, so that a
+registration cannot be used to withdraw counted stake without consuming churn.
+
+```python
+def compute_sweep_threshold(validator: Validator, increments: Uint16) -> Gwei:
+    """
+    Return the sweep threshold of ``validator`` after a PQ registration that
+    requests ``increments`` ETH: the requested one, or its current one when that
+    is out of range, raised to its effective balance.
+    """
+    sweep_threshold = Gwei(increments) * EFFECTIVE_BALANCE_INCREMENT
+    if sweep_threshold < MIN_ACTIVATION_BALANCE or sweep_threshold > MAX_EFFECTIVE_BALANCE_IZAR:
+        sweep_threshold = validator.max_effective_balance
+    return max(sweep_threshold, validator.effective_balance)
+```
+
 ### Predicates
 
 #### Modified `is_valid_indexed_attestation`
@@ -1544,6 +1570,28 @@ def is_valid_vrf_proof(
         else:
             value = shake256(value + proof[height + 1])
     return value == state.validators[validator_index].vrf_root
+```
+
+#### New `is_eligible_for_pq_registration`
+
+*[New in Izar]*
+
+*Note*: The upgrade makes an unregistered validator or builder withdrawable
+`UNREGISTERED_WITHDRAWABILITY_DELAY` epochs after it. Until then, it can still
+register PQ material.
+
+```python
+def is_eligible_for_pq_registration(state: BeaconState, withdrawable_epoch: Epoch) -> bool:
+    """
+    Check if an unregistered validator or builder that becomes withdrawable at
+    ``withdrawable_epoch`` can still register PQ material.
+    """
+    deadline = IZAR_FORK_EPOCH + UNREGISTERED_WITHDRAWABILITY_DELAY
+    if withdrawable_epoch != deadline:
+        return False
+    if get_current_epoch(state) >= deadline:
+        return False
+    return True
 ```
 
 ### Beacon state accessors
@@ -3791,17 +3839,253 @@ def process_consolidation_request(
 
 </details>
 
+##### Validator PQ registration requests
+
+###### Modified `process_validator_pq_registration_request`
+
+*[Modified in Izar]*
+
+*Note*: This function is a complete rewrite. A registration is applied at once
+rather than stored. A validator that initiated an exit before the upgrade can
+also register, if the upgrade delayed its withdrawable epoch to the end of the
+window. A consolidation via registration is ignored.
+
+*Note*: A validator that was activated before it exited is active again only
+from `compute_activation_exit_epoch`, so that the attesting sets and proposers
+already drawn do not change. One that was not yet activated stays in the
+activation queue.
+
+```python
+def process_validator_pq_registration_request(
+    state: BeaconState, request: ValidatorPQRegistrationRequest
+) -> None:
+    if request.pq_data[:32] == Bytes32():
+        return
+
+    legacy_pubkey = compute_legacy_xmss_pubkey(request.validator_pubkey)
+    validator_pubkeys = [validator.pubkey for validator in state.validators]
+    if legacy_pubkey not in validator_pubkeys:
+        return
+
+    validator_index = validator_pubkeys.index(legacy_pubkey)
+    validator = state.validators[validator_index]
+    xmss_pubkey = XMSSPubkey(request.pq_data[:40])
+
+    if validator.slashed:
+        return
+    if not is_eligible_for_pq_registration(state, validator.withdrawable_epoch):
+        return
+    if validator.execution_address != request.source_address:
+        return
+    if xmss_pubkey in validator_pubkeys:
+        return
+
+    validator.pubkey = xmss_pubkey
+    validator.vrf_root = VRFRoot(request.pq_data[40:])
+    validator.max_effective_balance = compute_sweep_threshold(validator, request.sweep_threshold)
+    if validator.activation_epoch != FAR_FUTURE_EPOCH:
+        validator.activation_epoch = compute_activation_exit_epoch(get_current_epoch(state))
+    validator.exit_epoch = FAR_FUTURE_EPOCH
+    validator.withdrawable_epoch = FAR_FUTURE_EPOCH
+```
+
+<details>
+<summary>Diff from Heze</summary>
+
+```diff
+ def process_validator_pq_registration_request(
+     state: BeaconState, request: ValidatorPQRegistrationRequest
+ ) -> None:
+-    validator_pubkeys = [validator.pubkey for validator in state.validators]
+-    if request.validator_pubkey not in validator_pubkeys:
+-        return
+-    validator_index = ValidatorIndex(validator_pubkeys.index(request.validator_pubkey))
+-    validator = state.validators[validator_index]
+-
+-    if validator.exit_epoch != FAR_FUTURE_EPOCH:
++    if request.pq_data[:32] == Bytes32():
+         return
+
+-    if not has_execution_withdrawal_credential(validator):
++    legacy_pubkey = compute_legacy_xmss_pubkey(request.validator_pubkey)
++    validator_pubkeys = [validator.pubkey for validator in state.validators]
++    if legacy_pubkey not in validator_pubkeys:
+         return
+
+-    if validator.withdrawal_credentials[12:] != request.source_address:
++    validator_index = validator_pubkeys.index(legacy_pubkey)
++    validator = state.validators[validator_index]
++    xmss_pubkey = XMSSPubkey(request.pq_data[:40])
++
++    if validator.slashed:
++        return
++    if not is_eligible_for_pq_registration(state, validator.withdrawable_epoch):
++        return
++    if validator.execution_address != request.source_address:
++        return
++    if xmss_pubkey in validator_pubkeys:
+         return
+
+-    if request.pq_data[:32] != Bytes32():
+-        target_index = validator_index
+-        pq_data = request.pq_data
+-
+-        for registration in state.validator_pq_registrations:
+-            if registration.validator_index == validator_index:
+-                continue
+-            if registration.pq_data[:40] == request.pq_data[:40]:
+-                return
+-    else:
+-        target_pubkey = BLSPubkey(request.pq_data[32:])
+-        if target_pubkey not in validator_pubkeys:
+-            return
+-        target_index = ValidatorIndex(validator_pubkeys.index(target_pubkey))
+-        pq_data = Bytes80()
+-
+-        if target_index == validator_index:
+-            return
+-
+-        if request.sweep_threshold != 0:
+-            return
+-
+-        target_validator = state.validators[target_index]
+-        if not is_active_validator(target_validator, get_current_epoch(state)):
+-            return
+-        if target_validator.exit_epoch != FAR_FUTURE_EPOCH:
+-            return
+-
+-        registered_indices = [
+-            registration.validator_index
+-            for registration in state.validator_pq_registrations
+-            if registration.target_index == registration.validator_index
+-        ]
+-        if target_index not in registered_indices:
+-            return
+-
+-    for registration in state.validator_pq_registrations:
+-        if registration.validator_index == validator_index:
+-            registration.pq_data = pq_data
+-            registration.target_index = target_index
+-            registration.sweep_threshold = request.sweep_threshold
+-            registration.slot = state.slot
+-            return
+-
+-    state.validator_pq_registrations.append(
+-        ValidatorPQRegistration(
+-            validator_index=validator_index,
+-            pq_data=pq_data,
+-            target_index=target_index,
+-            sweep_threshold=request.sweep_threshold,
+-            slot=state.slot,
+-        )
+-    )
++    validator.pubkey = xmss_pubkey
++    validator.vrf_root = VRFRoot(request.pq_data[40:])
++    validator.max_effective_balance = compute_sweep_threshold(validator, request.sweep_threshold)
++    if validator.activation_epoch != FAR_FUTURE_EPOCH:
++        validator.activation_epoch = compute_activation_exit_epoch(get_current_epoch(state))
++    validator.exit_epoch = FAR_FUTURE_EPOCH
++    validator.withdrawable_epoch = FAR_FUTURE_EPOCH
+```
+
+</details>
+
+##### Builder PQ registration requests
+
+###### Modified `process_builder_pq_registration_request`
+
+*[Modified in Izar]*
+
+*Note*: This function is a complete rewrite. A registration is applied at once
+rather than stored, so the builder is active again immediately.
+
+```python
+def process_builder_pq_registration_request(
+    state: BeaconState, request: BuilderPQRegistrationRequest
+) -> None:
+    legacy_pubkey = compute_legacy_xmss_pubkey(request.builder_pubkey)
+    builder_pubkeys = [builder.pubkey for builder in state.builders]
+    if legacy_pubkey not in builder_pubkeys:
+        return
+
+    builder_index = builder_pubkeys.index(legacy_pubkey)
+    builder = state.builders[builder_index]
+    xmss_pubkey = XMSSPubkey(request.pq_data)
+
+    if not is_eligible_for_pq_registration(state, builder.withdrawable_epoch):
+        return
+    if builder.execution_address != request.source_address:
+        return
+    if xmss_pubkey in builder_pubkeys:
+        return
+
+    builder.pubkey = xmss_pubkey
+    builder.withdrawable_epoch = FAR_FUTURE_EPOCH
+```
+
+<details>
+<summary>Diff from Heze</summary>
+
+```diff
+ def process_builder_pq_registration_request(
+     state: BeaconState, request: BuilderPQRegistrationRequest
+ ) -> None:
++    legacy_pubkey = compute_legacy_xmss_pubkey(request.builder_pubkey)
+     builder_pubkeys = [builder.pubkey for builder in state.builders]
+-    if request.builder_pubkey not in builder_pubkeys:
+-        return
+-    builder_index = BuilderIndex(builder_pubkeys.index(request.builder_pubkey))
+-    builder = state.builders[builder_index]
+-
+-    if builder.withdrawable_epoch != FAR_FUTURE_EPOCH:
++    if legacy_pubkey not in builder_pubkeys:
+         return
+
++    builder_index = builder_pubkeys.index(legacy_pubkey)
++    builder = state.builders[builder_index]
++    xmss_pubkey = XMSSPubkey(request.pq_data)
++
++    if not is_eligible_for_pq_registration(state, builder.withdrawable_epoch):
++        return
+     if builder.execution_address != request.source_address:
+         return
++    if xmss_pubkey in builder_pubkeys:
++        return
+
+-    for registration in state.builder_pq_registrations:
+-        if registration.pq_data == request.pq_data:
+-            return
+-
+-    for registration in state.builder_pq_registrations:
+-        if registration.builder_pubkey == request.builder_pubkey:
+-            registration.pq_data = request.pq_data
+-            registration.slot = state.slot
+-            return
+-
+-    state.builder_pq_registrations.append(
+-        BuilderPQRegistration(
+-            builder_pubkey=request.builder_pubkey,
+-            pq_data=request.pq_data,
+-            slot=state.slot,
+-        )
+-    )
++    builder.pubkey = xmss_pubkey
++    builder.withdrawable_epoch = FAR_FUTURE_EPOCH
+```
+
+</details>
+
 #### Parent execution payload
 
 ##### Modified `apply_parent_execution_payload`
 
-*[Modified in Izar:EIP8530]*
+*[Modified in Izar]*
 
-*Note*: The deposit, builder deposit, and PQ registration request lists are kept
-in `ExecutionRequests` but no longer processed. They let the first block after
-the upgrade carry the requests of a full parent from before it, whose deposits
-are not credited, and are empty for every later parent, since the execution
-layer no longer produces them.
+*Note*: The deposit and builder deposit request lists are kept in
+`ExecutionRequests` but no longer processed. They let the first block after the
+upgrade carry the requests of a full parent from before it, whose deposits are
+not credited, and are empty for every later parent, since the execution layer no
+longer produces them.
 
 ```python
 def apply_parent_execution_payload(
@@ -3844,10 +4128,8 @@ def apply_parent_execution_payload(
     # [Modified in Izar]
     # Removed `process_builder_deposit_request`
     for_ops(requests.builder_exits, process_builder_exit_request)
-    # [Modified in Izar:EIP8530]
-    # Removed `process_validator_pq_registration_request`
-    # [Modified in Izar:EIP8530]
-    # Removed `process_builder_pq_registration_request`
+    for_ops(requests.validator_pq_registrations, process_validator_pq_registration_request)
+    for_ops(requests.builder_pq_registrations, process_builder_pq_registration_request)
 
     # Update parent payload availability and latest block hash
     state.execution_payload_availability[parent_slot % SLOTS_PER_HISTORICAL_ROOT] = Boolean(True)
@@ -3890,8 +4172,8 @@ def apply_parent_execution_payload(
      for_ops(requests.consolidations, process_consolidation_request)
 -    for_ops(requests.builder_deposits, process_builder_deposit_request)
      for_ops(requests.builder_exits, process_builder_exit_request)
--    for_ops(requests.validator_pq_registrations, process_validator_pq_registration_request)
--    for_ops(requests.builder_pq_registrations, process_builder_pq_registration_request)
+     for_ops(requests.validator_pq_registrations, process_validator_pq_registration_request)
+     for_ops(requests.builder_pq_registrations, process_builder_pq_registration_request)
 
      state.execution_payload_availability[parent_slot % SLOTS_PER_HISTORICAL_ROOT] = Boolean(True)
      state.latest_block_hash = parent_bid.block_hash

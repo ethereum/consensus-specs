@@ -5,7 +5,7 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
-from eth_consensus_specs.test.helpers.izar.attesting_set import move_outside_attesting_set
+from eth_consensus_specs.test.helpers.izar.attesting_set import exit_unregistered_validator
 from eth_consensus_specs.test.helpers.keys import (
     builder_pubkeys,
     get_vrf_root,
@@ -132,13 +132,13 @@ def test_parent_payload_registered_validator_keeps_key(spec, state):
 
 @with_izar_and_later
 @spec_state_test
-def test_parent_payload_late_registration_ignored(spec, state):
+def test_parent_payload_registration_makes_validator_active_again(spec, state):
     """
-    A registration request from a payload after the fork is ignored, even for a
-    validator that did not register: registration ends at the upgrade.
+    A registration request from a payload after the fork, for a validator that
+    the upgrade exited for having no registration, makes it active again.
     """
     validator_index = 5
-    move_outside_attesting_set(spec, state, validator_index, registered=False)
+    exit_unregistered_validator(spec, state, validator_index)
     key_index = len(state.validators)
     pq_data = xmss_pubkeys[key_index] + get_vrf_root(key_index)
     requests = spec.ExecutionRequests(
@@ -153,13 +153,13 @@ def test_parent_payload_late_registration_ignored(spec, state):
         )
     )
 
-    pre_pubkey = state.validators[validator_index].pubkey
-    pre_eligibility = state.validators[validator_index].activation_eligibility_epoch
-
     yield from run_parent_execution_payload_processing(spec, state, requests)
 
-    assert state.validators[validator_index].pubkey == pre_pubkey
-    assert state.validators[validator_index].activation_eligibility_epoch == pre_eligibility
+    validator = state.validators[validator_index]
+    assert validator.pubkey == xmss_pubkeys[key_index]
+    assert validator.vrf_root == get_vrf_root(key_index)
+    assert validator.exit_epoch == spec.FAR_FUTURE_EPOCH
+    assert validator.withdrawable_epoch == spec.FAR_FUTURE_EPOCH
 
 
 @with_izar_and_later
