@@ -6,10 +6,7 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
-from eth_consensus_specs.test.helpers.izar.attesting_set import (
-    advance_past_shard_committee_period,
-    move_outside_attesting_set,
-)
+from eth_consensus_specs.test.helpers.izar.attesting_set import move_outside_attesting_set
 from eth_consensus_specs.test.helpers.keys import (
     builder_pubkeys,
     get_vrf_root,
@@ -187,34 +184,6 @@ def test_parent_payload_builder_pq_registration_ignored(spec, state):
 
 @with_izar_and_later
 @spec_state_test
-def test_parent_payload_voluntary_exit_request(spec, state):
-    advance_past_shard_committee_period(spec, state)
-    validator_index = 0
-    requests = spec.ExecutionRequests(
-        voluntary_exits=spec.VoluntaryExitRequests(
-            data=[spec.VoluntaryExitRequest(pubkey=xmss_pubkeys[validator_index])]
-        ),
-    )
-
-    yield from run_parent_execution_payload_processing(spec, state, requests)
-
-    assert state.validators[validator_index].exit_epoch < spec.FAR_FUTURE_EPOCH
-
-
-@with_izar_and_later
-@spec_state_test
-def test_max_voluntary_exit_requests(spec, state):
-    requests = spec.ExecutionRequests(
-        voluntary_exits=spec.VoluntaryExitRequests(
-            data=[spec.VoluntaryExitRequest()] * spec.MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD
-        ),
-    )
-
-    yield from run_parent_execution_payload_processing(spec, state, requests)
-
-
-@with_izar_and_later
-@spec_state_test
 def test_invalid_post_fork_parent_committed_as_heze_type(spec, state):
     """
     The bid of a parent from after the fork commits to the Izar
@@ -278,25 +247,6 @@ def test_invalid_pre_fork_parent_committed_as_izar_type(spec, state):
     requests = spec.ExecutionRequests(deposits=prepare_new_validator_deposit_requests(spec, state))
 
     yield from run_parent_execution_payload_processing(spec, state, requests, valid=False)
-
-
-@with_izar_and_later
-@spec_configured_state_test({"IZAR_FORK_EPOCH": 1}, activate_at_genesis=True)
-def test_invalid_pre_fork_parent_voluntary_exit_request(spec, state):
-    """
-    A parent from before the fork cannot have voluntary exit requests, which
-    the Heze type its bid commits to does not hold.
-    """
-    advance_to_last_pre_fork_slot(spec, state)
-    requests = spec.ExecutionRequests(
-        voluntary_exits=spec.VoluntaryExitRequests(
-            data=[spec.VoluntaryExitRequest(pubkey=xmss_pubkeys[0])]
-        ),
-    )
-
-    yield from run_parent_execution_payload_processing(
-        spec, state, requests, requests_root=get_heze_requests_root(spec, requests), valid=False
-    )
 
 
 @with_izar_and_later

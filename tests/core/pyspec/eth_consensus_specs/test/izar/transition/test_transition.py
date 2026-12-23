@@ -178,11 +178,11 @@ def test_transition_full_last_pre_fork_payload_with_pq_key_change(
 
 
 @with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=IZAR, fork_epoch=2)])
-def test_transition_full_last_pre_fork_payload_with_voluntary_exit(
+def test_transition_full_last_pre_fork_payload_with_sweep_threshold(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
 ):
     """
-    Test that the first Izar block cannot add voluntary exit requests to the
+    Test that the first Izar block cannot add sweep threshold requests to the
     requests of a full pre-fork parent, since its bid does not commit to them.
     """
     post_spec, _ = spec_with_config_overrides(
@@ -197,8 +197,8 @@ def test_transition_full_last_pre_fork_payload_with_voluntary_exit(
     )
     requests = post_spec.ExecutionRequests(
         deposits=_to_post_fork_deposit_requests(post_spec, deposits),
-        voluntary_exits=post_spec.VoluntaryExitRequests(
-            data=[post_spec.VoluntaryExitRequest(pubkey=xmss_pubkeys[0])]
+        sweep_thresholds=post_spec.SweepThresholdRequests(
+            data=[post_spec.SetSweepThresholdRequest(validator_pubkey=xmss_pubkeys[0])]
         ),
     )
 
