@@ -372,9 +372,11 @@ def validate_beacon_block_gossip(
     for attester_slashing in block.body.attester_slashings:
         attestation_1 = attester_slashing.attestation_1
         attestation_2 = attester_slashing.attestation_2
-        for indexed_attestation in (attestation_1, attestation_2):
+        for number, indexed_attestation in enumerate((attestation_1, attestation_2), start=1):
             if len(indexed_attestation.signature) != len(indexed_attestation.attesting_indices):
-                raise GossipReject("attester slashing has the wrong number of signatures")
+                raise GossipReject(
+                    f"attester slashing attestation {number} has the wrong number of signatures"
+                )
 
     # [IGNORE] The block's parent has been seen (via gossip or non-gossip sources)
     # (MAY be queued until parent is retrieved)
@@ -482,9 +484,11 @@ def validate_beacon_block_gossip(
 +    for attester_slashing in block.body.attester_slashings:
 +        attestation_1 = attester_slashing.attestation_1
 +        attestation_2 = attester_slashing.attestation_2
-+        for indexed_attestation in (attestation_1, attestation_2):
++        for number, indexed_attestation in enumerate((attestation_1, attestation_2), start=1):
 +            if len(indexed_attestation.signature) != len(indexed_attestation.attesting_indices):
-+                raise GossipReject("attester slashing has the wrong number of signatures")
++                raise GossipReject(
++                    f"attester slashing attestation {number} has the wrong number of signatures"
++                )
 +
      if block.parent_root not in store.blocks:
          raise GossipIgnore("block's parent has not been seen")

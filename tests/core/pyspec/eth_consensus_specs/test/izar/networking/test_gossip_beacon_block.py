@@ -53,7 +53,7 @@ def run_reject_attester_slashing_signatures(spec, state, number, change_signatur
         number,
         change_signatures,
         "reject",
-        "attester slashing has the wrong number of signatures",
+        f"attester slashing attestation {number} has the wrong number of signatures",
     )
 
 
