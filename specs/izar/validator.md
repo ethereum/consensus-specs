@@ -392,7 +392,9 @@ def is_valid_single_attestation_for_block(
     committee_index = single_attestation.committee_index
     attester_index = single_attestation.attester_index
 
-    if data.target.epoch not in (get_previous_epoch(state), get_current_epoch(state)):
+    if data.target.epoch < get_previous_epoch(state):
+        return False
+    if data.target.epoch > get_current_epoch(state):
         return False
     if data.target.epoch != compute_epoch_at_slot(data.slot):
         return False
@@ -401,20 +403,21 @@ def is_valid_single_attestation_for_block(
 
     if data.index >= 2:
         return False
-    if is_attestation_same_slot(state, data) and data.index != 0:
-        return False
+    if is_attestation_same_slot(state, data):
+        if data.index != 0:
+            return False
 
     if data.target.epoch == get_current_epoch(state):
-        justified_checkpoint = state.current_justified_checkpoint
-    else:
-        justified_checkpoint = state.previous_justified_checkpoint
-    if data.source != justified_checkpoint:
+        if data.source != state.current_justified_checkpoint:
+            return False
+    elif data.source != state.previous_justified_checkpoint:
         return False
 
     if committee_index >= get_committee_count_per_slot(state, data.target.epoch):
         return False
     if attester_index not in get_beacon_committee(state, data.slot, committee_index):
         return False
+
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, data.target.epoch)
     return xmss_verify(
         state.validators[attester_index].pubkey,

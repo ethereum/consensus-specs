@@ -3,7 +3,10 @@ from eth_consensus_specs.test.context import (
     spec_state_test,
     with_izar_and_later,
 )
-from eth_consensus_specs.test.helpers.attestations import build_attestation_data
+from eth_consensus_specs.test.helpers.attestations import (
+    build_attestation_data,
+    get_attestation_signature,
+)
 from eth_consensus_specs.test.helpers.block import (
     build_empty_block,
     build_empty_block_for_next_slot,
@@ -12,7 +15,11 @@ from eth_consensus_specs.test.helpers.izar.attestations import (
     get_proposal_state,
     get_single_attestations,
 )
-from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
+from eth_consensus_specs.test.helpers.keys import privkeys
+from eth_consensus_specs.test.helpers.state import (
+    next_slot,
+    state_transition_and_sign_block,
+)
 
 
 def apply_block(spec, state):
@@ -115,6 +122,20 @@ def test_is_valid_single_attestation_for_block__older_than_previous_epoch(spec, 
 
 @with_izar_and_later
 @spec_state_test
+def test_is_valid_single_attestation_for_block__future_target_epoch(spec, state):
+    """
+    Test that a single attestation whose target epoch is after the epoch of the
+    block is not valid for the block.
+    """
+
+    def change_data(data):
+        data.target.epoch += 1
+
+    run_invalid_single_attestation_for_block(spec, state, change_data)
+
+
+@with_izar_and_later
+@spec_state_test
 def test_is_valid_single_attestation_for_block__target_epoch_not_of_slot(spec, state):
     """
     Test that a single attestation whose target epoch is the epoch after its
@@ -172,6 +193,90 @@ def test_is_valid_single_attestation_for_block__same_slot_payload_present(spec, 
 
 @with_izar_and_later
 @spec_state_test
+def test_is_valid_single_attestation_for_block__genesis_slot(spec, state):
+    """
+    Test that a single attestation of the genesis slot is valid for the block,
+    and that the block with it is valid.
+    """
+    single_attestation = get_single_attestation(spec, state)
+    proposal_state = get_proposal_state(spec, state, state.slot + 1)
+
+    assert spec.is_valid_single_attestation_for_block(proposal_state, single_attestation)
+    attestations = apply_block_with_single_attestations(
+        spec, state, proposal_state, [single_attestation]
+    )
+    assert len(attestations) == 1
+
+
+@with_izar_and_later
+@spec_state_test
+def test_is_valid_single_attestation_for_block__genesis_slot_payload_present(spec, state):
+    """
+    Test that a single attestation of the genesis slot with a data index of 1
+    is not valid for the block.
+    """
+
+    def change_data(data):
+        data.index = 1
+
+    single_attestation = get_single_attestation(spec, state, change_data)
+    proposal_state = get_proposal_state(spec, state, state.slot + 1)
+
+    assert not spec.is_valid_single_attestation_for_block(proposal_state, single_attestation)
+    assert len(spec.compute_block_attestations(proposal_state, [single_attestation], [])) == 0
+
+
+@with_izar_and_later
+@spec_state_test
+def test_is_valid_single_attestation_for_block__empty_slot_payload_present(spec, state):
+    """
+    Test that a single attestation of a slot without a block, with a data
+    index of 1, is valid for the block, and that the block with it is valid.
+    """
+
+    def change_data(data):
+        data.index = 1
+
+    apply_block(spec, state)
+    next_slot(spec, state)
+    single_attestation = get_single_attestation(spec, state, change_data)
+    proposal_state = get_proposal_state(spec, state, state.slot + 1)
+
+    assert spec.is_valid_single_attestation_for_block(proposal_state, single_attestation)
+    attestations = apply_block_with_single_attestations(
+        spec, state, proposal_state, [single_attestation]
+    )
+    assert len(attestations) == 1
+
+
+@with_izar_and_later
+@spec_state_test
+def test_is_valid_single_attestation_for_block__late_block_payload_present(spec, state):
+    """
+    Test that a single attestation for the block of the slot before its own,
+    whose block was late, with a data index of 1, is valid for the block, and
+    that the block with it is valid.
+    """
+    apply_block(spec, state)
+    apply_block(spec, state)
+    block_root = spec.get_block_root_at_slot(state, state.slot - 1)
+
+    def change_data(data):
+        data.beacon_block_root = block_root
+        data.index = 1
+
+    single_attestation = get_single_attestation(spec, state, change_data)
+    proposal_state = get_proposal_state(spec, state, state.slot + 1)
+
+    assert spec.is_valid_single_attestation_for_block(proposal_state, single_attestation)
+    attestations = apply_block_with_single_attestations(
+        spec, state, proposal_state, [single_attestation]
+    )
+    assert len(attestations) == 1
+
+
+@with_izar_and_later
+@spec_state_test
 def test_is_valid_single_attestation_for_block__wrong_source(spec, state):
     """
     Test that a single attestation whose source is not the justified
@@ -193,3 +298,55 @@ def test_is_valid_single_attestation_for_block__wrong_source(spec, state):
     )
     assert len(attestations) == 1
     assert attestations[0].data == single_attestation.data
+
+
+@with_izar_and_later
+@spec_state_test
+def test_is_valid_single_attestation_for_block__wrong_source_previous_epoch(spec, state):
+    """
+    Test that a single attestation whose source is not the previous justified
+    checkpoint is not valid for a block one epoch later.
+    """
+
+    def change_data(data):
+        data.source.root = b"\x42" * 32
+
+    run_invalid_single_attestation_for_block(spec, state, change_data, slots=spec.SLOTS_PER_EPOCH)
+
+
+@with_izar_and_later
+@spec_state_test
+def test_is_valid_single_attestation_for_block__committee_index_out_of_range(spec, state):
+    """
+    Test that a single attestation whose committee index is the number of
+    committees of its slot is not valid for the block.
+    """
+    apply_block(spec, state)
+    single_attestation = get_single_attestation(spec, state)
+    epoch = single_attestation.data.target.epoch
+    single_attestation.committee_index = spec.get_committee_count_per_slot(state, epoch)
+    proposal_state = get_proposal_state(spec, state, state.slot + 1)
+
+    assert not spec.is_valid_single_attestation_for_block(proposal_state, single_attestation)
+    assert len(spec.compute_block_attestations(proposal_state, [single_attestation], [])) == 0
+
+
+@with_izar_and_later
+@spec_state_test
+def test_is_valid_single_attestation_for_block__attester_not_in_committee(spec, state):
+    """
+    Test that a single attestation signed by a validator outside its committee
+    is not valid for the block.
+    """
+    apply_block(spec, state)
+    single_attestation = get_single_attestation(spec, state)
+    data = single_attestation.data
+    committee = spec.get_beacon_committee(state, data.slot, single_attestation.committee_index)
+    outsiders = [index for index in range(len(state.validators)) if index not in committee]
+    single_attestation.attester_index = outsiders[0]
+    privkey = privkeys[outsiders[0]]
+    single_attestation.signature = get_attestation_signature(spec, state, data, privkey)
+    proposal_state = get_proposal_state(spec, state, state.slot + 1)
+
+    assert not spec.is_valid_single_attestation_for_block(proposal_state, single_attestation)
+    assert len(spec.compute_block_attestations(proposal_state, [single_attestation], [])) == 0
