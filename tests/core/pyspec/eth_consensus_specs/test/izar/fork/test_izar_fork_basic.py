@@ -364,8 +364,8 @@ def test_fork_pending_new_validator_deposit_xmss_pubkey(spec, phases, state):
     # A deposit ahead of it names the key that the legacy deposit is refunded
     # through, with other withdrawal credentials
     deposit = prepare_pending_deposit(spec, new_index, spec.EFFECTIVE_BALANCE_INCREMENT)
-    deposit.pubkey = post_spec.XMSS_DEPOSIT_PREFIX + post_spec.compute_deposit_pubkey(
-        legacy_deposit.pubkey, legacy_deposit.withdrawal_credentials
+    deposit.pubkey = post_spec.XMSS_DEPOSIT_PREFIX + post_spec.compute_validator_deposit_pubkey(
+        legacy_deposit.pubkey
     )
     deposit.withdrawal_credentials = (
         spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x66" * 20

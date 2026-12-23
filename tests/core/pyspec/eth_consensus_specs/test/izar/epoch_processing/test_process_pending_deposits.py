@@ -1,4 +1,5 @@
 from eth_consensus_specs.test.context import (
+    always_bls,
     fork_epochs_at_genesis,
     spec_configured_state_test,
     spec_state_test,
@@ -20,27 +21,41 @@ def run_process_pending_deposits(spec, state):
     yield from run_epoch_processing_with(spec, state, "process_pending_deposits")
 
 
+def prepare_legacy_deposit(spec, index, amount, withdrawal_credentials=None, signed=True):
+    """
+    A pending deposit from before the upgrade, which names a BLS public key.
+    """
+    deposit = prepare_pending_deposit(
+        spec.heze, index, amount, withdrawal_credentials=withdrawal_credentials, signed=signed
+    )
+    return spec.PendingDeposit(
+        pubkey=deposit.pubkey,
+        withdrawal_credentials=deposit.withdrawal_credentials,
+        amount=deposit.amount,
+        signature=deposit.signature,
+        slot=deposit.slot,
+    )
+
+
 @with_izar_and_later
 @spec_state_test
+@always_bls
 def test_new_validator_bls_named_deposit_gets_legacy_key(spec, state):
     """
     A pending deposit that names a new validator by a BLS public key creates
-    it with the key derived from that key and its withdrawal credentials, and
-    exits it at once.
+    it with the key that the upgrade derives from that key, and exits it at
+    once.
     """
     index = len(state.validators)
     amount = spec.MIN_ACTIVATION_BALANCE
-    deposit = prepare_pending_deposit(spec, index, amount)
-    deposit.pubkey = pubkeys[index]
+    deposit = prepare_legacy_deposit(spec, index, amount)
     state.pending_deposits.append(deposit)
 
     yield from run_process_pending_deposits(spec, state)
 
     assert len(state.validators) == index + 1
     validator = state.validators[index]
-    assert validator.pubkey == spec.compute_deposit_pubkey(
-        pubkeys[index], deposit.withdrawal_credentials
-    )
+    assert validator.pubkey == spec.compute_legacy_xmss_pubkey(pubkeys[index])
     assert validator.vrf_root == spec.compute_legacy_vrf_root(pubkeys[index])
     assert validator.execution_address == deposit.withdrawal_credentials[12:]
     epoch = spec.get_current_epoch(state)
@@ -53,31 +68,30 @@ def test_new_validator_bls_named_deposit_gets_legacy_key(spec, state):
 
 @with_izar_and_later
 @spec_state_test
+@always_bls
 def test_new_validator_bls_named_deposits_other_credentials(spec, state):
     """
-    Two pending deposits that name the same BLS public key with different
-    withdrawal credentials each create their own validator, so the second does
-    not top up the first.
+    A pending deposit that names a BLS public key without a valid signature
+    creates no validator, so it cannot take a later deposit that names the
+    same key with other withdrawal credentials.
     """
     index = len(state.validators)
     other_credentials = b"\x01" + b"\x00" * 11 + b"\x66" * 20
-    first = prepare_pending_deposit(
-        spec, index, spec.EFFECTIVE_BALANCE_INCREMENT, withdrawal_credentials=other_credentials
+    first = prepare_legacy_deposit(
+        spec, index, spec.EFFECTIVE_BALANCE_INCREMENT, other_credentials, signed=False
     )
-    second = prepare_pending_deposit(spec, index, spec.MIN_ACTIVATION_BALANCE)
-    for deposit in (first, second):
-        deposit.pubkey = pubkeys[index]
-        state.pending_deposits.append(deposit)
+    second = prepare_legacy_deposit(spec, index, spec.MIN_ACTIVATION_BALANCE)
     assert first.withdrawal_credentials != second.withdrawal_credentials
+    state.pending_deposits.append(first)
+    state.pending_deposits.append(second)
 
     yield from run_process_pending_deposits(spec, state)
 
-    assert len(state.validators) == index + 2
-    for offset, deposit in enumerate((first, second)):
-        validator = state.validators[index + offset]
-        assert validator.execution_address == deposit.withdrawal_credentials[12:]
-        assert validator.exit_epoch == spec.get_current_epoch(state)
-        assert state.balances[index + offset] == deposit.amount
+    assert len(state.validators) == index + 1
+    validator = state.validators[index]
+    assert validator.execution_address == second.withdrawal_credentials[12:]
+    assert validator.exit_epoch == spec.get_current_epoch(state)
+    assert state.balances[index] == second.amount
     assert len(state.pending_deposits) == 0
 
 
@@ -172,6 +186,7 @@ def test_top_up_withdrawable_validator_applied_without_churn(spec, state):
 
 @with_izar_and_later
 @spec_state_test
+@always_bls
 def test_repeat_deposit_to_new_legacy_validator_is_postponed(spec, state):
     """
     A new validator named by a BLS public key is exited at once, so a second
@@ -180,8 +195,7 @@ def test_repeat_deposit_to_new_legacy_validator_is_postponed(spec, state):
     """
     index = len(state.validators)
     amount = spec.MIN_ACTIVATION_BALANCE
-    deposit = prepare_pending_deposit(spec, index, amount)
-    deposit.pubkey = pubkeys[index]
+    deposit = prepare_legacy_deposit(spec, index, amount)
     state.pending_deposits.append(deposit)
     state.pending_deposits.append(deposit)
 

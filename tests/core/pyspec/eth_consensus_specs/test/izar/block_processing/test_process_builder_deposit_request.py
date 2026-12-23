@@ -131,7 +131,7 @@ def test_bls_named_deposit_creates_exited_builder(spec, state):
     """
     bls_pubkey = fresh_bls_key(state)
     request = prepare_bls_builder_deposit_request(spec, bls_pubkey)
-    pubkey = spec.compute_deposit_pubkey(request.pubkey, request.withdrawal_credentials)
+    pubkey = spec.compute_builder_deposit_pubkey(request.pubkey, request.withdrawal_credentials)
     count = len(state.builders)
 
     yield from run_builder_deposit_request(spec, state, request)
@@ -202,7 +202,7 @@ def test_bls_named_deposit_for_key_taken_by_xmss_deposit_ignored(spec, state):
     own, and is ignored.
     """
     request = prepare_bls_builder_deposit_request(spec, fresh_bls_key(state))
-    pubkey = spec.compute_deposit_pubkey(request.pubkey, request.withdrawal_credentials)
+    pubkey = spec.compute_builder_deposit_pubkey(request.pubkey, request.withdrawal_credentials)
     spec.process_builder_deposit_request(
         state, prepare_xmss_builder_deposit_request(spec, pubkey, address=OTHER_ADDRESS)
     )

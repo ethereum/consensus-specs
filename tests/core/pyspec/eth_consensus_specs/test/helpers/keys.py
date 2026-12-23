@@ -141,8 +141,9 @@ def get_pubkey_from_request(spec, request_pubkey):
 def get_deposit_pubkey(spec, request_pubkey, withdrawal_credentials):
     """
     The public key of the validator or builder that a deposit naming
-    ``request_pubkey`` with ``withdrawal_credentials`` is for.
+    ``request_pubkey`` with ``withdrawal_credentials`` is for. After Izar, only
+    a builder deposit can name a BLS public key here.
     """
     if is_post_izar(spec):
-        return spec.compute_deposit_pubkey(request_pubkey, withdrawal_credentials)
+        return spec.compute_builder_deposit_pubkey(request_pubkey, withdrawal_credentials)
     return request_pubkey
