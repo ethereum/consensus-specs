@@ -14,8 +14,6 @@
   - [New `XMSSPubkey`](#new-xmsspubkey)
   - [New `XMSSSignature`](#new-xmsssignature)
   - [New `XMSSSignatures`](#new-xmsssignatures)
-  - [New `VoluntaryExitRequests`](#new-voluntaryexitrequests)
-  - [New `SweepThresholdRequests`](#new-sweepthresholdrequests)
   - [New `AttestingSetIndices`](#new-attestingsetindices)
   - [New `AttestingSets`](#new-attestingsets)
 - [Constants](#constants)
@@ -25,13 +23,11 @@
   - [VRF](#vrf)
   - [Deposits](#deposits)
   - [Legacy domains](#legacy-domains)
-  - [Execution-layer triggered requests](#execution-layer-triggered-requests)
   - [Misc](#misc)
 - [Presets](#presets)
   - [Misc](#misc-1)
   - [Gwei values](#gwei-values)
   - [Max operations per block](#max-operations-per-block)
-  - [Execution](#execution)
 - [Configs](#configs)
   - [Time parameters](#time-parameters)
   - [Attesting set](#attesting-set)
@@ -45,7 +41,6 @@
     - [`BuilderExitRequest`](#builderexitrequest)
     - [`ConsolidationRequest`](#consolidationrequest)
     - [`DepositRequest`](#depositrequest)
-    - [`ExecutionRequests`](#executionrequests)
     - [`IndexedAttestation`](#indexedattestation)
     - [`PayloadAttestationMessage`](#payloadattestationmessage)
     - [`PendingDeposit`](#pendingdeposit)
@@ -57,8 +52,6 @@
     - [`Validator`](#validator)
     - [`WithdrawalRequest`](#withdrawalrequest)
   - [New containers](#new-containers)
-    - [`VoluntaryExitRequest`](#voluntaryexitrequest)
-    - [`SetSweepThresholdRequest`](#setsweepthresholdrequest)
     - [`AttestingSet`](#attestingset)
 - [Helpers](#helpers)
   - [Math](#math)
@@ -76,7 +69,6 @@
     - [New `compute_deposit_pubkey`](#new-compute_deposit_pubkey)
     - [New `compute_vrf_leaf`](#new-compute_vrf_leaf)
     - [New `compute_deposit_vrf_root`](#new-compute_deposit_vrf_root)
-    - [New `compute_pre_fork_execution_requests_root`](#new-compute_pre_fork_execution_requests_root)
   - [Predicates](#predicates)
     - [Modified `is_valid_indexed_attestation`](#modified-is_valid_indexed_attestation)
     - [Modified `is_fully_withdrawable_validator`](#modified-is_fully_withdrawable_validator)
@@ -120,7 +112,6 @@
       - [Modified `get_pending_partial_withdrawals`](#modified-get_pending_partial_withdrawals)
       - [Modified `get_validators_sweep_withdrawals`](#modified-get_validators_sweep_withdrawals)
     - [Execution payload](#execution-payload)
-      - [Modified `get_execution_requests_list`](#modified-get_execution_requests_list)
       - [Modified `verify_execution_payload_envelope_signature`](#modified-verify_execution_payload_envelope_signature)
     - [Execution payload bid](#execution-payload-bid)
       - [Modified `verify_execution_payload_bid_signature`](#modified-verify_execution_payload_bid_signature)
@@ -143,10 +134,6 @@
         - [Modified `process_withdrawal_request`](#modified-process_withdrawal_request)
       - [Execution-layer consolidation requests](#execution-layer-consolidation-requests)
         - [Modified `process_consolidation_request`](#modified-process_consolidation_request)
-      - [Voluntary exit requests](#voluntary-exit-requests)
-        - [New `process_voluntary_exit_request`](#new-process_voluntary_exit_request)
-      - [Set sweep threshold requests](#set-sweep-threshold-requests)
-        - [New `process_set_sweep_threshold_request`](#new-process_set_sweep_threshold_request)
     - [Parent execution payload](#parent-execution-payload)
       - [Modified `apply_parent_execution_payload`](#modified-apply_parent_execution_payload)
       - [Modified `process_parent_execution_payload`](#modified-process_parent_execution_payload)
@@ -163,8 +150,6 @@ Izar is a consensus-layer upgrade containing a number of features. Including:
   Remove the Sync Committee
 - [EIP-8530](https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md):
   Post-Quantum Consensus Signatures
-- [EIP-8531](https://github.com/frisitano/EIPs/blob/caebdb20acad081f068a882f6b834838aa5fe421/EIPS/eip-8531.md):
-  EL-Triggered Validator Voluntary Exits
 - [EIP-8558](https://github.com/ethereum/EIPs/blob/92808c5065daa5690cd46c1e6973bd30e8ae6be2/EIPS/eip-8558.md):
   Post-Quantum Orbit Consensus
 - [EIP-8561](https://github.com/ethereum/EIPs/blob/7dcb5d6f9035d9b0316f1c62680096a52b712fac/EIPS/eip-8561.md):
@@ -326,33 +311,6 @@ class XMSSSignatures(ProgressiveList[XMSSSignature]):
     LIMIT = MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT
 ```
 
-### New `VoluntaryExitRequests`
-
-*[New in Izar:EIP8531]*
-
-```python
-class VoluntaryExitRequests(ProgressiveList[VoluntaryExitRequest]):
-    """
-    The voluntary exit requests pertaining to a single execution payload.
-    """
-
-    LIMIT = MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD
-```
-
-### New `SweepThresholdRequests`
-
-*[New in Izar:EIP8148]*
-
-```python
-class SweepThresholdRequests(ProgressiveList[SetSweepThresholdRequest]):
-    """
-    The set-sweep-threshold requests pertaining to a single execution
-    payload.
-    """
-
-    LIMIT = MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD
-```
-
 ### New `AttestingSetIndices`
 
 *[New in Izar:EIP8558]*
@@ -438,20 +396,6 @@ still sum to `WEIGHT_DENOMINATOR`.
 | `LEGACY_VRF_ROOT_DOMAIN`       | `Bytes1("0x01")` |
 | `LEGACY_DEPOSIT_PUBKEY_DOMAIN` | `Bytes1("0x02")` |
 
-### Execution-layer triggered requests
-
-*[New in Izar:EIP8531]*
-
-| Name                          | Value            |
-| ----------------------------- | ---------------- |
-| `VOLUNTARY_EXIT_REQUEST_TYPE` | `Bytes1("0x07")` |
-
-*[New in Izar:EIP8148]*
-
-| Name                           | Value            |
-| ------------------------------ | ---------------- |
-| `SWEEP_THRESHOLD_REQUEST_TYPE` | `Bytes1("0x08")` |
-
 ### Misc
 
 *[New in Izar:EIP8390]*
@@ -515,20 +459,6 @@ as `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` is of all signatures in a slot.
 `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` with attester slashings of one
 validator each, which carry two signatures.
 
-### Execution
-
-*[New in Izar:EIP8531]*
-
-| Name                                      | Value                 |
-| ----------------------------------------- | --------------------- |
-| `MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD` | `Uint64(2**4)` (= 16) |
-
-*[New in Izar:EIP8148]*
-
-| Name                                           | Value                 |
-| ---------------------------------------------- | --------------------- |
-| `MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD` | `Uint64(2**4)` (= 16) |
-
 ## Configs
 
 ### Time parameters
@@ -589,7 +519,7 @@ class Attestation(ProgressiveContainer):
 
 #### `BeaconBlockBody`
 
-*[Modified in Izar:EIP8390:EIP8530:EIP8531]*
+*[Modified in Izar:EIP8390:EIP8530]*
 
 ```python
 class BeaconBlockBody(ProgressiveContainer):
@@ -601,7 +531,7 @@ class BeaconBlockBody(ProgressiveContainer):
     proposer_slashings: ProposerSlashings
     attester_slashings: AttesterSlashings
     attestations: Attestations
-    # [Modified in Izar:EIP8531]
+    # [Modified in Izar]
     # Removed `voluntary_exits`
     # [Modified in Izar:EIP8390]
     # Removed `sync_aggregate`
@@ -898,53 +828,6 @@ class DepositRequest(Container):
 
 </details>
 
-#### `ExecutionRequests`
-
-*[Modified in Izar:EIP8148:EIP8531]*
-
-*Note*: The PQ registration request lists are kept but no longer processed. They
-let the first block after the upgrade carry the requests of a full parent from
-before it, and are empty for every later parent, since the execution layer no
-longer produces them.
-
-```python
-class ExecutionRequests(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=9)
-
-    deposits: DepositRequests
-    withdrawals: WithdrawalRequests
-    consolidations: ConsolidationRequests
-    builder_deposits: BuilderDepositRequests
-    builder_exits: BuilderExitRequests
-    validator_pq_registrations: ValidatorPQRegistrationRequests
-    builder_pq_registrations: BuilderPQRegistrationRequests
-    # [New in Izar:EIP8531]
-    voluntary_exits: VoluntaryExitRequests
-    # [New in Izar:EIP8148]
-    sweep_thresholds: SweepThresholdRequests
-```
-
-<details>
-<summary>Diff from Heze</summary>
-
-```diff
- class ExecutionRequests(ProgressiveContainer):
--    ACTIVE_FIELDS = active_fields(width=7)
-+    ACTIVE_FIELDS = active_fields(width=9)
-
-     deposits: DepositRequests
-     withdrawals: WithdrawalRequests
-     consolidations: ConsolidationRequests
-     builder_deposits: BuilderDepositRequests
-     builder_exits: BuilderExitRequests
-     validator_pq_registrations: ValidatorPQRegistrationRequests
-     builder_pq_registrations: BuilderPQRegistrationRequests
-+    voluntary_exits: VoluntaryExitRequests
-+    sweep_thresholds: SweepThresholdRequests
-```
-
-</details>
-
 #### `IndexedAttestation`
 
 *[Modified in Izar:EIP8530:EIP8558]*
@@ -1232,26 +1115,6 @@ class WithdrawalRequest(Container):
 </details>
 
 ### New containers
-
-#### `VoluntaryExitRequest`
-
-*[New in Izar:EIP8531]*
-
-```python
-class VoluntaryExitRequest(Container):
-    pubkey: XMSSPubkey
-```
-
-#### `SetSweepThresholdRequest`
-
-*[New in Izar:EIP8148]*
-
-```python
-class SetSweepThresholdRequest(Container):
-    source_address: ExecutionAddress
-    validator_pubkey: XMSSPubkey
-    threshold: Gwei
-```
 
 #### `AttestingSet`
 
@@ -1582,33 +1445,6 @@ def compute_deposit_vrf_root(deposit: PendingDeposit) -> VRFRoot:
     if is_legacy_pubkey(deposit.pubkey):
         return compute_legacy_vrf_root(deposit.pubkey)
     return VRFRoot(deposit.signature[:40])
-```
-
-#### New `compute_pre_fork_execution_requests_root`
-
-*[New in Izar:EIP8530]*
-
-```python
-def compute_pre_fork_execution_requests_root(requests: ExecutionRequests) -> Root:
-    """
-    Return the root of ``requests`` as the Heze ``ExecutionRequests``.
-    """
-    deposits = ssz_serialize(requests.deposits)
-    withdrawals = ssz_serialize(requests.withdrawals)
-    consolidations = ssz_serialize(requests.consolidations)
-    builder_deposits = ssz_serialize(requests.builder_deposits)
-    builder_exits = ssz_serialize(requests.builder_exits)
-    return hash_tree_root(
-        heze.ExecutionRequests(
-            deposits=ssz_deserialize(heze.DepositRequests, deposits),
-            withdrawals=ssz_deserialize(heze.WithdrawalRequests, withdrawals),
-            consolidations=ssz_deserialize(heze.ConsolidationRequests, consolidations),
-            builder_deposits=ssz_deserialize(heze.BuilderDepositRequests, builder_deposits),
-            builder_exits=ssz_deserialize(heze.BuilderExitRequests, builder_exits),
-            validator_pq_registrations=requests.validator_pq_registrations,
-            builder_pq_registrations=requests.builder_pq_registrations,
-        )
-    )
 ```
 
 ### Predicates
@@ -3050,59 +2886,6 @@ def get_validators_sweep_withdrawals(
 
 #### Execution payload
 
-##### Modified `get_execution_requests_list`
-
-*[Modified in Izar:EIP8148:EIP8531]*
-
-```python
-def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequence[bytes]:
-    requests: Sequence[tuple[Bytes1, ProgressiveList]] = [
-        (DEPOSIT_REQUEST_TYPE, execution_requests.deposits),
-        (WITHDRAWAL_REQUEST_TYPE, execution_requests.withdrawals),
-        (CONSOLIDATION_REQUEST_TYPE, execution_requests.consolidations),
-        (BUILDER_DEPOSIT_REQUEST_TYPE, execution_requests.builder_deposits),
-        (BUILDER_EXIT_REQUEST_TYPE, execution_requests.builder_exits),
-        (VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.validator_pq_registrations),
-        (BUILDER_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.builder_pq_registrations),
-        # [New in Izar:EIP8531]
-        (VOLUNTARY_EXIT_REQUEST_TYPE, execution_requests.voluntary_exits),
-        # [New in Izar:EIP8148]
-        (SWEEP_THRESHOLD_REQUEST_TYPE, execution_requests.sweep_thresholds),
-    ]
-
-    return [
-        request_type + ssz_serialize(request_data)
-        for request_type, request_data in requests
-        if len(request_data) != 0
-    ]
-```
-
-<details>
-<summary>Diff from Heze</summary>
-
-```diff
- def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequence[bytes]:
-     requests: Sequence[tuple[Bytes1, ProgressiveList]] = [
-         (DEPOSIT_REQUEST_TYPE, execution_requests.deposits),
-         (WITHDRAWAL_REQUEST_TYPE, execution_requests.withdrawals),
-         (CONSOLIDATION_REQUEST_TYPE, execution_requests.consolidations),
-         (BUILDER_DEPOSIT_REQUEST_TYPE, execution_requests.builder_deposits),
-         (BUILDER_EXIT_REQUEST_TYPE, execution_requests.builder_exits),
-         (VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.validator_pq_registrations),
-         (BUILDER_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.builder_pq_registrations),
-+        (VOLUNTARY_EXIT_REQUEST_TYPE, execution_requests.voluntary_exits),
-+        (SWEEP_THRESHOLD_REQUEST_TYPE, execution_requests.sweep_thresholds),
-     ]
-
-     return [
-         request_type + ssz_serialize(request_data)
-         for request_type, request_data in requests
-         if len(request_data) != 0
-     ]
-```
-
-</details>
-
 ##### Modified `verify_execution_payload_envelope_signature`
 
 *[Modified in Izar:EIP8530]*
@@ -3301,7 +3084,7 @@ def process_execution_payload_bid(
 
 ##### Modified `process_operations`
 
-*[Modified in Izar:EIP8530:EIP8531:EIP8558]*
+*[Modified in Izar:EIP8530:EIP8558]*
 
 ```python
 def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: Slot) -> None:
@@ -3318,7 +3101,7 @@ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: S
     # [New in Izar:EIP8558]
     orbit_signature_count = get_orbit_attestation_signature_count(state, body)
     assert orbit_signature_count <= MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK
-    # [Modified in Izar:EIP8531]
+    # [Modified in Izar]
     # Removed `process_voluntary_exit`
     # [Modified in Izar:EIP8530]
     # Removed `process_bls_to_execution_change`
@@ -4301,85 +4084,16 @@ def process_consolidation_request(
 
 </details>
 
-##### Voluntary exit requests
-
-###### New `process_voluntary_exit_request`
-
-*[New in Izar:EIP8531]*
-
-```python
-def process_voluntary_exit_request(state: BeaconState, request: VoluntaryExitRequest) -> None:
-    """
-    Initiate the exit of the validator with ``request.pubkey`` if it can exit.
-    """
-    validator_pubkeys = [validator.pubkey for validator in state.validators]
-    if request.pubkey not in validator_pubkeys:
-        return
-    index = ValidatorIndex(validator_pubkeys.index(request.pubkey))
-    validator = state.validators[index]
-
-    if not is_active_validator(validator, get_current_epoch(state)):
-        return
-    if validator.exit_epoch != FAR_FUTURE_EPOCH:
-        return
-    if get_current_epoch(state) < validator.activation_epoch + SHARD_COMMITTEE_PERIOD:
-        return
-    if get_pending_balance_to_withdraw(state, index) != 0:
-        return
-
-    initiate_validator_exit(state, index)
-```
-
-##### Set sweep threshold requests
-
-###### New `process_set_sweep_threshold_request`
-
-*[New in Izar:EIP8148]*
-
-*Note*: Unlike in EIP-8148, any validator can set its threshold, which can be
-raised to `MAX_EFFECTIVE_BALANCE_IZAR`, and a request names the validator by its
-XMSS public key.
-
-*Note*: A request is rejected if its threshold is below the validator's current
-balance. This prevents validators from gaming the sweep cycle to bypass the
-partial withdrawal queue and perform immediate withdrawals. To lower a
-threshold, validators must first request a partial withdrawal, wait for
-processing, then set the desired threshold.
-
-```python
-def process_set_sweep_threshold_request(
-    state: BeaconState, request: SetSweepThresholdRequest
-) -> None:
-    validator_pubkeys = [validator.pubkey for validator in state.validators]
-    if request.validator_pubkey not in validator_pubkeys:
-        return
-
-    index = ValidatorIndex(validator_pubkeys.index(request.validator_pubkey))
-    validator = state.validators[index]
-
-    if validator.execution_address != request.source_address:
-        return
-    if validator.exit_epoch != FAR_FUTURE_EPOCH:
-        return
-    if validator.max_effective_balance == request.threshold:
-        return
-    if request.threshold < state.balances[index]:
-        return
-    if request.threshold % EFFECTIVE_BALANCE_INCREMENT != 0:
-        return
-    if request.threshold < MIN_ACTIVATION_BALANCE:
-        return
-    if request.threshold > MAX_EFFECTIVE_BALANCE_IZAR:
-        return
-
-    validator.max_effective_balance = request.threshold
-```
-
 #### Parent execution payload
 
 ##### Modified `apply_parent_execution_payload`
 
-*[Modified in Izar:EIP8148:EIP8530:EIP8531]*
+*[Modified in Izar:EIP8530]*
+
+*Note*: The PQ registration request lists are kept in `ExecutionRequests` but no
+longer processed. They let the first block after the upgrade carry the requests
+of a full parent from before it, and are empty for every later parent, since the
+execution layer no longer produces them.
 
 ```python
 def apply_parent_execution_payload(
@@ -4424,10 +4138,6 @@ def apply_parent_execution_payload(
     # Removed `process_validator_pq_registration_request`
     # [Modified in Izar:EIP8530]
     # Removed `process_builder_pq_registration_request`
-    # [New in Izar:EIP8531]
-    for_ops(requests.voluntary_exits, process_voluntary_exit_request)
-    # [New in Izar:EIP8148]
-    for_ops(requests.sweep_thresholds, process_set_sweep_threshold_request)
 
     # Update parent payload availability and latest block hash
     state.execution_payload_availability[parent_slot % SLOTS_PER_HISTORICAL_ROOT] = Boolean(True)
@@ -4472,8 +4182,6 @@ def apply_parent_execution_payload(
      for_ops(requests.builder_exits, process_builder_exit_request)
 -    for_ops(requests.validator_pq_registrations, process_validator_pq_registration_request)
 -    for_ops(requests.builder_pq_registrations, process_builder_pq_registration_request)
-+    for_ops(requests.voluntary_exits, process_voluntary_exit_request)
-+    for_ops(requests.sweep_thresholds, process_set_sweep_threshold_request)
 
      state.execution_payload_availability[parent_slot % SLOTS_PER_HISTORICAL_ROOT] = Boolean(True)
      state.latest_block_hash = parent_bid.block_hash
@@ -4483,11 +4191,11 @@ def apply_parent_execution_payload(
 
 ##### Modified `process_parent_execution_payload`
 
-*[Modified in Izar:EIP8148:EIP8530:EIP8531]*
+*[Modified in Izar]*
 
-*Note*: The bid of a full parent from before the fork commits to the Heze
-`ExecutionRequests`, so the parent's execution requests are checked against that
-type.
+*Note*: The Izar `ExecutionRequests` has the same root as the Heze type for the
+same content, so the bid of a full parent from before the fork is checked like
+any other.
 
 ```python
 def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> None:
@@ -4500,20 +4208,9 @@ def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> 
         assert requests == ExecutionRequests.empty()
         return
 
-    # [Modified in Izar:EIP8530]
-    if compute_epoch_at_slot(parent_bid.slot) < IZAR_FORK_EPOCH:
-        # Parent was FULL before the fork -- its bid commits to the Heze type
-        # [New in Izar:EIP8531]
-        assert len(requests.voluntary_exits) == 0
-        # [New in Izar:EIP8148]
-        assert len(requests.sweep_thresholds) == 0
-        # [Modified in Izar:EIP8530]
-        requests_root = compute_pre_fork_execution_requests_root(requests)
-    else:
-        requests_root = hash_tree_root(requests)
-
+    # [Modified in Izar]
     # Parent was FULL -- verify the bid commitment and apply the payload
-    assert requests_root == parent_bid.execution_requests_root
+    assert hash_tree_root(requests) == parent_bid.execution_requests_root
     apply_parent_execution_payload(state, requests)
 ```
 
@@ -4542,14 +4239,11 @@ def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> 
 -                builder_exits=requests.builder_exits,
 -            )
 -        )
-+    if compute_epoch_at_slot(parent_bid.slot) < IZAR_FORK_EPOCH:
-+        assert len(requests.voluntary_exits) == 0
-+        assert len(requests.sweep_thresholds) == 0
-+        requests_root = compute_pre_fork_execution_requests_root(requests)
-     else:
-         requests_root = hash_tree_root(requests)
-
-     assert requests_root == parent_bid.execution_requests_root
+-    else:
+-        requests_root = hash_tree_root(requests)
+-
+-    assert requests_root == parent_bid.execution_requests_root
++    assert hash_tree_root(requests) == parent_bid.execution_requests_root
      apply_parent_execution_payload(state, requests)
 ```
 
