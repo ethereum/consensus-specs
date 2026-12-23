@@ -69,6 +69,7 @@ namespaces = true
 
 [tool.setuptools.package-data]
 configs = ["*.yaml"]
+eth_consensus_specs = ["test/helpers/xmss_pubkeys.bin"]
 presets = ["**/*.yaml", "**/*.json"]
 specs = ["**/*.md"]
 

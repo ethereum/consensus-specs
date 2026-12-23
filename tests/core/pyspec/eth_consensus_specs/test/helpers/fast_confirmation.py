@@ -11,6 +11,7 @@ from eth_consensus_specs.test.helpers.attester_slashings import (
     get_valid_attester_slashing_by_indices,
 )
 from eth_consensus_specs.test.helpers.block import (
+    apply_randao_reveal,
     build_block_and_payload,
 )
 from eth_consensus_specs.test.helpers.execution_payload import (
@@ -28,6 +29,7 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_bellatrix,
     is_post_electra,
     is_post_gloas,
+    is_post_izar,
 )
 from eth_consensus_specs.test.helpers.genesis import (
     GENESIS_ETH1_BLOCK_HASH,
@@ -77,6 +79,156 @@ def output_fast_confirmation_checks(spec, fcr_store, test_steps):
 def on_fast_confirmation_and_append_step(spec, fcr_store, test_steps):
     spec.on_fast_confirmation(fcr_store)
     output_fast_confirmation_checks(spec, fcr_store, test_steps)
+
+
+def is_fork_choice_voter(spec, state, index):
+    """
+    Return whether fork choice counts the votes of validator ``index`` when it
+    weighs them with ``state``: an active validator, post-Izar a validator of the
+    core of the epoch of ``state``.
+    """
+    if is_post_izar(spec):
+        return index in spec.get_fork_choice_indices(state)
+    return spec.is_active_validator(state.validators[index], spec.get_current_epoch(state))
+
+
+def get_fork_choice_voter_epoch(spec, state, index):
+    """
+    Return the epoch from which fork choice counts the votes of validator
+    ``index``, as far as ``state`` knows it, or ``FAR_FUTURE_EPOCH``: the
+    activation epoch, post-Izar the first of the current and next epochs whose
+    core holds the validator.
+    """
+    if is_post_izar(spec):
+        current_epoch = spec.get_current_epoch(state)
+        for epoch in (current_epoch, current_epoch + 1):
+            if index in spec.get_attesting_set(state, epoch).core:
+                return epoch
+        return spec.FAR_FUTURE_EPOCH
+    return state.validators[index].activation_epoch
+
+
+# Epochs a test waits for fork choice to count a new validator's votes before
+# it fails, rather than running on when the validator is never admitted
+MAX_ADMISSION_EPOCHS = 16
+
+
+def wait_for_fork_choice_voter(spec, fcr, store, index):
+    """
+    Advance with fully attested blocks to the first epoch from which fork
+    choice counts the votes of validator ``index``.
+    """
+    for _ in range(MAX_ADMISSION_EPOCHS * spec.SLOTS_PER_EPOCH):
+        voter_epoch = get_fork_choice_voter_epoch(spec, store.block_states[fcr.head_root()], index)
+        if voter_epoch != spec.FAR_FUTURE_EPOCH and fcr.current_epoch() >= voter_epoch:
+            return
+        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
+    raise AssertionError(f"validator {index} is not a voter after {MAX_ADMISSION_EPOCHS} epochs")
+
+
+def run_to_slot_before_voter_epoch(spec, fcr, store, index):
+    """
+    Advance with fully attested blocks, at least one slot, to the last slot
+    before the epoch from which fork choice counts the votes of validator
+    ``index``, and return that epoch.
+    """
+    for _ in range(MAX_ADMISSION_EPOCHS * spec.SLOTS_PER_EPOCH):
+        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
+        voter_epoch = get_fork_choice_voter_epoch(spec, store.block_states[fcr.head_root()], index)
+        if voter_epoch != spec.FAR_FUTURE_EPOCH and fcr.current_slot() + 1 == (
+            spec.compute_start_slot_at_epoch(voter_epoch)
+        ):
+            return voter_epoch
+    raise AssertionError(f"validator {index} is not a voter after {MAX_ADMISSION_EPOCHS} epochs")
+
+
+def get_committee_slot(spec, state, epoch, index):
+    """
+    Return the slot of ``epoch`` whose committees hold validator ``index`` in
+    the shuffling of ``state``, or ``None``.
+    """
+    start_slot = spec.compute_start_slot_at_epoch(epoch)
+    for slot in range(start_slot, start_slot + spec.SLOTS_PER_EPOCH):
+        for i in range(spec.get_committee_count_per_slot(state, epoch)):
+            if index in spec.get_beacon_committee(state, spec.Slot(slot), spec.CommitteeIndex(i)):
+                return spec.Slot(slot)
+    return None
+
+
+def steer_voter_epoch_committee_slot(spec, fcr, store, index, slots_after):
+    """
+    Post-Izar, advance with fully attested blocks through the epoch two before
+    the epoch from which fork choice counts the votes of validator ``index``,
+    so that the slot of ``index`` in that voter epoch is followed by at least
+    ``slots_after`` slots of it. Before Izar, do nothing.
+
+    The voter epoch is the only epoch in which the head counts the votes of
+    ``index`` and the balance source, the justified checkpoint state of the
+    epoch before, does not. The RANDAO mix at the end of an epoch seeds the
+    core ranking and the committees of the epoch after next, so at the last
+    slot of each epoch a block and an empty slot are tried on copies of the
+    head state. A choice that admits ``index`` to the epoch after next with
+    room is taken; one that admits it without room is avoided.
+    """
+    if not is_post_izar(spec):
+        return
+
+    def get_next_epoch_state(with_block):
+        state = store.block_states[fcr.head_root()].copy()
+        if with_block:
+            # The RANDAO reveal is the part of the block that changes the mix
+            spec.process_slots(state, fcr.current_slot())
+            block = spec.BeaconBlock(slot=fcr.current_slot())
+            apply_randao_reveal(spec, state, block, spec.get_beacon_proposer_index(state))
+            spec.process_randao(state, block.body)
+        spec.process_slots(state, spec.compute_start_slot_at_epoch(fcr.current_epoch() + 1))
+        return state
+
+    def leaves_room(state, voter_epoch):
+        slot = get_committee_slot(spec, state, voter_epoch, index)
+        end_slot = spec.compute_start_slot_at_epoch(voter_epoch + 1) - 1
+        return slot is not None and slot + slots_after <= end_slot
+
+    for _ in range(MAX_ADMISSION_EPOCHS * spec.SLOTS_PER_EPOCH):
+        with_block, admitted = True, False
+        if (fcr.current_slot() + 1) % spec.SLOTS_PER_EPOCH == 0:
+            voter_epoch = fcr.current_epoch() + 2
+            admits, fits = {}, {}
+            for choice in (True, False):
+                state = get_next_epoch_state(with_block=choice)
+                epoch = get_fork_choice_voter_epoch(spec, state, index)
+                assert epoch == spec.FAR_FUTURE_EPOCH or epoch >= voter_epoch, (
+                    f"voter epoch {epoch} of validator {index} is already seeded"
+                )
+                admits[choice] = epoch == voter_epoch
+                fits[choice] = admits[choice] and leaves_room(state, voter_epoch)
+            if fits[True] or fits[False]:
+                with_block, admitted = fits[True], True
+            else:
+                assert not (admits[True] and admits[False]), (
+                    f"validator {index} is too late in epoch {voter_epoch} either way"
+                )
+                # Keep the validator out of a voter epoch it would enter too late
+                with_block = not admits[True]
+        if with_block:
+            fcr.next_slot_with_block_and_fast_confirmation(participation_rate=100)
+        else:
+            fcr.attest_and_next_slot_with_fast_confirmation(participation_rate=100)
+        if admitted:
+            return
+    raise AssertionError(f"validator {index} is not a voter after {MAX_ADMISSION_EPOCHS} epochs")
+
+
+def wait_for_committee_slot(spec, fcr, store, index, participation_rate):
+    """
+    Advance with blocks to a slot whose committee holds validator ``index``,
+    which a voter reaches within two epochs.
+    """
+    for _ in range(2 * spec.SLOTS_PER_EPOCH):
+        if index in spec.get_slot_committee(store, fcr.current_slot()):
+            return
+        fcr.next_slot_with_block_and_fast_confirmation(participation_rate=participation_rate)
+    raise AssertionError(f"validator {index} is in no committee for two epochs")
 
 
 def str_to_graffiti(graffiti: str) -> bytes:
@@ -193,7 +345,9 @@ class FCRTest:
         self.recent_attestations = []
 
     def max_attestations(self):
-        if is_post_electra(self.spec):
+        if is_post_izar(self.spec):
+            return self.spec.MAX_ATTESTATIONS_IZAR
+        elif is_post_electra(self.spec):
             return self.spec.MAX_ATTESTATIONS_ELECTRA
         else:
             return self.spec.MAX_ATTESTATIONS

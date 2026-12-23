@@ -5,6 +5,7 @@ from eth_utils import encode_hex
 from eth_consensus_specs.test.context import (
     MINIMAL,
     spec_state_test,
+    with_all_phases_from_to,
     with_altair_and_later,
     with_presets,
 )
@@ -19,6 +20,10 @@ from eth_consensus_specs.test.helpers.block import (
     build_empty_block_for_next_slot,
     sign_block,
     transition_unsigned_block,
+)
+from eth_consensus_specs.test.helpers.constants import (
+    ALTAIR,
+    IZAR,
 )
 from eth_consensus_specs.test.helpers.execution_payload import (
     build_empty_execution_payload,
@@ -42,6 +47,7 @@ from eth_consensus_specs.test.helpers.fork_choice import (
 from eth_consensus_specs.test.helpers.forks import (
     is_post_bellatrix,
     is_post_gloas,
+    is_post_izar,
 )
 from eth_consensus_specs.test.helpers.state import (
     next_epoch,
@@ -1512,7 +1518,7 @@ def test_not_pull_up_current_epoch_block(spec, state):
     yield "steps", test_steps
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @with_presets([MINIMAL], reason="too slow")
 def test_pull_up_on_tick(spec, state):
@@ -1583,8 +1589,9 @@ def test_pull_up_on_tick(spec, state):
 @spec_state_test
 def test_on_block_with_attester_slashing(spec, state):
     """
-    Test that before Gloas a block with an attester slashing discards the votes
-    of the validators it slashes, and from Gloas it is rejected and keeps them.
+    Test that before Gloas and from Izar a block with an attester slashing
+    discards the votes of the validators it slashes, and from Gloas until Izar
+    it is rejected and keeps them.
     """
     test_steps = []
     genesis_state = state.copy()
@@ -1645,7 +1652,7 @@ def test_on_block_with_attester_slashing(spec, state):
     check_head_against_root(spec, store, spec.hash_tree_root(block_1))
     output_head_check(spec, store, test_steps)
 
-    if is_post_gloas(spec):
+    if is_post_gloas(spec) and not is_post_izar(spec):
         # Attester slashings are disabled, so block_3 is rejected
         yield from add_block(spec, store, signed_block_3, test_steps, valid=False)
         assert len(store.equivocating_indices) == 0

@@ -1,8 +1,10 @@
 from eth_consensus_specs.test.context import (
     always_bls,
     spec_state_test,
+    with_all_phases_from_to,
     with_heze_and_later,
 )
+from eth_consensus_specs.test.helpers.constants import HEZE, IZAR
 from eth_consensus_specs.test.helpers.deposits import (
     prepare_pending_deposit,
     run_pending_deposit_applying,
@@ -45,7 +47,7 @@ def test_new_bls_withdrawal_credentials_invalid_signature(spec, state):
     yield from run_pending_deposit_applying(spec, state, deposit, validator_index, effective=False)
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 @always_bls
 def test_bls_withdrawal_credentials_top_up_valid_signature(spec, state):
@@ -66,7 +68,7 @@ def test_bls_withdrawal_credentials_top_up_valid_signature(spec, state):
     yield from run_pending_deposit_applying(spec, state, deposit, validator_index)
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 @always_bls
 def test_bls_withdrawal_credentials_top_up_invalid_signature(spec, state):
@@ -84,7 +86,7 @@ def test_bls_withdrawal_credentials_top_up_invalid_signature(spec, state):
     yield from run_pending_deposit_applying(spec, state, deposit, validator_index)
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 @always_bls
 def test_bls_withdrawal_credentials_followed_by_eth1_deposit(spec, state):
@@ -178,7 +180,7 @@ def test_new_bls_withdrawal_credentials_count_toward_deposit_limit(spec, state):
     assert list(state.pending_deposits) == [top_up]
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 @always_bls
 def test_bls_withdrawal_credentials_top_up_after_new_validator_same_epoch(spec, state):

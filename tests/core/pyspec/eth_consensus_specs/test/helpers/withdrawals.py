@@ -4,7 +4,39 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_electra,
     is_post_fulu,
     is_post_gloas,
+    is_post_izar,
 )
+from eth_consensus_specs.test.helpers.keys import get_request_pubkey
+
+
+def get_execution_address(spec, validator):
+    """
+    The address that ``validator`` withdraws to: from Izar its execution
+    address, and before it the end of its withdrawal credentials.
+    """
+    if is_post_izar(spec):
+        return validator.execution_address
+    return validator.withdrawal_credentials[12:]
+
+
+def get_withdrawal_credentials(spec, validator):
+    """
+    The withdrawal credentials of ``validator``: from Izar, eth1 ones for its
+    execution address.
+    """
+    if is_post_izar(spec):
+        return b"\x01" + b"\x00" * 11 + validator.execution_address
+    return validator.withdrawal_credentials
+
+
+def get_max_effective_balance(spec, validator):
+    """
+    The balance above which the sweep withdraws the excess of ``validator``:
+    from Izar its ``max_effective_balance`` field.
+    """
+    if is_post_izar(spec):
+        return validator.max_effective_balance
+    return spec.get_max_effective_balance(validator)
 
 
 def set_validator_fully_withdrawable(spec, state, index, withdrawable_epoch=None):
@@ -16,7 +48,10 @@ def set_validator_fully_withdrawable(spec, state, index, withdrawable_epoch=None
     # set exit epoch as well to avoid interactions with other epoch process, e.g. forced ejections
     validator.exit_epoch = min(validator.exit_epoch, withdrawable_epoch)
 
-    if validator.withdrawal_credentials[0:1] == spec.BLS_WITHDRAWAL_PREFIX:
+    if (
+        not is_post_izar(spec)
+        and validator.withdrawal_credentials[0:1] == spec.BLS_WITHDRAWAL_PREFIX
+    ):
         validator.withdrawal_credentials = (
             spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + validator.withdrawal_credentials[1:]
         )
@@ -46,14 +81,24 @@ def set_eth1_withdrawal_credential_with_balance(
         address = b"\x11" * 20
 
     validator = state.validators[index]
-    validator.withdrawal_credentials = spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + address
+    if is_post_izar(spec):
+        # The maximum effective balance of eth1 withdrawal credentials
+        validator.execution_address = address
+        validator.max_effective_balance = spec.MIN_ACTIVATION_BALANCE
+    else:
+        validator.withdrawal_credentials = (
+            spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + address
+        )
     validator.effective_balance = effective_balance
     state.balances[index] = balance
 
 
 def set_validator_partially_withdrawable(spec, state, index, excess_balance=1000000000):
     validator = state.validators[index]
-    if is_post_electra(spec) and spec.has_compounding_withdrawal_credential(validator):
+    if is_post_izar(spec):
+        validator.effective_balance = validator.max_effective_balance
+        state.balances[index] = validator.effective_balance + excess_balance
+    elif is_post_electra(spec) and spec.has_compounding_withdrawal_credential(validator):
         validator.effective_balance = spec.MAX_EFFECTIVE_BALANCE_ELECTRA
         state.balances[index] = validator.effective_balance + excess_balance
     else:
@@ -120,7 +165,7 @@ def prepare_expected_withdrawals(
     )
 
     for index in fully_withdrawable_indices_comp + partial_withdrawals_indices_comp:
-        address = state.validators[index].withdrawal_credentials[12:]
+        address = get_execution_address(spec, state.validators[index])
         set_compounding_withdrawal_credential_with_balance(spec, state, index, address=address)
 
     for index in fully_withdrawable_indices:
@@ -136,7 +181,14 @@ def set_compounding_withdrawal_credential(spec, state, index, address=None):
         address = b"\x11" * 20
 
     validator = state.validators[index]
-    validator.withdrawal_credentials = spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + address
+    if is_post_izar(spec):
+        # The maximum effective balance of compounding withdrawal credentials
+        validator.execution_address = address
+        validator.max_effective_balance = spec.MAX_EFFECTIVE_BALANCE_ELECTRA
+    else:
+        validator.withdrawal_credentials = (
+            spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + address
+        )
 
 
 def set_compounding_withdrawal_credential_with_balance(
@@ -188,15 +240,15 @@ def prepare_pending_withdrawal(
 
 def prepare_withdrawal_request(spec, state, validator_index, address=None, amount=None):
     validator = state.validators[validator_index]
-    if not spec.has_execution_withdrawal_credential(validator):
+    if not is_post_izar(spec) and not spec.has_execution_withdrawal_credential(validator):
         set_eth1_withdrawal_credential_with_balance(spec, state, validator_index, address=address)
 
     if amount is None:
         amount = spec.FULL_EXIT_REQUEST_AMOUNT
 
     return spec.WithdrawalRequest(
-        source_address=state.validators[validator_index].withdrawal_credentials[12:],
-        validator_pubkey=state.validators[validator_index].pubkey,
+        source_address=get_execution_address(spec, state.validators[validator_index]),
+        validator_pubkey=get_request_pubkey(spec, state.validators[validator_index].pubkey),
         amount=amount,
     )
 
@@ -943,7 +995,7 @@ def _verify_withdrawals_post_state_balances(
             assert state.balances[index] > 0
     for index in partial_withdrawals_indices:
         if is_post_electra(spec):
-            max_effective_balance = spec.get_max_effective_balance(state.validators[index])
+            max_effective_balance = get_max_effective_balance(spec, state.validators[index])
         else:
             max_effective_balance = spec.MAX_EFFECTIVE_BALANCE
 

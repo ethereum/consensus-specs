@@ -8,14 +8,47 @@ from eth_consensus_specs.test.helpers.block import (
     sign_block,
     transition_unsigned_block,
 )
-from eth_consensus_specs.test.helpers.forks import is_post_altair
+from eth_consensus_specs.test.helpers.forks import is_post_altair, is_post_izar
 from eth_consensus_specs.test.helpers.keys import privkeys
 from eth_consensus_specs.test.helpers.voluntary_exits import get_unslashed_exited_validators
 from eth_consensus_specs.utils import bls
 from eth_consensus_specs.utils.ssz.bytes import Bytes32
 
 
-def get_balance(state, index):
+def set_slot_without_processing(spec, state, slot):
+    """
+    Move ``state`` to ``slot`` without slot or epoch processing. From Izar
+    onwards it keeps the attesting set: the state holds the set it held for
+    its epoch for the previous, current and next epochs of the new one.
+    """
+    if not is_post_izar(spec):
+        state.slot = slot
+        return
+    attesting_set = spec.get_attesting_set(state, spec.get_current_epoch(state))
+    state.slot = slot
+    epoch = spec.get_current_epoch(state)
+    for held_epoch in (epoch - 1, epoch, epoch + 1):
+        state.attesting_sets[held_epoch % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
+            epoch=held_epoch,
+            core=attesting_set.core,
+            orbit=attesting_set.orbit,
+            orbit_candidate_count=attesting_set.orbit_candidate_count,
+        )
+
+
+def advance_past_shard_committee_period(spec, state):
+    """
+    Move ``state`` ``SHARD_COMMITTEE_PERIOD`` epochs ahead without epoch
+    processing, as tests of exits do.
+    """
+    set_slot_without_processing(
+        spec,
+        state,
+        state.slot + spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH,
+    )
+
+
+def get_balance(spec, state, index):
     return state.balances[index]
 
 
@@ -286,12 +319,11 @@ def electra_compute_proposer_index_and_threshold(
         offset = i % 16 * 2
         random_value = spec.bytes_to_uint64(random_bytes[offset : offset + 2])
         effective_balance = state.validators[candidate_index].effective_balance
+        if is_post_izar(spec):
+            max_effective_balance = spec.MAX_EFFECTIVE_BALANCE_IZAR
+        else:
+            max_effective_balance = spec.MAX_EFFECTIVE_BALANCE_ELECTRA
         # [Modified in Electra:EIP7251]
-        if (
-            effective_balance * MAX_RANDOM_VALUE
-            >= spec.MAX_EFFECTIVE_BALANCE_ELECTRA * random_value
-        ):
-            return candidate_index, (
-                spec.MAX_EFFECTIVE_BALANCE_ELECTRA * random_value
-            ) // MAX_RANDOM_VALUE
+        if effective_balance * MAX_RANDOM_VALUE >= max_effective_balance * random_value:
+            return candidate_index, (max_effective_balance * random_value) // MAX_RANDOM_VALUE
         i += 1

@@ -6,12 +6,14 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.constants import (
     AFTER_ELECTRA_PRE_POST_FORKS,
+    IZAR,
     MINIMAL,
 )
 from eth_consensus_specs.test.helpers.fork_transition import (
     OperationType,
     run_transition_with_operation,
 )
+from eth_consensus_specs.test.helpers.forks import is_post_fork
 
 #
 # DepositRequest
@@ -22,7 +24,8 @@ from eth_consensus_specs.test.helpers.fork_transition import (
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in AFTER_ELECTRA_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 @always_bls
 def test_transition_with_deposit_request_right_after_fork(
@@ -52,7 +55,8 @@ def test_transition_with_deposit_request_right_after_fork(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=66)
         for pre, post in AFTER_ELECTRA_PRE_POST_FORKS
-    ]
+    ],
+    earlier_forks_at_genesis=True,
 )
 @with_presets([MINIMAL], reason="too slow")
 @always_bls
@@ -83,7 +87,10 @@ def test_transition_with_full_withdrawal_request_right_after_fork(
     [
         ForkMeta(pre_fork_name=pre, post_fork_name=post, fork_epoch=2)
         for pre, post in AFTER_ELECTRA_PRE_POST_FORKS
-    ]
+        # Izar has no switch to compounding withdrawal credentials
+        if not is_post_fork(post, IZAR)
+    ],
+    earlier_forks_at_genesis=True,
 )
 @always_bls
 def test_transition_with_consolidation_request_right_after_fork(

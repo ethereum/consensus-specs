@@ -1,16 +1,20 @@
 from eth_consensus_specs.test.context import (
     spec_state_test,
-    with_gloas_and_later,
+    with_all_phases_from_to,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block
 from eth_consensus_specs.test.helpers.consolidations import (
     prepare_switch_to_compounding_request,
 )
-from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.constants import GLOAS, IZAR, MINIMAL
 from eth_consensus_specs.test.helpers.deposits import (
     prepare_deposit_request,
 )
+from eth_consensus_specs.test.helpers.forks import is_post_izar
+from eth_consensus_specs.test.helpers.gloas.state import get_ptc_size
+from eth_consensus_specs.test.helpers.keys import get_deposit_pubkey
+from eth_consensus_specs.test.helpers.signatures import get_placeholder_signature
 from eth_consensus_specs.test.helpers.state import (
     state_transition_and_sign_block,
 )
@@ -169,11 +173,11 @@ def _build_block_with_execution_requests(spec, state, slot, execution_requests, 
     if parent_full:
         bid.block_hash = spec.Hash32(b"\x42" * 32)
 
-    # Self-build uses G2_POINT_AT_INFINITY as the bid signature.
+    # Self-build uses the placeholder signature as the bid signature.
     if bid.builder_index == spec.BUILDER_INDEX_SELF_BUILD:
         block.body.signed_execution_payload_bid = spec.SignedExecutionPayloadBid(
             message=bid,
-            signature=spec.G2_POINT_AT_INFINITY,
+            signature=get_placeholder_signature(spec),
         )
 
     return block
@@ -275,7 +279,10 @@ def _run_epoch_boundary_full_parent(spec, state, gap_epochs):
     # excess was drained by block_1's partial-withdrawal sweep, so
     # queue_excess_active_balance is a no-op and no consolidation entry is
     # appended.
-    pending_pubkeys = [pd.pubkey for pd in state.pending_deposits]
+    pending_pubkeys = [
+        get_deposit_pubkey(spec, pd.pubkey, pd.withdrawal_credentials)
+        for pd in state.pending_deposits
+    ]
     assert deposit_target_pubkey in pending_pubkeys
     assert consolidation_pubkey not in pending_pubkeys
     assert len(state.pending_deposits) >= pre_pending_deposits + 1
@@ -357,7 +364,10 @@ def _run_epoch_boundary_empty_parent(spec, state, gap_epochs):
     )
     assert state.validators[deposit_validator_index].exit_epoch == pre_deposit_target_exit_epoch
 
-    pending_pubkeys = [pd.pubkey for pd in state.pending_deposits]
+    pending_pubkeys = [
+        get_deposit_pubkey(spec, pd.pubkey, pd.withdrawal_credentials)
+        for pd in state.pending_deposits
+    ]
     assert consolidation_pubkey not in pending_pubkeys
     assert deposit_target_pubkey not in pending_pubkeys
     # Queues can only shrink (drained by epoch processing in the gap),
@@ -370,7 +380,7 @@ def _run_epoch_boundary_empty_parent(spec, state, gap_epochs):
     _assert_registry_integrity(spec, state, pre_state)
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 @with_presets([MINIMAL], reason="long gap requires many empty slots")
 def test_epoch_boundary_full_parent_gap_1_epoch(spec, state):
@@ -381,7 +391,7 @@ def test_epoch_boundary_full_parent_gap_1_epoch(spec, state):
     yield from _run_epoch_boundary_full_parent(spec, state, gap_epochs=1)
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 @with_presets([MINIMAL], reason="long gap requires many empty slots")
 def test_epoch_boundary_full_parent_gap_2_epochs(spec, state):
@@ -392,7 +402,7 @@ def test_epoch_boundary_full_parent_gap_2_epochs(spec, state):
     yield from _run_epoch_boundary_full_parent(spec, state, gap_epochs=2)
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 @with_presets([MINIMAL], reason="long gap requires many empty slots")
 def test_epoch_boundary_full_parent_gap_5_epochs(spec, state):
@@ -403,7 +413,7 @@ def test_epoch_boundary_full_parent_gap_5_epochs(spec, state):
     yield from _run_epoch_boundary_full_parent(spec, state, gap_epochs=5)
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 @with_presets([MINIMAL], reason="long gap requires many empty slots")
 def test_epoch_boundary_empty_parent_gap_1_epoch(spec, state):
@@ -414,7 +424,7 @@ def test_epoch_boundary_empty_parent_gap_1_epoch(spec, state):
     yield from _run_epoch_boundary_empty_parent(spec, state, gap_epochs=1)
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 @with_presets([MINIMAL], reason="long gap requires many empty slots")
 def test_epoch_boundary_empty_parent_gap_2_epochs(spec, state):
@@ -425,7 +435,7 @@ def test_epoch_boundary_empty_parent_gap_2_epochs(spec, state):
     yield from _run_epoch_boundary_empty_parent(spec, state, gap_epochs=2)
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 @with_presets([MINIMAL], reason="long gap requires many empty slots")
 def test_epoch_boundary_empty_parent_gap_5_epochs(spec, state):
@@ -436,7 +446,7 @@ def test_epoch_boundary_empty_parent_gap_5_epochs(spec, state):
     yield from _run_epoch_boundary_empty_parent(spec, state, gap_epochs=5)
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 @with_presets([MINIMAL], reason="epoch boundary timing requires controlled slots")
 def test_switch_to_compounding_across_epoch_boundary(spec, state):
@@ -470,8 +480,9 @@ def test_switch_to_compounding_across_epoch_boundary(spec, state):
     assert state.balances[validator_index] > spec.MIN_ACTIVATION_BALANCE
 
     # Snapshot balance-dependent assignments before the request is in flight.
-    pre_current_sync_root = spec.hash_tree_root(state.current_sync_committee)
-    pre_next_sync_root = spec.hash_tree_root(state.next_sync_committee)
+    if not is_post_izar(spec):
+        pre_current_sync_root = spec.hash_tree_root(state.current_sync_committee)
+        pre_next_sync_root = spec.hash_tree_root(state.next_sync_committee)
 
     yield "pre", state
 
@@ -531,24 +542,25 @@ def test_switch_to_compounding_across_epoch_boundary(spec, state):
     expected_ptc_window_len = spec.Uint64(2 + spec.MIN_SEED_LOOKAHEAD) * spec.SLOTS_PER_EPOCH
     assert len(state.ptc_window) == expected_ptc_window_len
     for ptc_slice in state.ptc_window:
-        assert len(ptc_slice) == spec.PTC_SIZE
+        assert len(ptc_slice) == get_ptc_size(spec)
         for member_index in ptc_slice:
             assert member_index < len(state.validators)
 
     # With EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 8 in minimal, the 0 -> 1 epoch
     # transition must not rotate the committees, and they must not have been
     # recomputed using a post-switch effective balance.
-    assert spec.hash_tree_root(state.current_sync_committee) == pre_current_sync_root
-    assert spec.hash_tree_root(state.next_sync_committee) == pre_next_sync_root
-    assert len(state.current_sync_committee.pubkeys) == spec.SYNC_COMMITTEE_SIZE
-    assert len(state.next_sync_committee.pubkeys) == spec.SYNC_COMMITTEE_SIZE
+    if not is_post_izar(spec):
+        assert spec.hash_tree_root(state.current_sync_committee) == pre_current_sync_root
+        assert spec.hash_tree_root(state.next_sync_committee) == pre_next_sync_root
+        assert len(state.current_sync_committee.pubkeys) == spec.SYNC_COMMITTEE_SIZE
+        assert len(state.next_sync_committee.pubkeys) == spec.SYNC_COMMITTEE_SIZE
 
     _assert_registry_integrity(spec, state, pre_state)
 
     assert state.slot == last_slot + 1
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 @with_presets([MINIMAL], reason="long gap and SHARD_COMMITTEE_PERIOD advance")
 def test_epoch_boundary_full_parent_all_requests_gap_5_epochs(spec, state):
@@ -679,7 +691,10 @@ def test_epoch_boundary_full_parent_all_requests_gap_5_epochs(spec, state):
     # excess was drained by block_1's partial-withdrawal sweep, so
     # queue_excess_active_balance is a no-op and no consolidation entry is
     # appended.
-    pending_pubkeys = [pd.pubkey for pd in state.pending_deposits]
+    pending_pubkeys = [
+        get_deposit_pubkey(spec, pd.pubkey, pd.withdrawal_credentials)
+        for pd in state.pending_deposits
+    ]
     assert deposit_target_pubkey in pending_pubkeys
     assert consolidation_pubkey not in pending_pubkeys
     assert len(state.pending_deposits) >= pre_pending_deposits + 1
