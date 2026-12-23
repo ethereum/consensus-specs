@@ -378,7 +378,7 @@ def attest_to_slot(spec, state, slot_to_attest, participants_filter=None, payloa
             if participants_filter is None
             else participants_filter(beacon_committee)
         )
-        if any(participants):
+        if participants:
             attestation = get_valid_attestation(
                 spec,
                 state,
