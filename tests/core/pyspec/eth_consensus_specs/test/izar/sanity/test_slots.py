@@ -1,0 +1,56 @@
+from eth_consensus_specs.test.context import (
+    fork_epochs_at_genesis,
+    spec_configured_state_test,
+    with_izar_and_later,
+)
+from eth_consensus_specs.test.helpers.constants import IZAR
+from eth_consensus_specs.test.helpers.izar.attesting_set import (
+    CHURN,
+    get_core,
+    NO_ORBIT,
+    outside_core,
+)
+from eth_consensus_specs.test.helpers.state import next_epoch
+from eth_consensus_specs.test.helpers.withdrawals import set_compounding_withdrawal_credential
+
+ETH = 10**9
+CAP = 48
+
+
+@with_izar_and_later
+@spec_configured_state_test(
+    {
+        **fork_epochs_at_genesis(IZAR),
+        **NO_ORBIT,
+        **CHURN,
+        "CORE_SIZE": CAP,
+    }
+)
+def test_top_up_at_epoch_end_ranks_candidate_into_core(spec, state):
+    """
+    The attesting set update ranks candidates by the effective balances the
+    same epoch transition has just updated: a candidate below every validator
+    of a full core, whose balance was topped up during the epoch, enters the
+    core of the epoch after next.
+    """
+    next_epoch(spec, state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    candidate = outside[0]
+    set_compounding_withdrawal_credential(spec, state, candidate)
+    # Below the core's 32 ETH until the effective balance update
+    state.validators[candidate].effective_balance = 31 * ETH
+    state.balances[candidate] = 40 * ETH
+    epoch = spec.get_current_epoch(state) + spec.MIN_SEED_LOOKAHEAD + 1
+    assert len(get_core(spec, state, epoch - 1)) == CAP
+    assert all(state.validators[index].effective_balance == 32 * ETH for index in range(CAP))
+    slots = spec.SLOTS_PER_EPOCH - state.slot % spec.SLOTS_PER_EPOCH
+
+    yield "pre", state
+    yield "slots", int(slots)
+    spec.process_slots(state, state.slot + slots)
+    yield "post", state
+
+    assert state.validators[candidate].effective_balance > 32 * ETH
+    assert candidate in get_core(spec, state, epoch)
+    assert len(get_core(spec, state, epoch)) == CAP
