@@ -372,23 +372,52 @@ verified the same signature bytes for the same public key and signing root need
 not verify them again. XMSS signatures are not unique, so the bytes must match,
 not only the key and the message.
 
+*Note*: A `SingleAttestation` that passed gossip validation is not necessarily
+valid for inclusion in the block. The `beacon_attestation_{subnet_id}` topic
+checks neither its source nor its inclusion delay, and its epoch can be older
+than the previous one by the time of the block.
+
 ```python
 def is_valid_single_attestation_for_block(
     state: BeaconState,
     single_attestation: SingleAttestation,
 ) -> bool:
     """
-    Check that the attester of ``single_attestation`` is in its committee in
-    ``state``, and that its signature verifies against its public key in
-    ``state``.
+    Check that a block on ``state`` can include ``single_attestation``: its data
+    meets the conditions of attestation processing, its attester is in its
+    committee in ``state``, and its signature verifies against its public key
+    in ``state``.
     """
     data = single_attestation.data
     committee_index = single_attestation.committee_index
     attester_index = single_attestation.attester_index
-    if committee_index >= get_committee_count_per_slot(state, compute_epoch_at_slot(data.slot)):
+
+    if data.target.epoch < get_previous_epoch(state):
+        return False
+    if data.target.epoch > get_current_epoch(state):
+        return False
+    if data.target.epoch != compute_epoch_at_slot(data.slot):
+        return False
+    if data.slot + MIN_ATTESTATION_INCLUSION_DELAY > state.slot:
+        return False
+
+    if data.index >= 2:
+        return False
+    if is_attestation_same_slot(state, data):
+        if data.index != 0:
+            return False
+
+    if data.target.epoch == get_current_epoch(state):
+        if data.source != state.current_justified_checkpoint:
+            return False
+    elif data.source != state.previous_justified_checkpoint:
+        return False
+
+    if committee_index >= get_committee_count_per_slot(state, data.target.epoch):
         return False
     if attester_index not in get_beacon_committee(state, data.slot, committee_index):
         return False
+
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, data.target.epoch)
     return xmss_verify(
         state.validators[attester_index].pubkey,

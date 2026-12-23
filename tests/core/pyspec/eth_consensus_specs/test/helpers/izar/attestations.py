@@ -25,17 +25,28 @@ def get_single_attestations(spec, state, data, committee_index, participants=Non
     ]
 
 
-def get_block_attestations_at_slot(spec, state, slot):
+def get_proposal_state(spec, state, slot):
     """
-    The attestations that a proposer builds, with ``compute_block_attestations``,
-    from the single attestations of every committee of ``slot``.
+    The state that the proposer of ``slot`` builds its block on: ``state``
+    processed to ``slot``.
+    """
+    proposal_state = state.copy()
+    spec.process_slots(proposal_state, slot)
+    return proposal_state
+
+
+def get_block_attestations_at_slot(spec, state, proposal_state, slot):
+    """
+    The attestations that a proposer builds on ``proposal_state``, with
+    ``compute_block_attestations``, from the single attestations that every
+    committee of ``slot`` made on ``state``.
     """
     data = build_attestation_data(spec, state, slot, 0)
     singles = []
     committee_count = spec.get_committee_count_per_slot(state, spec.compute_epoch_at_slot(slot))
     for committee_index in range(committee_count):
         singles += get_single_attestations(spec, state, data, spec.CommitteeIndex(committee_index))
-    return spec.compute_block_attestations(state, singles, [])
+    return spec.compute_block_attestations(proposal_state, singles, [])
 
 
 def state_transition_with_attestations(spec, state, fill_cur_epoch, fill_prev_epoch, block=None):
@@ -53,8 +64,10 @@ def state_transition_with_attestations(spec, state, fill_cur_epoch, fill_prev_ep
             slots.append(slot)
     if fill_prev_epoch and state.slot >= spec.SLOTS_PER_EPOCH:
         slots.append(state.slot - spec.SLOTS_PER_EPOCH + 1)
+    if len(slots) > 0:
+        proposal_state = get_proposal_state(spec, state, block.slot)
     for slot in slots:
-        for attestation in get_block_attestations_at_slot(spec, state, slot):
+        for attestation in get_block_attestations_at_slot(spec, state, proposal_state, slot):
             block.body.attestations.append(attestation)
     return state_transition_and_sign_block(spec, state, block)
 
