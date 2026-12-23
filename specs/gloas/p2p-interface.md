@@ -871,6 +871,7 @@ def validate_attester_slashing_gossip(
     seen: Seen,
     store: Store,
     attester_slashing: AttesterSlashing,
+    fork_schedule: dict[Version, Epoch],
     # [New in Gloas:EIP8560]
     current_time_ms: Uint64,
 ) -> None:
@@ -894,6 +895,13 @@ def validate_attester_slashing_gossip(
     new_indices = slashable_indices.difference(seen.attester_slashing_indices)
     if len(new_indices) == 0:
         raise GossipIgnore("all attester slashing indices already seen")
+
+    # [IGNORE] Neither attestation targets a fork that has not yet activated
+    current_epoch = get_current_store_epoch(store)
+    for attestation in (attestation_1, attestation_2):
+        target_epoch = attestation.data.target.epoch
+        if any(current_epoch < epoch <= target_epoch for epoch in fork_schedule.values()):
+            raise GossipIgnore("attester slashing targets a future fork")
 
     # [REJECT] The attestation data is slashable (double vote or surround vote)
     if not is_slashable_attestation_data(attestation_1.data, attestation_2.data):

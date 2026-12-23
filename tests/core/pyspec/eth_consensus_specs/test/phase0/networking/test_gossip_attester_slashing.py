@@ -1,14 +1,21 @@
 from eth_consensus_specs.test.context import (
     always_bls,
     spec_state_test,
+    spec_test,
     with_all_phases_from_to,
+    with_phases,
+    with_state,
 )
 from eth_consensus_specs.test.helpers.attester_slashings import (
+    get_attester_slashing_with_targets,
     get_valid_attester_slashing,
 )
-from eth_consensus_specs.test.helpers.constants import GLOAS, PHASE0
+from eth_consensus_specs.test.helpers.constants import ALTAIR, DENEB, ELECTRA, FULU, GLOAS, PHASE0
+from eth_consensus_specs.test.helpers.forks import get_fork_version
 from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
+    get_fork_boundary_specs,
+    get_fork_schedule,
     get_seen,
     get_store_from_state,
     run_validate_gossip,
@@ -41,6 +48,108 @@ def test_gossip_attester_slashing__valid(spec, state):
     assert result == "valid"
     assert reason is None
 
+    yield (
+        "messages",
+        "meta",
+        [{"message": get_filename(attester_slashing), "expected": "valid"}],
+    )
+
+
+def run_future_fork_target_test(spec, post_spec, state):
+    fork_epoch = 2
+    spec, post_spec, config = get_fork_boundary_specs(spec, post_spec, fork_epoch)
+    schedule = get_fork_schedule(post_spec)
+    active_version = post_spec.compute_fork_version(spec.get_current_epoch(state))
+    assert state.fork.current_version == active_version == get_fork_version(spec, spec.fork)
+    yield "config", "cfg", config
+    yield "topic", "meta", "attester_slashing"
+    yield "state", state
+
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    seen = get_seen(spec)
+    ignored = ("ignore", "attester slashing targets a future fork")
+    messages = []
+    for targets, expected in (
+        ((2, 2), ignored),
+        ((3, 3), ignored),
+        ((2, 1), ignored),
+        ((1, 2), ignored),
+        ((1, 1), ("valid", None)),
+    ):
+        slashing = get_attester_slashing_with_targets(spec, state, targets)
+        if targets[0] != targets[1]:
+            # The guard precedes slashability and signature validation.
+            slashing.attestation_1.signature = spec.BLSSignature()
+        yield get_filename(slashing), slashing
+        assert (
+            run_validate_gossip(
+                spec, seen=seen, store=store, attester_slashing=slashing, fork_schedule=schedule
+            )
+            == expected
+        )
+        assert not store.equivocating_indices
+        expected_seen = (
+            set(slashing.attestation_1.attesting_indices) if expected[0] == "valid" else set()
+        )
+        assert seen.attester_slashing_indices == expected_seen
+        message = {"message": get_filename(slashing), "expected": expected[0]}
+        if expected[1] is not None:
+            message["reason"] = expected[1]
+        messages.append(message)
+    yield "messages", "meta", messages
+
+
+@with_phases([PHASE0], other_phases=[ALTAIR])
+@spec_test
+@with_state
+@always_bls
+def test_gossip_attester_slashing__ignore_future_altair_target(spec, phases, state):
+    yield from run_future_fork_target_test(spec, phases[ALTAIR], state)
+
+
+@with_phases([FULU], other_phases=[GLOAS])
+@spec_test
+@with_state
+@always_bls
+def test_gossip_attester_slashing__ignore_future_gloas_target(spec, phases, state):
+    yield from run_future_fork_target_test(spec, phases[GLOAS], state)
+
+
+@with_phases([DENEB], other_phases=[ELECTRA])
+@spec_test
+@with_state
+@always_bls
+def test_gossip_attester_slashing__ignore_future_electra_target(spec, phases, state):
+    yield from run_future_fork_target_test(spec, phases[ELECTRA], state)
+
+
+@with_phases([PHASE0], other_phases=[ALTAIR])
+@spec_test
+@with_state
+@always_bls
+def test_gossip_attester_slashing__valid_past_fork_target(spec, phases, state):
+    spec, post_spec, config = get_fork_boundary_specs(spec, phases[ALTAIR], 2)
+    spec.process_slots(state, spec.compute_start_slot_at_epoch(2))
+    state = post_spec.upgrade_to_altair(state)
+    spec = post_spec
+    yield "fork", "meta", ALTAIR
+    yield "config", "cfg", config
+    yield "topic", "meta", "attester_slashing"
+    yield "state", state
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    attester_slashing = get_attester_slashing_with_targets(spec, state, (1, 1))
+    yield get_filename(attester_slashing), attester_slashing
+    result, reason = run_validate_gossip(
+        spec, seen=get_seen(spec), store=store, attester_slashing=attester_slashing
+    )
+    assert result == "valid"
+    assert reason is None
     yield (
         "messages",
         "meta",

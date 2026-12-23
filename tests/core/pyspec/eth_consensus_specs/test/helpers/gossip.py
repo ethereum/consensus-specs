@@ -3,7 +3,11 @@ from typing import get_origin, get_type_hints
 
 from eth_utils import encode_hex
 
-from eth_consensus_specs.test.context import expect_assertion_error
+from eth_consensus_specs.test.context import (
+    expect_assertion_error,
+    get_copy_of_spec,
+    spec_with_config_overrides,
+)
 from eth_consensus_specs.test.helpers.block import (
     build_empty_block_for_next_slot,
     sign_block,
@@ -231,7 +235,10 @@ def run_validate_gossip(spec, **kwargs):
     assert len(matches) == 1, f"expected exactly one gossip message kwarg, got {len(matches)}"
     func_name = _MESSAGE_INFO[type(matches[0]).__name__]["validation_fn"]
     spec_func = getattr(spec, func_name)
-    extras = set(kwargs) - set(inspect.signature(spec_func).parameters)
+    parameters = inspect.signature(spec_func).parameters
+    if func_name == "validate_attester_slashing_gossip" and "fork_schedule" in parameters:
+        kwargs.setdefault("fork_schedule", get_fork_schedule(spec))
+    extras = set(kwargs) - set(parameters)
     assert not extras, f"unexpected kwargs for {func_name}: {sorted(extras)}"
 
     try:
@@ -241,6 +248,26 @@ def run_validate_gossip(spec, **kwargs):
         return "ignore", str(e)
     except spec.GossipReject as e:
         return "reject", str(e)
+
+
+def get_fork_schedule(spec):
+    """Read all scheduled consensus forks from the supplied network config."""
+    schedule = {spec.config.GENESIS_FORK_VERSION: spec.GENESIS_EPOCH}
+    config = spec.config._asdict()
+    for name, epoch in config.items():
+        if name.endswith("_FORK_EPOCH") and epoch != spec.FAR_FUTURE_EPOCH:
+            version_name = name.removesuffix("_EPOCH") + "_VERSION"
+            schedule[config[version_name]] = spec.Epoch(epoch)
+    return schedule
+
+
+def get_fork_boundary_specs(spec, post_spec, fork_epoch):
+    """Configure a genuine pre-fork state with the next fork scheduled later."""
+    overrides = {name: 0 for name in spec.config._asdict() if name.endswith("_FORK_EPOCH")}
+    overrides[f"{post_spec.fork.upper()}_FORK_EPOCH"] = fork_epoch
+    spec, _ = spec_with_config_overrides(get_copy_of_spec(spec), overrides)
+    post_spec, config = spec_with_config_overrides(get_copy_of_spec(post_spec), overrides)
+    return spec, post_spec, config
 
 
 def get_seen(spec):
