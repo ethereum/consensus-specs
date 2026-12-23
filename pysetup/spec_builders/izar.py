@@ -147,6 +147,7 @@ get_attesting_indices = cache_this(
     @classmethod
     def deprecate_functions(cls) -> set[str]:
         return {
+            "add_builder_to_registry",
             "apply_light_client_update",
             "block_to_light_client_header",
             "bls_aggregate_signatures",
@@ -170,6 +171,7 @@ get_attesting_indices = cache_this(
             "get_contribution_and_proof_signature",
             "get_contribution_due_ms",
             "get_epoch_signature",
+            "get_index_for_new_builder",
             "get_indexed_payload_attestation",
             "get_lc_execution_root",
             "get_max_effective_balance",

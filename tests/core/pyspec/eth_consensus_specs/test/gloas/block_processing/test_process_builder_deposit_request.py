@@ -80,7 +80,7 @@ def run_builder_deposit_processing(
 #
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_builder_deposit_request__new_builder(spec, state):
     """Test fresh builder deposit creates a new builder."""
@@ -116,7 +116,7 @@ def test_process_builder_deposit_request__new_builder_non_builder_withdrawal_pre
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_builder_deposit_request__new_builder_large_amount(spec, state):
     """Test fresh builder deposit with a large amount."""
@@ -127,7 +127,7 @@ def test_process_builder_deposit_request__new_builder_large_amount(spec, state):
     yield from run_builder_deposit_processing(spec, state, builder_deposit_request)
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_builder_deposit_request__new_builder_very_large_amount(spec, state):
     """Test fresh builder deposit with a very large amount."""
@@ -138,7 +138,7 @@ def test_process_builder_deposit_request__new_builder_very_large_amount(spec, st
     yield from run_builder_deposit_processing(spec, state, builder_deposit_request)
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_builder_deposit_request__new_builder_extra_gwei(spec, state):
     """
@@ -169,7 +169,7 @@ def test_process_builder_deposit_request__new_builder_extra_gwei(spec, state):
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_builder_deposit_request__new_builder_max_minus_one(spec, state):
     """
@@ -200,7 +200,7 @@ def test_process_builder_deposit_request__new_builder_max_minus_one(spec, state)
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_builder_deposit_request__new_builder_empty_registry(spec, state):
     """
@@ -234,7 +234,7 @@ def test_process_builder_deposit_request__new_builder_empty_registry(spec, state
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_builder_deposit_request__new_builder_pubkey_is_validator(spec, state):
     """
@@ -648,7 +648,7 @@ def test_process_builder_deposit_request__top_up_invalid_sig(spec, state):
 #
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_builder_deposit_request__reuses_exited_builder_slot(spec, state):
     """Test that new builder can reuse slot of fully exited builder with zero balance."""
@@ -678,7 +678,7 @@ def test_process_builder_deposit_request__reuses_exited_builder_slot(spec, state
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_builder_deposit_request__reuses_first_of_multiple_exited_slots(spec, state):
     """
@@ -723,7 +723,7 @@ def test_process_builder_deposit_request__reuses_first_of_multiple_exited_slots(
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_builder_deposit_request__reuses_slot_at_current_epoch(spec, state):
     """
@@ -762,7 +762,7 @@ def test_process_builder_deposit_request__reuses_slot_at_current_epoch(spec, sta
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_builder_deposit_request__no_reuse_future_epoch(spec, state):
     """
@@ -803,7 +803,7 @@ def test_process_builder_deposit_request__no_reuse_future_epoch(spec, state):
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_builder_deposit_request__no_reuse_nonzero_balance(spec, state):
     """
