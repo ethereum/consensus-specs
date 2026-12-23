@@ -63,6 +63,20 @@ def prepare_new_validator_deposit_requests(spec, state):
     )
 
 
+def prepare_builder_deposit_requests(spec, state, pubkey):
+    execution_address = state.builders[0].execution_address
+    prefix = spec.heze.BUILDER_WITHDRAWAL_PREFIX
+    return spec.BuilderDepositRequests(
+        data=[
+            spec.BuilderDepositRequest(
+                pubkey=pubkey,
+                withdrawal_credentials=prefix + b"\x00" * 11 + execution_address,
+                amount=spec.MIN_DEPOSIT_AMOUNT,
+            )
+        ]
+    )
+
+
 def prepare_validator_pq_registration_requests(spec, state, validator_index):
     state.validators[validator_index].execution_address = ADDRESS
     return spec.ValidatorPQRegistrationRequests(
@@ -78,18 +92,23 @@ def prepare_validator_pq_registration_requests(spec, state, validator_index):
 
 @with_izar_and_later
 @spec_state_test
-def test_parent_payload_deposit_processed(spec, state):
+def test_parent_payload_deposits_ignored(spec, state):
     """
-    A deposit request from a payload after the fork is processed: it adds a
-    pending deposit.
+    The deposit and builder deposit requests of a payload after the fork are
+    ignored: no deposit is queued, and no builder is created or topped up.
     """
-    deposits = prepare_new_validator_deposit_requests(spec, state)
-    requests = spec.ExecutionRequests(deposits=deposits)
-    pre_pending_deposits = list(state.pending_deposits)
+    builder_pubkey = spec.XMSS_DEPOSIT_PREFIX + state.builders[0].pubkey
+    requests = spec.ExecutionRequests(
+        deposits=prepare_new_validator_deposit_requests(spec, state),
+        builder_deposits=prepare_builder_deposit_requests(spec, state, builder_pubkey),
+    )
+    pre_pending_deposits = state.pending_deposits.copy()
+    pre_builders = state.builders.copy()
 
     yield from run_parent_execution_payload_processing(spec, state, requests)
 
-    assert len(state.pending_deposits) == len(pre_pending_deposits) + len(deposits)
+    assert state.pending_deposits == pre_pending_deposits
+    assert state.builders == pre_builders
 
 
 @with_izar_and_later
@@ -170,21 +189,24 @@ def test_parent_payload_builder_pq_registration_ignored(spec, state):
 @spec_configured_state_test({"IZAR_FORK_EPOCH": 1}, activate_at_genesis=True)
 def test_pre_fork_parent_requests(spec, state):
     """
-    The deposit requests of a full parent from before the fork are processed,
-    but its registration requests are not: the keys are those of the upgraded
-    state.
+    Neither the deposit nor the registration requests of a full parent from
+    before the fork are processed: no deposit is queued, no builder is created,
+    and the keys are those of the upgraded state.
     """
     advance_to_last_pre_fork_slot(spec, state)
     validator_index = 0
     requests = spec.ExecutionRequests(
         deposits=prepare_new_validator_deposit_requests(spec, state),
+        builder_deposits=prepare_builder_deposit_requests(spec, state, builder_pubkeys[0]),
         validator_pq_registrations=prepare_validator_pq_registration_requests(
             spec, state, validator_index
         ),
     )
-    pre_pending_deposits = len(state.pending_deposits)
+    pre_pending_deposits = state.pending_deposits.copy()
+    pre_builders = state.builders.copy()
 
     yield from run_parent_execution_payload_processing(spec, state, requests)
 
-    assert len(state.pending_deposits) == pre_pending_deposits + 1
+    assert state.pending_deposits == pre_pending_deposits
+    assert state.builders == pre_builders
     assert state.validators[validator_index].pubkey != b"\x33" * 40

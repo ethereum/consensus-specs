@@ -23,6 +23,7 @@ from eth_consensus_specs.test.helpers.block import (
     transition_unsigned_block,
 )
 from eth_consensus_specs.test.helpers.constants import HEZE, MINIMAL
+from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
 from eth_consensus_specs.test.helpers.izar.attestations import (
     next_epoch_with_attestations,
 )
@@ -31,9 +32,9 @@ from eth_consensus_specs.test.helpers.izar.attesting_set import (
     move_core_to_orbit,
     move_outside_attesting_set,
     NO_CHURN,
-    prepare_xmss_deposit,
     set_fork_in_past,
 )
+from eth_consensus_specs.test.helpers.keys import pubkeys
 from eth_consensus_specs.test.helpers.state import next_slots, state_transition_and_sign_block
 
 CAP = 60
@@ -306,19 +307,20 @@ def test_invalid_attestation_and_slashing_signatures_over_limit(spec, state):
 
 @with_izar_and_later
 @spec_state_test
-def test_xmss_named_deposit_then_blocks(spec, state):
+def test_legacy_deposit_then_blocks(spec, state):
     """
-    A pending deposit names a new validator by ``XMSS_DEPOSIT_PREFIX`` and its
-    XMSS public key, which is not a BLS public key. The epoch transition in the
-    first block creates and registers the validator, and the next block is
-    processed with it in the state.
+    A pending deposit names a new validator by a BLS public key. The epoch
+    transition in the first block creates the validator and exits it at once,
+    and the next block is processed with it in the state.
     """
     index = len(state.validators)
-    deposit = prepare_xmss_deposit(spec, index, 64)
+    deposit = prepare_pending_deposit(spec, index, 64 * spec.EFFECTIVE_BALANCE_INCREMENT)
+    deposit.pubkey = pubkeys[index]
     state.pending_deposits.append(deposit)
     # Move to the last slot of the epoch, so the next block crosses into the next
     slot = state.slot + spec.SLOTS_PER_EPOCH - (state.slot % spec.SLOTS_PER_EPOCH) - 1
     next_slots(spec, state, slot - state.slot)
+    epoch = spec.get_current_epoch(state)
 
     yield "pre", state
 
@@ -331,8 +333,10 @@ def test_xmss_named_deposit_then_blocks(spec, state):
     yield "post", state
 
     assert len(state.validators) == index + 1
-    assert state.validators[index].pubkey == deposit.pubkey[8:]
-    assert state.validators[index].exit_epoch == spec.FAR_FUTURE_EPOCH
+    assert state.validators[index].pubkey == spec.compute_deposit_pubkey(
+        deposit.pubkey, deposit.withdrawal_credentials
+    )
+    assert state.validators[index].exit_epoch == epoch
     assert state.balances[index] == deposit.amount
 
 
