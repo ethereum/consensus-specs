@@ -13,6 +13,7 @@
   - [`create_light_client_core_bootstrap`](#create_light_client_core_bootstrap)
   - [`create_light_client_head_confirmation`](#create_light_client_head_confirmation)
   - [`create_core_set_delta`](#create_core_set_delta)
+  - [`create_empty_head_confirmation`](#create_empty_head_confirmation)
   - [`create_light_client_core_set_update`](#create_light_client_core_set_update)
 
 <!-- mdformat-toc end -->
@@ -193,6 +194,29 @@ def create_core_set_delta(previous: CoreMembers, next: CoreMembers) -> CoreSetDe
     )
 ```
 
+### `create_empty_head_confirmation`
+
+*Note*: For a set update from a header the light client already holds, such as
+its bootstrap header, the node passes a confirmation without attestations;
+`process_core_set_update` accepts it only for a header the store accepted
+before.
+
+```python
+def create_empty_head_confirmation(
+    attested_header: LightClientCoreHeader, attesting_set: AttestingSet
+) -> LightClientHeadConfirmation:
+    """
+    Return a confirmation of ``attested_header`` under ``attesting_set`` that
+    carries no votes.
+    """
+    return LightClientHeadConfirmation(
+        attested_header=attested_header,
+        head_chain=HeadChain(),
+        core_root=attesting_set.core_root,
+        attestations=CoreAttestations(),
+    )
+```
+
 ### `create_light_client_core_set_update`
 
 ```python
@@ -207,7 +231,8 @@ def create_light_client_core_set_update(
     Return the set update from the epoch of ``block``, whose post-state is
     ``state`` and whose confirmation under the core of that epoch is
     ``confirmation``, to the next epoch. ``core_members`` are the members of
-    the block's epoch and ``next_core_members`` those of the next.
+    the block's epoch and ``next_core_members`` those of the next. For a block
+    the light client already holds, ``confirmation`` MAY carry no votes.
     """
     epoch = compute_epoch_at_slot(block.message.slot)
     next_epoch = Epoch(epoch + 1)

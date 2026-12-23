@@ -225,6 +225,65 @@ def test_core_set_update_to_next_epoch(spec, state):
 
 @with_phases([PQ])
 @spec_configured_state_test(fork_epochs_at_genesis(PQ))
+def test_core_set_update_from_bootstrap_header(spec, state):
+    """
+    The state of the bootstrap header was accepted at initialization, so the
+    update that leaves its epoch names that header with a confirmation without
+    votes.
+    """
+    next_epoch(spec, state)
+    signed_block = apply_block(spec, state)
+    store = bootstrap_store(spec, state, signed_block)
+    epoch = spec.compute_epoch_at_slot(signed_block.message.slot)
+
+    confirmation = spec.create_empty_head_confirmation(store.header, store.attesting_set)
+    update = spec.create_light_client_core_set_update(
+        state,
+        signed_block,
+        confirmation,
+        core_members_of(spec, state, epoch),
+        core_members_of(spec, state, epoch + 1),
+    )
+    spec.process_core_set_update(store, update, state.slot, state.genesis_validators_root)
+
+    assert store.attesting_set == spec.get_attesting_set(state, epoch + 1)
+    assert spec.hash_tree_root(store.core_members) == store.attesting_set.core_root
+    assert store.seed == spec.get_seed(state, epoch + 1, spec.DOMAIN_BEACON_ATTESTER)
+    yield "update", update
+
+
+@with_phases([PQ])
+@spec_configured_state_test(fork_epochs_at_genesis(PQ))
+def test_core_set_update_without_votes_rejected(spec, state):
+    """
+    A confirmation without votes confirms nothing for a block the store has
+    not accepted before.
+    """
+    next_epoch(spec, state)
+    signed_block = apply_block(spec, state)
+    store = bootstrap_store(spec, state, signed_block)
+    signed_block = apply_block(spec, state)
+    epoch = spec.compute_epoch_at_slot(signed_block.message.slot)
+
+    header = spec.block_to_light_client_core_header(signed_block)
+    confirmation = spec.create_empty_head_confirmation(header, store.attesting_set)
+    update = spec.create_light_client_core_set_update(
+        state,
+        signed_block,
+        confirmation,
+        core_members_of(spec, state, epoch),
+        core_members_of(spec, state, epoch + 1),
+    )
+    expect_assertion_error(
+        lambda: spec.process_core_set_update(
+            store, update, state.slot, state.genesis_validators_root
+        )
+    )
+    yield "update", update
+
+
+@with_phases([PQ])
+@spec_configured_state_test(fork_epochs_at_genesis(PQ))
 def test_core_set_delta_round_trip(spec, state):
     """
     A delta between two member lists removes, inserts and replaces by validator

@@ -36,7 +36,9 @@ with the network under PQ Orbit.
    [`LightClientCoreSetUpdate`](./sync-protocol.md#lightclientcoresetupdate)
    objects for the missing epochs and passes each to
    [`process_core_set_update`](./sync-protocol.md#process_core_set_update), in
-   order. Where a provider offers
+   order. The update for the epoch of the bootstrap header MAY name that header
+   with a confirmation without votes, since the store accepted its state at
+   initialization. Where a provider offers
    [`LightClientEpochProof`](./sync-protocol.md#lightclientepochproof) objects
    for a proof system the light client supports, it MAY pass one to
    [`process_epoch_proof`](./sync-protocol.md#process_epoch_proof) instead, then

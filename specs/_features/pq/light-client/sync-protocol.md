@@ -632,9 +632,13 @@ def process_head_confirmation(
 
 ### `process_core_set_update`
 
-*Note*: `attested_header` is any block of the epoch of the stored set. A light
-client that missed `n` epochs applies `n` updates in sequence; an epoch proof
-replaces them by one.
+*Note*: `attested_header` is any block of the epoch of the stored set. A header
+the store already accepted, the bootstrap header or a confirmed head, needs no
+new votes: its state was accepted with it, so the update MAY carry a
+confirmation without attestations. This is how a light client leaves the epoch
+of its trusted checkpoint without a confirmation of another block of that epoch.
+A light client that missed `n` epochs applies `n` updates in sequence; an epoch
+proof replaces them by one.
 
 ```python
 def process_core_set_update(
@@ -647,7 +651,11 @@ def process_core_set_update(
     assert is_valid_light_client_core_header(header)
     assert compute_epoch_at_slot(header.beacon.slot) == store.attesting_set.epoch
     assert update.confirmation.attested_header == header
-    validate_head_confirmation(store, update.confirmation, current_slot, genesis_validators_root)
+    # The state of an accepted header serves the next set without new votes
+    if header not in (store.header, store.head):
+        validate_head_confirmation(
+            store, update.confirmation, current_slot, genesis_validators_root
+        )
 
     # A state of epoch e holds the attesting set of e + 1 and the mix that seeds its committees
     next_epoch = Epoch(store.attesting_set.epoch + 1)
