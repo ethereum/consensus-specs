@@ -156,6 +156,43 @@ def test_fork_unregistered_builder_payment_paid(spec, phases, state):
 @spec_test
 @with_state
 @with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_registered_builder_payments_kept(spec, phases, state):
+    """
+    The pending payments of a builder that registered stay in their slots with
+    their weight, and none is paid at the upgrade, whether it reached the
+    quorum or not. That of a builder that did not register, between them, is
+    cleared.
+    """
+    register_xmss_pubkeys(spec, state)
+    registered, unregistered = 0, 1
+    register_builder_xmss_pubkeys(spec, state, [registered])
+    quorum = spec.get_builder_payment_quorum_threshold(state)
+    # The payments of the last slots before the upgrade
+    first = spec.SLOTS_PER_EPOCH - 4
+    for offset, (builder_index, weight) in enumerate(
+        [(registered, quorum), (unregistered, 0), (registered, quorum - 1), (registered, 0)]
+    ):
+        state.builder_pending_payments[first + offset] = spec.BuilderPendingPayment(
+            weight=weight,
+            withdrawal=spec.BuilderPendingWithdrawal(
+                fee_recipient=spec.ExecutionAddress(b"\x42" * 20),
+                amount=(offset + 1) * spec.EFFECTIVE_BALANCE_INCREMENT,
+                builder_index=builder_index,
+            ),
+        )
+    pre_payments = list(state.builder_pending_payments)
+    pre_withdrawals = list(state.builder_pending_withdrawals)
+    post_state = yield from run_fork_test(phases[IZAR], state)
+
+    pre_payments[first + 1] = phases[IZAR].BuilderPendingPayment()
+    assert list(post_state.builder_pending_payments) == pre_payments
+    assert list(post_state.builder_pending_withdrawals) == pre_withdrawals
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_state
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
 def test_fork_no_builders(spec, phases, state):
     register_xmss_pubkeys(spec, state)
     state.builders = spec.Builders()
