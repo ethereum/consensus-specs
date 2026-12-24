@@ -102,9 +102,8 @@ def test_fork_all_registered(spec, phases, state):
 @with_meta_tags(IZAR_FORK_TEST_META_TAGS)
 def test_fork_builders_not_registered(spec, phases, state):
     """
-    A builder that did not register keeps its balance and is exited: it is
-    withdrawable ``UNREGISTERED_WITHDRAWABILITY_DELAY`` epochs after the
-    upgrade, so that it can still register until then.
+    A builder that did not register keeps its balance and is exited, as in
+    EIP-8530: it is withdrawable at the upgrade epoch.
     """
     register_xmss_pubkeys(spec, state)
     post_state = yield from run_fork_test(phases[IZAR], state)
@@ -112,10 +111,9 @@ def test_fork_builders_not_registered(spec, phases, state):
     post_spec = phases[IZAR]
     assert len(post_state.builders) > 0
     epoch = post_state.fork.epoch
-    delayed_epoch = epoch + post_spec.config.UNREGISTERED_WITHDRAWABILITY_DELAY
     for index, builder in enumerate(post_state.builders):
         assert builder.balance == state.builders[index].balance
-        assert builder.withdrawable_epoch == delayed_epoch
+        assert builder.withdrawable_epoch == epoch
         assert post_state.builders[index].pubkey == post_spec.compute_legacy_xmss_pubkey(
             state.builders[index].pubkey
         )
@@ -151,8 +149,7 @@ def test_fork_unregistered_builder_payment_paid(spec, phases, state):
     assert post_state.builder_pending_payments[0] == post_spec.BuilderPendingPayment()
     assert post_state.builder_pending_payments[1] == post_spec.BuilderPendingPayment()
     assert list(post_state.builder_pending_withdrawals[-2:]) == [withdrawal, withdrawal]
-    delayed_epoch = post_state.fork.epoch + post_spec.config.UNREGISTERED_WITHDRAWABILITY_DELAY
-    assert post_state.builders[0].withdrawable_epoch == delayed_epoch
+    assert post_state.builders[0].withdrawable_epoch == post_state.fork.epoch
 
 
 @with_phases(phases=[HEZE], other_phases=[IZAR])
@@ -207,7 +204,7 @@ def test_fork_no_registrations(spec, phases, state):
         assert index not in post_spec.get_active_validator_indices(post_state, epoch)
         assert validator.exit_epoch == epoch
         assert validator.withdrawable_epoch == (
-            epoch + post_spec.config.UNREGISTERED_WITHDRAWABILITY_DELAY
+            epoch + post_spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
         )
         assert post_state.validators[index].pubkey == post_spec.compute_legacy_xmss_pubkey(
             state.validators[index].pubkey
@@ -278,7 +275,7 @@ def test_fork_slashed_validator_not_registered_late_withdrawable(spec, phases, s
     validators that did not register, as after a long exit queue.
     """
     post_spec = phases[IZAR]
-    delay = post_spec.config.UNREGISTERED_WITHDRAWABILITY_DELAY
+    delay = post_spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
     slashed_index = 0
     state.earliest_exit_epoch = spec.get_current_epoch(state) + delay
     spec.slash_validator(state, slashed_index)
@@ -308,7 +305,9 @@ def test_fork_exiting_validator_not_registered(spec, phases, state):
     # The exit is brought forward to the fork, and the validator, which was due
     # to become withdrawable before the delay ends, waits for the delay
     validator = post_state.validators[exiting_index]
-    delayed_epoch = post_state.fork.epoch + phases[IZAR].config.UNREGISTERED_WITHDRAWABILITY_DELAY
+    delayed_epoch = (
+        post_state.fork.epoch + phases[IZAR].config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
+    )
     assert pre_withdrawable_epoch < delayed_epoch
     assert validator.exit_epoch == post_state.fork.epoch
     assert validator.withdrawable_epoch == delayed_epoch

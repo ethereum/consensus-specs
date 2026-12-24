@@ -126,7 +126,7 @@ def exit_unregistered_validator(spec, state, index):
     validator.vrf_root = spec.compute_legacy_vrf_root(pubkeys[index])
     validator.exit_epoch = spec.config.IZAR_FORK_EPOCH
     validator.withdrawable_epoch = (
-        spec.config.IZAR_FORK_EPOCH + spec.config.UNREGISTERED_WITHDRAWABILITY_DELAY
+        spec.config.IZAR_FORK_EPOCH + spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
     )
     remove_from_attesting_sets(spec, state, index)
 

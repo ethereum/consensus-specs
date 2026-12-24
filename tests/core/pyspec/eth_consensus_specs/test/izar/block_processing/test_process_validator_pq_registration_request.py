@@ -15,7 +15,7 @@ from eth_consensus_specs.test.helpers.keys import pubkeys, xmss_pubkeys
 from eth_consensus_specs.test.helpers.state import next_epoch
 
 # A registration window that closes two epochs after the upgrade
-SHORT_WINDOW = {"UNREGISTERED_WITHDRAWABILITY_DELAY": 2}
+SHORT_WINDOW = {"UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY": 2}
 
 
 def run_validator_pq_registration_request_processing(spec, state, request, valid=True):
@@ -75,7 +75,9 @@ def test_registration_in_last_epoch_of_window(spec, state):
     validator_index = 3
     exit_unregistered_validator(spec, state, validator_index)
     next_epoch(spec, state)
-    deadline = spec.config.IZAR_FORK_EPOCH + spec.config.UNREGISTERED_WITHDRAWABILITY_DELAY
+    deadline = (
+        spec.config.IZAR_FORK_EPOCH + spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
+    )
     assert spec.get_current_epoch(state) == deadline - 1
     request = prepare_validator_pq_registration_request(spec, validator_index)
 
@@ -89,7 +91,9 @@ def test_registration_after_window_ignored(spec, state):
     exit_unregistered_validator(spec, state, validator_index)
     next_epoch(spec, state)
     next_epoch(spec, state)
-    deadline = spec.config.IZAR_FORK_EPOCH + spec.config.UNREGISTERED_WITHDRAWABILITY_DELAY
+    deadline = (
+        spec.config.IZAR_FORK_EPOCH + spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
+    )
     assert spec.get_current_epoch(state) == deadline
     request = prepare_validator_pq_registration_request(spec, validator_index)
 
@@ -143,7 +147,7 @@ def test_registration_of_validator_created_by_deposit_ignored(spec, state):
     validator = state.validators[validator_index]
     assert validator.exit_epoch == spec.config.IZAR_FORK_EPOCH
     validator.withdrawable_epoch = (
-        spec.config.IZAR_FORK_EPOCH + spec.config.UNREGISTERED_WITHDRAWABILITY_DELAY
+        spec.config.IZAR_FORK_EPOCH + spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
     )
     request = prepare_validator_pq_registration_request(
         spec, validator_index, key_index=validator_index + 1

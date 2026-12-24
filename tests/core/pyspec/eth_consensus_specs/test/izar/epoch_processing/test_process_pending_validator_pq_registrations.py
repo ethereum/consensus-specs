@@ -13,7 +13,7 @@ from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
 from eth_consensus_specs.test.helpers.state import next_epoch
 
 # A registration window that closes four epochs after the upgrade
-SHORT_WINDOW = {"UNREGISTERED_WITHDRAWABILITY_DELAY": 4}
+SHORT_WINDOW = {"UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY": 4}
 
 
 def run_process_pending_validator_pq_registrations(spec, state):

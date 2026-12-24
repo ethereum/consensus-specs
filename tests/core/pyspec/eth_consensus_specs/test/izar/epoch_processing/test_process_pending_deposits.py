@@ -122,7 +122,7 @@ def test_top_up_exited_validator_postponed(spec, state):
     validator = state.validators[validator_index]
     validator.exit_epoch = spec.get_current_epoch(state)
     validator.withdrawable_epoch = (
-        spec.get_current_epoch(state) + spec.config.UNREGISTERED_WITHDRAWABILITY_DELAY
+        spec.get_current_epoch(state) + spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
     )
     pre_balance = state.balances[validator_index]
     deposit = prepare_pending_deposit(spec, validator_index, spec.EFFECTIVE_BALANCE_INCREMENT)

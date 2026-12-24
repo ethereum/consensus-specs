@@ -129,8 +129,7 @@ def test_fork_keeps_unfinalized_builder_registrations(spec, phases, state):
     """
     A builder takes the XMSS key of its latest registration even if it was
     written after the finalized slot. A builder that has initiated an exit
-    gets the key derived from its BLS public key, even though it registered,
-    and keeps its withdrawable epoch.
+    gets the key derived from its BLS public key, even though it registered.
     """
     assert len(state.builders) >= 3
     finalized_slot = finalize_at(spec, state, FINALIZED_EPOCH)
@@ -146,15 +145,15 @@ def test_fork_keeps_unfinalized_builder_registrations(spec, phases, state):
             )
         )
     spec.initiate_builder_exit(state, 1)
-    withdrawable_epoch = state.builders[1].withdrawable_epoch
-    assert withdrawable_epoch != spec.FAR_FUTURE_EPOCH
+    assert state.builders[1].withdrawable_epoch != spec.FAR_FUTURE_EPOCH
     assert state.builders[2].withdrawable_epoch == spec.FAR_FUTURE_EPOCH
 
     post_spec = phases[IZAR]
     post_state = yield from run_fork_test(post_spec, state)
 
+    epoch = post_state.fork.epoch
     assert post_state.builders[2].pubkey == xmss_builder_pubkeys[2]
     assert post_state.builders[2].withdrawable_epoch == spec.FAR_FUTURE_EPOCH
     builder = post_state.builders[1]
     assert builder.pubkey == post_spec.compute_legacy_xmss_pubkey(state.builders[1].pubkey)
-    assert builder.withdrawable_epoch == withdrawable_epoch
+    assert builder.withdrawable_epoch == epoch

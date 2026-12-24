@@ -7,7 +7,6 @@
 - [Introduction](#introduction)
 - [Becoming a builder](#becoming-a-builder)
   - [Submit deposit](#submit-deposit)
-  - [Registering after the upgrade](#registering-after-the-upgrade)
   - [Exiting](#exiting)
 - [Builder activities](#builder-activities)
   - [Constructing the `SignedExecutionPayloadBid`](#constructing-the-signedexecutionpayloadbid)
@@ -28,8 +27,8 @@ each message at a new leaf.
 
 At the upgrade, each builder that registered an XMSS public key with a builder
 PQ registration request takes it in place of its BLS public key. A builder
-without a registration is exited at the upgrade, but can still register until it
-becomes withdrawable. Builder deposits are disabled, so no new builder can join.
+without a registration has its balance withdrawn at the upgrade. Builder
+deposits are disabled, so no new builder can join.
 
 ## Becoming a builder
 
@@ -39,15 +38,6 @@ becomes withdrawable. Builder deposits are disabled, so no new builder can join.
 
 Builder deposits are disabled. A builder deposit is not credited, including one
 in the last payload before the upgrade, whose requests are applied after it.
-
-### Registering after the upgrade
-
-*[New in Izar]*
-
-A builder that the upgrade exited for having no PQ registration can still submit
-a builder PQ registration request naming its BLS public key, until it becomes
-withdrawable `UNREGISTERED_WITHDRAWABILITY_DELAY` epochs after the upgrade. It
-then takes the registered XMSS public key and is active again at once.
 
 ### Exiting
 

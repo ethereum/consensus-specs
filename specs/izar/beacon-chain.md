@@ -133,8 +133,6 @@
         - [Modified `process_consolidation_request`](#modified-process_consolidation_request)
       - [Validator PQ registration requests](#validator-pq-registration-requests)
         - [Modified `process_validator_pq_registration_request`](#modified-process_validator_pq_registration_request)
-      - [Builder PQ registration requests](#builder-pq-registration-requests)
-        - [Modified `process_builder_pq_registration_request`](#modified-process_builder_pq_registration_request)
     - [Parent execution payload](#parent-execution-payload)
       - [Modified `apply_parent_execution_payload`](#modified-apply_parent_execution_payload)
       - [Modified `process_parent_execution_payload`](#modified-process_parent_execution_payload)
@@ -479,9 +477,9 @@ validator each, which carry two signatures.
 
 *[New in Izar:EIP8530]*
 
-| Name                                 | Value                     |
-| ------------------------------------ | ------------------------- |
-| `UNREGISTERED_WITHDRAWABILITY_DELAY` | `Epoch(2**14)` (= 16,384) |
+| Name                                           | Value                     |
+| ---------------------------------------------- | ------------------------- |
+| `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` | `Epoch(2**14)` (= 16,384) |
 
 ### Attesting set
 
@@ -3923,7 +3921,7 @@ already exited. A consolidation via registration is ignored.
 def process_validator_pq_registration_request(
     state: BeaconState, request: ValidatorPQRegistrationRequest
 ) -> None:
-    deadline = IZAR_FORK_EPOCH + UNREGISTERED_WITHDRAWABILITY_DELAY
+    deadline = IZAR_FORK_EPOCH + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
     if get_current_epoch(state) >= deadline:
         return
     if request.pq_data[:32] == Bytes32():
@@ -3975,7 +3973,7 @@ def process_validator_pq_registration_request(
  ) -> None:
 -    validator_pubkeys = [validator.pubkey for validator in state.validators]
 -    if request.validator_pubkey not in validator_pubkeys:
-+    deadline = IZAR_FORK_EPOCH + UNREGISTERED_WITHDRAWABILITY_DELAY
++    deadline = IZAR_FORK_EPOCH + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
 +    if get_current_epoch(state) >= deadline:
          return
 -    validator_index = ValidatorIndex(validator_pubkeys.index(request.validator_pubkey))
@@ -4074,113 +4072,17 @@ def process_validator_pq_registration_request(
 
 </details>
 
-##### Builder PQ registration requests
-
-###### Modified `process_builder_pq_registration_request`
-
-*[Modified in Izar]*
-
-*Note*: This function is a complete rewrite. A registration is applied at once
-rather than stored, so the builder is active again immediately. Only a builder
-that the upgrade exited for having no registration can register, until it
-becomes withdrawable.
-
-```python
-def process_builder_pq_registration_request(
-    state: BeaconState, request: BuilderPQRegistrationRequest
-) -> None:
-    deadline = IZAR_FORK_EPOCH + UNREGISTERED_WITHDRAWABILITY_DELAY
-    if get_current_epoch(state) >= deadline:
-        return
-
-    legacy_pubkey = compute_legacy_xmss_pubkey(request.builder_pubkey)
-    builder_pubkeys = [builder.pubkey for builder in state.builders]
-    if legacy_pubkey not in builder_pubkeys:
-        return
-
-    builder_index = builder_pubkeys.index(legacy_pubkey)
-    builder = state.builders[builder_index]
-    xmss_pubkey = XMSSPubkey(request.pq_data)
-
-    if builder.withdrawable_epoch != deadline:
-        return
-    if builder.execution_address != request.source_address:
-        return
-    if xmss_pubkey in builder_pubkeys:
-        return
-
-    builder.pubkey = xmss_pubkey
-    builder.withdrawable_epoch = FAR_FUTURE_EPOCH
-```
-
-<details>
-<summary>Diff from Heze</summary>
-
-```diff
- def process_builder_pq_registration_request(
-     state: BeaconState, request: BuilderPQRegistrationRequest
- ) -> None:
--    builder_pubkeys = [builder.pubkey for builder in state.builders]
--    if request.builder_pubkey not in builder_pubkeys:
--        return
--    builder_index = BuilderIndex(builder_pubkeys.index(request.builder_pubkey))
--    builder = state.builders[builder_index]
--
--    if builder.withdrawable_epoch != FAR_FUTURE_EPOCH:
-+    deadline = IZAR_FORK_EPOCH + UNREGISTERED_WITHDRAWABILITY_DELAY
-+    if get_current_epoch(state) >= deadline:
-         return
-
-+    legacy_pubkey = compute_legacy_xmss_pubkey(request.builder_pubkey)
-+    builder_pubkeys = [builder.pubkey for builder in state.builders]
-+    if legacy_pubkey not in builder_pubkeys:
-+        return
-+
-+    builder_index = builder_pubkeys.index(legacy_pubkey)
-+    builder = state.builders[builder_index]
-+    xmss_pubkey = XMSSPubkey(request.pq_data)
-+
-+    if builder.withdrawable_epoch != deadline:
-+        return
-     if builder.execution_address != request.source_address:
-         return
-+    if xmss_pubkey in builder_pubkeys:
-+        return
-
--    for registration in state.builder_pq_registrations:
--        if registration.pq_data == request.pq_data:
--            return
--
--    for registration in state.builder_pq_registrations:
--        if registration.builder_pubkey == request.builder_pubkey:
--            registration.pq_data = request.pq_data
--            registration.slot = state.slot
--            return
--
--    state.builder_pq_registrations.append(
--        BuilderPQRegistration(
--            builder_pubkey=request.builder_pubkey,
--            pq_data=request.pq_data,
--            slot=state.slot,
--        )
--    )
-+    builder.pubkey = xmss_pubkey
-+    builder.withdrawable_epoch = FAR_FUTURE_EPOCH
-```
-
-</details>
-
 #### Parent execution payload
 
 ##### Modified `apply_parent_execution_payload`
 
-*[Modified in Izar]*
+*[Modified in Izar:EIP8530]*
 
-*Note*: The deposit and builder deposit request lists are kept in
-`ExecutionRequests` but no longer processed. They let the first block after the
-upgrade carry the requests of a full parent from before it, whose deposits are
-not credited, and are empty for every later parent, since the execution layer no
-longer produces them.
+*Note*: The deposit, builder deposit, and builder PQ registration request lists
+are kept in `ExecutionRequests` but no longer processed. They let the first
+block after the upgrade carry the requests of a full parent from before it,
+whose deposits are not credited, and are empty for every later parent, since the
+execution layer no longer produces them.
 
 ```python
 def apply_parent_execution_payload(
@@ -4224,7 +4126,8 @@ def apply_parent_execution_payload(
     # Removed `process_builder_deposit_request`
     for_ops(requests.builder_exits, process_builder_exit_request)
     for_ops(requests.validator_pq_registrations, process_validator_pq_registration_request)
-    for_ops(requests.builder_pq_registrations, process_builder_pq_registration_request)
+    # [Modified in Izar:EIP8530]
+    # Removed `process_builder_pq_registration_request`
 
     # Update parent payload availability and latest block hash
     state.execution_payload_availability[parent_slot % SLOTS_PER_HISTORICAL_ROOT] = Boolean(True)
@@ -4268,7 +4171,7 @@ def apply_parent_execution_payload(
 -    for_ops(requests.builder_deposits, process_builder_deposit_request)
      for_ops(requests.builder_exits, process_builder_exit_request)
      for_ops(requests.validator_pq_registrations, process_validator_pq_registration_request)
-     for_ops(requests.builder_pq_registrations, process_builder_pq_registration_request)
+-    for_ops(requests.builder_pq_registrations, process_builder_pq_registration_request)
 
      state.execution_payload_availability[parent_slot % SLOTS_PER_HISTORICAL_ROOT] = Boolean(True)
      state.latest_block_hash = parent_bid.block_hash
