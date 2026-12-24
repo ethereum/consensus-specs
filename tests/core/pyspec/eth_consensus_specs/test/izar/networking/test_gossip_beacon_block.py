@@ -1,4 +1,5 @@
 from eth_consensus_specs.test.context import (
+    spec_configured_state_test,
     spec_state_test,
     with_izar_and_later,
 )
@@ -147,3 +148,13 @@ def test_gossip_beacon_block__reject_attester_slashing_one_signature_extra_2(spe
     indices in attestation_2 is rejected.
     """
     yield from run_reject_attester_slashing_signatures(spec, state, 2, append_signature)
+
+
+@with_izar_and_later
+@spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 0}, activate_at_genesis=True)
+def test_gossip_beacon_block__valid_attester_slashing(spec, state):
+    """
+    Test that a block with an attester slashing is valid from Izar, though
+    ``ATTESTER_SLASHINGS_DISABLED_EPOCH`` has passed.
+    """
+    yield from run_attester_slashing_signatures(spec, state, 1, keep_signatures, "valid")
