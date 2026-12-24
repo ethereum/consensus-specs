@@ -384,20 +384,20 @@ def initialize_attesting_sets(state: BeaconState) -> None:
     rank = lambda index: get_core_rank(state, epoch, index)
     ranked_core_candidates = sorted(core_candidates, key=rank)
     core = ranked_core_candidates[:CORE_SIZE]
-    core_indices = set(core)
 
+    core_indices = set(core)
     for next_epoch in (epoch, epoch + 1):
         orbit_candidates: list[ValidatorIndex] = []
         for index in get_attesting_candidates(state, next_epoch):
             if index not in core_indices:
                 orbit_candidates.append(index)
 
-        orbit_indices = compute_orbit_indices(state, next_epoch, orbit_candidates)
+        orbit = compute_orbit_indices(state, next_epoch, orbit_candidates)
         next_epoch_index = next_epoch % ATTESTING_SET_EPOCHS
         state.attesting_sets[next_epoch_index] = AttestingSet(
             epoch=next_epoch,
             core=AttestingSetIndices(data=core),
-            orbit=AttestingSetIndices(data=orbit_indices),
+            orbit=AttestingSetIndices(data=orbit),
             orbit_candidate_count=Uint64(len(orbit_candidates)),
         )
 ```
