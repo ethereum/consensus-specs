@@ -147,7 +147,8 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
      )
      assert store.finalized_checkpoint.root == finalized_checkpoint_block
 
--    assert len(block.body.attester_slashings) == 0
+-    if compute_epoch_at_slot(block.slot) >= ATTESTER_SLASHINGS_DISABLED_EPOCH:
+-        assert len(block.body.attester_slashings) == 0
 -
      state = store.block_states[block.parent_root].copy()
 
