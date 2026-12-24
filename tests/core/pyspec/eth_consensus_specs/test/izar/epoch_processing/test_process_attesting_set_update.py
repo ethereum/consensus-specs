@@ -257,8 +257,9 @@ def test_leak_refills_emptied_core(spec, state):
         next_epoch(spec, state)
     assert spec.is_in_inactivity_leak(state)
     epoch = target_epoch(spec, state)
-    leaver = 0
     previous = spec.get_attesting_set(state, epoch - 1)
+    # A member of the previous core, so that it is not also in the orbit that is kept
+    leaver = min(previous.core)
     state.attesting_sets[(epoch - 1) % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
         epoch=previous.epoch,
         core=spec.AttestingSetIndices(data=[leaver]),
