@@ -1,4 +1,8 @@
-from eth_consensus_specs.test.context import spec_state_test, with_izar_and_later
+from eth_consensus_specs.test.context import (
+    spec_configured_state_test,
+    spec_state_test,
+    with_izar_and_later,
+)
 from eth_consensus_specs.test.helpers.attestations import (
     get_valid_attestation,
     to_single_attestation,
@@ -10,6 +14,7 @@ from eth_consensus_specs.test.helpers.gossip import (
     get_store_from_state,
     run_validate_gossip,
 )
+from eth_consensus_specs.test.helpers.izar.fork import advance_to_fork
 from eth_consensus_specs.test.helpers.state import (
     next_epoch,
     next_slot,
@@ -286,3 +291,41 @@ def test_gossip_beacon_attestation__committee_from_head_state_not_checkpoint_sta
     assert result == "reject"
     assert reason == "attester is not a member of the committee"
     yield "messages", "meta", [valid_message, reject_message]
+
+
+@with_izar_and_later
+@spec_configured_state_test({"IZAR_FORK_EPOCH": 1}, activate_at_genesis=True)
+def test_gossip_beacon_attestation__ignore_epoch_before_upgrade(spec, state):
+    """
+    In the upgrade epoch, an attestation of the last slot before the upgrade is
+    of the previous epoch. It is ignored before any committee is read: the state
+    holds no attesting set to draw that epoch's committees from.
+    """
+    yield "topic", "meta", "beacon_attestation"
+    old_state = state.copy()
+    fork_slot = spec.compute_start_slot_at_epoch(spec.config.IZAR_FORK_EPOCH)
+    spec.process_slots(old_state, fork_slot - 1)
+    advance_to_fork(spec, state)
+    # Sign with the fork version that the state gives for the attestation's epoch
+    old_state.fork = state.fork
+    store, signed_anchor = get_store_from_state(spec, state)
+    # A vote for the store's anchor, signed by a member of a committee of the
+    # target epoch
+    attestation = get_valid_attestation(
+        spec, old_state, beacon_block_root=store.justified_checkpoint.root, signed=False
+    )
+    attestation = to_single_attestation(spec, old_state, attestation)
+    assert attestation.data.target.epoch == spec.get_previous_epoch(state)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot) + 500
+    yield "state", state
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+    yield get_filename(attestation), attestation
+
+    result, reason, message = validate(
+        spec, get_seen(spec), store, attestation, spec.SubnetID(0), current_time_ms
+    )
+
+    assert result == "ignore"
+    assert reason == "attestation epoch is before the izar upgrade"
+    yield "messages", "meta", [message]
