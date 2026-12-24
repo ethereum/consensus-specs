@@ -17,7 +17,13 @@ from eth_consensus_specs.test.helpers.genesis import create_genesis_state
 from eth_consensus_specs.test.helpers.state import next_slot
 from eth_consensus_specs.utils import bls
 
-from .instantiators.helpers import FCTestData, make_events, produce_block, ProtocolMessage
+from .instantiators.helpers import (
+    attest_to_slot,
+    FCTestData,
+    make_events,
+    produce_block,
+    ProtocolMessage,
+)
 
 
 @pytest.mark.parametrize(
@@ -84,3 +90,30 @@ def test_produce_block_attester_slashing(monkeypatch, fork_spec, disabled_epoch,
     else:
         assert included_attester_slashings == []
         assert not_included_attester_slashings == [attester_slashing]
+
+
+def test_attest_to_slot_with_only_validator_zero_participating():
+    state = create_genesis_state(
+        spec,
+        [spec.MAX_EFFECTIVE_BALANCE] * 64,
+        spec.MAX_EFFECTIVE_BALANCE,
+    )
+    slot = next(
+        slot
+        for slot in range(int(spec.SLOTS_PER_EPOCH))
+        if any(
+            0 in spec.get_beacon_committee(state, slot, index)
+            for index in range(int(spec.get_committee_count_per_slot(state, spec.GENESIS_EPOCH)))
+        )
+    )
+    state.slot = slot
+
+    attestations = attest_to_slot(
+        spec,
+        state,
+        slot,
+        lambda committee: {0} & set(committee),
+    )
+
+    assert len(attestations) == 1
+    assert spec.get_attesting_indices(state, attestations[0]) == {0}
