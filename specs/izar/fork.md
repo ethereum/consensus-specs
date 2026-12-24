@@ -307,20 +307,24 @@ a subsequent deposit is refunded.
 
 ```python
 def process_legacy_deposits(pre: heze.BeaconState, post: BeaconState) -> None:
+    bls_pubkey_to_index: dict[BLSPubkey, ValidatorIndex] = {}
+    for index, validator in enumerate(pre.validators):
+        bls_pubkey_to_index[validator.pubkey] = ValidatorIndex(index)
+
     pending_deposits = PendingDeposits()
-    validator_bls_pubkeys = [validator.pubkey for validator in pre.validators]
     for deposit in pre.pending_deposits:
-        if deposit.pubkey in validator_bls_pubkeys:
-            validator_index = ValidatorIndex(validator_bls_pubkeys.index(deposit.pubkey))
-            pubkey = Bytes48(XMSS_DEPOSIT_PREFIX + post.validators[validator_index].pubkey)
+        if deposit.pubkey in bls_pubkey_to_index:
+            validator_index = bls_pubkey_to_index[deposit.pubkey]
+            xmss_pubkey = post.validators[validator_index].pubkey
+            deposit_pubkey = Bytes48(XMSS_DEPOSIT_PREFIX + xmss_pubkey)
         elif is_legacy_pubkey(deposit.pubkey):
-            pubkey = deposit.pubkey
+            deposit_pubkey = deposit.pubkey
         else:
             continue
 
         pending_deposits.append(
             PendingDeposit(
-                pubkey=pubkey,
+                pubkey=deposit_pubkey,
                 withdrawal_credentials=deposit.withdrawal_credentials,
                 amount=deposit.amount,
                 signature=deposit.signature,
@@ -381,20 +385,21 @@ def initialize_attesting_sets(state: BeaconState) -> None:
 
     rank = lambda index: get_core_rank(state, epoch, index)
     ranked_core_candidates = sorted(core_candidates, key=rank)
-    core_indices = ranked_core_candidates[:CORE_SIZE]
+    core = ranked_core_candidates[:CORE_SIZE]
 
+    core_indices = set(core)
     for next_epoch in (epoch, epoch + 1):
         orbit_candidates: list[ValidatorIndex] = []
         for index in get_attesting_candidates(state, next_epoch):
             if index not in core_indices:
                 orbit_candidates.append(index)
 
-        orbit_indices = compute_orbit_indices(state, next_epoch, orbit_candidates)
+        orbit = compute_orbit_indices(state, next_epoch, orbit_candidates)
         next_epoch_index = next_epoch % ATTESTING_SET_EPOCHS
         state.attesting_sets[next_epoch_index] = AttestingSet(
             epoch=next_epoch,
-            core=AttestingSetIndices(data=core_indices),
-            orbit=AttestingSetIndices(data=orbit_indices),
+            core=AttestingSetIndices(data=core),
+            orbit=AttestingSetIndices(data=orbit),
             orbit_candidate_count=Uint64(len(orbit_candidates)),
         )
 ```
