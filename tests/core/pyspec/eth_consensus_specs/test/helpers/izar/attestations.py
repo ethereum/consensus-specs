@@ -25,6 +25,18 @@ def get_single_attestations(spec, state, data, committee_index, participants=Non
     ]
 
 
+def get_single_attestations_at_slot(spec, state, slot):
+    """
+    The single attestations that every committee of ``slot`` made on ``state``.
+    """
+    data = build_attestation_data(spec, state, slot, 0)
+    singles = []
+    committee_count = spec.get_committee_count_per_slot(state, spec.compute_epoch_at_slot(slot))
+    for committee_index in range(committee_count):
+        singles += get_single_attestations(spec, state, data, spec.CommitteeIndex(committee_index))
+    return singles
+
+
 def get_proposal_state(spec, state, slot):
     """
     The state that the proposer of ``slot`` builds its block on: ``state``
@@ -41,11 +53,7 @@ def get_block_attestations_at_slot(spec, state, proposal_state, slot):
     ``compute_block_attestations``, from the single attestations that every
     committee of ``slot`` made on ``state``.
     """
-    data = build_attestation_data(spec, state, slot, 0)
-    singles = []
-    committee_count = spec.get_committee_count_per_slot(state, spec.compute_epoch_at_slot(slot))
-    for committee_index in range(committee_count):
-        singles += get_single_attestations(spec, state, data, spec.CommitteeIndex(committee_index))
+    singles = get_single_attestations_at_slot(spec, state, slot)
     return spec.compute_block_attestations(proposal_state, singles, [])
 
 

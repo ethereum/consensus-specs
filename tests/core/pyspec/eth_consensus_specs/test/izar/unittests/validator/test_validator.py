@@ -2,22 +2,30 @@ from eth_consensus_specs.test.context import (
     always_bls,
     spec_state_test,
     with_izar_and_later,
+    with_presets,
 )
 from eth_consensus_specs.test.helpers.attestations import (
     build_attestation_data,
     get_attestation_signature,
 )
+from eth_consensus_specs.test.helpers.attester_slashings import (
+    get_valid_attester_slashing_by_indices,
+)
 from eth_consensus_specs.test.helpers.block import (
     build_empty_block,
     build_empty_block_for_next_slot,
 )
+from eth_consensus_specs.test.helpers.constants import MINIMAL
 from eth_consensus_specs.test.helpers.izar.attestations import (
     get_proposal_state,
     get_single_attestations,
+    get_single_attestations_at_slot,
 )
+from eth_consensus_specs.test.helpers.izar.attesting_set import move_core_to_orbit
 from eth_consensus_specs.test.helpers.keys import privkeys
 from eth_consensus_specs.test.helpers.state import (
     next_slot,
+    next_slots,
     state_transition_and_sign_block,
 )
 
@@ -47,13 +55,20 @@ def get_single_attestation(spec, state, change_data=None, member=0):
     return single_attestations[0]
 
 
-def apply_block_with_single_attestations(spec, state, proposal_state, single_attestations):
+def apply_block_with_single_attestations(
+    spec, state, proposal_state, single_attestations, attester_slashings=()
+):
     """
-    Apply the block of the slot of ``proposal_state`` with the attestations
-    that ``compute_block_attestations`` builds, and return the attestations.
+    Apply the block of the slot of ``proposal_state`` with
+    ``attester_slashings`` and the attestations that
+    ``compute_block_attestations`` builds, and return the attestations.
     """
     block = build_empty_block(spec, state, slot=proposal_state.slot)
-    attestations = spec.compute_block_attestations(proposal_state, single_attestations, [])
+    for attester_slashing in attester_slashings:
+        block.body.attester_slashings.append(attester_slashing)
+    attestations = spec.compute_block_attestations(
+        proposal_state, single_attestations, attester_slashings
+    )
     for attestation in attestations:
         block.body.attestations.append(attestation)
     state_transition_and_sign_block(spec, state, block)
@@ -350,3 +365,103 @@ def test_is_valid_single_attestation_for_block__attester_not_in_committee(spec, 
 
     assert not spec.is_valid_single_attestation_for_block(proposal_state, single_attestation)
     assert len(spec.compute_block_attestations(proposal_state, [single_attestation], [])) == 0
+
+
+def get_attesters(spec, state, attestations):
+    """
+    The attesters of each of ``attestations``.
+    """
+    return [spec.get_attesting_indices(state, attestation) for attestation in attestations]
+
+
+@with_izar_and_later
+@with_presets([MINIMAL], reason="sized to the minimal preset's signature limits")
+@spec_state_test
+def test_compute_block_attestations__signatures_left_by_attester_slashings(spec, state):
+    """
+    The attestations take the signatures that the attester slashing of the
+    block leaves, in the order of the single attestations. A repeated single
+    attestation takes none of them.
+    """
+    slashing_signatures = int(spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK)
+    attester_slashing = get_valid_attester_slashing_by_indices(
+        spec, state, list(range(slashing_signatures // 2)), signed_1=True, signed_2=True
+    )
+    signatures_left = int(spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK) - slashing_signatures
+    next_slots(spec, state, 9)
+    singles = []
+    for slot in range(1, state.slot + 1):
+        singles += get_single_attestations_at_slot(spec, state, spec.Slot(slot))
+    assert len(singles) > signatures_left
+
+    proposal_state = get_proposal_state(spec, state, state.slot + 1)
+    attestations = apply_block_with_single_attestations(
+        spec, state, proposal_state, [singles[0], *singles], [attester_slashing]
+    )
+
+    included = [
+        (attestation.data.slot, attester)
+        for attestation in attestations
+        for attester in sorted(spec.get_attesting_indices(state, attestation))
+    ]
+    assert included == sorted(
+        (single.data.slot, single.attester_index) for single in singles[:signatures_left]
+    )
+
+
+@with_izar_and_later
+@with_presets([MINIMAL], reason="sized to the minimal preset's signature limits")
+@spec_state_test
+def test_compute_block_attestations__orbit_signature_limit(spec, state):
+    """
+    Once the attestations hold ``MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK``
+    signatures of the orbit, a further single attestation of the orbit is left
+    out. Those of the core do not count, and the ones that follow are still
+    included.
+    """
+    next_slots(spec, state, 3)
+    singles = []
+    for slot in range(1, state.slot + 1):
+        singles += get_single_attestations_at_slot(spec, state, spec.Slot(slot))
+    limit = int(spec.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK)
+    attesters = [single.attester_index for single in singles]
+    assert len(attesters) > limit + 2
+    move_core_to_orbit(spec, state, attesters[1 : limit + 2])
+
+    proposal_state = get_proposal_state(spec, state, state.slot + 1)
+    attestations = apply_block_with_single_attestations(spec, state, proposal_state, singles)
+
+    assert set().union(*get_attesters(spec, state, attestations)) == {
+        attester for attester in attesters if attester != attesters[limit + 1]
+    }
+
+
+@with_izar_and_later
+@spec_state_test
+def test_compute_block_attestations__data_limit(spec, state):
+    """
+    Once there are ``MAX_ATTESTATIONS_IZAR`` attestations, a single attestation
+    with other data is left out, and one with data already included is still
+    added to the attestation with that data.
+    """
+    apply_block(spec, state)
+    committee_index = spec.CommitteeIndex(0)
+    attester, other_attester = spec.get_beacon_committee(state, state.slot, committee_index)[:2]
+    votes = []
+    for i in range(int(spec.MAX_ATTESTATIONS_IZAR) + 1):
+        data = build_attestation_data(spec, state, state.slot, 0)
+        data.beacon_block_root = spec.Root(bytes([i]) * 32)
+        votes.append(data)
+    singles = []
+    for data in votes:
+        singles += get_single_attestations(spec, state, data, committee_index, {attester})
+    singles += get_single_attestations(spec, state, votes[0], committee_index, {other_attester})
+
+    proposal_state = get_proposal_state(spec, state, state.slot + 1)
+    attestations = apply_block_with_single_attestations(spec, state, proposal_state, singles)
+
+    assert [attestation.data for attestation in attestations] == votes[:-1]
+    assert get_attesters(spec, state, attestations) == [
+        {attester, other_attester},
+        *[{attester}] * (len(votes) - 2),
+    ]
