@@ -1,11 +1,11 @@
 from eth_consensus_specs.test.context import (
-    spec_state_test,
+    spec_configured_state_test,
     with_all_phases_from_to,
 )
 from eth_consensus_specs.test.helpers.attester_slashings import (
     get_valid_attester_slashing,
 )
-from eth_consensus_specs.test.helpers.constants import GLOAS, IZAR
+from eth_consensus_specs.test.helpers.constants import FULU, IZAR
 from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
@@ -49,11 +49,12 @@ def _run_attester_slashing_gossip(spec, state, attester_slashing):
     return result, reason, seen
 
 
-@with_all_phases_from_to(GLOAS, IZAR)
-@spec_state_test
+@with_all_phases_from_to(FULU, IZAR)
+@spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 0}, activate_at_genesis=True)
 def test_gossip_attester_slashing__ignore_valid(spec, state):
     """
-    Test that a valid attester slashing is ignored after the Gloas fork.
+    Test that a valid attester slashing is ignored from
+    ``ATTESTER_SLASHINGS_DISABLED_EPOCH``.
     """
     attester_slashing = get_valid_attester_slashing(spec, state, signed_1=True, signed_2=True)
 
@@ -63,12 +64,13 @@ def test_gossip_attester_slashing__ignore_valid(spec, state):
     assert len(seen.attester_slashing_indices) == 0
 
 
-@with_all_phases_from_to(GLOAS, IZAR)
-@spec_state_test
+@with_all_phases_from_to(FULU, IZAR)
+@spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 0}, activate_at_genesis=True)
 def test_gossip_attester_slashing__ignore_not_slashable_data(spec, state):
     """
-    Test that an invalid attester slashing is ignored after the Gloas fork,
-    since the check for disabled attester slashings comes first.
+    Test that an invalid attester slashing is ignored from
+    ``ATTESTER_SLASHINGS_DISABLED_EPOCH``, since the check for disabled attester
+    slashings comes first.
     """
     attester_slashing = get_valid_attester_slashing(spec, state, signed_1=True, signed_2=True)
     attester_slashing.attestation_2.data = attester_slashing.attestation_1.data.copy()

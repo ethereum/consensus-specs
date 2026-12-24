@@ -3,6 +3,7 @@
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
 
 - [Introduction](#introduction)
+- [Configs](#configs)
 - [Helpers](#helpers)
   - [Modified `get_proposer_head`](#modified-get_proposer_head)
   - [Modified `is_data_available`](#modified-is_data_available)
@@ -14,6 +15,14 @@
 ## Introduction
 
 This is the modification of the fork choice accompanying Fulu.
+
+## Configs
+
+*[New in Fulu:EIP8560]*
+
+| Name                                | Value                                             |
+| ----------------------------------- | ------------------------------------------------- |
+| `ATTESTER_SLASHINGS_DISABLED_EPOCH` | `Epoch(501248)` (January 7, 2027, 06:27:35am UTC) |
 
 ## Helpers
 
@@ -103,8 +112,9 @@ def is_data_available(beacon_block_root: Root) -> bool:
 
 ### Modified `on_block`
 
-*Note*: The only modification is that `is_data_available` does not take
-`blob_kzg_commitments` as input.
+*Note*: `is_data_available` does not take `blob_kzg_commitments` as input, and
+from `ATTESTER_SLASHINGS_DISABLED_EPOCH` a block with attester slashings is
+invalid.
 
 ```python
 def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
@@ -135,6 +145,11 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
         store.finalized_checkpoint.epoch,
     )
     assert store.finalized_checkpoint.root == finalized_checkpoint_block
+
+    # [New in Fulu:EIP8560]
+    # Attester slashings are disabled
+    if compute_epoch_at_slot(block.slot) >= ATTESTER_SLASHINGS_DISABLED_EPOCH:
+        assert len(block.body.attester_slashings) == 0
 
     # [Modified in Fulu:EIP7594]
     # Check if blob data is available

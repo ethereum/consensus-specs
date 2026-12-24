@@ -171,6 +171,8 @@ REORG_HEAD_WEIGHT_THRESHOLD: 20
 REORG_PARENT_WEIGHT_THRESHOLD: 160
 # 2 epochs
 REORG_MAX_EPOCHS_SINCE_FINALIZATION: 2
+# January 7, 2027, 06:27:35am UTC
+ATTESTER_SLASHINGS_DISABLED_EPOCH: 501248
 
 # Deposit contract
 # ---------------------------------------------------------------
