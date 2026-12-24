@@ -355,6 +355,25 @@ def run_fork_test(post_spec, pre_state):
     return post_state
 
 
+def advance_to_fork(spec, state):
+    """
+    From genesis, advance to the first slot of the fork epoch, with the fork and
+    the attesting set of the epoch before it as the upgrade leaves them.
+    """
+    assert state.slot == spec.GENESIS_SLOT
+    fork_epoch = spec.config.IZAR_FORK_EPOCH
+    spec.process_slots(state, spec.compute_start_slot_at_epoch(fork_epoch))
+    state.fork = spec.Fork(
+        previous_version=spec.config.HEZE_FORK_VERSION,
+        current_version=spec.config.IZAR_FORK_VERSION,
+        epoch=fork_epoch,
+    )
+    previous_epoch = fork_epoch - 1
+    state.attesting_sets[previous_epoch % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
+        epoch=previous_epoch
+    )
+
+
 def core_tie_rank(spec, state, epoch, index):
     """
     The core-entry tie-break of the validator at ``index`` for ``epoch``,

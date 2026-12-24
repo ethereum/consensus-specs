@@ -14,7 +14,6 @@ from eth_consensus_specs.test.helpers.block import (
 from eth_consensus_specs.test.helpers.constants import (
     DENEB,
     ELECTRA,
-    IZAR,
     PHASE0,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
@@ -39,7 +38,8 @@ from eth_consensus_specs.test.helpers.state import (
 
 def get_correct_subnet_for_attestation(spec, state, attestation):
     """Get the correct subnet for an attestation."""
-    committees_per_slot = spec.get_committee_count_per_slot(state, attestation.data.target.epoch)
+    epoch = spec.compute_epoch_at_slot(attestation.data.slot)
+    committees_per_slot = spec.get_committee_count_per_slot(state, epoch)
     committee_index = (
         attestation.committee_index if is_post_electra(spec) else attestation.data.index
     )
@@ -531,7 +531,7 @@ def test_gossip_beacon_attestation__ignore_slot_too_old(spec, state):
     )
 
 
-@with_all_phases_from_to(PHASE0, IZAR)
+@with_all_phases
 @spec_state_test
 def test_gossip_beacon_attestation__reject_epoch_mismatch(spec, state):
     """
