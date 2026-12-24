@@ -2328,6 +2328,7 @@ def process_pending_validator_pq_registrations(state: BeaconState) -> None:
     Apply the finalized validator PQ registrations, and drop those that can no
     longer be applied.
     """
+    current_epoch = get_current_epoch(state)
     finalized_slot = compute_start_slot_at_epoch(state.finalized_checkpoint.epoch)
     registrations = state.pending_validator_pq_registrations
     deposit_pubkeys: dict[Bytes48, Bytes48] = {}
@@ -2341,21 +2342,22 @@ def process_pending_validator_pq_registrations(state: BeaconState) -> None:
         validator = state.validators[registration.validator_index]
         if validator.slashed:
             continue
-        if get_current_epoch(state) >= validator.withdrawable_epoch:
+        if current_epoch >= validator.withdrawable_epoch:
             continue
 
         legacy_deposit_pubkey = Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey)
+        new_deposit_pubkey = Bytes48(XMSS_DEPOSIT_PREFIX + registration.pubkey)
+        deposit_pubkeys[legacy_deposit_pubkey] = new_deposit_pubkey
+
+        sweep_threshold = compute_sweep_threshold(validator, registration.sweep_threshold)
 
         validator.pubkey = registration.pubkey
         validator.vrf_root = registration.vrf_root
-        sweep_threshold = compute_sweep_threshold(validator, registration.sweep_threshold)
         validator.max_effective_balance = sweep_threshold
         if validator.activation_epoch != FAR_FUTURE_EPOCH:
-            validator.activation_epoch = compute_activation_exit_epoch(get_current_epoch(state))
+            validator.activation_epoch = compute_activation_exit_epoch(current_epoch)
         validator.exit_epoch = FAR_FUTURE_EPOCH
         validator.withdrawable_epoch = FAR_FUTURE_EPOCH
-
-        deposit_pubkeys[legacy_deposit_pubkey] = Bytes48(XMSS_DEPOSIT_PREFIX + registration.pubkey)
 
     state.pending_validator_pq_registrations = registrations[next_index:]
 
