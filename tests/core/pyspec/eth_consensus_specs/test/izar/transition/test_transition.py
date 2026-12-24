@@ -83,8 +83,9 @@ def test_transition_full_last_pre_fork_payload(
 ):
     """
     Test that the first Izar block can build on the full payload of the last
-    Heze block, whose bid commits to the Heze ``ExecutionRequests`` type, and
-    ignores its deposit requests, which name BLS public keys.
+    Heze block, whose bid commits to the Heze ``ExecutionRequests`` type with
+    the same root, and ignores its deposit requests, which name BLS public
+    keys.
     """
     post_spec, _ = spec_with_config_overrides(
         get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch}
@@ -101,7 +102,7 @@ def test_transition_full_last_pre_fork_payload(
     )
     assert (
         post_spec.hash_tree_root(requests)
-        != state.latest_execution_payload_bid.execution_requests_root
+        == state.latest_execution_payload_bid.execution_requests_root
     )
 
     block = _build_block_on_full_parent(post_spec, state, requests)
@@ -175,39 +176,6 @@ def test_transition_full_last_pre_fork_payload_with_pq_key_change(
 
     yield "blocks", blocks
     yield "post", state
-
-
-@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=IZAR, fork_epoch=2)])
-def test_transition_full_last_pre_fork_payload_with_voluntary_exit(
-    state, fork_epoch, spec, post_spec, pre_tag, post_tag
-):
-    """
-    Test that the first Izar block cannot add voluntary exit requests to the
-    requests of a full pre-fork parent, since its bid does not commit to them.
-    """
-    post_spec, _ = spec_with_config_overrides(
-        get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch}
-    )
-    register_xmss_pubkeys(spec, state)
-    yield "pre", state
-
-    deposits = _prepare_pre_fork_deposit_requests(spec, state)
-    blocks, state = _transition_to_izar_after_full_payload(
-        spec, post_spec, state, fork_epoch, pre_tag, spec.ExecutionRequests(deposits=deposits)
-    )
-    requests = post_spec.ExecutionRequests(
-        deposits=_to_post_fork_deposit_requests(post_spec, deposits),
-        voluntary_exits=post_spec.VoluntaryExitRequests(
-            data=[post_spec.VoluntaryExitRequest(pubkey=xmss_pubkeys[0])]
-        ),
-    )
-
-    block = _build_block_on_full_parent(post_spec, state, requests)
-    expect_assertion_error(lambda: post_spec.process_block(state, block))
-    blocks.append(post_tag(sign_block(post_spec, state, block)))
-
-    yield "blocks", blocks
-    yield "post", None
 
 
 @with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=IZAR, fork_epoch=2)])

@@ -299,16 +299,11 @@ bit 0 only.
 
 ### Topics and messages
 
-*[Modified in Izar:EIP8390:EIP8530:EIP8531]*
+*[Modified in Izar:EIP8390:EIP8530:EIP8558:EIP8560]*
 
 Topics follow the same specification as in prior upgrades. Every topic whose
 message holds a validator or builder signature is updated to the modified type,
-which carries an XMSS signature instead. The `beacon_aggregate_and_proof` topic
-is removed, because XMSS signatures cannot be aggregated like BLS signatures.
-The `bls_to_execution_change` topic is removed, because `BLSToExecutionChange`
-is disabled. The `voluntary_exit` topic is removed, because voluntary exits are
-execution layer requests. The sync committee topics are removed, because sync
-committees are removed.
+which carries an XMSS signature instead.
 
 *Note*: A node validates Izar gossip messages once the store reaches
 `IZAR_FORK_EPOCH`, and MAY queue early messages until then.
@@ -321,7 +316,9 @@ committees are removed.
 
 *Note*: Attester slashings are enabled again. No SSZ type bounds the signatures
 of a block, so the topic checks them after decoding with
-`has_valid_signature_counts`, as block processing does.
+`has_valid_signature_counts`, as block processing does. That function counts
+attesters, not signatures, so the topic also requires one signature for each
+attester.
 
 ```python
 def validate_beacon_block_gossip(
@@ -358,6 +355,23 @@ def validate_beacon_block_gossip(
     # [REJECT] The block's signature counts are within the limits
     if not has_valid_signature_counts(block.body):
         raise GossipReject("too many signatures")
+
+    # [New in Izar:EIP8558]
+    # [REJECT] Each attestation has one signature for each set aggregation bit
+    for attestation in block.body.attestations:
+        if len(attestation.signature) != get_set_bit_count(attestation.aggregation_bits):
+            raise GossipReject("attestation has the wrong number of signatures")
+
+    # [New in Izar:EIP8558]
+    # [REJECT] Each attester slashing has one signature for each attesting index
+    for attester_slashing in block.body.attester_slashings:
+        attestation_1 = attester_slashing.attestation_1
+        attestation_2 = attester_slashing.attestation_2
+        for number, indexed_attestation in enumerate((attestation_1, attestation_2), start=1):
+            if len(indexed_attestation.signature) != len(indexed_attestation.attesting_indices):
+                raise GossipReject(
+                    f"attester slashing attestation {number} has the wrong number of signatures"
+                )
 
     # [IGNORE] The block's parent has been seen (via gossip or non-gossip sources)
     # (MAY be queued until parent is retrieved)
@@ -445,8 +459,9 @@ def validate_beacon_block_gossip(
      if proposer_slot_key in seen.proposer_slots:
          raise GossipIgnore("block is not the first valid block for this slot and proposer")
 
--    if len(block.body.attester_slashings) > 0:
--        raise GossipReject("block contains attester slashings")
+-    if compute_epoch_at_slot(block.slot) >= ATTESTER_SLASHINGS_DISABLED_EPOCH:
+-        if len(block.body.attester_slashings) > 0:
+-            raise GossipReject("block contains attester slashings")
 -
      if is_future_slot(store, block.slot, current_time_ms):
          raise GossipIgnore("block is from a future slot")
@@ -457,6 +472,19 @@ def validate_beacon_block_gossip(
 
 +    if not has_valid_signature_counts(block.body):
 +        raise GossipReject("too many signatures")
++
++    for attestation in block.body.attestations:
++        if len(attestation.signature) != get_set_bit_count(attestation.aggregation_bits):
++            raise GossipReject("attestation has the wrong number of signatures")
++
++    for attester_slashing in block.body.attester_slashings:
++        attestation_1 = attester_slashing.attestation_1
++        attestation_2 = attester_slashing.attestation_2
++        for number, indexed_attestation in enumerate((attestation_1, attestation_2), start=1):
++            if len(indexed_attestation.signature) != len(indexed_attestation.attesting_indices):
++                raise GossipReject(
++                    f"attester slashing attestation {number} has the wrong number of signatures"
++                )
 +
      if block.parent_root not in store.blocks:
          raise GossipIgnore("block's parent has not been seen")
@@ -520,10 +548,10 @@ longer used.
 
 ##### Removed `voluntary_exit`
 
-*[Modified in Izar:EIP8531]*
+*[Modified in Izar]*
 
-Voluntary exits are execution layer requests in Izar, so this topic is no longer
-used.
+This topic is removed for simplicity, and validators can exit with withdrawal
+requests. A new voluntary exit execution request will be added later.
 
 ##### Modified `proposer_slashing`
 
@@ -659,9 +687,10 @@ def validate_attester_slashing_gossip(
     Raises GossipIgnore or GossipReject on validation failure.
     """
     # [Modified in Izar:EIP8560]
-    # [IGNORE] The current epoch is at or after the Izar fork epoch
-    if is_future_epoch(store, IZAR_FORK_EPOCH, current_time_ms):
-        raise GossipIgnore("attester slashings are disabled")
+    # [IGNORE] Attester slashings are not disabled in the current epoch
+    if not is_future_epoch(store, ATTESTER_SLASHINGS_DISABLED_EPOCH, current_time_ms):
+        if is_future_epoch(store, IZAR_FORK_EPOCH, current_time_ms):
+            raise GossipIgnore("attester slashings are disabled")
 
     attestation_1 = attester_slashing.attestation_1
     attestation_2 = attester_slashing.attestation_2
@@ -738,7 +767,7 @@ def validate_attester_slashing_gossip(
 ```
 
 <details>
-<summary>Diff from Gloas</summary>
+<summary>Diff from Fulu</summary>
 
 ```diff
  def validate_attester_slashing_gossip(
@@ -751,9 +780,10 @@ def validate_attester_slashing_gossip(
      Validate an AttesterSlashing for gossip propagation.
      Raises GossipIgnore or GossipReject on validation failure.
      """
--    if not is_future_epoch(store, GLOAS_FORK_EPOCH, current_time_ms):
-+    if is_future_epoch(store, IZAR_FORK_EPOCH, current_time_ms):
-         raise GossipIgnore("attester slashings are disabled")
+     if not is_future_epoch(store, ATTESTER_SLASHINGS_DISABLED_EPOCH, current_time_ms):
+-        raise GossipIgnore("attester slashings are disabled")
++        if is_future_epoch(store, IZAR_FORK_EPOCH, current_time_ms):
++            raise GossipIgnore("attester slashings are disabled")
 
      attestation_1 = attester_slashing.attestation_1
      attestation_2 = attester_slashing.attestation_2

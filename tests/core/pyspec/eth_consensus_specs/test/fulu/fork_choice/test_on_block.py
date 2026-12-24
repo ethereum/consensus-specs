@@ -1,26 +1,36 @@
 from random import Random
 
 from eth_consensus_specs.test.context import (
+    spec_configured_state_test,
     spec_state_test,
     with_all_phases_from_to,
+)
+from eth_consensus_specs.test.helpers.attester_slashings import (
+    get_valid_attester_slashing,
 )
 from eth_consensus_specs.test.helpers.blob import (
     build_block_with_blobs,
     build_block_with_blobs_for_next_slot,
     get_data_column_sidecars,
 )
-from eth_consensus_specs.test.helpers.block import sign_block
+from eth_consensus_specs.test.helpers.block import (
+    build_empty_block_for_next_slot,
+    sign_block,
+)
 from eth_consensus_specs.test.helpers.constants import (
     FULU,
     GLOAS,
+    IZAR,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
     BlobData,
+    check_head_against_root,
     get_genesis_forkchoice_store_and_block,
     on_tick_and_append_step,
+    tick_and_add_block,
     tick_and_add_block_with_data,
 )
-from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
+from eth_consensus_specs.test.helpers.state import next_slots, state_transition_and_sign_block
 
 
 def flip_one_bit_in_bytes(data: bytes, index: int = 0) -> bytes:
@@ -387,3 +397,38 @@ def test_on_block_peerdas__invalid_wrong_commitments_with_proofs(spec, state):
         return sidecars
 
     yield from run_on_block_peerdas_invalid_test(spec, state, invalid_wrong_commitments_with_proofs)
+
+
+@with_all_phases_from_to(FULU, IZAR)
+@spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 1}, activate_at_genesis=True)
+def test_on_block_attester_slashing_activation_epoch(spec, state):
+    """
+    Test that on_block accepts a block with an attester slashing before
+    ``ATTESTER_SLASHINGS_DISABLED_EPOCH`` and rejects one from that epoch.
+    """
+    test_steps = []
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    yield "anchor_state", state
+    yield "anchor_block", anchor_block
+
+    next_slots(spec, state, spec.SLOTS_PER_EPOCH - 2)
+    block = build_empty_block_for_next_slot(spec, state)
+    assert (
+        spec.compute_epoch_at_slot(block.slot) + 1 == spec.config.ATTESTER_SLASHINGS_DISABLED_EPOCH
+    )
+    block.body.attester_slashings.append(
+        get_valid_attester_slashing(spec, state, signed_1=True, signed_2=True)
+    )
+    signed_block = state_transition_and_sign_block(spec, state, block)
+    yield from tick_and_add_block(spec, store, signed_block, test_steps)
+    check_head_against_root(spec, store, signed_block.message.hash_tree_root())
+
+    block = build_empty_block_for_next_slot(spec, state)
+    assert spec.compute_epoch_at_slot(block.slot) == spec.config.ATTESTER_SLASHINGS_DISABLED_EPOCH
+    block.body.attester_slashings.append(
+        get_valid_attester_slashing(spec, state, signed_1=True, signed_2=True)
+    )
+    signed_block = state_transition_and_sign_block(spec, state, block)
+    yield from tick_and_add_block(spec, store, signed_block, test_steps, valid=False)
+
+    yield "steps", test_steps

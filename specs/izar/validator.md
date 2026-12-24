@@ -33,7 +33,6 @@
       - [Payload attestations](#payload-attestations)
       - [Signed execution payload bid](#signed-execution-payload-bid)
       - [Parent execution requests](#parent-execution-requests)
-      - [Execution requests](#execution-requests)
     - [Packaging into a `SignedBeaconBlock`](#packaging-into-a-signedbeaconblock)
       - [State root](#state-root)
       - [Signature](#signature)
@@ -373,23 +372,52 @@ verified the same signature bytes for the same public key and signing root need
 not verify them again. XMSS signatures are not unique, so the bytes must match,
 not only the key and the message.
 
+*Note*: A `SingleAttestation` that passed gossip validation is not necessarily
+valid for inclusion in the block. The `beacon_attestation_{subnet_id}` topic
+checks neither its source nor its inclusion delay, and its epoch can be older
+than the previous one by the time of the block.
+
 ```python
 def is_valid_single_attestation_for_block(
     state: BeaconState,
     single_attestation: SingleAttestation,
 ) -> bool:
     """
-    Check that the attester of ``single_attestation`` is in its committee in
-    ``state``, and that its signature verifies against its public key in
-    ``state``.
+    Check that a block on ``state`` can include ``single_attestation``: its data
+    meets the conditions of attestation processing, its attester is in its
+    committee in ``state``, and its signature verifies against its public key
+    in ``state``.
     """
     data = single_attestation.data
     committee_index = single_attestation.committee_index
     attester_index = single_attestation.attester_index
-    if committee_index >= get_committee_count_per_slot(state, compute_epoch_at_slot(data.slot)):
+
+    if data.target.epoch < get_previous_epoch(state):
+        return False
+    if data.target.epoch > get_current_epoch(state):
+        return False
+    if data.target.epoch != compute_epoch_at_slot(data.slot):
+        return False
+    if data.slot + MIN_ATTESTATION_INCLUSION_DELAY > state.slot:
+        return False
+
+    if data.index >= 2:
+        return False
+    if is_attestation_same_slot(state, data):
+        if data.index != 0:
+            return False
+
+    if data.target.epoch == get_current_epoch(state):
+        if data.source != state.current_justified_checkpoint:
+            return False
+    elif data.source != state.previous_justified_checkpoint:
+        return False
+
+    if committee_index >= get_committee_count_per_slot(state, data.target.epoch):
         return False
     if attester_index not in get_beacon_committee(state, data.slot, committee_index):
         return False
+
     domain = get_domain(state, DOMAIN_BEACON_ATTESTER, data.target.epoch)
     return xmss_verify(
         state.validators[attester_index].pubkey,
@@ -511,12 +539,10 @@ attestations by the reward they bring:
 
 ##### Voluntary exits
 
-*[Modified in Izar:EIP8531]*
+*[Modified in Izar]*
 
-The block body no longer has `voluntary_exits`. To exit, a validator signs its
-exit at a new leaf and submits it with the signature to the system contract,
-which verifies the signature and emits a `VoluntaryExitRequest` without it.
-Anyone can submit a signed exit, not only the validator's withdrawal address.
+The block body no longer has `voluntary_exits`. To exit, a validator submits a
+full exit withdrawal request from its execution address.
 
 ##### Sync committee
 
@@ -553,165 +579,9 @@ zero bytes, and the `bid.value` MUST be zero. All other conditions on
 
 When building on a full parent from before the fork,
 `store.payloads[head.root].execution_requests` has the Heze `ExecutionRequests`
-type. The proposer converts it to the Izar type by copying its request lists and
-leaving the voluntary exit and sweep threshold request lists empty, both for
-`parent_execution_requests` and for the call to `apply_parent_execution_payload`
-in `prepare_execution_payload`.
-
-##### Execution requests
-
-*[Modified in Izar:EIP8148:EIP8531]*
-
-```python
-def get_execution_requests(execution_requests_list: Sequence[bytes]) -> ExecutionRequests:
-    deposits = DepositRequests()
-    withdrawals = WithdrawalRequests()
-    consolidations = ConsolidationRequests()
-    builder_deposits = BuilderDepositRequests()
-    builder_exits = BuilderExitRequests()
-    validator_pq_registrations = ValidatorPQRegistrationRequests()
-    builder_pq_registrations = BuilderPQRegistrationRequests()
-    # [New in Izar:EIP8531]
-    voluntary_exits = VoluntaryExitRequests()
-    # [New in Izar:EIP8148]
-    sweep_thresholds = SweepThresholdRequests()
-
-    request_types = [
-        DEPOSIT_REQUEST_TYPE,
-        WITHDRAWAL_REQUEST_TYPE,
-        CONSOLIDATION_REQUEST_TYPE,
-        BUILDER_DEPOSIT_REQUEST_TYPE,
-        BUILDER_EXIT_REQUEST_TYPE,
-        VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
-        BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
-        # [New in Izar:EIP8531]
-        VOLUNTARY_EXIT_REQUEST_TYPE,
-        # [New in Izar:EIP8148]
-        SWEEP_THRESHOLD_REQUEST_TYPE,
-    ]
-
-    prev_request_type = None
-    for request in execution_requests_list:
-        request_type, request_data = request[0:1], request[1:]
-
-        # Check that the request type is valid
-        assert request_type in request_types
-        # Check that the request data is not empty
-        assert len(request_data) != 0
-        # Check that requests are in strictly ascending order
-        # Each successive type must be greater than the last with no duplicates
-        assert prev_request_type is None or prev_request_type < request_type
-        prev_request_type = request_type
-
-        if request_type == DEPOSIT_REQUEST_TYPE:
-            deposits = ssz_deserialize(DepositRequests, request_data)
-        elif request_type == WITHDRAWAL_REQUEST_TYPE:
-            withdrawals = ssz_deserialize(WithdrawalRequests, request_data)
-        elif request_type == CONSOLIDATION_REQUEST_TYPE:
-            consolidations = ssz_deserialize(ConsolidationRequests, request_data)
-        elif request_type == BUILDER_DEPOSIT_REQUEST_TYPE:
-            builder_deposits = ssz_deserialize(BuilderDepositRequests, request_data)
-        elif request_type == BUILDER_EXIT_REQUEST_TYPE:
-            builder_exits = ssz_deserialize(BuilderExitRequests, request_data)
-        elif request_type == VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE:
-            validator_pq_registrations = ssz_deserialize(
-                ValidatorPQRegistrationRequests, request_data
-            )
-        elif request_type == BUILDER_PQ_REGISTRATION_REQUEST_TYPE:
-            builder_pq_registrations = ssz_deserialize(BuilderPQRegistrationRequests, request_data)
-        # [New in Izar:EIP8531]
-        elif request_type == VOLUNTARY_EXIT_REQUEST_TYPE:
-            voluntary_exits = ssz_deserialize(VoluntaryExitRequests, request_data)
-        # [New in Izar:EIP8148]
-        elif request_type == SWEEP_THRESHOLD_REQUEST_TYPE:
-            sweep_thresholds = ssz_deserialize(SweepThresholdRequests, request_data)
-
-    return ExecutionRequests(
-        deposits=deposits,
-        withdrawals=withdrawals,
-        consolidations=consolidations,
-        builder_deposits=builder_deposits,
-        builder_exits=builder_exits,
-        validator_pq_registrations=validator_pq_registrations,
-        builder_pq_registrations=builder_pq_registrations,
-        # [New in Izar:EIP8531]
-        voluntary_exits=voluntary_exits,
-        # [New in Izar:EIP8148]
-        sweep_thresholds=sweep_thresholds,
-    )
-```
-
-<details>
-<summary>Diff from Heze</summary>
-
-```diff
- def get_execution_requests(execution_requests_list: Sequence[bytes]) -> ExecutionRequests:
-     deposits = DepositRequests()
-     withdrawals = WithdrawalRequests()
-     consolidations = ConsolidationRequests()
-     builder_deposits = BuilderDepositRequests()
-     builder_exits = BuilderExitRequests()
-     validator_pq_registrations = ValidatorPQRegistrationRequests()
-     builder_pq_registrations = BuilderPQRegistrationRequests()
-+    voluntary_exits = VoluntaryExitRequests()
-+    sweep_thresholds = SweepThresholdRequests()
-
-     request_types = [
-         DEPOSIT_REQUEST_TYPE,
-         WITHDRAWAL_REQUEST_TYPE,
-         CONSOLIDATION_REQUEST_TYPE,
-         BUILDER_DEPOSIT_REQUEST_TYPE,
-         BUILDER_EXIT_REQUEST_TYPE,
-         VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
-         BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
-+        VOLUNTARY_EXIT_REQUEST_TYPE,
-+        SWEEP_THRESHOLD_REQUEST_TYPE,
-     ]
-
-     prev_request_type = None
-     for request in execution_requests_list:
-         request_type, request_data = request[0:1], request[1:]
-
-         assert request_type in request_types
-         assert len(request_data) != 0
-         assert prev_request_type is None or prev_request_type < request_type
-         prev_request_type = request_type
-
-         if request_type == DEPOSIT_REQUEST_TYPE:
-             deposits = ssz_deserialize(DepositRequests, request_data)
-         elif request_type == WITHDRAWAL_REQUEST_TYPE:
-             withdrawals = ssz_deserialize(WithdrawalRequests, request_data)
-         elif request_type == CONSOLIDATION_REQUEST_TYPE:
-             consolidations = ssz_deserialize(ConsolidationRequests, request_data)
-         elif request_type == BUILDER_DEPOSIT_REQUEST_TYPE:
-             builder_deposits = ssz_deserialize(BuilderDepositRequests, request_data)
-         elif request_type == BUILDER_EXIT_REQUEST_TYPE:
-             builder_exits = ssz_deserialize(BuilderExitRequests, request_data)
-         elif request_type == VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE:
-             validator_pq_registrations = ssz_deserialize(
-                 ValidatorPQRegistrationRequests, request_data
-             )
-         elif request_type == BUILDER_PQ_REGISTRATION_REQUEST_TYPE:
-             builder_pq_registrations = ssz_deserialize(BuilderPQRegistrationRequests, request_data)
-+        elif request_type == VOLUNTARY_EXIT_REQUEST_TYPE:
-+            voluntary_exits = ssz_deserialize(VoluntaryExitRequests, request_data)
-+        elif request_type == SWEEP_THRESHOLD_REQUEST_TYPE:
-+            sweep_thresholds = ssz_deserialize(SweepThresholdRequests, request_data)
-
-     return ExecutionRequests(
-         deposits=deposits,
-         withdrawals=withdrawals,
-         consolidations=consolidations,
-         builder_deposits=builder_deposits,
-         builder_exits=builder_exits,
-         validator_pq_registrations=validator_pq_registrations,
-         builder_pq_registrations=builder_pq_registrations,
-+        voluntary_exits=voluntary_exits,
-+        sweep_thresholds=sweep_thresholds,
-     )
-```
-
-</details>
+type. The proposer converts it to the Izar type by copying its request lists,
+both for `parent_execution_requests` and for the call to
+`apply_parent_execution_payload` in `prepare_execution_payload`.
 
 #### Packaging into a `SignedBeaconBlock`
 
