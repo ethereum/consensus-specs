@@ -1,6 +1,9 @@
 from eth_consensus_specs.test.context import spec_state_test, with_izar_and_later, with_presets
 from eth_consensus_specs.test.helpers.constants import MINIMAL
-from eth_consensus_specs.test.helpers.izar.attesting_set import advance_past_shard_committee_period
+from eth_consensus_specs.test.helpers.izar.attesting_set import (
+    advance_past_shard_committee_period,
+    move_outside_attesting_set,
+)
 from eth_consensus_specs.test.helpers.keys import pubkeys
 
 ADDRESS = b"\x22" * 20
@@ -100,6 +103,21 @@ def test_consolidation(spec, state):
     into a pending consolidation.
     """
     request = prepare_consolidation(spec, state)
+
+    yield from run_consolidation_request_processing(spec, state, request)
+
+
+@with_izar_and_later
+@with_presets([MINIMAL], "need sufficient consolidation churn limit")
+@spec_state_test
+def test_consolidation_outside_attesting_set(spec, state):
+    """
+    Validators outside the attesting set are active, so a consolidation of one
+    into another is accepted.
+    """
+    request = prepare_consolidation(spec, state)
+    for index in (SOURCE_INDEX, TARGET_INDEX):
+        move_outside_attesting_set(spec, state, index)
 
     yield from run_consolidation_request_processing(spec, state, request)
 

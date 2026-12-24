@@ -11,7 +11,7 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.constants import ELECTRA, IZAR, MINIMAL
 from eth_consensus_specs.test.helpers.deposits import get_placeholder_deposit_signature
-from eth_consensus_specs.test.helpers.forks import is_post_gloas
+from eth_consensus_specs.test.helpers.forks import is_post_gloas, is_post_izar
 from eth_consensus_specs.test.helpers.keys import (
     get_deposit_pubkey,
     get_pubkey_from_request,
@@ -19,6 +19,7 @@ from eth_consensus_specs.test.helpers.keys import (
 )
 from eth_consensus_specs.test.helpers.state import advance_past_shard_committee_period
 from eth_consensus_specs.test.helpers.withdrawals import (
+    get_execution_address,
     set_compounding_withdrawal_credential,
     set_compounding_withdrawal_credential_with_balance,
     set_eth1_withdrawal_credential_with_balance,
@@ -29,7 +30,7 @@ from eth_consensus_specs.test.helpers.withdrawals import (
 #  ***********************
 
 
-@with_all_phases_from_to(ELECTRA, IZAR)
+@with_electra_and_later
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
@@ -76,7 +77,7 @@ def test_basic_consolidation_in_current_consolidation_epoch(spec, state):
     assert state.validators[source_index].exit_epoch == expected_exit_epoch
 
 
-@with_all_phases_from_to(ELECTRA, IZAR)
+@with_electra_and_later
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
@@ -126,7 +127,7 @@ def test_basic_consolidation_with_excess_target_balance(spec, state):
     assert state.validators[source_index].exit_epoch == expected_exit_epoch
 
 
-@with_all_phases_from_to(ELECTRA, IZAR)
+@with_electra_and_later
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
@@ -171,7 +172,7 @@ def test_basic_consolidation_in_new_consolidation_epoch(spec, state):
     assert state.validators[source_index].exit_epoch == expected_exit_epoch
 
 
-@with_all_phases_from_to(ELECTRA, IZAR)
+@with_electra_and_later
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
@@ -215,7 +216,7 @@ def test_basic_consolidation_with_preexisting_churn(spec, state):
     assert state.validators[source_index].exit_epoch == expected_exit_epoch
 
 
-@with_all_phases_from_to(ELECTRA, IZAR)
+@with_electra_and_later
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
@@ -262,7 +263,7 @@ def test_basic_consolidation_with_insufficient_preexisting_churn(spec, state):
     assert state.validators[source_index].exit_epoch == expected_exit_epoch
 
 
-@with_all_phases_from_to(ELECTRA, IZAR)
+@with_electra_and_later
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
@@ -307,7 +308,7 @@ def test_basic_consolidation_with_compounding_credentials(spec, state):
     assert state.validators[source_index].exit_epoch == expected_exit_epoch
 
 
-@with_all_phases_from_to(ELECTRA, IZAR)
+@with_electra_and_later
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
@@ -355,7 +356,7 @@ def test_consolidation_churn_limit_balance(spec, state):
     assert state.validators[source_index].exit_epoch == expected_exit_epoch
 
 
-@with_all_phases_from_to(ELECTRA, IZAR)
+@with_electra_and_later
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
@@ -408,7 +409,7 @@ def test_basic_consolidation_source_has_less_than_max_effective_balance(spec, st
     assert state.validators[source_index].exit_epoch == expected_exit_epoch
 
 
-@with_all_phases_from_to(ELECTRA, IZAR)
+@with_electra_and_later
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
@@ -457,7 +458,7 @@ def test_basic_consolidation_target_has_less_than_min_activation_effective_balan
     assert state.validators[source_index].exit_epoch == expected_exit_epoch
 
 
-@with_all_phases_from_to(ELECTRA, IZAR)
+@with_electra_and_later
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
@@ -504,7 +505,7 @@ def test_consolidation_balance_larger_than_churn_limit(spec, state):
     assert state.validators[source_index].exit_epoch == expected_exit_epoch
 
 
-@with_all_phases_from_to(ELECTRA, IZAR)
+@with_electra_and_later
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
@@ -642,9 +643,7 @@ def test_incorrect_same_source_target(spec, state):
     # Make source/target a compounding validator (0x02) so this request isn't a
     # valid switch to compounding request. To be a valid switch to compounding
     # request, the source validator must be an eth1 validator (0x01).
-    set_compounding_withdrawal_credential_with_balance(
-        spec, state, target_index, address=source_address
-    )
+    set_compounding_withdrawal_credential(spec, state, target_index, address=source_address)
     consolidation = spec.ConsolidationRequest(
         source_address=source_address,
         source_pubkey=get_request_pubkey(spec, state.validators[source_index].pubkey),
@@ -682,7 +681,7 @@ def test_incorrect_exceed_pending_consolidations_limit(spec, state):
         source_pubkey=get_request_pubkey(spec, state.validators[source_index].pubkey),
         target_pubkey=get_request_pubkey(spec, state.validators[target_index].pubkey),
     )
-    set_compounding_withdrawal_credential_with_balance(spec, state, target_index)
+    set_compounding_withdrawal_credential(spec, state, target_index)
 
     # Check the return condition
     assert len(state.pending_consolidations) == spec.PENDING_CONSOLIDATIONS_LIMIT
@@ -713,15 +712,13 @@ def test_incorrect_not_enough_consolidation_churn_available(spec, state):
         target_pubkey=get_request_pubkey(spec, state.validators[target_index].pubkey),
     )
 
-    set_compounding_withdrawal_credential_with_balance(spec, state, target_index)
+    set_compounding_withdrawal_credential(spec, state, target_index)
 
     if is_post_gloas(spec):
         # Gloas's CONSOLIDATION_CHURN_LIMIT_QUOTIENT yields a churn that exceeds
         # MIN_ACTIVATION_BALANCE in default state — zero out other validators' effective
         # balance so total active balance drops low enough to trigger the spec's
-        # churn-insufficient early return. The target's compounding-balance set above
-        # alone produces enough churn to defeat the precondition, so reset it too.
-        state.validators[target_index].effective_balance = spec.MIN_ACTIVATION_BALANCE
+        # churn-insufficient early return.
         for i in range(len(state.validators)):
             if i not in (source_index, target_index):
                 state.validators[i].effective_balance = 0
@@ -754,7 +751,7 @@ def test_incorrect_exited_source(spec, state):
         source_pubkey=get_request_pubkey(spec, state.validators[source_index].pubkey),
         target_pubkey=get_request_pubkey(spec, state.validators[target_index].pubkey),
     )
-    set_compounding_withdrawal_credential_with_balance(spec, state, target_index)
+    set_compounding_withdrawal_credential(spec, state, target_index)
 
     # exit source
     spec.initiate_validator_exit(state, source_index)
@@ -787,7 +784,7 @@ def test_incorrect_exited_target(spec, state):
         source_pubkey=get_request_pubkey(spec, state.validators[source_index].pubkey),
         target_pubkey=get_request_pubkey(spec, state.validators[target_index].pubkey),
     )
-    set_compounding_withdrawal_credential_with_balance(spec, state, target_index)
+    set_compounding_withdrawal_credential(spec, state, target_index)
     # exit target
     spec.initiate_validator_exit(state, 1)
 
@@ -819,7 +816,7 @@ def test_incorrect_inactive_source(spec, state):
         source_pubkey=get_request_pubkey(spec, state.validators[source_index].pubkey),
         target_pubkey=get_request_pubkey(spec, state.validators[target_index].pubkey),
     )
-    set_compounding_withdrawal_credential_with_balance(spec, state, target_index)
+    set_compounding_withdrawal_credential(spec, state, target_index)
 
     # set source validator as not yet activated
     state.validators[source_index].activation_epoch = spec.FAR_FUTURE_EPOCH
@@ -852,7 +849,7 @@ def test_incorrect_inactive_target(spec, state):
         source_pubkey=get_request_pubkey(spec, state.validators[source_index].pubkey),
         target_pubkey=get_request_pubkey(spec, state.validators[target_index].pubkey),
     )
-    set_compounding_withdrawal_credential_with_balance(spec, state, target_index)
+    set_compounding_withdrawal_credential(spec, state, target_index)
 
     # set target validator as not yet activated
     state.validators[1].activation_epoch = spec.FAR_FUTURE_EPOCH
@@ -1143,7 +1140,7 @@ def test_incorrect_source_has_pending_withdrawal(spec, state):
         source_pubkey=get_request_pubkey(spec, state.validators[source_index].pubkey),
         target_pubkey=get_request_pubkey(spec, state.validators[target_index].pubkey),
     )
-    set_compounding_withdrawal_credential_with_balance(spec, state, target_index)
+    set_compounding_withdrawal_credential(spec, state, target_index)
 
     # Create pending withdrawal
     pending_withdrawal = spec.PendingPartialWithdrawal(
@@ -1185,7 +1182,7 @@ def test_incorrect_source_not_active_long_enough(spec, state):
         source_pubkey=get_request_pubkey(spec, state.validators[source_index].pubkey),
         target_pubkey=get_request_pubkey(spec, state.validators[target_index].pubkey),
     )
-    set_compounding_withdrawal_credential_with_balance(spec, state, target_index)
+    set_compounding_withdrawal_credential(spec, state, target_index)
 
     # Check the return condition
     assert (
@@ -1363,12 +1360,13 @@ def run_consolidation_processing(spec, state, consolidation, success=True):
     yield "post", state
 
     if success:
-        # Check source has execution credentials
-        assert spec.has_execution_withdrawal_credential(source_validator)
-        # Check target has compounding credentials
-        assert spec.has_compounding_withdrawal_credential(state.validators[target_index])
+        if not is_post_izar(spec):
+            # Check source has execution credentials
+            assert spec.has_execution_withdrawal_credential(source_validator)
+            # Check target has compounding credentials
+            assert spec.has_compounding_withdrawal_credential(state.validators[target_index])
         # Check source address in the consolidation fits the withdrawal credentials
-        assert source_validator.withdrawal_credentials[12:] == consolidation.source_address
+        assert get_execution_address(spec, source_validator) == consolidation.source_address
         # Check source and target are not the same
         assert source_index != target_index
         # Check source and target were not exiting
