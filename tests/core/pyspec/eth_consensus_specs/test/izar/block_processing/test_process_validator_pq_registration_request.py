@@ -58,17 +58,18 @@ def assert_registered(spec, state, validator_index, key_index):
     validator = state.validators[validator_index]
     assert validator.pubkey == xmss_pubkeys[key_index]
     assert validator.vrf_root == get_vrf_root(key_index)
+    assert validator.activation_epoch == spec.FAR_FUTURE_EPOCH
     assert validator.exit_epoch == spec.FAR_FUTURE_EPOCH
     assert validator.withdrawable_epoch == spec.FAR_FUTURE_EPOCH
 
 
 @with_izar_and_later
 @spec_state_test
-def test_registration_makes_validator_active_again(spec, state):
+def test_registration_queues_validator_for_activation(spec, state):
     """
     A validator that the upgrade exited for having no registration takes the
-    registered key and VRF root, and is active again after the seed lookahead,
-    not in the current epoch.
+    registered key and VRF root, and enters the activation queue, eligible from
+    the epoch after its registration.
     """
     validator_index = 3
     exit_unregistered_validator(spec, state, validator_index)
@@ -79,28 +80,51 @@ def test_registration_makes_validator_active_again(spec, state):
     assert_registered(spec, state, validator_index, validator_index)
     validator = state.validators[validator_index]
     current_epoch = spec.get_current_epoch(state)
-    activation_epoch = spec.compute_activation_exit_epoch(current_epoch)
-    assert validator.activation_epoch == activation_epoch
+    assert validator.activation_eligibility_epoch == current_epoch + 1
     assert not spec.is_active_validator(validator, current_epoch)
-    assert spec.is_active_validator(validator, activation_epoch)
 
 
 @with_izar_and_later
 @spec_state_test
-def test_registration_of_pending_validator_keeps_it_in_queue(spec, state):
+def test_registration_of_pending_validator_requeues_it(spec, state):
     """
-    A validator that was not yet activated when the upgrade exited it stays in
-    the activation queue.
+    A validator that was in the activation queue when the upgrade exited it is
+    eligible again only from the epoch after its registration, even if its
+    earlier eligibility epoch is finalized.
     """
     validator_index = 3
     exit_unregistered_validator(spec, state, validator_index)
-    state.validators[validator_index].activation_epoch = spec.FAR_FUTURE_EPOCH
+    validator = state.validators[validator_index]
+    validator.activation_epoch = spec.FAR_FUTURE_EPOCH
+    assert validator.activation_eligibility_epoch <= state.finalized_checkpoint.epoch
     request = prepare_registration_request(spec, validator_index)
 
     yield from run_validator_pq_registration_request_processing(spec, state, request)
 
     assert_registered(spec, state, validator_index, validator_index)
-    assert state.validators[validator_index].activation_epoch == spec.FAR_FUTURE_EPOCH
+    validator = state.validators[validator_index]
+    assert validator.activation_eligibility_epoch == spec.get_current_epoch(state) + 1
+
+
+@with_izar_and_later
+@spec_state_test
+def test_registration_of_validator_not_yet_eligible_keeps_it_out_of_queue(spec, state):
+    """
+    A validator that was not yet eligible for the activation queue when the
+    upgrade exited it is still not eligible after its registration.
+    """
+    validator_index = 3
+    exit_unregistered_validator(spec, state, validator_index)
+    validator = state.validators[validator_index]
+    validator.activation_epoch = spec.FAR_FUTURE_EPOCH
+    validator.activation_eligibility_epoch = spec.FAR_FUTURE_EPOCH
+    request = prepare_registration_request(spec, validator_index)
+
+    yield from run_validator_pq_registration_request_processing(spec, state, request)
+
+    assert_registered(spec, state, validator_index, validator_index)
+    validator = state.validators[validator_index]
+    assert validator.activation_eligibility_epoch == spec.FAR_FUTURE_EPOCH
 
 
 @with_izar_and_later

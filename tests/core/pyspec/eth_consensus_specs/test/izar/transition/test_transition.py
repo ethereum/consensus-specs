@@ -278,7 +278,8 @@ def test_transition_full_last_pre_fork_payload_registration_applied(
     validator = state.validators[validator_index]
     assert validator.pubkey == xmss_pubkeys[key_index]
     assert validator.vrf_root == get_vrf_root(key_index)
-    assert validator.activation_epoch == post_spec.compute_activation_exit_epoch(fork_epoch)
+    assert validator.activation_eligibility_epoch == fork_epoch + 1
+    assert validator.activation_epoch == post_spec.FAR_FUTURE_EPOCH
     assert validator.exit_epoch == post_spec.FAR_FUTURE_EPOCH
     assert validator.withdrawable_epoch == post_spec.FAR_FUTURE_EPOCH
 

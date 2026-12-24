@@ -3828,10 +3828,10 @@ registration can register, until it becomes withdrawable. This includes one
 whose exit was still pending at the upgrade, but not one that had already
 exited. A consolidation via registration is ignored.
 
-*Note*: A validator that was activated before it exited is active again only
-from `compute_activation_exit_epoch`, so that the attesting sets and proposers
-already drawn do not change. One that was not yet activated stays in the
-activation queue.
+*Note*: A registered validator becomes active again through the activation
+queue, once the epoch after its registration is finalized, so that two branches
+with the same finalized checkpoint cannot activate it with different public
+keys.
 
 ```python
 def process_validator_pq_registration_request(
@@ -3866,8 +3866,9 @@ def process_validator_pq_registration_request(
     validator.pubkey = xmss_pubkey
     validator.vrf_root = VRFRoot(request.pq_data[40:])
     validator.max_effective_balance = compute_sweep_threshold(validator, request.sweep_threshold)
-    if validator.activation_epoch != FAR_FUTURE_EPOCH:
-        validator.activation_epoch = compute_activation_exit_epoch(get_current_epoch(state))
+    if validator.activation_eligibility_epoch != FAR_FUTURE_EPOCH:
+        validator.activation_eligibility_epoch = get_current_epoch(state) + 1
+    validator.activation_epoch = FAR_FUTURE_EPOCH
     validator.exit_epoch = FAR_FUTURE_EPOCH
     validator.withdrawable_epoch = FAR_FUTURE_EPOCH
 ```
@@ -3969,8 +3970,9 @@ def process_validator_pq_registration_request(
 +    validator.pubkey = xmss_pubkey
 +    validator.vrf_root = VRFRoot(request.pq_data[40:])
 +    validator.max_effective_balance = compute_sweep_threshold(validator, request.sweep_threshold)
-+    if validator.activation_epoch != FAR_FUTURE_EPOCH:
-+        validator.activation_epoch = compute_activation_exit_epoch(get_current_epoch(state))
++    if validator.activation_eligibility_epoch != FAR_FUTURE_EPOCH:
++        validator.activation_eligibility_epoch = get_current_epoch(state) + 1
++    validator.activation_epoch = FAR_FUTURE_EPOCH
 +    validator.exit_epoch = FAR_FUTURE_EPOCH
 +    validator.withdrawable_epoch = FAR_FUTURE_EPOCH
 ```

@@ -132,10 +132,10 @@ def test_parent_payload_registered_validator_keeps_key(spec, state):
 
 @with_izar_and_later
 @spec_state_test
-def test_parent_payload_registration_makes_validator_active_again(spec, state):
+def test_parent_payload_registration_applied(spec, state):
     """
     A registration request from a payload after the fork, for a validator that
-    the upgrade exited for having no registration, makes it active again.
+    the upgrade exited for having no registration, is applied.
     """
     validator_index = 5
     exit_unregistered_validator(spec, state, validator_index)
