@@ -40,6 +40,7 @@ from eth_consensus_specs.test.helpers.fork_choice import (
 )
 from eth_consensus_specs.test.helpers.forks import (
     is_post_deneb,
+    is_post_fulu,
     is_post_gloas,
 )
 from eth_consensus_specs.test.helpers.keys import (
@@ -297,9 +298,12 @@ def produce_block(
     for a in attestation_in_block:
         block.body.attestations.append(a)
 
-    # Add attester slashings, which blocks cannot contain from Gloas
+    # Add attester slashings, which blocks cannot contain from
+    # ATTESTER_SLASHINGS_DISABLED_EPOCH
     attester_slashings_in_block = []
-    if not is_post_gloas(spec):
+    if not is_post_fulu(spec) or (
+        spec.compute_epoch_at_slot(block.slot) < spec.config.ATTESTER_SLASHINGS_DISABLED_EPOCH
+    ):
         limit = get_max_attester_slashings(spec)
         attester_slashings_in_block = attester_slashings[:limit]
     for s in attester_slashings_in_block:

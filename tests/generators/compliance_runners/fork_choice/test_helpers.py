@@ -2,9 +2,22 @@ from types import SimpleNamespace
 
 import pytest
 
+from eth_consensus_specs.electra import minimal as electra_spec
+from eth_consensus_specs.fulu import minimal as fulu_spec
+from eth_consensus_specs.gloas import minimal as gloas_spec
 from eth_consensus_specs.phase0 import minimal as spec
+from eth_consensus_specs.test.context import (
+    default_activation_threshold,
+    default_balances,
+    get_copy_of_spec,
+    spec_with_config_overrides,
+)
+from eth_consensus_specs.test.helpers.attester_slashings import get_valid_attester_slashing
+from eth_consensus_specs.test.helpers.genesis import create_genesis_state
+from eth_consensus_specs.test.helpers.state import next_slot
+from eth_consensus_specs.utils import bls
 
-from .instantiators.helpers import FCTestData, make_events, ProtocolMessage
+from .instantiators.helpers import FCTestData, make_events, produce_block, ProtocolMessage
 
 
 @pytest.mark.parametrize(
@@ -36,3 +49,38 @@ def test_make_events_attester_slashing(slot_1, slot_2, expected_slot):
         ("tick", spec.compute_time_at_slot(100, expected_slot), None),
         ("attester_slashing", slashing, True),
     ]
+
+
+@pytest.mark.parametrize(
+    ("fork_spec", "disabled_epoch", "expected_included"),
+    [
+        (electra_spec, 0, True),
+        (fulu_spec, 0, False),
+        (fulu_spec, 1, True),
+        (gloas_spec, 0, False),
+        (gloas_spec, 1, True),
+    ],
+)
+def test_produce_block_attester_slashing(monkeypatch, fork_spec, disabled_epoch, expected_included):
+    # The blocks of the generator have no valid signatures
+    monkeypatch.setattr(bls, "bls_active", False)
+    fork_spec, _ = spec_with_config_overrides(
+        get_copy_of_spec(fork_spec), {"ATTESTER_SLASHINGS_DISABLED_EPOCH": disabled_epoch}
+    )
+    state = create_genesis_state(
+        fork_spec, default_balances(fork_spec), default_activation_threshold(fork_spec)
+    )
+    attester_slashing = get_valid_attester_slashing(fork_spec, state, signed_1=True, signed_2=True)
+    next_slot(fork_spec, state)
+
+    signed_block, _, _, not_included_attester_slashings, _ = produce_block(
+        fork_spec, state, [], [attester_slashing]
+    )
+
+    included_attester_slashings = list(signed_block.message.body.attester_slashings)
+    if expected_included:
+        assert included_attester_slashings == [attester_slashing]
+        assert not_included_attester_slashings == []
+    else:
+        assert included_attester_slashings == []
+        assert not_included_attester_slashings == [attester_slashing]
