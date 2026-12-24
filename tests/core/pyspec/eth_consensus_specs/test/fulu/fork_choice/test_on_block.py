@@ -432,3 +432,40 @@ def test_on_block_attester_slashing_activation_epoch(spec, state):
     yield from tick_and_add_block(spec, store, signed_block, test_steps, valid=False)
 
     yield "steps", test_steps
+
+
+@with_all_phases_from_to(FULU, IZAR)
+@spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 1}, activate_at_genesis=True)
+def test_on_block_attester_slashing_before_activation_slot_received_late(spec, state):
+    """
+    Test that on_block accepts a block with an attester slashing from before
+    ``ATTESTER_SLASHINGS_DISABLED_EPOCH`` when it is processed after that epoch starts,
+    as after a late arrival or while syncing.
+    """
+    test_steps = []
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    yield "anchor_state", state
+    yield "anchor_block", anchor_block
+
+    next_slots(spec, state, spec.SLOTS_PER_EPOCH - 2)
+    block = build_empty_block_for_next_slot(spec, state)
+    assert (
+        spec.compute_epoch_at_slot(block.slot) + 1 == spec.config.ATTESTER_SLASHINGS_DISABLED_EPOCH
+    )
+    block.body.attester_slashings.append(
+        get_valid_attester_slashing(spec, state, signed_1=True, signed_2=True)
+    )
+    signed_block = state_transition_and_sign_block(spec, state, block)
+
+    # The clock passes into the disabled epoch before the block arrives
+    disabled_epoch_start_slot = spec.compute_start_slot_at_epoch(
+        spec.config.ATTESTER_SLASHINGS_DISABLED_EPOCH
+    )
+    time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, disabled_epoch_start_slot)
+    on_tick_and_append_step(spec, store, time_ms, test_steps)
+    assert spec.get_current_store_epoch(store) == spec.config.ATTESTER_SLASHINGS_DISABLED_EPOCH
+
+    yield from tick_and_add_block(spec, store, signed_block, test_steps)
+    check_head_against_root(spec, store, signed_block.message.hash_tree_root())
+
+    yield "steps", test_steps
