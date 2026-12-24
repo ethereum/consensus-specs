@@ -1094,7 +1094,8 @@ class AttestingSet(Container):
 ```python
 class PendingValidatorPQRegistration(Container):
     validator_index: ValidatorIndex
-    pq_data: Bytes80
+    pubkey: XMSSPubkey
+    vrf_root: VRFRoot
     sweep_threshold: Uint16
     slot: Slot
 ```
@@ -2344,10 +2345,9 @@ def process_pending_validator_pq_registrations(state: BeaconState) -> None:
             continue
 
         legacy_deposit_pubkey = Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey)
-        xmss_pubkey = XMSSPubkey(registration.pq_data[:40])
 
-        validator.pubkey = xmss_pubkey
-        validator.vrf_root = VRFRoot(registration.pq_data[40:])
+        validator.pubkey = registration.pubkey
+        validator.vrf_root = registration.vrf_root
         sweep_threshold = compute_sweep_threshold(validator, registration.sweep_threshold)
         validator.max_effective_balance = sweep_threshold
         if validator.activation_epoch != FAR_FUTURE_EPOCH:
@@ -2355,7 +2355,7 @@ def process_pending_validator_pq_registrations(state: BeaconState) -> None:
         validator.exit_epoch = FAR_FUTURE_EPOCH
         validator.withdrawable_epoch = FAR_FUTURE_EPOCH
 
-        deposit_pubkeys[legacy_deposit_pubkey] = Bytes48(XMSS_DEPOSIT_PREFIX + xmss_pubkey)
+        deposit_pubkeys[legacy_deposit_pubkey] = Bytes48(XMSS_DEPOSIT_PREFIX + registration.pubkey)
 
     state.pending_validator_pq_registrations = registrations[next_index:]
 
@@ -3937,7 +3937,7 @@ def process_validator_pq_registration_request(
     xmss_pubkey = XMSSPubkey(request.pq_data[:40])
     registrations = state.pending_validator_pq_registrations
     pending_indices = [registration.validator_index for registration in registrations]
-    pending_pubkeys = [registration.pq_data[:40] for registration in registrations]
+    pending_pubkeys = [registration.pubkey for registration in registrations]
 
     if validator.slashed:
         return
@@ -3957,7 +3957,8 @@ def process_validator_pq_registration_request(
     registrations.append(
         PendingValidatorPQRegistration(
             validator_index=validator_index,
-            pq_data=request.pq_data,
+            pubkey=xmss_pubkey,
+            vrf_root=VRFRoot(request.pq_data[40:]),
             sweep_threshold=request.sweep_threshold,
             slot=state.slot,
         )
@@ -3995,7 +3996,7 @@ def process_validator_pq_registration_request(
 +    xmss_pubkey = XMSSPubkey(request.pq_data[:40])
 +    registrations = state.pending_validator_pq_registrations
 +    pending_indices = [registration.validator_index for registration in registrations]
-+    pending_pubkeys = [registration.pq_data[:40] for registration in registrations]
++    pending_pubkeys = [registration.pubkey for registration in registrations]
 +
 +    if validator.slashed:
 +        return
@@ -4063,7 +4064,8 @@ def process_validator_pq_registration_request(
              validator_index=validator_index,
 -            pq_data=pq_data,
 -            target_index=target_index,
-+            pq_data=request.pq_data,
++            pubkey=xmss_pubkey,
++            vrf_root=VRFRoot(request.pq_data[40:]),
              sweep_threshold=request.sweep_threshold,
              slot=state.slot,
          )

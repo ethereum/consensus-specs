@@ -278,7 +278,8 @@ def test_transition_full_last_pre_fork_payload_registration_stored(
     assert len(state.pending_validator_pq_registrations) == 1
     registration = state.pending_validator_pq_registrations[0]
     assert registration.validator_index == validator_index
-    assert registration.pq_data == pq_data
+    assert registration.pubkey == xmss_pubkeys[key_index]
+    assert registration.vrf_root == get_vrf_root(key_index)
     validator = state.validators[validator_index]
     assert validator.pubkey == legacy_pubkey
     assert validator.exit_epoch == fork_epoch

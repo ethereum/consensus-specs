@@ -161,7 +161,8 @@ def test_parent_payload_registration_stored(spec, state):
     assert len(state.pending_validator_pq_registrations) == 1
     registration = state.pending_validator_pq_registrations[0]
     assert registration.validator_index == validator_index
-    assert registration.pq_data == pq_data
+    assert registration.pubkey == xmss_pubkeys[key_index]
+    assert registration.vrf_root == get_vrf_root(key_index)
     assert state.validators[validator_index] == pre_validator
 
 

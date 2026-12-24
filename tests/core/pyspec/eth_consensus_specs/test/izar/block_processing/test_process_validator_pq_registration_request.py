@@ -49,7 +49,8 @@ def run_validator_pq_registration_request_processing(spec, state, request, valid
     assert len(registrations) == len(pre_registrations) + 1
     registration = registrations[len(registrations) - 1]
     assert pubkeys[registration.validator_index] == request.validator_pubkey
-    assert registration.pq_data == request.pq_data
+    assert registration.pubkey == request.pq_data[:40]
+    assert registration.vrf_root == request.pq_data[40:]
     assert registration.sweep_threshold == request.sweep_threshold
     assert registration.slot == state.slot
 
