@@ -603,6 +603,8 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
         attesting_sets=AttestingSets(),
         # [New in Izar:EIP8558]
         core_entry_balance=Gwei(0),
+        # [New in Izar]
+        pending_validator_pq_registrations=PendingValidatorPQRegistrations(),
     )
 
     process_consolidations(pre, post)

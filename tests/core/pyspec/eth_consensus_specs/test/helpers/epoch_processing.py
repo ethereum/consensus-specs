@@ -16,6 +16,7 @@ def get_process_calls(spec):
         "process_registry_updates",
         "process_slashings",
         "process_eth1_data_reset",
+        "process_pending_validator_pq_registrations",  # izar
         "process_pending_deposits",  # electra
         "process_pending_consolidations",  # electra
         "process_builder_pending_payments",  # gloas

@@ -220,10 +220,13 @@ upgrade, whose requests are applied after it.
 A validator that the upgrade exited for having no PQ registration can still
 submit a validator PQ registration request naming its BLS public key, until it
 becomes withdrawable `UNREGISTERED_WITHDRAWABILITY_DELAY` epochs after the
-upgrade. Its `pq_data` holds its XMSS public key followed by its VRF root. It
-then takes the registered key, VRF root, and sweep threshold, and becomes active
-again through the activation queue once its registration is finalized. It earns
-no rewards until then. A consolidation via registration is ignored.
+upgrade. Its `pq_data` holds its XMSS public key followed by its VRF root. Once
+the registration is finalized, the validator takes the registered key, VRF root,
+and sweep threshold, and is active again from `compute_activation_exit_epoch` of
+that epoch. It earns no rewards until then. A registration that is not finalized
+before the validator becomes withdrawable is dropped, so a validator should
+register well before then. Only its first registration counts, and a
+consolidation via registration is ignored.
 
 ## Validator assignments
 

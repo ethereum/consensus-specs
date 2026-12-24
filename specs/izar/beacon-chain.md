@@ -16,6 +16,7 @@
   - [New `XMSSSignatures`](#new-xmsssignatures)
   - [New `AttestingSetIndices`](#new-attestingsetindices)
   - [New `AttestingSets`](#new-attestingsets)
+  - [New `PendingValidatorPQRegistrations`](#new-pendingvalidatorpqregistrations)
 - [Constants](#constants)
   - [Incentivization weights](#incentivization-weights)
   - [Domains](#domains)
@@ -51,6 +52,7 @@
     - [`WithdrawalRequest`](#withdrawalrequest)
   - [New containers](#new-containers)
     - [`AttestingSet`](#attestingset)
+    - [`PendingValidatorPQRegistration`](#pendingvalidatorpqregistration)
 - [Helpers](#helpers)
   - [Math](#math)
     - [New `bytes_to_uint16`](#new-bytes_to_uint16)
@@ -100,6 +102,7 @@
     - [Modified `process_epoch`](#modified-process_epoch)
     - [Modified `process_justification_and_finalization`](#modified-process_justification_and_finalization)
     - [New `process_attesting_set_update`](#new-process_attesting_set_update)
+    - [New `process_pending_validator_pq_registrations`](#new-process_pending_validator_pq_registrations)
     - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
     - [Modified `process_pending_deposits`](#modified-process_pending_deposits)
     - [Modified `process_effective_balance_updates`](#modified-process_effective_balance_updates)
@@ -334,6 +337,19 @@ class AttestingSets(Vector[AttestingSet]):
     """
 
     LENGTH = ATTESTING_SET_EPOCHS
+```
+
+### New `PendingValidatorPQRegistrations`
+
+*[New in Izar]*
+
+```python
+class PendingValidatorPQRegistrations(ProgressiveList[PendingValidatorPQRegistration]):
+    """
+    The validator PQ registrations awaiting finality, at most one per validator.
+    """
+
+    LIMIT = None
 ```
 
 ## Constants
@@ -571,7 +587,7 @@ class BeaconBlockBody(ProgressiveContainer):
 
 ```python
 class BeaconState(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=50, gaps=(8, 9, 10, 22, 23, 28, 46, 47))
+    ACTIVE_FIELDS = active_fields(width=51, gaps=(8, 9, 10, 22, 23, 28, 46, 47))
 
     genesis_time: Uint64
     genesis_validators_root: Root
@@ -625,6 +641,8 @@ class BeaconState(ProgressiveContainer):
     attesting_sets: AttestingSets
     # [New in Izar:EIP8558]
     core_entry_balance: Gwei
+    # [New in Izar]
+    pending_validator_pq_registrations: PendingValidatorPQRegistrations
 ```
 
 <details>
@@ -633,7 +651,7 @@ class BeaconState(ProgressiveContainer):
 ```diff
  class BeaconState(ProgressiveContainer):
 -    ACTIVE_FIELDS = active_fields(width=48, gaps=(8, 9, 10, 28))
-+    ACTIVE_FIELDS = active_fields(width=50, gaps=(8, 9, 10, 22, 23, 28, 46, 47))
++    ACTIVE_FIELDS = active_fields(width=51, gaps=(8, 9, 10, 22, 23, 28, 46, 47))
 
      genesis_time: Uint64
      genesis_validators_root: Root
@@ -681,6 +699,7 @@ class BeaconState(ProgressiveContainer):
 -    builder_pq_registrations: BuilderPQRegistrations
 +    attesting_sets: AttestingSets
 +    core_entry_balance: Gwei
++    pending_validator_pq_registrations: PendingValidatorPQRegistrations
 ```
 
 </details>
@@ -1068,6 +1087,18 @@ class AttestingSet(Container):
     core: AttestingSetIndices
     orbit: AttestingSetIndices
     orbit_candidate_count: Uint64
+```
+
+#### `PendingValidatorPQRegistration`
+
+*[New in Izar]*
+
+```python
+class PendingValidatorPQRegistration(Container):
+    validator_index: ValidatorIndex
+    pq_data: Bytes80
+    sweep_threshold: Uint16
+    slot: Slot
 ```
 
 ## Helpers
@@ -2162,6 +2193,8 @@ def process_epoch(state: BeaconState) -> None:
     process_rewards_and_penalties(state)
     process_registry_updates(state)
     process_slashings(state)
+    # [New in Izar]
+    process_pending_validator_pq_registrations(state)
     process_pending_deposits(state)
     process_pending_consolidations(state)
     process_builder_pending_payments(state)
@@ -2188,6 +2221,7 @@ def process_epoch(state: BeaconState) -> None:
      process_rewards_and_penalties(state)
      process_registry_updates(state)
      process_slashings(state)
++    process_pending_validator_pq_registrations(state)
      process_pending_deposits(state)
      process_pending_consolidations(state)
      process_builder_pending_payments(state)
@@ -2274,6 +2308,62 @@ def process_attesting_set_update(state: BeaconState) -> None:
         orbit=AttestingSetIndices(data=compute_orbit_indices(state, epoch, orbit_candidates)),
         orbit_candidate_count=Uint64(len(orbit_candidates)),
     )
+```
+
+#### New `process_pending_validator_pq_registrations`
+
+*[New in Izar]*
+
+*Note*: A validator that was activated before it exited is active again only
+from `compute_activation_exit_epoch`, so that the attesting sets and proposers
+already drawn do not change. One that was not yet activated stays in the
+activation queue.
+
+*Note*: A pending deposit that names the legacy public key of a registering
+validator is updated to its registered public key, as it would otherwise be
+taken for a deposit to a new validator.
+
+```python
+def process_pending_validator_pq_registrations(state: BeaconState) -> None:
+    """
+    Apply the finalized validator PQ registrations, and drop those that can no
+    longer be applied.
+    """
+    finalized_slot = compute_start_slot_at_epoch(state.finalized_checkpoint.epoch)
+    registrations = state.pending_validator_pq_registrations
+    deposit_pubkeys: dict[Bytes48, Bytes48] = {}
+
+    next_index = 0
+    for registration in registrations:
+        if registration.slot > finalized_slot:
+            break
+        next_index += 1
+
+        validator = state.validators[registration.validator_index]
+        if validator.slashed:
+            continue
+        if get_current_epoch(state) >= validator.withdrawable_epoch:
+            continue
+
+        legacy_deposit_pubkey = Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey)
+        xmss_pubkey = XMSSPubkey(registration.pq_data[:40])
+
+        validator.pubkey = xmss_pubkey
+        validator.vrf_root = VRFRoot(registration.pq_data[40:])
+        sweep_threshold = compute_sweep_threshold(validator, registration.sweep_threshold)
+        validator.max_effective_balance = sweep_threshold
+        if validator.activation_epoch != FAR_FUTURE_EPOCH:
+            validator.activation_epoch = compute_activation_exit_epoch(get_current_epoch(state))
+        validator.exit_epoch = FAR_FUTURE_EPOCH
+        validator.withdrawable_epoch = FAR_FUTURE_EPOCH
+
+        deposit_pubkeys[legacy_deposit_pubkey] = Bytes48(XMSS_DEPOSIT_PREFIX + xmss_pubkey)
+
+    state.pending_validator_pq_registrations = registrations[next_index:]
+
+    for deposit in state.pending_deposits:
+        if deposit.pubkey in deposit_pubkeys:
+            deposit.pubkey = deposit_pubkeys[deposit.pubkey]
 ```
 
 #### Modified `apply_pending_deposit`
@@ -3822,16 +3912,12 @@ def process_consolidation_request(
 
 *[Modified in Izar]*
 
-*Note*: This function is a complete rewrite. A registration is applied at once
-rather than stored. Only a validator that the upgrade exited for having no
-registration can register, until it becomes withdrawable. This includes one
-whose exit was still pending at the upgrade, but not one that had already
-exited. A consolidation via registration is ignored.
-
-*Note*: A registered validator becomes active again through the activation
-queue, once the epoch after its registration is finalized, so that two branches
-with the same finalized checkpoint cannot activate it with different public
-keys.
+*Note*: This function is a complete rewrite. A registration is stored until it
+is finalized, so that two branches with the same finalized checkpoint assign a
+validator the same public key. Only a validator that the upgrade exited for
+having no registration can register, until it becomes withdrawable. This
+includes one whose exit was still pending at the upgrade, but not one that had
+already exited. A consolidation via registration is ignored.
 
 ```python
 def process_validator_pq_registration_request(
@@ -3848,9 +3934,12 @@ def process_validator_pq_registration_request(
     if legacy_pubkey not in validator_pubkeys:
         return
 
-    validator_index = validator_pubkeys.index(legacy_pubkey)
+    validator_index = ValidatorIndex(validator_pubkeys.index(legacy_pubkey))
     validator = state.validators[validator_index]
     xmss_pubkey = XMSSPubkey(request.pq_data[:40])
+    registrations = state.pending_validator_pq_registrations
+    pending_indices = [registration.validator_index for registration in registrations]
+    pending_pubkeys = [registration.pq_data[:40] for registration in registrations]
 
     if validator.slashed:
         return
@@ -3860,17 +3949,21 @@ def process_validator_pq_registration_request(
         return
     if validator.execution_address != request.source_address:
         return
+    if validator_index in pending_indices:
+        return
     if xmss_pubkey in validator_pubkeys:
         return
+    if xmss_pubkey in pending_pubkeys:
+        return
 
-    validator.pubkey = xmss_pubkey
-    validator.vrf_root = VRFRoot(request.pq_data[40:])
-    validator.max_effective_balance = compute_sweep_threshold(validator, request.sweep_threshold)
-    if validator.activation_eligibility_epoch != FAR_FUTURE_EPOCH:
-        validator.activation_eligibility_epoch = get_current_epoch(state) + 1
-    validator.activation_epoch = FAR_FUTURE_EPOCH
-    validator.exit_epoch = FAR_FUTURE_EPOCH
-    validator.withdrawable_epoch = FAR_FUTURE_EPOCH
+    registrations.append(
+        PendingValidatorPQRegistration(
+            validator_index=validator_index,
+            pq_data=request.pq_data,
+            sweep_threshold=request.sweep_threshold,
+            slot=state.slot,
+        )
+    )
 ```
 
 <details>
@@ -3899,9 +3992,12 @@ def process_validator_pq_registration_request(
          return
 
 -    if validator.withdrawal_credentials[12:] != request.source_address:
-+    validator_index = validator_pubkeys.index(legacy_pubkey)
++    validator_index = ValidatorIndex(validator_pubkeys.index(legacy_pubkey))
 +    validator = state.validators[validator_index]
 +    xmss_pubkey = XMSSPubkey(request.pq_data[:40])
++    registrations = state.pending_validator_pq_registrations
++    pending_indices = [registration.validator_index for registration in registrations]
++    pending_pubkeys = [registration.pq_data[:40] for registration in registrations]
 +
 +    if validator.slashed:
 +        return
@@ -3911,7 +4007,11 @@ def process_validator_pq_registration_request(
 +        return
 +    if validator.execution_address != request.source_address:
 +        return
++    if validator_index in pending_indices:
++        return
 +    if xmss_pubkey in validator_pubkeys:
++        return
++    if xmss_pubkey in pending_pubkeys:
          return
 
 -    if request.pq_data[:32] != Bytes32():
@@ -3960,21 +4060,16 @@ def process_validator_pq_registration_request(
 -
 -    state.validator_pq_registrations.append(
 -        ValidatorPQRegistration(
--            validator_index=validator_index,
++    registrations.append(
++        PendingValidatorPQRegistration(
+             validator_index=validator_index,
 -            pq_data=pq_data,
 -            target_index=target_index,
--            sweep_threshold=request.sweep_threshold,
--            slot=state.slot,
--        )
--    )
-+    validator.pubkey = xmss_pubkey
-+    validator.vrf_root = VRFRoot(request.pq_data[40:])
-+    validator.max_effective_balance = compute_sweep_threshold(validator, request.sweep_threshold)
-+    if validator.activation_eligibility_epoch != FAR_FUTURE_EPOCH:
-+        validator.activation_eligibility_epoch = get_current_epoch(state) + 1
-+    validator.activation_epoch = FAR_FUTURE_EPOCH
-+    validator.exit_epoch = FAR_FUTURE_EPOCH
-+    validator.withdrawable_epoch = FAR_FUTURE_EPOCH
++            pq_data=request.pq_data,
+             sweep_threshold=request.sweep_threshold,
+             slot=state.slot,
+         )
+     )
 ```
 
 </details>

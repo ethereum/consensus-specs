@@ -132,10 +132,11 @@ def test_parent_payload_registered_validator_keeps_key(spec, state):
 
 @with_izar_and_later
 @spec_state_test
-def test_parent_payload_registration_applied(spec, state):
+def test_parent_payload_registration_stored(spec, state):
     """
     A registration request from a payload after the fork, for a validator that
-    the upgrade exited for having no registration, is applied.
+    the upgrade exited for having no registration, is stored until it is
+    finalized.
     """
     validator_index = 5
     exit_unregistered_validator(spec, state, validator_index)
@@ -153,13 +154,15 @@ def test_parent_payload_registration_applied(spec, state):
         )
     )
 
+    pre_validator = state.validators[validator_index].copy()
+
     yield from run_parent_execution_payload_processing(spec, state, requests)
 
-    validator = state.validators[validator_index]
-    assert validator.pubkey == xmss_pubkeys[key_index]
-    assert validator.vrf_root == get_vrf_root(key_index)
-    assert validator.exit_epoch == spec.FAR_FUTURE_EPOCH
-    assert validator.withdrawable_epoch == spec.FAR_FUTURE_EPOCH
+    assert len(state.pending_validator_pq_registrations) == 1
+    registration = state.pending_validator_pq_registrations[0]
+    assert registration.validator_index == validator_index
+    assert registration.pq_data == pq_data
+    assert state.validators[validator_index] == pre_validator
 
 
 @with_izar_and_later
