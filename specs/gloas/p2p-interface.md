@@ -200,8 +200,6 @@ class Seen:
     # [Modified in Gloas:EIP7732]
     # Removed `partial_data_column_headers`
     # [New in Gloas:EIP7732]
-    execution_payloads: dict[Hash32, ExecutionPayload]
-    # [New in Gloas:EIP7732]
     execution_payload_envelopes: set[tuple[Root, BuilderIndex]]
     # [New in Gloas:EIP7732]
     payload_attestation_validators: set[tuple[Slot, ValidatorIndex]]
@@ -969,9 +967,8 @@ def validate_execution_payload_envelope_gossip(
     if not verify_execution_payload_envelope_signature(state, signed_execution_payload_envelope):
         raise GossipReject("invalid envelope signature")
 
-    # Mark this envelope as seen and store its payload
+    # Mark this envelope as seen
     seen.execution_payload_envelopes.add(envelope_key)
-    seen.execution_payloads[payload.block_hash] = payload
 ```
 
 ##### New `payload_attestation_message`
@@ -1127,12 +1124,15 @@ def validate_execution_payload_bid_gossip(
     if bid.fee_recipient != proposer_preferences.fee_recipient:
         raise GossipIgnore("bid's fee recipient does not match the proposer's preference")
 
-    # [IGNORE] The bid's parent block hash is the hash of a known execution payload
-    if bid.parent_block_hash not in seen.execution_payloads:
-        raise GossipIgnore("bid's parent block hash is not a known execution payload")
+    # [IGNORE] The bid's parent block hash is the hash of a verified execution payload
+    payloads = {
+        envelope.payload.block_hash: envelope.payload for envelope in store.payloads.values()
+    }
+    if bid.parent_block_hash not in payloads:
+        raise GossipIgnore("bid's parent block hash is not a verified execution payload")
 
     # [IGNORE] The bid's gas limit is compatible with the proposer's target gas limit
-    parent_gas_limit = seen.execution_payloads[bid.parent_block_hash].gas_limit
+    parent_gas_limit = payloads[bid.parent_block_hash].gas_limit
     if not is_gas_limit_target_compatible(
         parent_gas_limit, bid.gas_limit, proposer_preferences.target_gas_limit
     ):
