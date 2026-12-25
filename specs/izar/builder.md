@@ -27,8 +27,8 @@ each message at a new leaf.
 
 At the upgrade, each builder that registered an XMSS public key with a builder
 PQ registration request takes it in place of its BLS public key. A builder
-without a registration has its balance withdrawn at the upgrade. A new builder
-joins with a deposit instead, see [Becoming a builder](#becoming-a-builder).
+without a registration has its balance withdrawn at the upgrade. No builder can
+join after the upgrade, see [Becoming a builder](#becoming-a-builder).
 
 ## Becoming a builder
 
@@ -36,15 +36,16 @@ joins with a deposit instead, see [Becoming a builder](#becoming-a-builder).
 
 *[Modified in Izar:EIP8530]*
 
-After the upgrade, a builder deposit carries no signature. Its `pubkey` is
+After the upgrade, a builder deposit can only top up a builder. Its `pubkey` is
 `XMSS_DEPOSIT_PREFIX`, 8 zero bytes, followed by the builder's XMSS public key,
-and its `signature` is ignored. A deposit whose XMSS public key is already in
-`state.builders` tops up that builder.
+and its `signature` is ignored.
 
-*Note*: A builder deposit whose `pubkey` does not start with 8 zero bytes is
-treated as a legacy deposit, so the builder it creates initiates its exit at
-once. Its key is derived from its `pubkey` and withdrawal credentials, and it is
-ignored if a builder with another address already holds that key.
+*Note*: A builder deposit that names a BLS public key, or an XMSS public key
+that is not in `state.builders`, is ignored, and its amount is not credited.
+This includes a deposit made too late before the upgrade, whose request is
+processed after it. A new builder must therefore submit its deposit, and then
+its builder PQ registration request, early enough that both are processed before
+the upgrade.
 
 ### Exiting
 

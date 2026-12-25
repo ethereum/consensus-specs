@@ -17,13 +17,24 @@ from eth_consensus_specs.test.helpers.block import (
     sign_block,
 )
 from eth_consensus_specs.test.helpers.constants import HEZE, IZAR
-from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
+from eth_consensus_specs.test.helpers.deposits import (
+    prepare_builder_deposit_request,
+    prepare_deposit_request,
+)
 from eth_consensus_specs.test.helpers.fork_transition import state_transition_across_slots
 from eth_consensus_specs.test.helpers.izar.attestations import next_epoch_with_attestations
 from eth_consensus_specs.test.helpers.izar.registrations import (
+    register_builder_xmss_pubkeys,
     register_xmss_pubkeys,
 )
-from eth_consensus_specs.test.helpers.keys import get_vrf_root, privkeys, pubkeys, xmss_pubkeys
+from eth_consensus_specs.test.helpers.keys import (
+    builder_pubkeys,
+    get_vrf_root,
+    privkeys,
+    pubkeys,
+    xmss_builder_pubkeys,
+    xmss_pubkeys,
+)
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
 ADDRESS = b"\x22" * 20
@@ -275,6 +286,57 @@ def test_transition_full_last_pre_fork_payload_registration_ignored(
     blocks.append(post_tag(sign_block(post_spec, state, block)))
 
     assert state.validators[validator_index].pubkey == legacy_pubkey
+
+    yield "blocks", blocks
+    yield "post", state
+
+
+@with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=IZAR, fork_epoch=2)])
+def test_transition_full_last_pre_fork_payload_with_builder_deposits(
+    state, fork_epoch, spec, post_spec, pre_tag, post_tag
+):
+    """
+    Test that the first Izar block processes the builder deposit requests of the
+    full payload of the last Heze block under Izar rules: a signed deposit for a
+    new builder, which names a BLS public key, is ignored, while a deposit that
+    names the registered XMSS public key of a builder tops it up.
+    """
+    post_spec, _ = spec_with_config_overrides(
+        get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch}
+    )
+    register_xmss_pubkeys(spec, state)
+    register_builder_xmss_pubkeys(spec, state)
+    yield "pre", state
+
+    amount = spec.MIN_DEPOSIT_AMOUNT
+    new_builder = prepare_builder_deposit_request(
+        spec, state, amount, pubkey=builder_pubkeys[len(state.builders)], signed=True
+    )
+    top_up = new_builder.copy()
+    top_up.pubkey = post_spec.XMSS_DEPOSIT_PREFIX + xmss_builder_pubkeys[0]
+    deposits = spec.BuilderDepositRequests(data=[new_builder, top_up])
+    blocks, state = _transition_to_izar_after_full_payload(
+        spec,
+        post_spec,
+        state,
+        fork_epoch,
+        pre_tag,
+        spec.ExecutionRequests(builder_deposits=deposits),
+    )
+    requests = post_spec.ExecutionRequests(
+        builder_deposits=post_spec.ssz_deserialize(
+            post_spec.BuilderDepositRequests, post_spec.ssz_serialize(deposits)
+        )
+    )
+    expected_builders = state.builders.copy()
+    expected_builders[0].balance += amount
+
+    block = _build_block_on_full_parent(post_spec, state, requests)
+    post_spec.process_block(state, block)
+    block.state_root = state.hash_tree_root()
+    blocks.append(post_tag(sign_block(post_spec, state, block)))
+
+    assert state.builders == expected_builders
 
     yield "blocks", blocks
     yield "post", state

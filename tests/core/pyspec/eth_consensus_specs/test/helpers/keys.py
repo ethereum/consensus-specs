@@ -144,5 +144,5 @@ def get_deposit_pubkey(spec, request_pubkey, withdrawal_credentials):
     ``request_pubkey`` with ``withdrawal_credentials`` is for.
     """
     if is_post_izar(spec):
-        return spec.compute_deposit_pubkey(request_pubkey, withdrawal_credentials)
+        return get_pubkey_from_request(spec, request_pubkey)
     return request_pubkey
