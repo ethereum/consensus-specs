@@ -2048,7 +2048,8 @@ def test_compute_committee_weight_between_slots_matches_fork_choice_weight_inact
 
     # Check preconditions
     assert start_slot <= new_val_slot <= end_slot
-    assert not spec.is_full_validator_set_covered(start_slot, end_slot)
+    if not is_post_izar(spec):
+        assert not spec.is_full_validator_set_covered(start_slot, end_slot)
     participants = set()
     for slot in range(start_slot, end_slot + 1):
         participants.update(spec.get_slot_committee(store, spec.Slot(slot)))
