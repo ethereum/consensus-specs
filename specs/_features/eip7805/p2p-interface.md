@@ -200,10 +200,6 @@ def validate_execution_payload_bid_gossip(
 
     state = store.block_states[bid.parent_block_root]
 
-    # [IGNORE] The bid's slot is within the parent's proposer lookahead
-    if proposal_epoch > get_current_epoch(state) + MIN_SEED_LOOKAHEAD:
-        raise GossipIgnore("bid's slot is past the parent's proposer lookahead")
-
     # [IGNORE] The matching proposer preferences have been seen
     dependent_root = get_shuffling_dependent_root(store, bid.parent_block_root, proposal_epoch)
     prefs_key = (bid.slot, dependent_root)
@@ -261,6 +257,18 @@ def validate_execution_payload_bid_gossip(
     # [IGNORE] The builder can cover the bid
     if not can_builder_cover_bid(state, bid.builder_index, bid.value):
         raise GossipIgnore("builder cannot cover bid value")
+
+    # [IGNORE] The builder can also cover the payment of a full parent older than the previous epoch
+    parent_bid = state.latest_execution_payload_bid
+    parent_epoch = compute_epoch_at_slot(state.latest_block_header.slot)
+    if (
+        bid.parent_block_hash == parent_bid.block_hash
+        and bid.builder_index == parent_bid.builder_index
+        and parent_epoch < get_previous_epoch(state)
+    ):
+        amount = bid.value + parent_bid.value
+        if not can_builder_cover_bid(state, bid.builder_index, amount):
+            raise GossipIgnore("builder cannot cover bid value and parent payment")
 
     # [IGNORE] The parent's payload does not try to exit the builder
     if bid.parent_block_hash == state.latest_execution_payload_bid.block_hash:
