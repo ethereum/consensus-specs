@@ -25,6 +25,7 @@ from eth_consensus_specs.test.helpers.gossip import (
     get_seen,
     run_validate_gossip,
     setup_store_with_failed_block,
+    setup_store_with_finalized_fork,
     wrap_genesis_block,
 )
 from eth_consensus_specs.test.helpers.keys import privkeys
@@ -34,6 +35,7 @@ from eth_consensus_specs.test.helpers.signatures import (
 from eth_consensus_specs.test.helpers.state import (
     next_slot,
     state_transition_and_sign_block,
+    transition_to,
 )
 
 
@@ -1131,34 +1133,16 @@ def test_gossip_beacon_attestation__ignore_finalized_not_ancestor(spec, state):
     yield "state", anchor_state
 
     seen = get_seen(spec)
-    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
-    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    store, blocks, fork_state = setup_store_with_finalized_fork(spec, state)
 
-    yield get_filename(signed_anchor), signed_anchor
+    for signed_block in blocks:
+        yield get_filename(signed_block), signed_block
+    yield "blocks", "meta", [{"block": get_filename(signed_block)} for signed_block in blocks]
 
-    next_slot(spec, state)
-
-    # Build and apply a block
-    block = build_empty_block_for_next_slot(spec, state)
-    signed_block = state_transition_and_sign_block(spec, state, block)
-
-    yield get_filename(signed_block), signed_block
-
-    # Add block to store
-    store.blocks[signed_block.message.hash_tree_root()] = signed_block.message
-    store.block_states[signed_block.message.hash_tree_root()] = state.copy()
-
-    yield (
-        "blocks",
-        "meta",
-        [
-            {"block": get_filename(signed_anchor)},
-            {"block": get_filename(signed_block)},
-        ],
-    )
-
-    # Create an attestation
-    attestation = get_valid_attestation(spec, state, signed=False)
+    # Attest to the fork block in the last slot before finalization. The slot is
+    # in epoch 3, for which both branches have the same committees.
+    transition_to(spec, fork_state, state.slot - 1)
+    attestation = get_valid_attestation(spec, fork_state, signed=False)
 
     if is_post_electra(spec):
         attestation = to_single_attestation(spec, state, attestation)
@@ -1174,15 +1158,7 @@ def test_gossip_beacon_attestation__ignore_finalized_not_ancestor(spec, state):
 
     yield get_filename(attestation), attestation
 
-    # Set finalized checkpoint to something that is NOT an ancestor of the block
-    store.finalized_checkpoint = spec.Checkpoint(
-        epoch=spec.Epoch(0),
-        root=spec.Root(b"\xef" * 32),
-    )
-
-    yield "finalized_checkpoint", "meta", {"epoch": 0, "root": "0x" + "ef" * 32}
-
-    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     subnet_id = get_correct_subnet_for_attestation(spec, state, attestation)
     kwargs = {}
