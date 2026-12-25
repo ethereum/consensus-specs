@@ -14,11 +14,13 @@ from eth_consensus_specs.test.helpers.constants import (
     HEZE,
     IZAR,
 )
-from eth_consensus_specs.test.helpers.execution_payload import (
-    build_signed_execution_payload_envelope,
-)
 from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
+)
+from eth_consensus_specs.test.helpers.gloas.bid import (
+    append_head_with_requests,
+    get_blocks_meta,
+    record_head_payload,
 )
 from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
@@ -85,34 +87,22 @@ def test_gossip_beacon_block__valid_parent_full(spec, state):
     yield "topic", "meta", "beacon_block"
 
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
-    signed_anchor = wrap_genesis_block(spec, anchor_block)
-    anchor_root = anchor_block.hash_tree_root()
-    yield "state", anchor_state
-    yield get_filename(signed_anchor), signed_anchor
+    blocks = [wrap_genesis_block(spec, anchor_block)]
+    append_head_with_requests(spec, state, store, blocks, spec.ExecutionRequests())
+    # The parent's payload has been received and verified.
+    signed_envelope = record_head_payload(spec, state, store, blocks)
 
-    # The parent's payload has been received and verified, recorded in the
-    # store as `on_execution_payload_envelope` would.
-    signed_envelope = build_signed_execution_payload_envelope(
-        spec, state, anchor_root, signed_anchor
-    )
-    store.payloads[anchor_root] = signed_envelope.message
+    yield "state", anchor_state
+    for signed in blocks:
+        yield get_filename(signed), signed
     yield get_filename(signed_envelope), signed_envelope
-    yield (
-        "blocks",
-        "meta",
-        [
-            {
-                "block": get_filename(signed_anchor),
-                "payload": get_filename(signed_envelope),
-            }
-        ],
-    )
+    yield "blocks", "meta", get_blocks_meta(blocks, signed_envelope)
 
     seen = get_seen(spec)
     block = build_empty_block_for_next_slot(spec, state)
     # Claim the parent is full by matching the bid's parent_block_hash to the
     # parent bid's block_hash.
-    parent_bid = anchor_block.body.signed_execution_payload_bid.message
+    parent_bid = blocks[-1].message.body.signed_execution_payload_bid.message
     block.body.signed_execution_payload_bid.message.parent_block_hash = parent_bid.block_hash
     assert spec.is_parent_node_full(store, block)
     signed_block = sign_block(spec, state, block, proposer_index=block.proposer_index)
