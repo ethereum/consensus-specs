@@ -23,6 +23,7 @@ from .helpers.constants import (
     EIP7805,
     EIP8025,
     EIP8205,
+    EIP8576,
     ELECTRA,
     FULU,
     GLOAS,
@@ -710,6 +711,7 @@ with_heze_and_later = with_all_phases_from(HEZE, all_phases=ALLOWED_TEST_RUNNER_
 with_eip7805_and_later = with_all_phases_from(EIP7805, all_phases=ALLOWED_TEST_RUNNER_FORKS)
 with_eip8025_and_later = with_all_phases_from(EIP8025, all_phases=ALLOWED_TEST_RUNNER_FORKS)
 with_eip8205_and_later = with_all_phases_from(EIP8205, all_phases=ALLOWED_TEST_RUNNER_FORKS)
+with_eip8576_and_later = with_all_phases_from(EIP8576, all_phases=ALLOWED_TEST_RUNNER_FORKS)
 with_izar_and_later = with_all_phases_from(IZAR, all_phases=ALLOWED_TEST_RUNNER_FORKS)
 
 with_bellatrix_only = with_phases([BELLATRIX])

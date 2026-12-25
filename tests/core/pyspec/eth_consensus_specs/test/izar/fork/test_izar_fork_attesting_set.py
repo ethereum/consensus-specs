@@ -286,3 +286,36 @@ def test_fork_unregistered_exited_validator_keeps_exit(spec, phases, state):
     assert post_state.validators[exited].withdrawable_epoch == epoch + delay
     assert post_state.validators[exiting].exit_epoch == epoch
     assert post_state.validators[exiting].withdrawable_epoch == epoch + 4 + 2**15
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_state
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_core_root_commits_to_core_members(spec, phases, state):
+    """
+    The upgrade commits the sets of the upgrade epoch and the next to their
+    core members, with the registered keys and the effective balances of the
+    upgraded state. The empty set of the epoch before commits to no members.
+    """
+    next_epoch(spec, state)
+    count = len(state.validators)
+    set_credentials(spec, state, range(count), spec.COMPOUNDING_WITHDRAWAL_PREFIX)
+    register_xmss_pubkeys(spec, state, range(count))
+    set_balance(spec, state, 0, 40)
+    epoch = spec.get_current_epoch(state)
+
+    post_state = yield from run_fork_test(phases[IZAR], state)
+
+    post_spec = phases[IZAR]
+    previous = post_spec.get_attesting_set(post_state, epoch - 1)
+    assert len(previous.core) == 0
+    assert previous.core_root == post_spec.hash_tree_root(post_spec.CoreMembers())
+    for set_epoch in (epoch, epoch + 1):
+        attesting_set = post_spec.get_attesting_set(post_state, set_epoch)
+        members = post_spec.compute_core_members(post_state, list(attesting_set.core))
+        assert attesting_set.core_root == post_spec.hash_tree_root(members)
+        assert [member.validator_index for member in members] == sorted(attesting_set.core)
+        assert members[0].effective_balance == 40 * spec.EFFECTIVE_BALANCE_INCREMENT
+        for member in members:
+            assert member.pubkey == post_state.validators[member.validator_index].pubkey

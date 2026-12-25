@@ -20,6 +20,7 @@ IZAR = SpecForkName("izar")
 EIP7805 = SpecForkName("eip7805")
 EIP8025 = SpecForkName("eip8025")
 EIP8205 = SpecForkName("eip8205")
+EIP8576 = SpecForkName("eip8576")
 
 #
 # SpecFork settings
@@ -40,6 +41,7 @@ ALL_PHASES = (
     EIP7805,
     EIP8025,
     EIP8205,
+    EIP8576,
 )
 # The forks that have light client specs
 LIGHT_CLIENT_TESTING_FORKS = [item for item in MAINNET_FORKS if item != PHASE0] + [GLOAS]
@@ -65,6 +67,7 @@ PREVIOUS_FORK_OF = {
     EIP7805: HEZE,
     EIP8025: GLOAS,
     EIP8205: HEZE,
+    EIP8576: IZAR,
 }
 
 # For fork transition tests

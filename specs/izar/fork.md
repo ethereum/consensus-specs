@@ -376,6 +376,7 @@ def initialize_attesting_sets(state: BeaconState) -> None:
             core=AttestingSetIndices(),
             orbit=AttestingSetIndices(),
             orbit_candidate_count=Uint64(0),
+            core_root=hash_tree_root(CoreMembers()),
         )
 
     core_candidates: list[ValidatorIndex] = []
@@ -401,6 +402,7 @@ def initialize_attesting_sets(state: BeaconState) -> None:
             core=AttestingSetIndices(data=core),
             orbit=AttestingSetIndices(data=orbit),
             orbit_candidate_count=Uint64(len(orbit_candidates)),
+            core_root=hash_tree_root(compute_core_members(state, core)),
         )
 ```
 
