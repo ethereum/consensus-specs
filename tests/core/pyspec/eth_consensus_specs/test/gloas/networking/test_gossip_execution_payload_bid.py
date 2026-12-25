@@ -13,6 +13,7 @@ from eth_consensus_specs.test.helpers.gloas.bid import (
     append_head_with_requests,
     build_signed_bid,
     get_blocks_meta,
+    mark_payload_seen,
     record_block_in_store,
     record_head_payload,
     setup_store_advanced_for_bid,
@@ -55,14 +56,14 @@ def _seed_bid_context(
     messages,
     current_time_ms,
     seed_prefs=True,
-    seed_envelope=True,
     advance_to_payload_attestation_due=True,
 ):
     """
-    Yield and validate the proposer preferences and payload envelope messages
-    that seed ``seen`` for a fully valid bid, appending their entries to
-    ``messages``. ``head_payload`` is the head block's envelope, already
-    recorded in the store by ``record_head_payload``.
+    Seed ``seen`` for a fully valid bid: yield and validate the proposer
+    preferences message, appending its entry to ``messages``, and mark
+    ``head_payload`` as seen. This is the head block's envelope, already
+    recorded in the store by ``record_head_payload``, or None if its payload is
+    unknown.
 
     Together with an advanced store and active builders, this satisfies every
     bid validation condition, so tests can flip exactly the one condition
@@ -110,24 +111,10 @@ def _seed_bid_context(
             }
         )
 
-    if seed_envelope:
-        current_time_ms += 10
+    if head_payload is not None:
         assert head_payload.message.payload.block_hash == parent_block_hash
         yield get_filename(head_payload), head_payload
-        result, reason = run_validate_gossip(
-            spec,
-            seen=seen,
-            store=store,
-            signed_execution_payload_envelope=head_payload,
-        )
-        assert result == "valid"
-        assert reason is None
-        messages.append(
-            {
-                "message": get_filename(head_payload),
-                "expected": result,
-            }
-        )
+        mark_payload_seen(seen, head_payload)
 
     if advance_to_payload_attestation_due:
         current_time_ms = _advance_to_payload_attestation_due(
@@ -752,17 +739,7 @@ def test_gossip_execution_payload_bid__valid_slot_at_upper_disparity(spec, state
     )
 
     yield get_filename(head_payload), head_payload
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
+    mark_payload_seen(seen, head_payload)
 
     signed_bid = build_signed_bid(
         spec,
@@ -2387,12 +2364,10 @@ def test_gossip_execution_payload_bid__ignore_parent_block_hash_unknown(spec, st
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
     finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
-    head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
-    yield get_filename(head_payload), head_payload
-    yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
+    yield "blocks", "meta", get_blocks_meta(blocks)
     yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
@@ -2404,11 +2379,7 @@ def test_gossip_execution_payload_bid__ignore_parent_block_hash_unknown(spec, st
         proposal_slot,
         parent_block_hash,
         current_time_ms,
-    ) = yield from (
-        _seed_bid_context(
-            spec, state, store, head_payload, messages, current_time_ms, seed_envelope=False
-        )
-    )
+    ) = yield from _seed_bid_context(spec, state, store, None, messages, current_time_ms)
 
     signed_bid = build_signed_bid(
         spec,
@@ -2565,21 +2536,10 @@ def test_gossip_execution_payload_bid__ignore_slot_past_parent_lookahead(spec, s
     seen = get_seen(spec)
     messages = []
 
-    # Make the parent's execution payload a known payload by validating its
-    # envelope, so the bid passes the parent-known checks before the lookahead
-    # check.
+    # The parent's execution payload is a known payload, so the bid passes the
+    # parent-known checks before the lookahead check.
     yield get_filename(head_payload), head_payload
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
+    mark_payload_seen(seen, head_payload)
 
     # A bid for a slot more than MIN_SEED_LOOKAHEAD epochs past the parent's
     # epoch: the parent cannot supply the proposer lookahead dependent root.
@@ -2643,22 +2603,10 @@ def test_gossip_execution_payload_bid__ignore_preferences_not_seen(spec, state):
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
-    # Make the bid's parent block hash a known execution payload by validating
-    # a real envelope for the parent block. Leave seen.proposer_preferences
-    # empty.
-    current_time_ms += 50
+    # The bid's parent block hash is a known execution payload. Leave
+    # seen.proposer_preferences empty.
     yield get_filename(head_payload), head_payload
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
+    mark_payload_seen(seen, head_payload)
 
     next_slot_value = spec.Slot(state.slot + 1)
     builder_index = spec.BuilderIndex(0)
@@ -2749,19 +2697,8 @@ def test_gossip_execution_payload_bid__ignore_fee_recipient_mismatch(spec, state
         }
     )
 
-    current_time_ms += 10
     yield get_filename(head_payload), head_payload
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
+    mark_payload_seen(seen, head_payload)
 
     signed_bid = build_signed_bid(
         spec,
@@ -2851,19 +2788,8 @@ def test_gossip_execution_payload_bid__ignore_gas_limit_incompatible(spec, state
         }
     )
 
-    current_time_ms += 10
     yield get_filename(head_payload), head_payload
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
+    mark_payload_seen(seen, head_payload)
 
     # Pick a gas_limit far outside the EIP-1559 step from parent.
     incompatible_gas_limit = spec.Uint64(int(parent_gas_limit) + 1_000_000)
@@ -2955,19 +2881,8 @@ def test_gossip_execution_payload_bid__reject_incorrect_prev_randao(spec, state)
         }
     )
 
-    current_time_ms += 10
     yield get_filename(head_payload), head_payload
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
+    mark_payload_seen(seen, head_payload)
 
     # All other checks pass and only prev_randao is wrong. The expected value is
     # the parent state's current-epoch RANDAO mix, so use a clearly different one.
@@ -3063,19 +2978,8 @@ def test_gossip_execution_payload_bid__reject_block_hash_equals_parent_block_has
         }
     )
 
-    current_time_ms += 10
     yield get_filename(head_payload), head_payload
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
+    mark_payload_seen(seen, head_payload)
 
     # All other checks pass and only block_hash is wrong: it equals the
     # parent_block_hash, which a real execution payload can never produce.
@@ -3170,19 +3074,8 @@ def test_gossip_execution_payload_bid__reject_invalid_signature(spec, state):
         }
     )
 
-    current_time_ms += 10
     yield get_filename(head_payload), head_payload
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
+    mark_payload_seen(seen, head_payload)
 
     signed_bid = build_signed_bid(
         spec,
@@ -3288,20 +3181,9 @@ def _run_bid_gas_limit_scenario(
         }
     )
 
-    current_time_ms += 10
     yield get_filename(head_payload), head_payload
     assert head_payload.message.payload.gas_limit == parent_gas_limit
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
+    mark_payload_seen(seen, head_payload)
 
     signed_bid = build_signed_bid(
         spec,
@@ -3419,21 +3301,7 @@ def test_gossip_execution_payload_bid__valid_gas_limit_after_empty_parent(spec, 
         }
     )
 
-    current_time_ms += 10
-    result, reason = run_validate_gossip(
-        spec,
-        seen=seen,
-        store=store,
-        signed_execution_payload_envelope=signed_envelope,
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(signed_envelope),
-            "expected": result,
-        }
-    )
+    mark_payload_seen(seen, signed_envelope)
 
     signed_bid = build_signed_bid(
         spec,
@@ -3684,19 +3552,8 @@ def test_gossip_execution_payload_bid__valid_requires_state_advanced_across_epoc
         }
     )
 
-    current_time_ms += 10
     yield get_filename(head_payload), head_payload
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
+    mark_payload_seen(seen, head_payload)
 
     signed_bid = build_signed_bid(
         spec,

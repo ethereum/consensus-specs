@@ -79,6 +79,17 @@ def record_head_payload(spec, state, store, blocks, execution_requests=None):
     return signed_envelope
 
 
+def mark_payload_seen(seen, signed_envelope):
+    """
+    Record ``signed_envelope`` in ``seen`` as its gossip validation does. An
+    envelope that a blocks meta entry references via ``payload`` has been
+    received, so it cannot be sent as a valid message again.
+    """
+    envelope = signed_envelope.message
+    seen.execution_payload_envelopes.add((envelope.beacon_block_root, envelope.builder_index))
+    seen.execution_payloads[envelope.payload.block_hash] = envelope.payload
+
+
 def get_blocks_meta(blocks, head_payload=None):
     """
     Blocks meta entries for ``blocks``, referencing ``head_payload`` as the head

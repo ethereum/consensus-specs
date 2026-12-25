@@ -39,6 +39,7 @@ blocks: [{                   -- Optional. Blocks to import before validation (ol
     payload: string,         -- Optional. `SignedExecutionPayloadEnvelope` file for
                              -- this block. The envelope has been received and
                              -- verified, as recorded by `on_execution_payload_envelope`.
+                             -- It is also marked as seen.
     late: bool,              -- Optional. If true, the block was received after its
                              -- slot's attestation deadline, as recorded by
                              -- `record_block_timeliness` (`is_head_late` returns true).
@@ -128,7 +129,8 @@ Block files (`block_<root>.ssz_snappy`) serve multiple purposes:
        post-state available, as if it were queued for processing.
    - If `payload` is present, record the referenced envelope's message for that
      block as `on_execution_payload_envelope` would (e.g. add it to
-     `store.payloads`).
+     `store.payloads`), and mark the envelope and its payload as seen
+     (`seen.execution_payload_envelopes` and `seen.execution_payloads`).
    - If `late: true`, record the block as received after its slot's attestation
      deadline, as `record_block_timeliness` would. Otherwise the block is
      timely.
