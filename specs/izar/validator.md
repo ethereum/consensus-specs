@@ -815,4 +815,6 @@ exposes the leaf and lets others forge signatures at it. A validator client
 SHOULD therefore sign each message at a new leaf, for example one from
 `get_next_xmss_leaf_index`, and record that the leaf is used before releasing
 the signature. Like the slashing protection database, this record must survive
-restarts and move with the key. It covers every message the key signs.
+restarts and move with the key. It covers every message the key signs. Notably,
+this includes the proof of possession that was submitted to the PQ registration
+contract.
