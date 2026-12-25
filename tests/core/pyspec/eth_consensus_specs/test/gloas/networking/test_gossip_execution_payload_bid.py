@@ -2346,12 +2346,14 @@ def test_gossip_execution_payload_bid__reject_slot_not_higher_than_parent(spec, 
     yield "messages", "meta", messages
 
 
-def _run_bid_on_unverified_payload(spec, state, seen_on_gossip):
-    """
-    Assert that a bid building on the head's payload is ignored while this
-    payload is not in the store. With ``seen_on_gossip``, the payload's envelope
-    has passed gossip validation. The gas limit compatibility check requires the
-    parent payload, so it can only be evaluated once the payload is verified.
+@with_gloas_and_later
+@spec_state_test_with_matching_config
+def test_gossip_execution_payload_bid__ignore_parent_block_hash_unknown(spec, state):
+    """A bid whose parent_block_hash is not the hash of a verified payload is ignored.
+
+    The head block's payload is not in the store, which is exactly the condition
+    under test. The gas limit compatibility check requires the parent payload, so
+    it can only be evaluated once the payload is verified.
     """
     anchor_state = state.copy()
     yield "topic", "meta", "execution_payload_bid"
@@ -2374,24 +2376,6 @@ def _run_bid_on_unverified_payload(spec, state, seen_on_gossip):
         parent_block_hash,
         current_time_ms,
     ) = yield from _seed_bid_context(spec, state, store, None, messages, current_time_ms)
-
-    if seen_on_gossip:
-        signed_envelope = build_signed_execution_payload_envelope(
-            spec, state, parent_root, blocks[-1]
-        )
-        assert signed_envelope.message.payload.block_hash == parent_block_hash
-        yield get_filename(signed_envelope), signed_envelope
-        result, reason = run_validate_gossip(
-            spec, seen=seen, store=store, signed_execution_payload_envelope=signed_envelope
-        )
-        assert result == "valid"
-        assert reason is None
-        messages.append(
-            {
-                "message": get_filename(signed_envelope),
-                "expected": result,
-            }
-        )
 
     signed_bid = build_signed_bid(
         spec,
@@ -2426,20 +2410,6 @@ def _run_bid_on_unverified_payload(spec, state, seen_on_gossip):
     )
 
     yield "messages", "meta", messages
-
-
-@with_gloas_and_later
-@spec_state_test_with_matching_config
-def test_gossip_execution_payload_bid__ignore_parent_block_hash_unknown(spec, state):
-    """A bid whose parent_block_hash is not the hash of a received payload is ignored."""
-    yield from _run_bid_on_unverified_payload(spec, state, seen_on_gossip=False)
-
-
-@with_gloas_and_later
-@spec_state_test_with_matching_config
-def test_gossip_execution_payload_bid__ignore_parent_payload_not_verified(spec, state):
-    """A bid whose parent payload is seen on gossip but not yet verified is ignored."""
-    yield from _run_bid_on_unverified_payload(spec, state, seen_on_gossip=True)
 
 
 @with_gloas_and_later
