@@ -48,6 +48,9 @@ categories:
   - title: EIP-8205
     when:
       label: eip8205
+  - title: EIP-8576
+    when:
+      label: eip8576
 
   # Testing
   - title: Testing
