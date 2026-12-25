@@ -215,10 +215,11 @@ def validate_execution_payload_bid_gossip(
     if bid.fee_recipient != proposer_preferences.fee_recipient:
         raise GossipIgnore("bid's fee recipient does not match the proposer's preference")
 
+    payloads: dict[Hash32, ExecutionPayload] = {}
+    for envelope in store.payloads.values():
+        payloads[envelope.payload.block_hash] = envelope.payload
+
     # [IGNORE] The bid's parent block hash is the hash of a verified execution payload
-    payloads = {
-        envelope.payload.block_hash: envelope.payload for envelope in store.payloads.values()
-    }
     if bid.parent_block_hash not in payloads:
         raise GossipIgnore("bid's parent block hash is not a verified execution payload")
 
