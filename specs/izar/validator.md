@@ -92,7 +92,9 @@ must make sure a leaf is never used twice, even across restarts, crashes,
 concurrent signing requests, and migrations between clients.
 
 *Note*: Once all `XMSS_KEY_LEAVES` leaves are used, the validator must rotate
-its key.
+its key. An execution request for this may be added in the future. Until then,
+the validator can exit and create a new validator with new keys, or consolidate
+into a new validator with different keys.
 
 ```python
 def get_next_xmss_leaf_index(counter: XMSSLeafCounter) -> Uint64:
