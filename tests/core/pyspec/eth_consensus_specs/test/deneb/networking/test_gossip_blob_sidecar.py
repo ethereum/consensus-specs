@@ -22,6 +22,7 @@ from eth_consensus_specs.test.helpers.gossip import (
     get_seen,
     run_validate_gossip,
     setup_store_with_empty_finalized_slot,
+    setup_store_with_failed_block,
     setup_store_with_finalized_fork,
     wrap_genesis_block,
 )
@@ -804,22 +805,9 @@ def test_gossip_blob_sidecar__reject_parent_failed_validation(spec, state):
     yield "state", anchor_state
 
     seen = get_seen(spec)
-    store, anchor_block = setup_store_with_anchor(spec, state)
-    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    store, signed_anchor, signed_parent = setup_store_with_failed_block(spec, state)
     yield get_filename(signed_anchor), signed_anchor
-
-    # Build the failed parent on a separate state copy so the yielded anchor state stays
-    # at slot 0 (its `latest_block_header` points at the genesis-equivalent anchor, not at
-    # `signed_parent`)
-    parent_state = state.copy()
-    parent_block = build_empty_block_for_next_slot(spec, parent_state)
-    signed_parent = state_transition_and_sign_block(spec, parent_state, parent_block)
-
     yield get_filename(signed_parent), signed_parent
-
-    # Add the parent block to store.blocks but not store.block_states, matching
-    # the reference-test encoding of a failed block.
-    store.blocks[signed_parent.message.hash_tree_root()] = signed_parent.message
 
     yield (
         "blocks",
@@ -830,8 +818,10 @@ def test_gossip_blob_sidecar__reject_parent_failed_validation(spec, state):
         ],
     )
 
-    block, blobs, _, blob_kzg_proofs = build_block_with_blobs_for_next_slot(spec, parent_state)
-    signed_block = sign_block(spec, parent_state, block)
+    block, blobs, _, blob_kzg_proofs = build_block_with_blobs_for_next_slot(spec, state)
+    # Built on the valid version of the parent, so re-point it at the failed one
+    block.parent_root = signed_parent.message.hash_tree_root()
+    signed_block = sign_block(spec, state, block)
     sidecars = spec.get_blob_sidecars(signed_block, blobs, blob_kzg_proofs)
     blob_sidecar = sidecars[0]
 

@@ -91,8 +91,10 @@ class XMSSLeafCounter:
 must make sure a leaf is never used twice, even across restarts, crashes,
 concurrent signing requests, and migrations between clients.
 
-*Note*: Once all `XMSS_KEY_LEAVES` leaves are used, the validator must rotate
-its key.
+*Note*: Once all `XMSS_KEY_LEAVES` leaves are used, the validator needs a new
+key. An execution request for key rotation may be added in the future. Until
+then, the validator can exit and create a new validator with a new key, or
+consolidate into a new validator with a different key.
 
 ```python
 def get_next_xmss_leaf_index(counter: XMSSLeafCounter) -> Uint64:
@@ -813,4 +815,6 @@ exposes the leaf and lets others forge signatures at it. A validator client
 SHOULD therefore sign each message at a new leaf, for example one from
 `get_next_xmss_leaf_index`, and record that the leaf is used before releasing
 the signature. Like the slashing protection database, this record must survive
-restarts and move with the key. It covers every message the key signs.
+restarts and move with the key. It covers every message the key signs. Notably,
+this includes the proof of possession that was submitted to the PQ registration
+contract.

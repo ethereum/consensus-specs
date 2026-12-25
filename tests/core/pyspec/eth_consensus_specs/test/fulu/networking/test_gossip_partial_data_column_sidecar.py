@@ -30,6 +30,7 @@ from eth_consensus_specs.test.helpers.gossip import (
     get_seen,
     run_validate_gossip,
     setup_store_with_empty_finalized_slot,
+    setup_store_with_failed_block,
     setup_store_with_finalized_fork,
     wrap_genesis_block,
 )
@@ -1070,17 +1071,9 @@ def test_gossip_partial_data_column_sidecar__reject_parent_failed_validation(spe
     yield "state", anchor_state
 
     seen = get_seen(spec)
-    store, anchor_block = setup_store_with_anchor(spec, state)
-    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    store, signed_anchor, signed_parent = setup_store_with_failed_block(spec, state)
     yield get_filename(signed_anchor), signed_anchor
-
-    parent_state = state.copy()
-    parent_block = build_empty_block_for_next_slot(spec, parent_state)
-    signed_parent = state_transition_and_sign_block(spec, parent_state, parent_block)
-
     yield get_filename(signed_parent), signed_parent
-
-    store.blocks[signed_parent.message.hash_tree_root()] = signed_parent.message
 
     yield (
         "blocks",
@@ -1091,8 +1084,10 @@ def test_gossip_partial_data_column_sidecar__reject_parent_failed_validation(spe
         ],
     )
 
-    block, blobs, _, _ = build_block_with_blobs_for_next_slot(spec, parent_state)
-    signed_block = sign_block(spec, parent_state, block, proposer_index=block.proposer_index)
+    block, blobs, _, _ = build_block_with_blobs_for_next_slot(spec, state)
+    # Built on the valid version of the parent, so re-point it at the failed one
+    block.parent_root = signed_parent.message.hash_tree_root()
+    signed_block = sign_block(spec, state, block, proposer_index=block.proposer_index)
     sidecars = get_data_column_sidecars(spec, signed_block, blobs)
     sidecar = sidecars[0]
     partial = make_partial_sidecar(spec, sidecar, blob_indices=[], include_header=True)

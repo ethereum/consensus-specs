@@ -280,7 +280,7 @@ class VRFProof(Vector[Bytes40]):
 ```python
 class XMSSPubkey(Bytes40):
     """
-    A leanXMSS public key, the Merkle root followed by the public parameter.
+    A leanXMSS public key, the public parameter followed by the Merkle root.
     """
 ```
 
@@ -3380,7 +3380,7 @@ def process_attestation(
 *Note*: A deposit request that names a BLS public key is ignored, and its amount
 is not credited, including one from the last payload before the upgrade, which
 is applied after it. Only deposits already pending at the upgrade can name a BLS
-public key, see `compute_pending_deposits`.
+public key.
 
 ```python
 def process_deposit_request(state: BeaconState, deposit_request: DepositRequest) -> None:
