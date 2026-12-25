@@ -354,6 +354,45 @@ def test_fork_exiting_validator_not_registered(spec, phases, state):
 @spec_test
 @with_state
 @with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_withdrawal_credentials_prefixes(spec, phases, state):
+    """
+    A validator gets the execution address in its withdrawal credentials unless
+    they are BLS withdrawal credentials. Its balance can then be withdrawn, even
+    if the prefix of the credentials did not allow this before the upgrade.
+    """
+    address = b"\x42" * 20
+    prefixes = [
+        spec.BLS_WITHDRAWAL_PREFIX,
+        spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX,
+        spec.COMPOUNDING_WITHDRAWAL_PREFIX,
+        spec.BUILDER_WITHDRAWAL_PREFIX,
+        # A prefix with no defined meaning
+        b"\x03",
+    ]
+    for index, prefix in enumerate(prefixes):
+        state.validators[index].withdrawal_credentials = prefix + b"\x00" * 11 + address
+    register_xmss_pubkeys(spec, state, range(len(prefixes), len(state.validators)))
+    post_state = yield from run_fork_test(phases[IZAR], state)
+
+    post_spec = phases[IZAR]
+    for index, prefix in enumerate(prefixes):
+        validator = post_state.validators[index]
+        balance = post_state.balances[index]
+        epoch = validator.withdrawable_epoch
+        assert epoch != post_spec.FAR_FUTURE_EPOCH
+        is_withdrawable = post_spec.is_fully_withdrawable_validator(validator, balance, epoch)
+        if prefix == spec.BLS_WITHDRAWAL_PREFIX:
+            assert validator.execution_address == post_spec.ExecutionAddress()
+            assert not is_withdrawable
+        else:
+            assert validator.execution_address == address
+            assert is_withdrawable
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_state
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
 def test_fork_pending_top_up_deposit(spec, phases, state):
     register_xmss_pubkeys(spec, state)
     state.pending_deposits.append(

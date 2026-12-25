@@ -226,10 +226,11 @@ def run_fork_test(post_spec, pre_state):
     for index, (pre_validator, post_validator) in enumerate(
         zip(pre_state.validators, post_state.validators, strict=True)
     ):
-        # The execution address is that of execution withdrawal credentials
+        # The execution address is that of the withdrawal credentials, unless
+        # they are BLS withdrawal credentials
         assert post_validator.version == 0
         credentials = pre_validator.withdrawal_credentials
-        if credentials[:1] in (b"\x01", b"\x02"):
+        if credentials[:1] != b"\x00":
             assert post_validator.execution_address == credentials[12:]
         else:
             assert post_validator.execution_address == post_spec.ExecutionAddress()

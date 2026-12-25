@@ -85,6 +85,12 @@ credentials can no longer be changed after the upgrade, its balance remains
 locked. To avoid this, the validator must switch to execution withdrawal
 credentials with a nonzero execution address before the upgrade.
 
+*Note*: Any other validator receives the execution address in its withdrawal
+credentials, whatever their prefix, as `get_validator_from_deposit` does for a
+deposit applied after the upgrade. This includes a validator with a prefix such
+as `BUILDER_WITHDRAWAL_PREFIX`, whose balance could not be withdrawn before the
+upgrade.
+
 ```python
 def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
     """
@@ -93,7 +99,7 @@ def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
     """
     validators = Validators()
     for validator in pre.validators:
-        if heze.has_execution_withdrawal_credential(validator):
+        if validator.withdrawal_credentials[:1] != BLS_WITHDRAWAL_PREFIX:
             execution_address = ExecutionAddress(validator.withdrawal_credentials[12:])
         else:
             execution_address = ExecutionAddress()
