@@ -11,6 +11,7 @@ from .constants import (
     EIP8025,
     EIP8198,
     EIP8205,
+    EIP8576,
     ELECTRA,
     FULU,
     GLOAS,
@@ -35,6 +36,7 @@ PREVIOUS_FORK_OF = {
     EIP8025: GLOAS,
     EIP8198: HEZE,
     EIP8205: HEZE,
+    EIP8576: IZAR,
 }
 
 ALL_FORKS = list(PREVIOUS_FORK_OF.keys())
