@@ -4,15 +4,20 @@ from typing import get_origin, get_type_hints
 from eth_utils import encode_hex
 
 from eth_consensus_specs.test.context import expect_assertion_error
+from eth_consensus_specs.test.helpers.attestations import (
+    get_valid_attestations_for_block_at_slot,
+)
 from eth_consensus_specs.test.helpers.block import (
+    build_empty_block,
     build_empty_block_for_next_slot,
     sign_block,
 )
+from eth_consensus_specs.test.helpers.execution_payload import commit_bid_to_execution_payload
 from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
 )
 from eth_consensus_specs.test.helpers.forks import is_post_gloas
-from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
+from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block, transition_to
 
 PAYLOAD_STATUS_VALID = "VALID"
 PAYLOAD_STATUS_INVALIDATED = "INVALIDATED"
@@ -84,6 +89,96 @@ def setup_store_with_failed_block(spec, state, block=None):
     )
     store.blocks[signed_failed_block.message.hash_tree_root()] = signed_failed_block.message
     return store, signed_anchor, signed_failed_block
+
+
+def build_block_with_all_attestations(spec, state, slot):
+    """
+    Build a block for ``slot`` with all attestations since the latest block. A
+    chain of such blocks finalizes with fewer blocks than one made with
+    ``state_transition_with_full_block``, which needs a block in every slot.
+    Advances ``state`` to the slot before ``slot``.
+    """
+    first_slot = state.slot
+    transition_to(spec, state, slot - 1)
+    block = build_empty_block_for_next_slot(spec, state)
+    for attested_slot in range(first_slot, slot):
+        for attestation in get_valid_attestations_for_block_at_slot(spec, state, attested_slot):
+            block.body.attestations.append(attestation)
+    return block
+
+
+def _import_block(spec, store, blocks, state, block):
+    """Apply ``block`` to ``state``, import it into ``store`` and append it to ``blocks``."""
+    signed_block = state_transition_and_sign_block(spec, state, block)
+    spec.on_tick(store, spec.compute_time_at_slot_ms(store.genesis_time_ms, block.slot))
+    spec.on_block(store, signed_block)
+    for attestation in block.body.attestations:
+        spec.on_attestation(store, attestation, is_from_block=True)
+    blocks.append(signed_block)
+
+
+def _finalize_epoch_2(spec, store, blocks, state):
+    """Import blocks with all attestations on top of ``state`` until they finalize epoch 2."""
+    while state.finalized_checkpoint.epoch < 2:
+        slot = state.slot + spec.SLOTS_PER_EPOCH // 4
+        block = build_block_with_all_attestations(spec, state, slot)
+        _import_block(spec, store, blocks, state, block)
+    assert store.finalized_checkpoint == state.finalized_checkpoint
+    assert store.finalized_checkpoint.epoch == 2
+
+
+def setup_store_with_finalized_fork(spec, state):
+    """
+    Build a genesis store in which attestations finalize the block at the first
+    slot of epoch 2, and which also contains a block that does not descend from
+    it. That fork block is imported after the finalized block, as some clients
+    prune all blocks that they imported before the finalized block. Clients that
+    prune every conflicting block do not know the fork block after finalization,
+    so they ignore messages for it, also where the specification rejects them.
+
+    Advances ``state`` along the finalized branch to the first slot of epoch 4.
+    Returns (store, blocks, fork_state), where ``fork_state`` is the post-state
+    of the fork block.
+    """
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    blocks = [wrap_genesis_block(spec, anchor_block)]
+
+    finalized_slot = spec.compute_start_slot_at_epoch(spec.Epoch(2))
+    transition_to(spec, state, finalized_slot - 1)
+    fork_state = state.copy()
+    _import_block(spec, store, blocks, state, build_empty_block_for_next_slot(spec, state))
+    fork_block = build_empty_block(spec, fork_state, slot=finalized_slot + 1)
+    _import_block(spec, store, blocks, fork_state, fork_block)
+    _finalize_epoch_2(spec, store, blocks, state)
+    assert store.finalized_checkpoint.root == blocks[1].message.hash_tree_root()
+
+    return store, blocks, fork_state
+
+
+def setup_store_with_empty_finalized_slot(spec, state):
+    """
+    Build a genesis store in which attestations finalize epoch 2. The first slot
+    of this epoch is empty, so the finalized block is in the slot before it. A
+    block for the empty slot can then build on the finalized block, so that only
+    its slot is wrong.
+
+    Advances ``state`` past the first slot of epoch 4.
+    Returns (store, blocks, finalized_state), where ``finalized_state`` is the
+    post-state of the finalized block.
+    """
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    blocks = [wrap_genesis_block(spec, anchor_block)]
+
+    finalized_slot = spec.compute_start_slot_at_epoch(spec.Epoch(2))
+    finalized_block = build_empty_block(spec, state, slot=finalized_slot - 1)
+    if is_post_gloas(spec):
+        commit_bid_to_execution_payload(spec, state, finalized_block)
+    _import_block(spec, store, blocks, state, finalized_block)
+    finalized_state = state.copy()
+    _finalize_epoch_2(spec, store, blocks, state)
+    assert store.finalized_checkpoint.root == finalized_block.hash_tree_root()
+
+    return store, blocks, finalized_state
 
 
 def get_spec_block_payload_statuses(spec, block_payload_statuses):

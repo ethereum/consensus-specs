@@ -43,13 +43,6 @@ blocks: [{                   -- Optional. Blocks to import before validation (ol
                              -- slot's attestation deadline, as recorded by
                              -- `record_block_timeliness` (`is_head_late` returns true).
 }]
-finalized_checkpoint:        -- Optional. Custom finalized checkpoint. Use it wherever
-                             -- validation consults finalization: the store's finalized
-                             -- checkpoint and any state-based finalized checkpoint view
-                             -- (e.g. builder activation).
-  epoch: int                 -- The epoch of the finalized checkpoint.
-  root: string               -- Hex-encoded root (use this OR block, not both).
-  block: string              -- Block file whose root to use (use this OR root, not both).
 seen_partial_data_column_headers: [{
                              -- Optional. Preload validated partial
                              -- data column headers into `seen`.
@@ -81,7 +74,6 @@ An SSZ-snappy encoded `BeaconState`: the anchor state on which the blocks in
 - The anchor for the fork choice store, from which per-block post-states are
   derived by importing the remaining blocks.
 - `genesis_time`: Used for time calculations.
-- `finalized_checkpoint`: Used for finalization checks (unless overridden).
 - Validator public keys: Used for signature verification.
 
 ### Message files
@@ -120,7 +112,8 @@ Block files (`block_<root>.ssz_snappy`) serve multiple purposes:
    would. Do not state-transition the anchor block. Then, for each subsequent
    entry in `blocks` (oldest to newest):
    - Import the block by applying the state transition to its parent's
-     post-state, deriving the block's post-state.
+     post-state, deriving the block's post-state, and update the store's
+     justified and finalized checkpoints as `on_block` would.
      - If `failed: true`, the block fails state transition. Track it as seen but
        invalid: the block is known, but no post-state is available (for testing
        descendant rejection).
@@ -141,13 +134,10 @@ Block files (`block_<root>.ssz_snappy`) serve multiple purposes:
      - For `beacon_block` gossip validation, `NOT_VALIDATED` represents the
        optimistic case where no valid/invalid payload result is yet available
        for the parent block.
-3. If `meta.finalized_checkpoint` is specified, use it as the finalized
-   checkpoint wherever validation consults finalization (in place of both the
-   store's finalized checkpoint and any state-based finalized checkpoint view).
-4. If `seen_partial_data_column_headers` is present, preload each referenced
+3. If `seen_partial_data_column_headers` is present, preload each referenced
    `PartialDataColumnHeader` into `seen.partial_data_column_headers` using its
    `block_root`.
-5. Iterate sequentially through `messages`:
+4. Iterate sequentially through `messages`:
    - Deserialize the message file based on the topic type.
    - Execute the appropriate validation function using the store built above.
      - If the validation function takes `current_time_ms`, pass

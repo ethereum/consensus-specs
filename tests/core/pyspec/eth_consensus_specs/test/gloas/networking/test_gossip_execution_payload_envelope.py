@@ -22,6 +22,7 @@ from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
     run_validate_gossip,
+    setup_store_with_empty_finalized_slot,
     setup_store_with_failed_block,
     wrap_genesis_block,
 )
@@ -299,26 +300,16 @@ def test_gossip_execution_payload_envelope__ignore_pre_finalized(spec, state):
     anchor_state = state.copy()
     yield "topic", "meta", "execution_payload"
 
-    store, blocks, signed_envelope = setup_store_with_block(spec, state)
-    block_root = blocks[-1].message.hash_tree_root()
-    # Advance the finalized checkpoint past the block's slot so the envelope
-    # appears to be from a pre-finalized slot.
-    store.finalized_checkpoint = spec.Checkpoint(
-        epoch=spec.Epoch(spec.compute_epoch_at_slot(state.slot) + 2),
-        root=block_root,
+    # The envelope is for the finalized block, which is before the finalized slot
+    store, blocks, finalized_state = setup_store_with_empty_finalized_slot(spec, state)
+    finalized_block = blocks[1]
+    signed_envelope = build_signed_execution_payload_envelope(
+        spec, finalized_state, finalized_block.message.hash_tree_root(), finalized_block
     )
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", [{"block": get_filename(b)} for b in blocks]
-    yield (
-        "finalized_checkpoint",
-        "meta",
-        {
-            "epoch": int(store.finalized_checkpoint.epoch),
-            "root": "0x" + block_root.hex(),
-        },
-    )
 
     seen = get_seen(spec)
     yield get_filename(signed_envelope), signed_envelope

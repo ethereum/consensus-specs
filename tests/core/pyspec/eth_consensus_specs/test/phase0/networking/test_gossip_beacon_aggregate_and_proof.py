@@ -29,12 +29,14 @@ from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
     run_validate_gossip,
+    setup_store_with_finalized_fork,
     wrap_genesis_block,
 )
 from eth_consensus_specs.test.helpers.keys import privkeys
 from eth_consensus_specs.test.helpers.state import (
     next_slot,
     state_transition_and_sign_block,
+    transition_to,
 )
 
 
@@ -1653,29 +1655,21 @@ def test_gossip_beacon_aggregate_and_proof__ignore_finalized_not_ancestor(spec, 
     yield "state", anchor_state
 
     seen = get_seen(spec)
-    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
-    signed_anchor = wrap_genesis_block(spec, anchor_block)
-    anchor_root = anchor_block.hash_tree_root()
+    store, blocks, fork_state = setup_store_with_finalized_fork(spec, state)
 
-    yield get_filename(signed_anchor), signed_anchor
-    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+    for signed_block in blocks:
+        yield get_filename(signed_block), signed_block
+    yield "blocks", "meta", [{"block": get_filename(signed_block)} for signed_block in blocks]
 
-    next_slot(spec, state)
-
-    attestation = get_valid_attestation(spec, state, signed=True, beacon_block_root=anchor_root)
-    signed_agg = create_signed_aggregate_and_proof(spec, state, attestation)
+    # Attest to the fork block in the last slot before finalization. The slot is
+    # in epoch 3, for which both branches have the same committees.
+    transition_to(spec, fork_state, state.slot - 1)
+    attestation = get_valid_attestation(spec, fork_state, signed=True)
+    signed_agg = create_signed_aggregate_and_proof(spec, fork_state, attestation)
 
     yield get_filename(signed_agg), signed_agg
 
-    # Set finalized checkpoint to something that is NOT an ancestor of the block
-    store.finalized_checkpoint = spec.Checkpoint(
-        epoch=spec.Epoch(0),
-        root=spec.Root(b"\xef" * 32),
-    )
-
-    yield "finalized_checkpoint", "meta", {"epoch": 0, "root": "0x" + "ef" * 32}
-
-    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     kwargs = {}
     if is_post_gloas(spec):

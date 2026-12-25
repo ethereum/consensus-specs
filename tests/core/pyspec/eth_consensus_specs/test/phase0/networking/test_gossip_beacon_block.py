@@ -25,6 +25,8 @@ from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
     run_validate_gossip,
+    setup_store_with_empty_finalized_slot,
+    setup_store_with_finalized_fork,
     wrap_genesis_block,
 )
 from eth_consensus_specs.test.helpers.signatures import (
@@ -342,45 +344,20 @@ def test_gossip_beacon_block__ignore_slot_not_greater_than_finalized(spec, state
     yield "state", anchor_state
 
     seen = get_seen(spec)
-    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
-    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    store, blocks, finalized_state = setup_store_with_empty_finalized_slot(spec, state)
 
-    yield get_filename(signed_anchor), signed_anchor
-    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
-
-    # Set finalized checkpoint to epoch 1 (slot 8 in minimal preset)
-    store.finalized_checkpoint = spec.Checkpoint(
-        epoch=spec.Epoch(1),
-        root=anchor_block.hash_tree_root(),
-    )
-    finalized_slot = spec.compute_start_slot_at_epoch(store.finalized_checkpoint.epoch)
-
-    yield (
-        "finalized_checkpoint",
-        "meta",
-        {
-            "epoch": int(store.finalized_checkpoint.epoch),
-            "block": get_filename(signed_anchor),
-        },
-    )
-
-    # Process state to the finalized slot to get correct proposer
-    temp_state = state.copy()
-    spec.process_slots(temp_state, finalized_slot)
-    proposer_index = spec.get_beacon_proposer_index(temp_state)
+    for signed_block in blocks:
+        yield get_filename(signed_block), signed_block
+    yield "blocks", "meta", [{"block": get_filename(signed_block)} for signed_block in blocks]
 
     # Build a block at the finalized slot (should be ignored)
-    block = spec.BeaconBlock(
-        slot=finalized_slot,
-        proposer_index=proposer_index,
-        parent_root=anchor_block.hash_tree_root(),
-        state_root=temp_state.hash_tree_root(),
-    )
-    signed_block = sign_block(spec, temp_state, block, proposer_index=proposer_index)
+    finalized_slot = spec.compute_start_slot_at_epoch(store.finalized_checkpoint.epoch)
+    block = build_empty_block(spec, finalized_state, slot=finalized_slot)
+    signed_block = state_transition_and_sign_block(spec, finalized_state, block)
 
     yield get_filename(signed_block), signed_block
 
-    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, block.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     kwargs = (
         {"block_payload_statuses": {}}
@@ -662,41 +639,15 @@ def test_gossip_beacon_block__reject_finalized_checkpoint_not_ancestor(spec, sta
     yield "state", anchor_state
 
     seen = get_seen(spec)
-    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
-    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    store, blocks, fork_state = setup_store_with_finalized_fork(spec, state)
 
-    yield get_filename(signed_anchor), signed_anchor
+    for signed_block in blocks:
+        yield get_filename(signed_block), signed_block
+    yield "blocks", "meta", [{"block": get_filename(signed_block)} for signed_block in blocks]
 
-    block = build_empty_block_for_next_slot(spec, state)
-    signed_block = state_transition_and_sign_block(spec, state, block)
-
-    yield get_filename(signed_block), signed_block
-
-    # Add block to store
-    store.blocks[signed_block.message.hash_tree_root()] = signed_block.message
-    store.block_states[signed_block.message.hash_tree_root()] = state.copy()
-
-    yield (
-        "blocks",
-        "meta",
-        [
-            {"block": get_filename(signed_anchor)},
-            {"block": get_filename(signed_block)},
-        ],
-    )
-
-    # Set finalized checkpoint to something that is NOT an ancestor of our block
-    fake_finalized_root = spec.Root(b"\xab" * 32)
-    store.finalized_checkpoint = spec.Checkpoint(
-        epoch=spec.Epoch(0),
-        root=fake_finalized_root,
-    )
-
-    yield "finalized_checkpoint", "meta", {"epoch": 0, "root": "0x" + "ab" * 32}
-
-    # Build a child block
-    child_block = build_empty_block_for_next_slot(spec, state)
-    signed_child = sign_block(spec, state, child_block, proposer_index=child_block.proposer_index)
+    # Build a child of the fork block
+    child_block = build_empty_block(spec, fork_state, slot=state.slot + 1)
+    signed_child = state_transition_and_sign_block(spec, fork_state, child_block)
 
     yield get_filename(signed_child), signed_child
 

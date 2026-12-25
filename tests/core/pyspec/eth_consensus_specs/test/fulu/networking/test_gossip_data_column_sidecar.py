@@ -26,6 +26,8 @@ from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
     run_validate_gossip,
+    setup_store_with_empty_finalized_slot,
+    setup_store_with_finalized_fork,
     wrap_genesis_block,
 )
 from eth_consensus_specs.test.helpers.keys import privkeys
@@ -445,36 +447,22 @@ def test_gossip_data_column_sidecar__ignore_not_later_than_finalized_slot(spec, 
     state = build_state_with_complete_transition(spec, state)
     anchor_state = state.copy()
     seen = get_seen(spec)
-    store, anchor_block = setup_store_with_anchor(spec, state)
-    signed_anchor = wrap_genesis_block(spec, anchor_block)
-    yield get_filename(signed_anchor), signed_anchor
-    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+    store, blocks, finalized_state = setup_store_with_empty_finalized_slot(spec, state)
+    for signed_block in blocks:
+        yield get_filename(signed_block), signed_block
+    yield "blocks", "meta", [{"block": get_filename(signed_block)} for signed_block in blocks]
 
     yield "state", anchor_state
 
-    block, blobs, _, _ = build_block_with_blobs(spec, state, slot=spec.SLOTS_PER_EPOCH)
-    signed_block = sign_block(spec, state, block)
+    finalized_slot = spec.compute_start_slot_at_epoch(store.finalized_checkpoint.epoch)
+    block, blobs, _, _ = build_block_with_blobs(spec, finalized_state, slot=finalized_slot)
+    signed_block = state_transition_and_sign_block(spec, finalized_state, block)
     sidecars = get_data_column_sidecars(spec, signed_block, blobs)
     sidecar = sidecars[0]
 
-    block_header = sidecar.signed_block_header.message
-    sidecar_epoch = spec.compute_epoch_at_slot(block_header.slot)
-    store.finalized_checkpoint = spec.Checkpoint(
-        epoch=sidecar_epoch,
-        root=store.finalized_checkpoint.root,
-    )
-    yield (
-        "finalized_checkpoint",
-        "meta",
-        {
-            "epoch": int(sidecar_epoch),
-            "block": get_filename(signed_anchor),
-        },
-    )
-
     yield get_filename(sidecar), sidecar
 
-    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, block_header.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     subnet_id = correct_subnet(spec, sidecar)
     current_time_ms += 500
@@ -839,23 +827,15 @@ def test_gossip_data_column_sidecar__reject_non_ancestor_finalized_checkpoint(sp
     yield "state", anchor_state
 
     seen = get_seen(spec)
-    store, anchor_block = setup_store_with_anchor(spec, state)
-    signed_anchor = wrap_genesis_block(spec, anchor_block)
-    yield get_filename(signed_anchor), signed_anchor
-    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+    store, blocks, fork_state = setup_store_with_finalized_fork(spec, state)
+    for signed_block in blocks:
+        yield get_filename(signed_block), signed_block
+    yield "blocks", "meta", [{"block": get_filename(signed_block)} for signed_block in blocks]
 
-    block, blobs, _, _ = build_block_with_blobs_for_next_slot(spec, state)
-    signed_block = sign_block(spec, state, block)
+    block, blobs, _, _ = build_block_with_blobs(spec, fork_state, slot=state.slot + 1)
+    signed_block = state_transition_and_sign_block(spec, fork_state, block)
     sidecars = get_data_column_sidecars(spec, signed_block, blobs)
     sidecar = sidecars[0]
-
-    fake_finalized_root = spec.Root(b"\xab" * 32)
-    store.finalized_checkpoint = spec.Checkpoint(
-        epoch=spec.Epoch(0),
-        root=fake_finalized_root,
-    )
-
-    yield "finalized_checkpoint", "meta", {"epoch": 0, "root": "0x" + "ab" * 32}
     yield get_filename(sidecar), sidecar
 
     current_time_ms = spec.compute_time_at_slot_ms(
