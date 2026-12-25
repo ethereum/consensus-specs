@@ -291,19 +291,9 @@ def initiate_legacy_validator_exits(pre: heze.BeaconState, post: BeaconState) ->
 
 #### New `process_legacy_deposits`
 
-*Note*: A pending deposit for an existing validator is updated to its XMSS
-public key. A deposit for a consolidation source stays with the source, even if
-its entire balance was consolidated at the upgrade.
-
-*Note*: A pending deposit for a validator that does not exist yet keeps its BLS
-public key. The validator it creates after the upgrade is exited at once, so the
-deposit is refunded to the execution address of its withdrawal credentials. A
-deposit with BLS withdrawal credentials creates no validator and is not
-refunded.
-
-*Note*: A pending deposit naming an XMSS public key is invalid before the
-upgrade and is removed, as it could otherwise create the validator through which
-a subsequent deposit is refunded.
+*Note*: Pending deposits are applied without checking their finality or
+signatures. A deposit for a new validator is refunded by creating that validator
+already exited, or dropped if it has BLS withdrawal credentials.
 
 ```python
 def process_legacy_deposits(pre: heze.BeaconState, post: BeaconState) -> None:
@@ -311,28 +301,38 @@ def process_legacy_deposits(pre: heze.BeaconState, post: BeaconState) -> None:
     for index, validator in enumerate(pre.validators):
         bls_pubkey_to_index[validator.pubkey] = ValidatorIndex(index)
 
-    pending_deposits = PendingDeposits()
+    current_epoch = get_current_epoch(post)
+    new_pubkey_to_index: dict[XMSSPubkey, ValidatorIndex] = {}
     for deposit in pre.pending_deposits:
         if deposit.pubkey in bls_pubkey_to_index:
-            validator_index = bls_pubkey_to_index[deposit.pubkey]
-            xmss_pubkey = post.validators[validator_index].pubkey
-            deposit_pubkey = Bytes48(XMSS_DEPOSIT_PREFIX + xmss_pubkey)
-        elif is_legacy_pubkey(deposit.pubkey):
-            deposit_pubkey = deposit.pubkey
-        else:
+            increase_balance(post, bls_pubkey_to_index[deposit.pubkey], deposit.amount)
             continue
 
-        pending_deposits.append(
-            PendingDeposit(
-                pubkey=deposit_pubkey,
-                withdrawal_credentials=deposit.withdrawal_credentials,
-                amount=deposit.amount,
-                signature=deposit.signature,
-                slot=deposit.slot,
-            )
-        )
+        # Do not create validators with BLS withdrawal credentials
+        if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
+            continue
 
-    post.pending_deposits = pending_deposits
+        # Deposits with different withdrawal credentials are refunded separately
+        digest = keccak256(
+            deposit.pubkey + deposit.withdrawal_credentials + LEGACY_DEPOSIT_PUBKEY_DOMAIN
+        )
+        pubkey = XMSSPubkey(digest + Bytes8())
+        if pubkey in new_pubkey_to_index:
+            increase_balance(post, new_pubkey_to_index[pubkey], deposit.amount)
+            continue
+
+        validator_index = get_index_for_new_validator(post)
+        new_pubkey_to_index[pubkey] = validator_index
+        add_validator_to_registry(
+            post,
+            pubkey,
+            compute_legacy_vrf_root(deposit.pubkey),
+            deposit.withdrawal_credentials,
+            deposit.amount,
+        )
+        validator = post.validators[validator_index]
+        validator.exit_epoch = current_epoch
+        validator.withdrawable_epoch = current_epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
 ```
 
 #### New `process_legacy_partial_withdrawals`
@@ -543,7 +543,8 @@ other assigns the registered public key.
 *Note*: The upgrade ignores a validator PQ registration last updated after the
 finalized slot, even if an earlier version was finalized. The last update must
 therefore occur by the first slot of epoch `IZAR_FORK_EPOCH - 2`, or earlier if
-finality lags.
+finality lags. A validator without a finalized registration can still register
+after the upgrade. See `process_validator_pq_registration_request`.
 
 *Note*: The proposers and the payload timeliness committees of the upgrade epoch
 and the next are drawn again from the upgraded state, since committees are drawn
@@ -593,7 +594,8 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
         next_withdrawal_index=pre.next_withdrawal_index,
         next_withdrawal_validator_index=pre.next_withdrawal_validator_index,
         historical_summaries=pre.historical_summaries,
-        deposit_balance_to_consume=pre.deposit_balance_to_consume,
+        # [Modified in Izar]
+        deposit_balance_to_consume=Gwei(0),
         exit_balance_to_consume=pre.exit_balance_to_consume,
         earliest_exit_epoch=pre.earliest_exit_epoch,
         consolidation_balance_to_consume=pre.consolidation_balance_to_consume,
@@ -627,9 +629,9 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
     )
 
     process_consolidations(pre, post)
-    process_legacy_deposits(pre, post)
     process_legacy_partial_withdrawals(pre, post)
     initiate_legacy_validator_exits(pre, post)
+    process_legacy_deposits(pre, post)
     process_effective_balance_updates(post)
     process_builder_payments(pre, post)
     initialize_attesting_sets(post)

@@ -1,7 +1,7 @@
 from eth_consensus_specs.test.context import spec_state_test, with_izar_and_later
 from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
-from eth_consensus_specs.test.helpers.keys import pubkeys
+from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
 
 
 def run_process_pending_deposits(spec, state):
@@ -10,173 +10,70 @@ def run_process_pending_deposits(spec, state):
 
 @with_izar_and_later
 @spec_state_test
-def test_new_validator_bls_named_deposit_gets_legacy_key(spec, state):
-    """
-    A pending deposit that names a new validator by a BLS public key creates
-    it with the key derived from that key and its withdrawal credentials, and
-    exits it at once.
-    """
+def test_pending_deposit_creates_validator_without_churn(spec, state):
     index = len(state.validators)
-    amount = spec.MIN_ACTIVATION_BALANCE
-    deposit = prepare_pending_deposit(spec, index, amount)
-    deposit.pubkey = pubkeys[index]
-    state.pending_deposits.append(deposit)
+    amount = spec.get_activation_churn_limit(state) + spec.MIN_ACTIVATION_BALANCE
+    state.pending_deposits.append(prepare_pending_deposit(spec, index, amount))
 
     yield from run_process_pending_deposits(spec, state)
 
     assert len(state.validators) == index + 1
     validator = state.validators[index]
-    assert validator.pubkey == spec.compute_deposit_pubkey(
-        pubkeys[index], deposit.withdrawal_credentials
-    )
-    assert validator.vrf_root == spec.compute_legacy_vrf_root(pubkeys[index])
-    assert validator.execution_address == deposit.withdrawal_credentials[12:]
-    epoch = spec.get_current_epoch(state)
-    assert validator.activation_epoch == spec.FAR_FUTURE_EPOCH
-    assert validator.exit_epoch == epoch
-    assert validator.withdrawable_epoch == epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    assert validator.pubkey == xmss_pubkeys[index]
+    assert validator.vrf_root == get_vrf_root(index)
+    assert validator.effective_balance == amount
+    assert validator.exit_epoch == spec.FAR_FUTURE_EPOCH
+    assert spec.is_eligible_for_activation_queue(validator)
     assert state.balances[index] == amount
     assert len(state.pending_deposits) == 0
 
 
 @with_izar_and_later
 @spec_state_test
-def test_new_validator_bls_named_deposits_other_credentials(spec, state):
-    """
-    Two pending deposits that name the same BLS public key with different
-    withdrawal credentials each create their own validator, so the second does
-    not top up the first.
-    """
-    index = len(state.validators)
-    other_credentials = b"\x01" + b"\x00" * 11 + b"\x66" * 20
-    first = prepare_pending_deposit(
-        spec, index, spec.EFFECTIVE_BALANCE_INCREMENT, withdrawal_credentials=other_credentials
-    )
-    second = prepare_pending_deposit(spec, index, spec.MIN_ACTIVATION_BALANCE)
-    for deposit in (first, second):
-        deposit.pubkey = pubkeys[index]
-        state.pending_deposits.append(deposit)
-    assert first.withdrawal_credentials != second.withdrawal_credentials
-
-    yield from run_process_pending_deposits(spec, state)
-
-    assert len(state.validators) == index + 2
-    for offset, deposit in enumerate((first, second)):
-        validator = state.validators[index + offset]
-        assert validator.execution_address == deposit.withdrawal_credentials[12:]
-        assert validator.exit_epoch == spec.get_current_epoch(state)
-        assert state.balances[index + offset] == deposit.amount
-    assert len(state.pending_deposits) == 0
-
-
-@with_izar_and_later
-@spec_state_test
-def test_new_validator_deposit_consumes_churn(spec, state):
-    """
-    A deposit for a new validator is still charged to the deposit churn, so one
-    above it waits.
-    """
+def test_pending_deposits_over_limit(spec, state):
     pre_validator_count = len(state.validators)
-    churn = spec.get_activation_churn_limit(state)
-    deposit = prepare_pending_deposit(
-        spec, pre_validator_count, churn + spec.EFFECTIVE_BALANCE_INCREMENT, signed=True
-    )
-    deposit.pubkey = pubkeys[pre_validator_count]
-    state.pending_deposits.append(deposit)
-    state.deposit_balance_to_consume = 0
+    limit = spec.MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR
+    deposits = [
+        prepare_pending_deposit(spec, pre_validator_count + i, spec.MIN_ACTIVATION_BALANCE)
+        for i in range(limit + 1)
+    ]
+    state.pending_deposits = spec.PendingDeposits(data=deposits)
 
     yield from run_process_pending_deposits(spec, state)
 
-    assert len(state.validators) == pre_validator_count
-    assert len(state.pending_deposits) == 1
-    assert state.pending_deposits[0] == deposit
-    assert state.deposit_balance_to_consume == churn
+    new_pubkeys = [validator.pubkey for validator in state.validators][pre_validator_count:]
+    assert new_pubkeys == [deposit.pubkey[8:] for deposit in deposits[:limit]]
+    assert list(state.pending_deposits) == deposits[limit:]
 
 
 @with_izar_and_later
 @spec_state_test
-def test_top_up_deposit_names_xmss_pubkey(spec, state):
-    validator_index = 0
-    pre_validator_count = len(state.validators)
-    pre_balance = state.balances[validator_index]
-    amount = spec.EFFECTIVE_BALANCE_INCREMENT
-    deposit = prepare_pending_deposit(spec, validator_index, amount)
-    assert deposit.pubkey == spec.XMSS_DEPOSIT_PREFIX + state.validators[validator_index].pubkey
-    state.pending_deposits.append(deposit)
-
-    yield from run_process_pending_deposits(spec, state)
-
-    assert len(state.validators) == pre_validator_count
-    assert state.balances[validator_index] == pre_balance + amount
-    assert len(state.pending_deposits) == 0
-
-
-@with_izar_and_later
-@spec_state_test
-def test_top_up_exited_validator_postponed(spec, state):
-    """
-    A top-up for a validator that the fork exited is postponed until the
-    validator is withdrawable.
-    """
-    validator_index = 0
-    validator = state.validators[validator_index]
-    validator.exit_epoch = spec.get_current_epoch(state)
-    validator.withdrawable_epoch = (
-        spec.get_current_epoch(state) + spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
-    )
-    pre_balance = state.balances[validator_index]
-    deposit = prepare_pending_deposit(spec, validator_index, spec.EFFECTIVE_BALANCE_INCREMENT)
-    state.pending_deposits.append(deposit)
-
-    yield from run_process_pending_deposits(spec, state)
-
-    assert state.balances[validator_index] == pre_balance
-    assert len(state.pending_deposits) == 1
-    assert state.pending_deposits[0] == deposit
-
-
-@with_izar_and_later
-@spec_state_test
-def test_top_up_withdrawable_validator_applied_without_churn(spec, state):
-    """
-    Once the exited validator is withdrawable, its top-up is applied without
-    consuming churn, so the validator sweep withdraws it.
-    """
-    validator_index = 0
-    validator = state.validators[validator_index]
-    validator.exit_epoch = spec.get_current_epoch(state)
-    validator.withdrawable_epoch = spec.get_current_epoch(state)
-    pre_balance = state.balances[validator_index]
-    churn = spec.get_activation_churn_limit(state)
-    amount = churn + spec.EFFECTIVE_BALANCE_INCREMENT
-    state.pending_deposits.append(prepare_pending_deposit(spec, validator_index, amount))
-    state.deposit_balance_to_consume = 0
-
-    yield from run_process_pending_deposits(spec, state)
-
-    assert state.balances[validator_index] == pre_balance + amount
-    assert len(state.pending_deposits) == 0
-    assert state.deposit_balance_to_consume == 0
-
-
-@with_izar_and_later
-@spec_state_test
-def test_repeat_deposit_to_new_legacy_validator_is_postponed(spec, state):
-    """
-    A new validator named by a BLS public key is exited at once, so a second
-    deposit for it in the same epoch is a top-up to an exited validator,
-    postponed until it is withdrawable.
-    """
+def test_pending_deposit_not_finalized(spec, state):
     index = len(state.validators)
-    amount = spec.MIN_ACTIVATION_BALANCE
-    deposit = prepare_pending_deposit(spec, index, amount)
-    deposit.pubkey = pubkeys[index]
-    state.pending_deposits.append(deposit)
-    state.pending_deposits.append(deposit)
+    finalized_slot = spec.compute_start_slot_at_epoch(state.finalized_checkpoint.epoch)
+    deposits = [
+        prepare_pending_deposit(spec, index + i, spec.MIN_ACTIVATION_BALANCE, slot=slot)
+        for i, slot in enumerate((finalized_slot, finalized_slot + 1))
+    ]
+    state.pending_deposits = spec.PendingDeposits(data=deposits)
 
     yield from run_process_pending_deposits(spec, state)
 
     assert len(state.validators) == index + 1
-    assert state.balances[index] == amount
-    assert state.validators[index].exit_epoch == spec.get_current_epoch(state)
-    assert len(state.pending_deposits) == 1
+    assert list(state.pending_deposits) == deposits[1:]
+
+
+@with_izar_and_later
+@spec_state_test
+def test_pending_deposit_with_sweep_threshold_above_maximum(spec, state):
+    index = len(state.validators)
+    # The largest sweep threshold that a registration request can set
+    credentials = spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\xff" * 2 + b"\x00" * 9 + b"\x22" * 20
+    deposit = prepare_pending_deposit(
+        spec, index, spec.MIN_ACTIVATION_BALANCE, withdrawal_credentials=credentials
+    )
+    state.pending_deposits.append(deposit)
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert state.validators[index].max_effective_balance == spec.MAX_EFFECTIVE_BALANCE_IZAR

@@ -14,9 +14,7 @@ from eth_consensus_specs.test.helpers.deposits import (
     prepare_deposit_request,
 )
 from eth_consensus_specs.test.helpers.execution_requests import get_non_empty_execution_requests
-from eth_consensus_specs.test.helpers.forks import is_post_izar
 from eth_consensus_specs.test.helpers.keys import (
-    get_deposit_pubkey,
     get_request_pubkey,
     pubkeys,
 )
@@ -250,14 +248,10 @@ def test_process_parent_execution_payload__full_parent_with_execution_requests(s
     appended to ``pending_deposits``; withdrawal and consolidation requests with
     unknown pubkeys are no-ops.
     """
-    deposit_pubkey = spec.BLSPubkey(b"\x01" * 48)
-    if is_post_izar(spec):
-        # Deposit requests named by a BLS public key are ignored from Izar
-        deposit_pubkey = spec.BLSPubkey(spec.XMSS_DEPOSIT_PREFIX + b"\x01" * 40)
     requests = spec.ExecutionRequests(
         deposits=spec.DepositRequests.of(
             spec.DepositRequest(
-                pubkey=deposit_pubkey,
+                pubkey=spec.BLSPubkey(b"\x01" * 48),
                 withdrawal_credentials=spec.Bytes32(b"\x02" * 32),
                 amount=spec.Gwei(32_000_000_000),
                 signature=spec.BLSSignature(b"\x03" * 96),
@@ -271,15 +265,14 @@ def test_process_parent_execution_payload__full_parent_with_execution_requests(s
                 amount=spec.Gwei(16_000_000_000),
             )
         ),
-    )
-    if not is_post_izar(spec):
-        requests.consolidations = spec.ConsolidationRequests.of(
+        consolidations=spec.ConsolidationRequests.of(
             spec.ConsolidationRequest(
                 source_address=spec.ExecutionAddress(b"\x06" * 20),
                 source_pubkey=spec.BLSPubkey(b"\x07" * 48),
                 target_pubkey=spec.BLSPubkey(b"\x08" * 48),
             )
-        )
+        ),
+    )
 
     _commit_parent_requests(spec, state, requests)
     deposit_request = requests.deposits[0]
@@ -607,9 +600,7 @@ def test_process_parent_execution_payload__new_builder_does_not_reuse_topped_up_
 
     new_builder_index = None
     for i, builder in enumerate(state.builders):
-        if builder.pubkey == get_deposit_pubkey(
-            spec, builder_deposit_request_2.pubkey, builder_deposit_request_2.withdrawal_credentials
-        ):
+        if builder.pubkey == builder_deposit_request_2.pubkey:
             new_builder_index = i
             break
 
@@ -646,9 +637,7 @@ def test_process_parent_execution_payload__duplicate_new_builder_after_slot_reus
         amount=amount,
         signed=True,
     )
-    new_pubkey = get_deposit_pubkey(
-        spec, builder_deposit_request_1.pubkey, builder_deposit_request_1.withdrawal_credentials
-    )
+    new_pubkey = builder_deposit_request_1.pubkey
     assert new_pubkey != reused_pubkey
     builder_deposit_request_2 = prepare_process_builder_deposit_request(
         spec,

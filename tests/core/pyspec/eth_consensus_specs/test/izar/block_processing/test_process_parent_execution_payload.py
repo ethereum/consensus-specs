@@ -5,10 +5,9 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
-from eth_consensus_specs.test.helpers.izar.attesting_set import move_outside_attesting_set
+from eth_consensus_specs.test.helpers.izar.attesting_set import exit_unregistered_validator
 from eth_consensus_specs.test.helpers.keys import (
     builder_pubkeys,
-    get_vrf_root,
     pubkeys,
     xmss_pubkeys,
 )
@@ -63,14 +62,13 @@ def prepare_new_validator_deposit_requests(spec, state):
     )
 
 
-def prepare_builder_deposit_requests(spec, state, pubkey):
-    execution_address = state.builders[0].execution_address
-    prefix = spec.heze.BUILDER_WITHDRAWAL_PREFIX
+def prepare_builder_top_up_deposit_requests(spec, state):
+    builder = state.builders[0]
     return spec.BuilderDepositRequests(
         data=[
             spec.BuilderDepositRequest(
-                pubkey=pubkey,
-                withdrawal_credentials=prefix + b"\x00" * 11 + execution_address,
+                pubkey=spec.XMSS_DEPOSIT_PREFIX + builder.pubkey,
+                withdrawal_credentials=b"\xb0" + b"\x00" * 11 + builder.execution_address,
                 amount=spec.MIN_DEPOSIT_AMOUNT,
             )
         ]
@@ -85,6 +83,7 @@ def prepare_validator_pq_registration_requests(spec, state, validator_index):
                 source_address=ADDRESS,
                 validator_pubkey=pubkeys[validator_index],
                 pq_data=b"\x33" * 80,
+                sweep_threshold=32,
             )
         ]
     )
@@ -93,14 +92,9 @@ def prepare_validator_pq_registration_requests(spec, state, validator_index):
 @with_izar_and_later
 @spec_state_test
 def test_parent_payload_deposits_ignored(spec, state):
-    """
-    The deposit and builder deposit requests of a payload after the fork are
-    ignored: no deposit is queued, and no builder is created or topped up.
-    """
-    builder_pubkey = spec.XMSS_DEPOSIT_PREFIX + state.builders[0].pubkey
     requests = spec.ExecutionRequests(
         deposits=prepare_new_validator_deposit_requests(spec, state),
-        builder_deposits=prepare_builder_deposit_requests(spec, state, builder_pubkey),
+        builder_deposits=prepare_builder_top_up_deposit_requests(spec, state),
     )
     pre_pending_deposits = state.pending_deposits.copy()
     pre_builders = state.builders.copy()
@@ -132,34 +126,19 @@ def test_parent_payload_registered_validator_keeps_key(spec, state):
 
 @with_izar_and_later
 @spec_state_test
-def test_parent_payload_late_registration_ignored(spec, state):
-    """
-    A registration request from a payload after the fork is ignored, even for a
-    validator that did not register: registration ends at the upgrade.
-    """
+def test_parent_payload_late_registration_processed(spec, state):
     validator_index = 5
-    move_outside_attesting_set(spec, state, validator_index, registered=False)
-    key_index = len(state.validators)
-    pq_data = xmss_pubkeys[key_index] + get_vrf_root(key_index)
+    exit_unregistered_validator(spec, state, validator_index)
     requests = spec.ExecutionRequests(
-        validator_pq_registrations=spec.ValidatorPQRegistrationRequests(
-            data=[
-                spec.ValidatorPQRegistrationRequest(
-                    source_address=ADDRESS,
-                    validator_pubkey=pubkeys[validator_index],
-                    pq_data=pq_data,
-                )
-            ]
+        validator_pq_registrations=prepare_validator_pq_registration_requests(
+            spec, state, validator_index
         )
     )
 
-    pre_pubkey = state.validators[validator_index].pubkey
-    pre_eligibility = state.validators[validator_index].activation_eligibility_epoch
-
     yield from run_parent_execution_payload_processing(spec, state, requests)
 
-    assert state.validators[validator_index].pubkey == pre_pubkey
-    assert state.validators[validator_index].activation_eligibility_epoch == pre_eligibility
+    assert state.balances[validator_index] == 0
+    assert state.pending_deposits[-1].pubkey == spec.XMSS_DEPOSIT_PREFIX + b"\x33" * 40
 
 
 @with_izar_and_later
@@ -189,24 +168,22 @@ def test_parent_payload_builder_pq_registration_ignored(spec, state):
 @spec_configured_state_test({"IZAR_FORK_EPOCH": 1}, activate_at_genesis=True)
 def test_pre_fork_parent_requests(spec, state):
     """
-    Neither the deposit nor the registration requests of a full parent from
-    before the fork are processed: no deposit is queued, no builder is created,
-    and the keys are those of the upgraded state.
+    The deposit requests of a full parent from before the fork are ignored, but
+    its registration request of an unregistered validator is processed.
     """
     advance_to_last_pre_fork_slot(spec, state)
-    validator_index = 0
+    validator_index = 5
+    exit_unregistered_validator(spec, state, validator_index)
     requests = spec.ExecutionRequests(
         deposits=prepare_new_validator_deposit_requests(spec, state),
-        builder_deposits=prepare_builder_deposit_requests(spec, state, builder_pubkeys[0]),
         validator_pq_registrations=prepare_validator_pq_registration_requests(
             spec, state, validator_index
         ),
     )
-    pre_pending_deposits = state.pending_deposits.copy()
-    pre_builders = state.builders.copy()
+    pre_pending_deposits = len(state.pending_deposits)
 
     yield from run_parent_execution_payload_processing(spec, state, requests)
 
-    assert state.pending_deposits == pre_pending_deposits
-    assert state.builders == pre_builders
-    assert state.validators[validator_index].pubkey != b"\x33" * 40
+    assert len(state.pending_deposits) == pre_pending_deposits + 1
+    assert state.pending_deposits[-1].pubkey == spec.XMSS_DEPOSIT_PREFIX + b"\x33" * 40
+    assert state.balances[validator_index] == 0

@@ -2,8 +2,6 @@ from eth_consensus_specs.test.helpers.deposits import sign_builder_deposit_reque
 from eth_consensus_specs.test.helpers.keys import (
     builder_pubkey_to_privkey,
     builder_pubkeys,
-    get_deposit_pubkey,
-    get_request_pubkey,
 )
 from eth_consensus_specs.test.helpers.state import next_epoch
 
@@ -78,11 +76,6 @@ def prepare_process_builder_deposit_request(
         effective_withdrawal_credentials = (
             spec.BUILDER_WITHDRAWAL_PREFIX + b"\x00" * 11 + spec.sha256(effective_pubkey)[12:]
         )
-    effective_privkey = builder_pubkey_to_privkey.get(effective_pubkey)
-    if effective_privkey is None:
-        effective_privkey = builder_pubkey_to_privkey[
-            get_deposit_pubkey(spec, effective_pubkey, effective_withdrawal_credentials)
-        ]
 
     # Phase 3: Apply state overrides (before creating request)
     if builders is not None:
@@ -106,11 +99,12 @@ def prepare_process_builder_deposit_request(
 
     # Phase 4: Build the request and optionally sign
     request = spec.BuilderDepositRequest(
-        pubkey=get_request_pubkey(spec, effective_pubkey),
+        pubkey=effective_pubkey,
         withdrawal_credentials=effective_withdrawal_credentials,
         amount=effective_amount,
     )
     if signed:
+        effective_privkey = builder_pubkey_to_privkey[effective_pubkey]
         request.signature = sign_builder_deposit_request(spec, request, effective_privkey)
 
     return request
@@ -159,9 +153,7 @@ def assert_process_builder_deposit_request(
     # Find the builder by pubkey
     builder_index = None
     for i, builder in enumerate(state.builders):
-        if builder.pubkey == get_deposit_pubkey(
-            spec, builder_deposit_request.pubkey, builder_deposit_request.withdrawal_credentials
-        ):
+        if builder.pubkey == builder_deposit_request.pubkey:
             builder_index = i
             break
 
@@ -172,9 +164,7 @@ def assert_process_builder_deposit_request(
     # Check if this was a new builder or top-up
     pre_builder_index = None
     for i, builder in enumerate(pre_state.builders):
-        if builder.pubkey == get_deposit_pubkey(
-            spec, builder_deposit_request.pubkey, builder_deposit_request.withdrawal_credentials
-        ):
+        if builder.pubkey == builder_deposit_request.pubkey:
             pre_builder_index = i
             break
 

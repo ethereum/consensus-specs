@@ -59,7 +59,6 @@ get_attesting_indices = cache_this(
     def deprecate_constants(cls) -> set[str]:
         return {
             "BUILDER_WITHDRAWAL_PREFIX",
-            "COMPOUNDING_WITHDRAWAL_PREFIX",
             "CURRENT_SYNC_COMMITTEE_GINDEX_GLOAS",
             "DOMAIN_AGGREGATE_AND_PROOF",
             "DOMAIN_BLS_TO_EXECUTION_CHANGE",
@@ -86,6 +85,7 @@ get_attesting_indices = cache_this(
             "MAX_ATTESTER_SLASHINGS_ELECTRA",
             "MAX_BLS_TO_EXECUTION_CHANGES",
             "MAX_PAYLOAD_ATTESTATIONS",
+            "MAX_PENDING_DEPOSITS_PER_EPOCH",
             "MAX_VOLUNTARY_EXITS",
             "MIN_SYNC_COMMITTEE_PARTICIPANTS",
             "PTC_SIZE",
@@ -151,6 +151,7 @@ get_attesting_indices = cache_this(
         return {
             "add_builder_to_registry",
             "apply_light_client_update",
+            "apply_pending_deposit",
             "block_to_light_client_header",
             "bls_aggregate_signatures",
             "compute_on_chain_aggregate",
@@ -222,7 +223,6 @@ get_attesting_indices = cache_this(
             "process_sync_aggregate",
             "process_sync_committee_contributions",
             "process_sync_committee_updates",
-            "process_validator_pq_registration_request",
             "process_voluntary_exit",
             "queue_excess_active_balance",
             "switch_to_compounding_validator",

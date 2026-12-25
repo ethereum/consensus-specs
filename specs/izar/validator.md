@@ -19,6 +19,7 @@
       - [New `compute_vrf_proof`](#new-compute_vrf_proof)
     - [XMSS public key](#xmss-public-key)
   - [Submit deposit](#submit-deposit)
+  - [Register after the upgrade](#register-after-the-upgrade)
 - [Validator assignments](#validator-assignments)
 - [Beacon chain responsibilities](#beacon-chain-responsibilities)
   - [Block and sidecar proposal](#block-and-sidecar-proposal)
@@ -210,9 +211,19 @@ sign data throughout the lifetime of the validator.
 
 *[Modified in Izar]*
 
-Deposits are disabled. A deposit pending at the upgrade is still applied, but
-any other deposit is not credited, including one in the last payload before the
+Deposits are disabled. The upgrade applies a pending top-up, and refunds a
+pending deposit for a new validator unless it has BLS withdrawal credentials.
+Any later deposit is not credited, including one in the last payload before the
 upgrade, whose requests are applied after it.
+
+### Register after the upgrade
+
+*[New in Izar]*
+
+A validator that the upgrade exited for having no registration can still submit
+a validator PQ registration request, with a sweep threshold of at least its
+effective balance. Once the request is finalized, its balance funds a new
+validator with the registered keys.
 
 ## Validator assignments
 

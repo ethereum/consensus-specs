@@ -113,6 +113,17 @@ def move_outside_attesting_set(spec, state, index, registered=True):
     assert index not in spec.get_active_validator_indices(state, epoch)
 
 
+def exit_unregistered_validator(spec, state, index):
+    """
+    Exit the validator at ``index`` as the upgrade does without a registration.
+    """
+    move_outside_attesting_set(spec, state, index, registered=False)
+    epoch = spec.get_current_epoch(state)
+    validator = state.validators[index]
+    validator.exit_epoch = epoch
+    validator.withdrawable_epoch = epoch + spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
+
+
 def set_fork_in_past(spec, state, epochs=3):
     """
     From genesis, advance ``epochs`` epochs and make the fork the epoch before
