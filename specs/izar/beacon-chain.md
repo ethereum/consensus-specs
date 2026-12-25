@@ -280,7 +280,7 @@ class VRFProof(Vector[Bytes40]):
 ```python
 class XMSSPubkey(Bytes40):
     """
-    A leanXMSS public key, the Merkle root followed by the public parameter.
+    A leanXMSS public key, the public parameter followed by the Merkle root.
     """
 ```
 
