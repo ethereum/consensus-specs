@@ -2,7 +2,6 @@ from eth_consensus_specs.test.context import (
     always_bls,
     spec_state_test,
     with_all_phases_from_to,
-    with_electra_and_later,
 )
 from eth_consensus_specs.test.helpers.constants import ELECTRA, IZAR
 from eth_consensus_specs.test.helpers.deposits import (
@@ -17,7 +16,7 @@ from eth_consensus_specs.test.helpers.withdrawals import (
 )
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_apply_pending_deposit_under_min_activation(spec, state):
     # fresh deposit = next validator index = validator appended to registry
@@ -29,7 +28,7 @@ def test_apply_pending_deposit_under_min_activation(spec, state):
     yield from run_pending_deposit_applying(spec, state, pending_deposit, validator_index)
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_apply_pending_deposit_min_activation(spec, state):
     # fresh deposit = next validator index = validator appended to registry
@@ -41,7 +40,7 @@ def test_apply_pending_deposit_min_activation(spec, state):
     yield from run_pending_deposit_applying(spec, state, pending_deposit, validator_index)
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_apply_pending_deposit_over_min_activation(spec, state):
     # fresh deposit = next validator index = validator appended to registry
@@ -69,7 +68,7 @@ def test_apply_pending_deposit_over_min_activation_next_increment(spec, state):
     assert state.validators[validator_index].effective_balance == spec.MAX_EFFECTIVE_BALANCE
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_apply_pending_deposit_eth1_withdrawal_credentials(spec, state):
     # fresh deposit = next validator index = validator appended to registry
@@ -91,7 +90,7 @@ def test_apply_pending_deposit_eth1_withdrawal_credentials(spec, state):
     yield from run_pending_deposit_applying(spec, state, pending_deposit, validator_index)
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_apply_pending_deposit_compounding_withdrawal_credentials_under_max(spec, state):
     # fresh deposit = next validator index = validator appended to registry
@@ -114,7 +113,7 @@ def test_apply_pending_deposit_compounding_withdrawal_credentials_under_max(spec
     yield from run_pending_deposit_applying(spec, state, pending_deposit, validator_index)
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_apply_pending_deposit_compounding_withdrawal_credentials_max(spec, state):
     # fresh deposit = next validator index = validator appended to registry
@@ -137,7 +136,7 @@ def test_apply_pending_deposit_compounding_withdrawal_credentials_max(spec, stat
     yield from run_pending_deposit_applying(spec, state, pending_deposit, validator_index)
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_apply_pending_deposit_compounding_withdrawal_credentials_over_max(spec, state):
     # fresh deposit = next validator index = validator appended to registry
@@ -189,7 +188,7 @@ def test_apply_pending_deposit_compounding_withdrawal_credentials_over_max_next_
     assert state.validators[validator_index].effective_balance == spec.MAX_EFFECTIVE_BALANCE_ELECTRA
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_apply_pending_deposit_non_versioned_withdrawal_credentials(spec, state):
     # fresh deposit = next validator index = validator appended to registry
@@ -209,7 +208,7 @@ def test_apply_pending_deposit_non_versioned_withdrawal_credentials(spec, state)
     yield from run_pending_deposit_applying(spec, state, pending_deposit, validator_index)
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_apply_pending_deposit_non_versioned_withdrawal_credentials_over_min_activation(
     spec, state
@@ -232,7 +231,7 @@ def test_apply_pending_deposit_non_versioned_withdrawal_credentials_over_min_act
     yield from run_pending_deposit_applying(spec, state, pending_deposit, validator_index)
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 @always_bls
 def test_apply_pending_deposit_correct_sig_but_forked_state(spec, state):
@@ -257,7 +256,7 @@ def test_apply_pending_deposit_incorrect_sig_new_deposit(spec, state):
     )
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_apply_pending_deposit_top_up__min_activation_balance(spec, state):
     validator_index = 0
@@ -317,7 +316,7 @@ def test_apply_pending_deposit_top_up__max_effective_balance_compounding(spec, s
     assert state.validators[validator_index].effective_balance == spec.MAX_EFFECTIVE_BALANCE_ELECTRA
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_apply_pending_deposit_top_up__less_effective_balance(spec, state):
     validator_index = 0
@@ -356,7 +355,7 @@ def test_apply_pending_deposit_incorrect_sig_top_up(spec, state):
     yield from run_pending_deposit_applying(spec, state, pending_deposit, validator_index)
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_apply_pending_deposit_incorrect_withdrawal_credentials_top_up(spec, state):
     validator_index = 0
@@ -516,7 +515,7 @@ def test_ineffective_deposit_with_current_fork_version(spec, state):
     )
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 @always_bls
 def test_apply_pending_deposit_effective_deposit_with_genesis_fork_version(spec, state):
@@ -538,7 +537,7 @@ def test_apply_pending_deposit_effective_deposit_with_genesis_fork_version(spec,
     yield from run_pending_deposit_applying(spec, state, pending_deposit, validator_index)
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_apply_pending_deposit_success_top_up_to_withdrawn_validator(spec, state):
     validator_index = 0

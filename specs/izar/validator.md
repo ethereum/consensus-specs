@@ -19,6 +19,7 @@
       - [New `compute_vrf_proof`](#new-compute_vrf_proof)
     - [XMSS public key](#xmss-public-key)
   - [Submit deposit](#submit-deposit)
+  - [Register after the upgrade](#register-after-the-upgrade)
 - [Validator assignments](#validator-assignments)
 - [Beacon chain responsibilities](#beacon-chain-responsibilities)
   - [Block and sidecar proposal](#block-and-sidecar-proposal)
@@ -208,22 +209,21 @@ sign data throughout the lifetime of the validator.
 
 ### Submit deposit
 
-*[Modified in Izar:EIP8530]*
+*[Modified in Izar]*
 
-After the upgrade, a deposit carries no signature. Its `pubkey` is
-`XMSS_DEPOSIT_PREFIX`, 8 zero bytes, followed by the validator's XMSS public
-key, and its `signature` holds the validator's VRF root followed by 56 zero
-bytes. A deposit whose XMSS public key is already in `state.validators` tops up
-that validator.
+Deposits are disabled. The upgrade applies a pending top-up, and refunds a
+pending deposit for a new validator unless it has BLS withdrawal credentials.
+Any later deposit is not credited, including one in the last payload before the
+upgrade, whose requests are applied after it.
 
-The last 20 bytes of the withdrawal credentials of a deposit that creates a
-validator become its execution address, and bytes 1 and 2 can set its sweep
-threshold in ETH, little-endian, which is otherwise
-`MAX_EFFECTIVE_BALANCE_IZAR`. A deposit with the `0x00` prefix creates no
-validator.
+### Register after the upgrade
 
-*Note*: A deposit whose `pubkey` does not start with 8 zero bytes names a BLS
-public key. It is ignored, and its amount is not credited.
+*[New in Izar]*
+
+A validator that the upgrade exited for having no registration can still submit
+a validator PQ registration request, with a sweep threshold of at least its
+effective balance. Once the request is finalized, its balance funds a new
+validator with the registered keys.
 
 ## Validator assignments
 

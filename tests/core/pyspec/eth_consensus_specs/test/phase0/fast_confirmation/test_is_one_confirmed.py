@@ -8,12 +8,14 @@ from eth_consensus_specs.test.context import (
     single_phase,
     spec_state_test,
     spec_test,
+    with_all_phases_from_to,
     with_altair_and_later,
     with_custom_state,
     with_electra_and_later,
     with_matching_spec_config,
     with_presets,
 )
+from eth_consensus_specs.test.helpers.constants import ELECTRA, IZAR
 from eth_consensus_specs.test.helpers.deposits import (
     prepare_deposit_request,
 )
@@ -1136,7 +1138,7 @@ def test_is_one_confirmed_large_validator_voting_in_empty_slot(spec, state):
 
 
 @only_generator("too slow")
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @with_presets([MINIMAL], reason="too slow")
 @with_custom_state(
     balances_fn=default_balances,
@@ -1637,7 +1639,7 @@ def test_is_one_confirmed_fails_with_precise_committee_weight(spec, state):
 
 
 @only_generator("too slow")
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @with_presets([MINIMAL], reason="too slow")
 @with_custom_state(
     balances_fn=default_balances,
@@ -1731,7 +1733,7 @@ def test_is_one_confirmed_fails_inactive_attester_not_in_balance_source(spec, st
 
 
 @only_generator("too slow")
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @with_presets([MINIMAL], reason="too slow")
 @with_custom_state(
     balances_fn=default_balances,
@@ -1968,7 +1970,7 @@ def test_compute_committee_weight_between_slots_matches_fork_choice_weight_full_
 
 
 @only_generator("too slow")
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @with_presets([MINIMAL], reason="too slow")
 @with_custom_state(
     balances_fn=default_balances,

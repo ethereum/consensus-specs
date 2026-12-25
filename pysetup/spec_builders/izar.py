@@ -58,7 +58,7 @@ get_attesting_indices = cache_this(
     @classmethod
     def deprecate_constants(cls) -> set[str]:
         return {
-            "COMPOUNDING_WITHDRAWAL_PREFIX",
+            "BUILDER_WITHDRAWAL_PREFIX",
             "CURRENT_SYNC_COMMITTEE_GINDEX_GLOAS",
             "DOMAIN_AGGREGATE_AND_PROOF",
             "DOMAIN_BLS_TO_EXECUTION_CHANGE",
@@ -85,6 +85,7 @@ get_attesting_indices = cache_this(
             "MAX_ATTESTER_SLASHINGS_ELECTRA",
             "MAX_BLS_TO_EXECUTION_CHANGES",
             "MAX_PAYLOAD_ATTESTATIONS",
+            "MAX_PENDING_DEPOSITS_PER_EPOCH",
             "MAX_VOLUNTARY_EXITS",
             "MIN_SYNC_COMMITTEE_PARTICIPANTS",
             "PTC_SIZE",
@@ -148,7 +149,9 @@ get_attesting_indices = cache_this(
     @classmethod
     def deprecate_functions(cls) -> set[str]:
         return {
+            "add_builder_to_registry",
             "apply_light_client_update",
+            "apply_pending_deposit",
             "block_to_light_client_header",
             "bls_aggregate_signatures",
             "compute_on_chain_aggregate",
@@ -171,6 +174,7 @@ get_attesting_indices = cache_this(
             "get_contribution_and_proof_signature",
             "get_contribution_due_ms",
             "get_epoch_signature",
+            "get_index_for_new_builder",
             "get_indexed_payload_attestation",
             "get_lc_execution_root",
             "get_max_effective_balance",
@@ -189,6 +193,7 @@ get_attesting_indices = cache_this(
             "is_aggregator",
             "is_assigned_to_sync_committee",
             "is_better_update",
+            "is_builder_withdrawal_credential",
             "is_compounding_withdrawal_credential",
             "is_finality_update",
             "is_full_validator_set_covered",
@@ -207,7 +212,9 @@ get_attesting_indices = cache_this(
             "normalize_merkle_branch",
             "notify_ptc_messages",
             "process_bls_to_execution_change",
+            "process_builder_deposit_request",
             "process_builder_pq_registration_request",
+            "process_deposit_request",
             "process_light_client_finality_update",
             "process_light_client_optimistic_update",
             "process_light_client_store_force_update",
@@ -216,7 +223,6 @@ get_attesting_indices = cache_this(
             "process_sync_aggregate",
             "process_sync_committee_contributions",
             "process_sync_committee_updates",
-            "process_validator_pq_registration_request",
             "process_voluntary_exit",
             "queue_excess_active_balance",
             "switch_to_compounding_validator",

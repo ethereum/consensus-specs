@@ -224,13 +224,12 @@ def test_transition_with_unregistered(state, fork_epoch, spec, post_spec, pre_ta
 
 
 @with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=IZAR, fork_epoch=2)])
-def test_transition_full_last_pre_fork_payload_registration_ignored(
+def test_transition_full_last_pre_fork_payload_late_registration(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
 ):
     """
-    Test that a PQ registration request in the full payload of the last Heze
-    block, for a validator that did not register, is ignored by the first Izar
-    block: the upgrade exited the validator, and registration ends at it.
+    Test that the first Izar block processes a PQ registration request in the
+    full payload of the last Heze block, for a validator that did not register.
     """
     post_spec, _ = spec_with_config_overrides(
         get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch}
@@ -241,6 +240,8 @@ def test_transition_full_last_pre_fork_payload_registration_ignored(
             spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
         )
     register_xmss_pubkeys(spec, state, range(1, len(state.validators)))
+    # Keep the validator above the minimum balance despite its penalties
+    state.balances[validator_index] += spec.EFFECTIVE_BALANCE_INCREMENT
     yield "pre", state
 
     key_index = len(state.validators)
@@ -251,6 +252,7 @@ def test_transition_full_last_pre_fork_payload_registration_ignored(
                 source_address=ADDRESS,
                 validator_pubkey=state.validators[validator_index].pubkey,
                 pq_data=pq_data,
+                sweep_threshold=32,
             )
         ]
     )
@@ -275,6 +277,8 @@ def test_transition_full_last_pre_fork_payload_registration_ignored(
     blocks.append(post_tag(sign_block(post_spec, state, block)))
 
     assert state.validators[validator_index].pubkey == legacy_pubkey
+    assert state.balances[validator_index] == 0
+    assert state.pending_deposits[-1].pubkey == post_spec.XMSS_DEPOSIT_PREFIX + pq_data[:40]
 
     yield "blocks", blocks
     yield "post", state

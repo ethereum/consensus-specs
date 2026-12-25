@@ -26,3 +26,8 @@ MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK: 128
 MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK: 128
 # 2**6 (= 64) attester slashings
 MAX_ATTESTER_SLASHINGS_IZAR: 64
+
+# Pending deposits processing
+# ---------------------------------------------------------------
+# 2**7 (= 128) pending deposits
+MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR: 128

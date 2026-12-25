@@ -49,18 +49,14 @@ def run_fork_test(post_spec, pre_state):
         "historical_roots",
         "randao_mixes",
         "slashings",
-        "previous_epoch_participation",
-        "current_epoch_participation",
         "justification_bits",
         "previous_justified_checkpoint",
         "current_justified_checkpoint",
         "finalized_checkpoint",
-        "inactivity_scores",
         "latest_block_hash",
         "next_withdrawal_index",
         "next_withdrawal_validator_index",
         "historical_summaries",
-        "deposit_balance_to_consume",
         "next_withdrawal_builder_index",
         "execution_payload_availability",
         "latest_execution_payload_bid",
@@ -68,6 +64,17 @@ def run_fork_test(post_spec, pre_state):
     ]
     for field in stable_fields:
         assert getattr(pre_state, field) == getattr(post_state, field), field
+    # Pending deposits can append validators
+    count = len(pre_state.validators)
+    new_count = len(post_state.validators) - count
+    for field in (
+        "previous_epoch_participation",
+        "current_epoch_participation",
+        "inactivity_scores",
+    ):
+        assert list(getattr(post_state, field)) == (
+            list(getattr(pre_state, field)) + [0] * new_count
+        ), field
     assert not hasattr(post_state, "current_sync_committee")
     assert not hasattr(post_state, "next_sync_committee")
     assert not hasattr(post_state, "validator_pq_registrations")
@@ -136,23 +143,29 @@ def run_fork_test(post_spec, pre_state):
         and registration.target_index == registration.validator_index
     }
 
-    # Pending deposits for existing validators are renamed to their XMSS keys,
-    # and the others that name an XMSS key are removed
+    # Pending deposits for new validators create one exited validator for each
+    # BLS public key and withdrawal credentials
+    assert len(post_state.pending_deposits) == 0
+    assert post_state.deposit_balance_to_consume == 0
     pre_pubkeys = [validator.pubkey for validator in pre_state.validators]
-    kept_deposits = [
-        deposit
-        for deposit in pre_state.pending_deposits
-        if deposit.pubkey in pre_pubkeys or post_spec.is_legacy_pubkey(deposit.pubkey)
-    ]
-    for pre_deposit, post_deposit in zip(kept_deposits, post_state.pending_deposits, strict=True):
-        if pre_deposit.pubkey in pre_pubkeys:
-            index = pre_pubkeys.index(pre_deposit.pubkey)
-            assert post_deposit.pubkey == (
-                post_spec.XMSS_DEPOSIT_PREFIX + post_state.validators[index].pubkey
-            )
-        else:
-            assert post_deposit.pubkey == pre_deposit.pubkey
-        assert post_deposit.amount == pre_deposit.amount
+    new_balances = {}
+    for deposit in pre_state.pending_deposits:
+        credentials = deposit.withdrawal_credentials
+        if deposit.pubkey not in pre_pubkeys and credentials[:1] != b"\x00":
+            key = (deposit.pubkey, credentials)
+            new_balances[key] = new_balances.get(key, 0) + int(deposit.amount)
+    assert list(post_state.balances)[count:] == list(new_balances.values())
+    new_validators = list(post_state.validators)[count:]
+    for (pubkey, credentials), validator in zip(new_balances, new_validators, strict=True):
+        digest = post_spec.keccak256(pubkey + credentials + post_spec.LEGACY_DEPOSIT_PUBKEY_DOMAIN)
+        assert validator.pubkey == digest + post_spec.Bytes8()
+        assert validator.vrf_root == post_spec.compute_legacy_vrf_root(pubkey)
+        assert validator.execution_address == credentials[12:]
+        assert validator.activation_epoch == post_spec.FAR_FUTURE_EPOCH
+        assert validator.exit_epoch == fork_epoch
+        assert validator.withdrawable_epoch == (
+            fork_epoch + post_spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+        )
 
     # Pending partial withdrawals of legacy validators are discarded
     assert list(post_state.pending_partial_withdrawals) == [
@@ -215,16 +228,19 @@ def run_fork_test(post_spec, pre_state):
         amount = min(capacity, max(0, balances[source_index] - locked))
         balances[source_index] -= amount
         balances[target_index] += amount
-    assert [int(balance) for balance in post_state.balances] == balances
+    # Then the other pending deposits top up their validators
+    for deposit in pre_state.pending_deposits:
+        if deposit.pubkey in pre_pubkeys:
+            balances[pre_pubkeys.index(deposit.pubkey)] += int(deposit.amount)
+    assert list(post_state.balances)[:count] == balances
     assert len(post_state.pending_consolidations) == 0
 
     increment = int(post_spec.EFFECTIVE_BALANCE_INCREMENT)
     hysteresis_increment = increment // int(post_spec.HYSTERESIS_QUOTIENT)
     downward_threshold = hysteresis_increment * int(post_spec.HYSTERESIS_DOWNWARD_MULTIPLIER)
     upward_threshold = hysteresis_increment * int(post_spec.HYSTERESIS_UPWARD_MULTIPLIER)
-    assert len(post_state.validators) == len(pre_state.validators)
     for index, (pre_validator, post_validator) in enumerate(
-        zip(pre_state.validators, post_state.validators, strict=True)
+        zip(pre_state.validators, list(post_state.validators)[:count], strict=True)
     ):
         # The execution address is that of execution withdrawal credentials
         assert post_validator.version == 0
@@ -236,7 +252,7 @@ def run_fork_test(post_spec, pre_state):
         assert post_validator.max_effective_balance == max_effective_balances[index]
 
         # Effective balances are updated, with hysteresis, after the
-        # consolidations
+        # consolidations and the pending deposits
         balance = balances[index]
         effective_balance = int(pre_validator.effective_balance)
         if (

@@ -1,7 +1,9 @@
 from eth_consensus_specs.test.context import (
     spec_state_test,
+    with_all_phases_from_to,
     with_electra_and_later,
 )
+from eth_consensus_specs.test.helpers.constants import ELECTRA, IZAR
 from eth_consensus_specs.test.helpers.deposits import get_placeholder_deposit_signature
 from eth_consensus_specs.test.helpers.epoch_processing import (
     run_epoch_processing_to,
@@ -240,7 +242,7 @@ def test_pending_consolidation_compounding_creds(spec, state):
     assert len(state.pending_deposits) == 0
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_pending_consolidation_with_pending_deposit(spec, state):
     current_epoch = spec.get_current_epoch(state)
