@@ -1068,12 +1068,16 @@ def validate_execution_payload_bid_gossip(
     if bid.fee_recipient != proposer_preferences.fee_recipient:
         raise GossipIgnore("bid's fee recipient does not match the proposer's preference")
 
-    # [IGNORE] The bid's parent block hash is the hash of a known execution payload
-    if bid.parent_block_hash not in seen.execution_payloads:
-        raise GossipIgnore("bid's parent block hash is not a known execution payload")
+    payloads: dict[Hash32, ExecutionPayload] = {}
+    for envelope in store.payloads.values():
+        payloads[envelope.payload.block_hash] = envelope.payload
+
+    # [IGNORE] The bid's parent block hash is the hash of a verified execution payload
+    if bid.parent_block_hash not in payloads:
+        raise GossipIgnore("bid's parent block hash is not a verified execution payload")
 
     # [IGNORE] The bid's gas limit is compatible with the proposer's target gas limit
-    parent_gas_limit = seen.execution_payloads[bid.parent_block_hash].gas_limit
+    parent_gas_limit = payloads[bid.parent_block_hash].gas_limit
     if not is_gas_limit_target_compatible(
         parent_gas_limit, bid.gas_limit, proposer_preferences.target_gas_limit
     ):
@@ -1196,10 +1200,14 @@ def validate_execution_payload_bid_gossip(
      if bid.fee_recipient != proposer_preferences.fee_recipient:
          raise GossipIgnore("bid's fee recipient does not match the proposer's preference")
 
-     if bid.parent_block_hash not in seen.execution_payloads:
-         raise GossipIgnore("bid's parent block hash is not a known execution payload")
+     payloads: dict[Hash32, ExecutionPayload] = {}
+     for envelope in store.payloads.values():
+         payloads[envelope.payload.block_hash] = envelope.payload
 
-     parent_gas_limit = seen.execution_payloads[bid.parent_block_hash].gas_limit
+     if bid.parent_block_hash not in payloads:
+         raise GossipIgnore("bid's parent block hash is not a verified execution payload")
+
+     parent_gas_limit = payloads[bid.parent_block_hash].gas_limit
      if not is_gas_limit_target_compatible(
          parent_gas_limit, bid.gas_limit, proposer_preferences.target_gas_limit
      ):
