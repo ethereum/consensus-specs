@@ -39,9 +39,12 @@ def get_execution_payload_bid_signature(spec, state, bid, privkey):
 
 def get_execution_payload_envelope_signature(spec, state, envelope, privkey):
     """
-    Sign ``envelope`` with ``privkey``.
+    Sign ``envelope`` with ``privkey``. A self-built envelope is not signed from
+    Izar on.
     """
     if is_post_izar(spec):
+        if envelope.builder_index == spec.BUILDER_INDEX_SELF_BUILD:
+            return get_placeholder_signature(spec)
         return spec.get_execution_payload_envelope_signature(
             state, envelope, get_xmss_privkey(privkey), XMSS_TEST_LEAF_INDEX
         )

@@ -1,15 +1,23 @@
 from eth_consensus_specs.test.context import (
+    always_bls,
+    expect_assertion_error,
     spec_configured_state_test,
+    spec_state_test,
     with_izar_and_later,
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
+from eth_consensus_specs.test.helpers.execution_payload import build_execution_payload_envelope
 from eth_consensus_specs.test.helpers.fork_choice import get_genesis_forkchoice_store_and_block
 from eth_consensus_specs.test.helpers.gloas.proposer_preferences import (
     build_signed_proposer_preferences,
 )
 from eth_consensus_specs.test.helpers.gossip import get_seen, run_validate_gossip
 from eth_consensus_specs.test.helpers.keys import privkeys
-from eth_consensus_specs.test.helpers.signatures import get_payload_attestation_message_signature
+from eth_consensus_specs.test.helpers.signatures import (
+    get_payload_attestation_message_signature,
+    get_xmss_privkey,
+    XMSS_TEST_LEAF_INDEX,
+)
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
 # The gossip checks at the upgrade that no ``gossip_validation`` vector can test
@@ -99,3 +107,36 @@ def test_proposer_preferences_gossip__ignore_upgrade_epoch(spec, state):
         )
 
         assert result == expected
+
+
+@with_izar_and_later
+@spec_state_test
+@always_bls
+def test_verify_backfilled_execution_payload_envelope_signature__self_build(spec, state):
+    """
+    A backfilled self-built envelope passes with the empty signature and fails
+    with the proposer's signature.
+    """
+    block = build_empty_block_for_next_slot(spec, state)
+    signed_block = state_transition_and_sign_block(spec, state, block)
+    envelope = build_execution_payload_envelope(
+        spec, state, signed_block.message.hash_tree_root(), signed_block.message
+    )
+    assert envelope.builder_index == spec.BUILDER_INDEX_SELF_BUILD
+
+    signed_envelope = spec.SignedExecutionPayloadEnvelope(message=envelope)
+    spec.verify_backfilled_execution_payload_envelope_signature(
+        state, signed_block.message, signed_envelope
+    )
+
+    signed_envelope.signature = spec.get_execution_payload_envelope_signature(
+        state,
+        envelope,
+        get_xmss_privkey(privkeys[signed_block.message.proposer_index]),
+        XMSS_TEST_LEAF_INDEX,
+    )
+    expect_assertion_error(
+        lambda: spec.verify_backfilled_execution_payload_envelope_signature(
+            state, signed_block.message, signed_envelope
+        )
+    )
