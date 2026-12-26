@@ -1120,9 +1120,8 @@ class WithdrawalRequest(Container):
 
 *[New in Izar:EIP8558]*
 
-*Note*: `core` is in core rank order, best first, as of the last update that
-ranked it. `orbit` is sorted by validator index. `orbit_candidate_count` is the
-number of candidates the orbit was drawn from.
+*Note*: `core` and `orbit` are sorted by validator index.
+`orbit_candidate_count` is the number of candidates the orbit was drawn from.
 
 ```python
 class AttestingSet(Container):
@@ -2116,7 +2115,7 @@ def compute_core_indices_and_update_churn(
     core = {index for index in previous_core if is_active_validator(state.validators[index], epoch)}
     # During an inactivity leak no validator enters a non-empty core
     if is_in_inactivity_leak(state) and len(core) > 0:
-        return [index for index in previous_core if index in core]
+        return sorted(core)
     budget = state.core_entry_balance + get_core_entry_churn_limit(state)
 
     # The target core is the top of the core and the non-exiting candidates
@@ -2144,7 +2143,7 @@ def compute_core_indices_and_update_churn(
         budget -= cost
     # The leftover budget is kept only while an entrant waits
     state.core_entry_balance = budget if len(admitted) < len(entrants) else Gwei(0)
-    return sorted(staying + admitted, key=lambda index: get_core_rank(state, epoch, index))
+    return sorted(staying + admitted)
 ```
 
 #### New `compute_orbit_indices`

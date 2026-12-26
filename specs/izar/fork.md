@@ -385,7 +385,7 @@ def initialize_attesting_sets(state: BeaconState) -> None:
 
     rank = lambda index: get_core_rank(state, epoch, index)
     ranked_core_candidates = sorted(core_candidates, key=rank)
-    core = ranked_core_candidates[:CORE_SIZE]
+    core = sorted(ranked_core_candidates[:CORE_SIZE])
 
     core_indices = set(core)
     for next_epoch in (epoch, epoch + 1):

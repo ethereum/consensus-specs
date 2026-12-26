@@ -64,6 +64,34 @@ def test_fork_proposers_are_registered(spec, phases, state):
 @spec_test
 @with_state
 @with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_core_sorted_by_validator_index(spec, phases, state):
+    """
+    The upgrade stores the core of the upgrade epoch and the next sorted by
+    validator index, not in rank order. The larger validator at the highest
+    index tops the ranking but comes last in the core.
+    """
+    count = len(state.validators)
+    set_credentials(spec, state, range(count), spec.COMPOUNDING_WITHDRAWAL_PREFIX)
+    largest = count - 1
+    set_balance(spec, state, largest, 64)
+    register_xmss_pubkeys(spec, state)
+    epoch = spec.get_current_epoch(state)
+
+    post_state = yield from run_fork_test(phases[IZAR], state)
+
+    post_spec = phases[IZAR]
+    core = get_core(post_spec, post_state, epoch)
+    ranked = sorted(core, key=lambda index: post_spec.get_core_rank(post_state, epoch, index))
+    assert ranked[0] == largest
+    assert core[-1] == largest
+    for next_epoch_ in (epoch, epoch + 1):
+        assert get_core(post_spec, post_state, next_epoch_) == sorted(core)
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_state
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
 def test_fork_unregistered_scheduled_validator_not_in_core(spec, phases, state):
     """
     A validator that did not register and was scheduled to be activated is
