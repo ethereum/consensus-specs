@@ -425,6 +425,97 @@ def test_fork_pending_new_validator_deposits(spec, phases, state):
 @spec_test
 @with_state
 @with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_pending_top_up_deposit_with_bls_credentials(spec, phases, state):
+    register_xmss_pubkeys(spec, state)
+    credentials = spec.BLS_WITHDRAWAL_PREFIX + b"\x88" * 31
+    amount = spec.EFFECTIVE_BALANCE_INCREMENT
+    state.pending_deposits.append(
+        prepare_pending_deposit(spec, 0, amount, withdrawal_credentials=credentials)
+    )
+    yield from run_fork_test(phases[IZAR], state)
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_state
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_pending_top_up_deposits_over_epoch_limit(spec, phases, state):
+    register_xmss_pubkeys(spec, state)
+    for index in range(spec.MAX_PENDING_DEPOSITS_PER_EPOCH + 1):
+        state.pending_deposits.append(
+            prepare_pending_deposit(spec, index, spec.EFFECTIVE_BALANCE_INCREMENT)
+        )
+    yield from run_fork_test(phases[IZAR], state)
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_state
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_pending_top_up_deposits_after_consolidation(spec, phases, state):
+    source, target = 0, 1
+    register_xmss_pubkeys(spec, state)
+    state.validator_pq_registrations[target].sweep_threshold = 8192
+    spec.initiate_validator_consolidation(state, source, target)
+    amount = spec.EFFECTIVE_BALANCE_INCREMENT
+    for index in (source, target):
+        state.pending_deposits.append(prepare_pending_deposit(spec, index, amount))
+
+    post_state = yield from run_fork_test(phases[IZAR], state)
+
+    # The source keeps its top-up, since the consolidation is applied first
+    assert post_state.balances[source] == amount
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_state
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_pending_new_validator_deposits_with_same_credentials(spec, phases, state):
+    register_xmss_pubkeys(spec, state)
+    next_epoch(spec, state)
+    new_index = len(state.validators)
+    credentials = spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x66" * 20
+    amounts = [spec.MIN_ACTIVATION_BALANCE, spec.EFFECTIVE_BALANCE_INCREMENT]
+    for offset, amount in enumerate(amounts):
+        # Not finalized
+        state.pending_deposits.append(
+            prepare_pending_deposit(
+                spec,
+                new_index + offset,
+                amount,
+                withdrawal_credentials=credentials,
+                slot=state.slot,
+            )
+        )
+
+    post_state = yield from run_fork_test(phases[IZAR], state)
+
+    assert list(post_state.balances)[new_index:] == amounts
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_state
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_pending_new_validator_deposit_with_unknown_credentials(spec, phases, state):
+    register_xmss_pubkeys(spec, state)
+    new_index = len(state.validators)
+    credentials = b"\x03" + b"\x00" * 11 + b"\x66" * 20
+    amount = spec.MIN_ACTIVATION_BALANCE
+    state.pending_deposits.append(
+        prepare_pending_deposit(spec, new_index, amount, withdrawal_credentials=credentials)
+    )
+
+    post_state = yield from run_fork_test(phases[IZAR], state)
+
+    assert post_state.validators[new_index].execution_address == b"\x66" * 20
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_state
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
 def test_fork_next_epoch(spec, phases, state):
     register_xmss_pubkeys(spec, state)
     next_epoch(spec, state)
