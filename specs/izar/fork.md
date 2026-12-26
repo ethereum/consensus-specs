@@ -313,10 +313,8 @@ def process_legacy_deposits(pre: heze.BeaconState, post: BeaconState) -> None:
             continue
 
         # Deposits with different withdrawal credentials are refunded separately
-        digest = keccak256(
-            deposit.pubkey + deposit.withdrawal_credentials + LEGACY_DEPOSIT_PUBKEY_DOMAIN
-        )
-        pubkey = XMSSPubkey(digest + Bytes8())
+        data = deposit.pubkey + deposit.withdrawal_credentials + LEGACY_DEPOSIT_PUBKEY_DOMAIN
+        pubkey = XMSSPubkey(keccak256(data) + Bytes8())
         if pubkey in new_pubkey_to_index:
             increase_balance(post, new_pubkey_to_index[pubkey], deposit.amount)
             continue
