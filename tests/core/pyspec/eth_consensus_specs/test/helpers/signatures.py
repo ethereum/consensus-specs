@@ -39,8 +39,8 @@ def get_execution_payload_bid_signature(spec, state, bid, privkey):
 
 def get_execution_payload_envelope_signature(spec, state, envelope, privkey):
     """
-    Sign ``envelope`` with ``privkey``. A self-built envelope is not signed from
-    Izar on.
+    Sign ``envelope`` with ``privkey``. From Izar onwards, a self-built envelope
+    is no longer signed.
     """
     if is_post_izar(spec):
         if envelope.builder_index == spec.BUILDER_INDEX_SELF_BUILD:
