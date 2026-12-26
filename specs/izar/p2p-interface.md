@@ -1727,7 +1727,9 @@ Izar changes the SSZ type of `SignedExecutionPayloadEnvelope` through the
 *[Modified in Izar:EIP8530]*
 
 *Note*: The envelopes of blocks before the fork are signed with BLS keys, which
-the state no longer holds, so their signatures are not verified.
+the state no longer holds, so their signatures are not verified. Self-built
+envelopes are not signed from the fork onward, so their signature must be the
+empty `XMSSSignature()`.
 
 ```python
 def verify_backfilled_execution_payload_envelope_signature(
@@ -1746,7 +1748,9 @@ def verify_backfilled_execution_payload_envelope_signature(
 
     envelope = signed_envelope.message
     if envelope.builder_index == BUILDER_INDEX_SELF_BUILD:
-        pubkey = state.validators[block.proposer_index].pubkey
+        # [Modified in Izar:EIP8530]
+        assert signed_envelope.signature == XMSSSignature()
+        return
     elif is_original_builder(state, envelope.builder_index, block.slot):
         pubkey = state.builders[envelope.builder_index].pubkey
     else:
@@ -1778,7 +1782,9 @@ def verify_backfilled_execution_payload_envelope_signature(
 +
      envelope = signed_envelope.message
      if envelope.builder_index == BUILDER_INDEX_SELF_BUILD:
-         pubkey = state.validators[block.proposer_index].pubkey
+-        pubkey = state.validators[block.proposer_index].pubkey
++        assert signed_envelope.signature == XMSSSignature()
++        return
      elif is_original_builder(state, envelope.builder_index, block.slot):
          pubkey = state.builders[envelope.builder_index].pubkey
      else:

@@ -2890,17 +2890,22 @@ def get_validators_sweep_withdrawals(
 
 *[Modified in Izar:EIP8530]*
 
+*Note*: A self-built envelope is not signed, as a self-built bid is not. The
+proposer's signed block already commits to every field of the envelope: the bid
+names the payload's block hash and execution requests root, and gossip
+validation computes the block hash from the envelope. The signature must be the
+empty `XMSSSignature()`, so that each envelope has one valid encoding.
+
 ```python
 def verify_execution_payload_envelope_signature(
     state: BeaconState, signed_envelope: SignedExecutionPayloadEnvelope
 ) -> bool:
     builder_index = signed_envelope.message.builder_index
+    # [Modified in Izar:EIP8530]
     if builder_index == BUILDER_INDEX_SELF_BUILD:
-        validator_index = state.latest_block_header.proposer_index
-        pubkey = state.validators[validator_index].pubkey
-    else:
-        pubkey = state.builders[builder_index].pubkey
+        return signed_envelope.signature == XMSSSignature()
 
+    pubkey = state.builders[builder_index].pubkey
     signing_root = compute_signing_root(
         signed_envelope.message, get_domain(state, DOMAIN_BEACON_BUILDER)
     )
@@ -2917,11 +2922,13 @@ def verify_execution_payload_envelope_signature(
  ) -> bool:
      builder_index = signed_envelope.message.builder_index
      if builder_index == BUILDER_INDEX_SELF_BUILD:
-         validator_index = state.latest_block_header.proposer_index
-         pubkey = state.validators[validator_index].pubkey
-     else:
-         pubkey = state.builders[builder_index].pubkey
+-        validator_index = state.latest_block_header.proposer_index
+-        pubkey = state.validators[validator_index].pubkey
+-    else:
+-        pubkey = state.builders[builder_index].pubkey
++        return signed_envelope.signature == XMSSSignature()
 
++    pubkey = state.builders[builder_index].pubkey
      signing_root = compute_signing_root(
          signed_envelope.message, get_domain(state, DOMAIN_BEACON_BUILDER)
      )

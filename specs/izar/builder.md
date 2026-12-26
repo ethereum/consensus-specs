@@ -106,6 +106,11 @@ def get_execution_payload_bid_signature(
 
 *[Modified in Izar:EIP8530]*
 
+A proposer that builds its own payload (`envelope.builder_index` is
+`BUILDER_INDEX_SELF_BUILD`) does not sign the envelope and uses no XMSS leaf for
+it: it sets `signed_execution_payload_envelope.signature` to the empty
+`XMSSSignature()`. A builder signs the envelope using:
+
 ```python
 def get_execution_payload_envelope_signature(
     state: BeaconState,

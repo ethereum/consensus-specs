@@ -20,8 +20,8 @@ from eth_consensus_specs.test.helpers.fork_choice import (
 )
 from eth_consensus_specs.test.helpers.keys import builder_privkeys, privkeys
 from eth_consensus_specs.test.helpers.signatures import (
-    get_dummy_signature,
     get_execution_payload_envelope_signature,
+    get_invalid_signature,
 )
 from eth_consensus_specs.test.helpers.state import (
     state_transition_and_sign_block,
@@ -68,7 +68,7 @@ def _build_invalid_envelope(spec, state, block_root, signed_block, **overrides):
             privkey = builder_privkeys[envelope.builder_index]
         signature = get_execution_payload_envelope_signature(spec, state, envelope, privkey)
     else:
-        signature = get_dummy_signature(spec)
+        signature = get_invalid_signature(spec)
 
     return spec.SignedExecutionPayloadEnvelope(message=envelope, signature=signature)
 

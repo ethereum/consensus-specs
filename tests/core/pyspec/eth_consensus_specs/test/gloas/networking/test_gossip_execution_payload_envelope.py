@@ -26,7 +26,7 @@ from eth_consensus_specs.test.helpers.gossip import (
     wrap_genesis_block,
 )
 from eth_consensus_specs.test.helpers.signatures import (
-    get_dummy_signature,
+    get_invalid_signature,
 )
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 from eth_consensus_specs.test.helpers.withdrawals import set_validator_partially_withdrawable
@@ -271,7 +271,7 @@ def test_gossip_execution_payload_envelope__reject_invalid_signature(spec, state
     yield "blocks", "meta", [{"block": get_filename(b)} for b in blocks]
 
     seen = get_seen(spec)
-    signed_envelope.signature = get_dummy_signature(spec)
+    signed_envelope.signature = get_invalid_signature(spec)
     yield get_filename(signed_envelope), signed_envelope
 
     messages = []
