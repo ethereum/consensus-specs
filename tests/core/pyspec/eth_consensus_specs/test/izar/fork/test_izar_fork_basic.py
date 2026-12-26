@@ -1,4 +1,6 @@
 from eth_consensus_specs.test.context import (
+    default_activation_threshold,
+    default_balances_electra,
     large_validator_set,
     low_balances,
     misc_balances,
@@ -450,7 +452,7 @@ def test_fork_pending_top_up_deposits_over_epoch_limit(spec, phases, state):
 
 @with_phases(phases=[HEZE], other_phases=[IZAR])
 @spec_test
-@with_state
+@with_custom_state(default_balances_electra, default_activation_threshold)
 @with_meta_tags(IZAR_FORK_TEST_META_TAGS)
 def test_fork_pending_top_up_deposits_after_consolidation(spec, phases, state):
     source, target = 0, 1
