@@ -221,9 +221,9 @@ upgrade, whose requests are applied after it.
 *[New in Izar]*
 
 A validator that the upgrade exited for having no registration can still submit
-a validator PQ registration request, with a sweep threshold of at least its
-effective balance. Once the request is finalized, its balance funds a new
-validator with the registered keys.
+a validator PQ registration request until it becomes withdrawable, with a sweep
+threshold of at least its effective balance. Once the request is finalized, its
+balance funds a new validator with the registered keys.
 
 ## Validator assignments
 
