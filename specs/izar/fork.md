@@ -137,8 +137,8 @@ identified by checking for that derived key. This works only because a
 registered XMSS public key can never be a derived one. The PQ registration
 system contract checks a proof of possession for each registered XMSS public
 key. Producing one for a derived XMSS public key would require an XMSS secret
-key whose public key equals a hash of a BLS public key. Finding such a key is
-computationally infeasible.
+key whose public key equals the first 40 bytes of a BLS public key. Finding such
+a key is computationally infeasible.
 
 ```python
 def is_legacy_validator(
