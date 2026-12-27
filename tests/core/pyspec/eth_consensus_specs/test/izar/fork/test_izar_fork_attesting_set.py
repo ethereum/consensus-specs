@@ -84,8 +84,8 @@ def test_fork_core_sorted_by_validator_index(spec, phases, state):
     ranked = sorted(core, key=lambda index: post_spec.get_core_rank(post_state, epoch, index))
     assert ranked[0] == largest
     assert core[-1] == largest
-    for next_epoch_ in (epoch, epoch + 1):
-        assert get_core(post_spec, post_state, next_epoch_) == sorted(core)
+    assert core == sorted(set(core))
+    assert get_core(post_spec, post_state, epoch + 1) == core
 
 
 @with_phases(phases=[HEZE], other_phases=[IZAR])

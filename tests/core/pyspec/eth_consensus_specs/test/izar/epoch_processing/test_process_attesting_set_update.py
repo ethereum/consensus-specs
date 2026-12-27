@@ -92,7 +92,7 @@ def test_core_sorted_by_validator_index(spec, state):
     ranked = sorted(core, key=lambda index: spec.get_core_rank(state, epoch, index))
     assert ranked[0] == outside[0]
     assert core[-1] == outside[0]
-    assert core == sorted(core)
+    assert core == sorted(set(core))
 
 
 @with_izar_and_later
