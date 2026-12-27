@@ -5,6 +5,7 @@ from eth_utils import encode_hex
 
 from eth_consensus_specs.test.context import expect_assertion_error
 from eth_consensus_specs.test.helpers.block import (
+    build_empty_block,
     build_empty_block_for_next_slot,
     sign_block,
 )
@@ -84,6 +85,29 @@ def setup_store_with_failed_block(spec, state, block=None):
     )
     store.blocks[signed_failed_block.message.hash_tree_root()] = signed_failed_block.message
     return store, signed_anchor, signed_failed_block
+
+
+def import_diverged_branches(spec, state, store):
+    """
+    Import two branches of two blocks each into ``store``. They split at the
+    slot after ``state``, so that by the epoch after next, where each has its
+    second block, their RANDAO reveals have given them different committees.
+    Before Izar this needs ``@always_bls``, since stub reveals are all the same.
+    Returns the imported blocks (oldest to newest) and, for each branch, its
+    last block's root and post-state.
+    """
+    last_slot = spec.compute_start_slot_at_epoch(spec.get_current_epoch(state) + 2)
+    branch_states = [state.copy(), state.copy()]
+    signed_blocks = []
+    for slots in [(state.slot + 1, state.slot + 2), (last_slot, last_slot)]:
+        for slot, branch_state in zip(slots, branch_states, strict=True):
+            block = build_empty_block(spec, branch_state, slot=slot)
+            signed_block = state_transition_and_sign_block(spec, branch_state, block)
+            spec.on_tick(store, spec.compute_time_at_slot_ms(store.genesis_time_ms, slot))
+            spec.on_block(store, signed_block)
+            signed_blocks.append(signed_block)
+    roots = [signed_block.message.hash_tree_root() for signed_block in signed_blocks[-2:]]
+    return signed_blocks, list(zip(roots, branch_states, strict=True))
 
 
 def get_spec_block_payload_statuses(spec, block_payload_statuses):

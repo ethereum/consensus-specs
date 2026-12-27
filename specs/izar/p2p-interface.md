@@ -907,8 +907,8 @@ def validate_payload_attestation_message_gossip(
     if store.blocks[data.beacon_block_root].slot != data.slot:
         raise GossipIgnore("payload attestation's block is not at the assigned slot")
 
-    # [Modified in Izar:EIP8530]
-    state = get_head_state(store)
+    # The PTC on the attested block's branch, not the head's
+    state = store.block_states[data.beacon_block_root]
 
     # [REJECT] The validator index is valid
     if validator_index >= len(state.validators):
@@ -968,8 +968,7 @@ def validate_payload_attestation_message_gossip(
      if store.blocks[data.beacon_block_root].slot != data.slot:
          raise GossipIgnore("payload attestation's block is not at the assigned slot")
 
--    state = store.block_states[get_head(store).root]
-+    state = get_head_state(store)
+     state = store.block_states[data.beacon_block_root]
 
      if validator_index >= len(state.validators):
          raise GossipReject("validator index out of range")
@@ -1411,8 +1410,9 @@ def validate_proposer_preferences_gossip(
 
 *[Modified in Izar:EIP8530:EIP8558]*
 
-Committees are read from the head state processed to the target epoch, since a
-state holds only three epochs of attesting sets.
+*Note*: A state holds only three epochs of attesting sets, so an attestation is
+ignored if the attested block's state no longer holds the set of the target
+epoch.
 
 ```python
 def validate_beacon_attestation_gossip(
@@ -1451,8 +1451,6 @@ def validate_beacon_attestation_gossip(
     if block_root not in store.block_states:
         raise GossipReject("block being voted for failed validation")
 
-    # [Modified in Izar:EIP8558]
-    # The epoch checks come before any committee is read
     # [IGNORE] The attestation's slot is not from a future slot
     # (MAY be queued for processing at the appropriate slot)
     if is_future_slot(store, data.slot, current_time_ms):
@@ -1472,13 +1470,13 @@ def validate_beacon_attestation_gossip(
     if target_epoch < IZAR_FORK_EPOCH:
         raise GossipIgnore("attestation epoch is before the izar upgrade")
 
-    # [Modified in Izar:EIP8530:EIP8558]
-    # The committees of the target epoch, from the head state processed to it
-    state = store.block_states[get_head(store).root]
-    # [IGNORE] The head state holds the attesting set of the target epoch: the
-    # clock disparity admits a target two epochs before the head state's
+    # The target epoch's committees on the attested block's branch, not the head's
+    state = store.block_states[block_root]
+    # [New in Izar:EIP8558]
+    # [IGNORE] The attested block's state holds the attesting set of the target epoch:
+    # the clock disparity admits a target two epochs before the attested block's
     if target_epoch + 1 < get_current_epoch(state):
-        raise GossipIgnore("attestation epoch is older than the head state's previous epoch")
+        raise GossipIgnore("attestation epoch is older than the attested block's previous epoch")
     if get_current_epoch(state) < target_epoch:
         state = state.copy()
         process_slots(state, compute_start_slot_at_epoch(target_epoch))
@@ -1561,25 +1559,25 @@ def validate_beacon_attestation_gossip(
      if block_root not in store.block_states:
          raise GossipReject("block being voted for failed validation")
 
-+    if is_future_slot(store, data.slot, current_time_ms):
-+        raise GossipIgnore("attestation slot is from a future slot")
-+
-+    attestation_epoch = compute_epoch_at_slot(data.slot)
-+    if not is_current_or_previous_epoch(store, attestation_epoch, current_time_ms):
-+        raise GossipIgnore("attestation epoch is not current or previous epoch")
-+
-+    if target_epoch != compute_epoch_at_slot(data.slot):
-+        raise GossipReject("attestation epoch does not match target epoch")
-+
+     if is_future_slot(store, data.slot, current_time_ms):
+         raise GossipIgnore("attestation slot is from a future slot")
+
+     attestation_epoch = compute_epoch_at_slot(data.slot)
+     if not is_current_or_previous_epoch(store, attestation_epoch, current_time_ms):
+         raise GossipIgnore("attestation epoch is not current or previous epoch")
+
+     if target_epoch != compute_epoch_at_slot(data.slot):
+         raise GossipReject("attestation epoch does not match target epoch")
+
 +    if target_epoch < IZAR_FORK_EPOCH:
 +        raise GossipIgnore("attestation epoch is before the izar upgrade")
 +
-     state = store.block_states[get_head(store).root]
+     state = store.block_states[block_root]
 +    if target_epoch + 1 < get_current_epoch(state):
-+        raise GossipIgnore("attestation epoch is older than the head state's previous epoch")
-+    if get_current_epoch(state) < target_epoch:
-+        state = state.copy()
-+        process_slots(state, compute_start_slot_at_epoch(target_epoch))
++        raise GossipIgnore("attestation epoch is older than the attested block's previous epoch")
+     if get_current_epoch(state) < target_epoch:
+         state = state.copy()
+         process_slots(state, compute_start_slot_at_epoch(target_epoch))
 
      committees_per_slot = get_committee_count_per_slot(state, target_epoch)
      if committee_index >= committees_per_slot:
@@ -1591,16 +1589,6 @@ def validate_beacon_attestation_gossip(
      if expected_subnet != subnet_id:
          raise GossipReject("attestation is for wrong subnet")
 
--    if is_future_slot(store, data.slot, current_time_ms):
--        raise GossipIgnore("attestation slot is from a future slot")
--
--    attestation_epoch = compute_epoch_at_slot(data.slot)
--    if not is_current_or_previous_epoch(store, attestation_epoch, current_time_ms):
--        raise GossipIgnore("attestation epoch is not current or previous epoch")
--
--    if target_epoch != compute_epoch_at_slot(data.slot):
--        raise GossipReject("attestation epoch does not match target epoch")
--
      committee = get_beacon_committee(state, data.slot, committee_index)
      if attester_index not in committee:
          raise GossipReject("attester is not a member of the committee")
