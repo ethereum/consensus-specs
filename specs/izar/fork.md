@@ -85,11 +85,15 @@ credentials can no longer be changed after the upgrade, its balance remains
 locked. To avoid this, the validator must switch to execution withdrawal
 credentials with a nonzero execution address before the upgrade.
 
+*Note*: An unregistered validator never proposes after the upgrade, as it is
+exited or slashed, so its VRF root is never checked and is left zero.
+
 ```python
 def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
     """
     Return the validators with their XMSS public keys and VRF roots. An
-    unregistered validator gets keys derived from its BLS public key.
+    unregistered validator gets an XMSS public key derived from its BLS public
+    key and a zero VRF root.
     """
     validators = Validators()
     for validator in pre.validators:
@@ -102,7 +106,7 @@ def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
             Validator(
                 version=Uint8(0),
                 pubkey=compute_legacy_xmss_pubkey(validator.pubkey),
-                vrf_root=compute_legacy_vrf_root(validator.pubkey),
+                vrf_root=VRFRoot(),
                 execution_address=execution_address,
                 max_effective_balance=heze.get_max_effective_balance(validator),
                 effective_balance=validator.effective_balance,
