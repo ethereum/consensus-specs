@@ -250,7 +250,8 @@ def run_fork_test(post_spec, pre_state):
         assert post_validator.slashed == pre_validator.slashed
 
         # Its XMSS public key and VRF root are those it registered, if it did,
-        # and otherwise derived from its BLS public key
+        # and otherwise its XMSS public key is derived from its BLS public key
+        # and its VRF root is zero
         if index in registrations:
             pq_data = registrations[index].pq_data
             assert post_validator.pubkey == pq_data[:40]
@@ -259,9 +260,7 @@ def run_fork_test(post_spec, pre_state):
             assert post_validator.pubkey == post_spec.compute_legacy_xmss_pubkey(
                 pre_validator.pubkey
             )
-            assert post_validator.vrf_root == post_spec.compute_legacy_vrf_root(
-                pre_validator.pubkey
-            )
+            assert post_validator.vrf_root == post_spec.VRFRoot()
 
         assert post_validator.activation_eligibility_epoch == (
             pre_validator.activation_eligibility_epoch

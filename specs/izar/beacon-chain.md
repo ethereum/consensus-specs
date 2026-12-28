@@ -65,7 +65,6 @@
     - [Modified `compute_balance_weighted_selection`](#modified-compute_balance_weighted_selection)
     - [Modified `compute_ptc`](#modified-compute_ptc)
     - [New `compute_legacy_xmss_pubkey`](#new-compute_legacy_xmss_pubkey)
-    - [New `compute_legacy_vrf_root`](#new-compute_legacy_vrf_root)
     - [New `compute_deposit_pubkey`](#new-compute_deposit_pubkey)
     - [New `compute_vrf_leaf`](#new-compute_vrf_leaf)
     - [New `compute_deposit_vrf_root`](#new-compute_deposit_vrf_root)
@@ -392,8 +391,6 @@ still sum to `WEIGHT_DENOMINATOR`.
 
 | Name                           | Value            |
 | ------------------------------ | ---------------- |
-| `LEGACY_XMSS_PUBKEY_DOMAIN`    | `Bytes1("0x00")` |
-| `LEGACY_VRF_ROOT_DOMAIN`       | `Bytes1("0x01")` |
 | `LEGACY_DEPOSIT_PUBKEY_DOMAIN` | `Bytes1("0x02")` |
 
 ### Misc
@@ -1377,24 +1374,17 @@ def compute_ptc(state: BeaconState, slot: Slot) -> PayloadTimelinessCommittee:
 
 *[New in Izar:EIP8530]*
 
+*Note*: The key is the first 40 bytes of the BLS public key, which include its
+sign bit. Every BLS public key of a validator or builder passed a deposit
+signature check, and finding two valid keys that share these bytes is
+infeasible. Finding an XMSS secret key for them is also infeasible.
+
 ```python
 def compute_legacy_xmss_pubkey(pubkey: Bytes48) -> XMSSPubkey:
     """
     Return the XMSS public key derived from the BLS public key ``pubkey``.
     """
-    return XMSSPubkey(keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN) + Bytes8())
-```
-
-#### New `compute_legacy_vrf_root`
-
-*[New in Izar:EIP8530]*
-
-```python
-def compute_legacy_vrf_root(pubkey: Bytes48) -> VRFRoot:
-    """
-    Return the VRF root derived from the BLS public key ``pubkey``.
-    """
-    return VRFRoot(keccak256(pubkey + LEGACY_VRF_ROOT_DOMAIN) + Bytes8())
+    return XMSSPubkey(pubkey[:40])
 ```
 
 #### New `compute_deposit_pubkey`
@@ -1442,7 +1432,7 @@ def compute_deposit_vrf_root(deposit: PendingDeposit) -> VRFRoot:
     Return the VRF root of the validator that ``deposit`` creates.
     """
     if is_legacy_pubkey(deposit.pubkey):
-        return compute_legacy_vrf_root(deposit.pubkey)
+        return VRFRoot()
     return VRFRoot(deposit.signature[:40])
 ```
 
