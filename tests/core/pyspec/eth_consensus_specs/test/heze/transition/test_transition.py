@@ -139,14 +139,14 @@ def test_transition_full_last_pre_fork_payload_with_pq_registration(
 
 @with_fork_metas([ForkMeta(pre_fork_name=GLOAS, post_fork_name=HEZE, fork_epoch=2)])
 @always_bls
-def test_transition_bls_deposit_queued_before_fork_is_skipped(
+def test_transition_bls_deposit_queued_before_fork_is_applied(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
 ):
     """
     Test that a deposit queued before the fork for a new validator with BLS
-    withdrawal credentials is skipped after the fork but still consumes churn,
-    while the deposit behind it for a new validator with execution withdrawal
-    credentials creates the validator.
+    withdrawal credentials still creates the validator when it is applied after
+    the fork, so the validator behind it gets the same index as on a branch
+    that applied the deposit before the fork.
     """
     post_spec, _ = spec_with_config_overrides(
         get_copy_of_spec(post_spec), {"HEZE_FORK_EPOCH": fork_epoch}
@@ -196,10 +196,16 @@ def test_transition_bls_deposit_queued_before_fork_is_skipped(
     yield "post", state
 
     assert post_spec.get_activation_churn_limit(state) == churn_limit
-    assert len(state.validators) == validator_index + 1
-    assert state.validators[validator_index].pubkey == eth1_deposit.pubkey
-    assert state.validators[validator_index].withdrawal_credentials == eth1_credentials
-    assert state.balances[validator_index] == spec.MIN_ACTIVATION_BALANCE
+    assert len(state.validators) == validator_index + 2
+    assert state.validators[validator_index].pubkey == bls_deposit.pubkey
+    assert (
+        state.validators[validator_index].withdrawal_credentials
+        == bls_deposit.withdrawal_credentials
+    )
+    assert state.balances[validator_index] == bls_deposit.amount
+    assert state.validators[validator_index + 1].pubkey == eth1_deposit.pubkey
+    assert state.validators[validator_index + 1].withdrawal_credentials == eth1_credentials
+    assert state.balances[validator_index + 1] == spec.MIN_ACTIVATION_BALANCE
     assert state.deposit_balance_to_consume == (
         churn_limit - spec.MIN_ACTIVATION_BALANCE - increment
     )
