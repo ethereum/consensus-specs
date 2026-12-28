@@ -15,6 +15,8 @@ from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
 )
 from eth_consensus_specs.test.helpers.gloas.bid import (
+    append_head_with_requests,
+    get_blocks_meta,
     record_block_in_store,
     record_head_payload,
 )
@@ -524,7 +526,7 @@ def _assert_envelope_withdrawals(spec, state, count, expected, reason=None):
     ``expected``.
 
     Withdrawals are only processed on top of a full parent, so the block builds
-    on the anchor's payload, and its post-state expects the maximum number of
+    on its parent's payload, and its post-state expects the maximum number of
     withdrawals. The payload carries these, followed by default withdrawals up
     to ``count``.
     """
@@ -534,21 +536,16 @@ def _assert_envelope_withdrawals(spec, state, count, expected, reason=None):
     yield "topic", "meta", "execution_payload"
 
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
-    signed_anchor = wrap_genesis_block(spec, anchor_block)
-    anchor_root = anchor_block.hash_tree_root()
-    # The anchor's payload has been received and verified, recorded in the
-    # store as ``on_execution_payload_envelope`` would.
-    signed_anchor_envelope = build_signed_execution_payload_envelope(
-        spec, state, anchor_root, signed_anchor
-    )
-    store.payloads[anchor_root] = signed_anchor_envelope.message
+    blocks = [wrap_genesis_block(spec, anchor_block)]
+    append_head_with_requests(spec, state, store, blocks, spec.ExecutionRequests())
+    # The parent's payload has been received and verified.
+    parent_payload = record_head_payload(spec, state, store, blocks)
 
     block = build_empty_block_for_next_slot(spec, state)
     # Claim the parent is full by matching the bid's parent_block_hash to the
-    # parent bid's block_hash. The bid's block_hash must differ from it.
-    bid = block.body.signed_execution_payload_bid.message
-    bid.parent_block_hash = anchor_block.body.signed_execution_payload_bid.message.block_hash
-    bid.block_hash = spec.Hash32(b"\x42" * 32)
+    # parent bid's block_hash.
+    parent_bid = blocks[-1].message.body.signed_execution_payload_bid.message
+    block.body.signed_execution_payload_bid.message.parent_block_hash = parent_bid.block_hash
 
     def update_envelope(envelope):
         withdrawals = list(envelope.payload.withdrawals)
@@ -557,25 +554,18 @@ def _assert_envelope_withdrawals(spec, state, count, expected, reason=None):
 
     commit_bid_to_execution_payload(spec, state, block, update_envelope=update_envelope)
     signed_block = state_transition_and_sign_block(spec, state, block)
-    block_root = signed_block.message.hash_tree_root()
-    store.blocks[block_root] = signed_block.message
-    store.block_states[block_root] = state.copy()
+    block_root = record_block_in_store(spec, store, signed_block, state.copy())
     assert len(state.payload_expected_withdrawals) == spec.MAX_WITHDRAWALS_PER_PAYLOAD
 
     yield "state", anchor_state
-    yield get_filename(signed_anchor), signed_anchor
-    yield get_filename(signed_anchor_envelope), signed_anchor_envelope
+    for signed in blocks:
+        yield get_filename(signed), signed
+    yield get_filename(parent_payload), parent_payload
     yield get_filename(signed_block), signed_block
     yield (
         "blocks",
         "meta",
-        [
-            {
-                "block": get_filename(signed_anchor),
-                "payload": get_filename(signed_anchor_envelope),
-            },
-            {"block": get_filename(signed_block)},
-        ],
+        [*get_blocks_meta(blocks, parent_payload), {"block": get_filename(signed_block)}],
     )
 
     seen = get_seen(spec)
