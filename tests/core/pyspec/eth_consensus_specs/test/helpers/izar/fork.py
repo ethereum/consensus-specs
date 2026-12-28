@@ -302,8 +302,9 @@ def run_fork_test(post_spec, pre_state):
 
     # The core of the fork epoch is its largest candidates that are not
     # exiting, up to the cap, by effective balance, largest first, ties by the
-    # epoch's tie-break (see ``core_tie_rank``), and the next epoch keeps it.
-    # The orbit of each epoch is drawn from the other candidates.
+    # epoch's tie-break (see ``core_tie_rank``), sorted by validator index, and
+    # the next epoch keeps it. The orbit of each epoch is drawn from the other
+    # candidates.
     def get_candidates(epoch):
         return [
             index
@@ -326,7 +327,7 @@ def run_fork_test(post_spec, pre_state):
     assert all(index in registrations for index in core)
     for epoch in (fork_epoch, fork_epoch + 1):
         attesting_set = post_spec.get_attesting_set(post_state, epoch)
-        assert [int(index) for index in attesting_set.core] == core
+        assert [int(index) for index in attesting_set.core] == sorted(core)
         others = {index for index in get_candidates(epoch) if index not in core}
         assert attesting_set.orbit_candidate_count == len(others)
         assert set(attesting_set.orbit) <= others
