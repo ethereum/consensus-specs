@@ -200,8 +200,6 @@ class Seen:
     # [Modified in Gloas:EIP7732]
     # Removed `partial_data_column_headers`
     # [New in Gloas:EIP7732]
-    execution_payloads: dict[Hash32, ExecutionPayload]
-    # [New in Gloas:EIP7732]
     execution_payload_envelopes: set[tuple[Root, BuilderIndex]]
     # [New in Gloas:EIP7732]
     payload_attestation_validators: set[tuple[Slot, ValidatorIndex]]
@@ -785,13 +783,6 @@ def validate_beacon_aggregate_and_proof_gossip(
     if block_root not in store.block_states:
         raise GossipReject("block being voted for failed validation")
 
-    state = store.block_states[get_head(store).root]
-
-    # [REJECT] The committee index is within the expected range
-    committee_count = get_committee_count_per_slot(state, aggregate.data.target.epoch)
-    if index >= committee_count:
-        raise GossipReject("committee index out of range")
-
     # [IGNORE] The aggregate attestation's slot is not from a future slot
     # (MAY be queued for processing at the appropriate slot)
     if is_future_slot(store, aggregate.data.slot, current_time_ms):
@@ -805,6 +796,16 @@ def validate_beacon_aggregate_and_proof_gossip(
     # [REJECT] The aggregate attestation's epoch matches its target
     if aggregate.data.target.epoch != compute_epoch_at_slot(aggregate.data.slot):
         raise GossipReject("attestation epoch does not match target epoch")
+
+    state = store.block_states[block_root]
+    if get_current_epoch(state) < target_epoch:
+        state = state.copy()
+        process_slots(state, compute_start_slot_at_epoch(target_epoch))
+
+    # [REJECT] The committee index is within the expected range
+    committee_count = get_committee_count_per_slot(state, aggregate.data.target.epoch)
+    if index >= committee_count:
+        raise GossipReject("committee index out of range")
 
     # [REJECT] The number of aggregation bits matches the committee size
     committee = get_beacon_committee(state, aggregate.data.slot, index)
@@ -969,9 +970,8 @@ def validate_execution_payload_envelope_gossip(
     if not verify_execution_payload_envelope_signature(state, signed_execution_payload_envelope):
         raise GossipReject("invalid envelope signature")
 
-    # Mark this envelope as seen and store its payload
+    # Mark this envelope as seen
     seen.execution_payload_envelopes.add(envelope_key)
-    seen.execution_payloads[payload.block_hash] = payload
 ```
 
 ##### New `payload_attestation_message`
@@ -1018,7 +1018,7 @@ def validate_payload_attestation_message_gossip(
     if store.blocks[data.beacon_block_root].slot != data.slot:
         raise GossipIgnore("payload attestation's block is not at the assigned slot")
 
-    state = store.block_states[get_head(store).root]
+    state = store.block_states[data.beacon_block_root]
 
     # [REJECT] The validator index is valid
     if validator_index >= len(state.validators):
@@ -1127,12 +1127,16 @@ def validate_execution_payload_bid_gossip(
     if bid.fee_recipient != proposer_preferences.fee_recipient:
         raise GossipIgnore("bid's fee recipient does not match the proposer's preference")
 
-    # [IGNORE] The bid's parent block hash is the hash of a known execution payload
-    if bid.parent_block_hash not in seen.execution_payloads:
-        raise GossipIgnore("bid's parent block hash is not a known execution payload")
+    payloads: dict[Hash32, ExecutionPayload] = {}
+    for envelope in store.payloads.values():
+        payloads[envelope.payload.block_hash] = envelope.payload
+
+    # [IGNORE] The bid's parent block hash is the hash of a verified execution payload
+    if bid.parent_block_hash not in payloads:
+        raise GossipIgnore("bid's parent block hash is not a verified execution payload")
 
     # [IGNORE] The bid's gas limit is compatible with the proposer's target gas limit
-    parent_gas_limit = seen.execution_payloads[bid.parent_block_hash].gas_limit
+    parent_gas_limit = payloads[bid.parent_block_hash].gas_limit
     if not is_gas_limit_target_compatible(
         parent_gas_limit, bid.gas_limit, proposer_preferences.target_gas_limit
     ):
@@ -1329,20 +1333,6 @@ def validate_beacon_attestation_gossip(
     if block_root not in store.block_states:
         raise GossipReject("block being voted for failed validation")
 
-    state = store.block_states[get_head(store).root]
-
-    # [REJECT] The committee index is within the expected range
-    committees_per_slot = get_committee_count_per_slot(state, target_epoch)
-    if committee_index >= committees_per_slot:
-        raise GossipReject("committee index out of range")
-
-    # [REJECT] The attestation is for the correct subnet
-    expected_subnet = compute_subnet_for_attestation(
-        committees_per_slot, data.slot, committee_index
-    )
-    if expected_subnet != subnet_id:
-        raise GossipReject("attestation is for wrong subnet")
-
     # [IGNORE] The attestation's slot is not from a future slot
     # (MAY be queued for processing at the appropriate slot)
     if is_future_slot(store, data.slot, current_time_ms):
@@ -1356,6 +1346,23 @@ def validate_beacon_attestation_gossip(
     # [REJECT] The attestation's epoch matches its target
     if target_epoch != compute_epoch_at_slot(data.slot):
         raise GossipReject("attestation epoch does not match target epoch")
+
+    state = store.block_states[block_root]
+    if get_current_epoch(state) < target_epoch:
+        state = state.copy()
+        process_slots(state, compute_start_slot_at_epoch(target_epoch))
+
+    # [REJECT] The committee index is within the expected range
+    committees_per_slot = get_committee_count_per_slot(state, target_epoch)
+    if committee_index >= committees_per_slot:
+        raise GossipReject("committee index out of range")
+
+    # [REJECT] The attestation is for the correct subnet
+    expected_subnet = compute_subnet_for_attestation(
+        committees_per_slot, data.slot, committee_index
+    )
+    if expected_subnet != subnet_id:
+        raise GossipReject("attestation is for wrong subnet")
 
     # [REJECT] The attester is a member of the committee
     committee = get_beacon_committee(state, data.slot, committee_index)

@@ -25,12 +25,14 @@ from eth_consensus_specs.test.helpers.fork_choice import (
     add_attester_slashing,
     add_block,
     apply_next_epoch_with_attestations,
+    apply_next_slots_with_attestations,
     check_head_against_root,
     get_anchor_root,
     get_formatted_head_output,
     get_genesis_forkchoice_store_and_block,
     on_tick_and_append_step,
     output_head_check,
+    output_store_checks,
     tick_and_add_block,
     tick_and_run_on_attestation,
 )
@@ -406,6 +408,130 @@ def test_proposer_boost_excludes_slashed_validators(spec, state):
     yield from tick_and_run_on_attestation(spec, store, attestation, test_steps)
     check_head_against_root(spec, store, spec.hash_tree_root(block_1))
     output_head_check(spec, store, test_steps)
+
+    yield "steps", test_steps
+
+
+@with_altair_and_later
+@spec_state_test
+@with_presets([MINIMAL], reason="too slow")
+def test_justified_checkpoint_state_effective_balance(spec, state):
+    """
+    When the first slot of the justified epoch is empty, the justified checkpoint
+    state is the state of a block from the previous epoch, advanced through the
+    epoch transition. Fork choice weighs votes with the effective balances of the
+    advanced state, which differ from those of the block's own state.
+    """
+    justified_epoch = spec.Epoch(2)
+    hysteresis_increment = spec.EFFECTIVE_BALANCE_INCREMENT // spec.HYSTERESIS_QUOTIENT
+    downward_threshold = hysteresis_increment * spec.HYSTERESIS_DOWNWARD_MULTIPLIER
+    dropping_index = spec.ValidatorIndex(len(state.validators) - 1)
+    steady_index = spec.ValidatorIndex(len(state.validators) - 2)
+    effective_balance = state.validators[dropping_index].effective_balance
+    lower_effective_balance = effective_balance - spec.EFFECTIVE_BALANCE_INCREMENT
+
+    # The balance of the dropping validator sits at the downward threshold, so the penalties
+    # for its missed epoch 0 attestations, applied at the transition to epoch 2, lower its
+    # effective balance by one increment
+    state.balances[dropping_index] = effective_balance - downward_threshold
+    # The steady validator has one increment less and an equal balance, so its effective
+    # balance stays
+    state.validators[steady_index].effective_balance = lower_effective_balance
+    state.balances[steady_index] = lower_effective_balance
+
+    test_steps = []
+    # Initialization
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    yield "anchor_state", state
+    yield "anchor_block", anchor_block
+    check_head_against_root(spec, store, get_anchor_root(spec, state))
+    output_head_check(spec, store, test_steps)
+
+    # The checkpoint block is at the last slot before the justified epoch
+    next_slots(spec, state, spec.compute_start_slot_at_epoch(justified_epoch) - 2)
+    checkpoint_block = build_empty_block_for_next_slot(spec, state)
+    signed_checkpoint_block = state_transition_and_sign_block(spec, state, checkpoint_block)
+    yield from tick_and_add_block(spec, store, signed_checkpoint_block, test_steps)
+    checkpoint_root = checkpoint_block.hash_tree_root()
+
+    # Leave the first slot of the justified epoch empty and justify the epoch with the others
+    next_slots(spec, state, 1)
+    state, store, _ = yield from apply_next_slots_with_attestations(
+        spec,
+        state,
+        store,
+        spec.SLOTS_PER_EPOCH - 1,
+        fill_cur_epoch=True,
+        fill_prev_epoch=False,
+        test_steps=test_steps,
+    )
+
+    # Two blocks at the start of the next epoch
+    block_states = []
+    signed_blocks = []
+    for graffiti in (b"\x00" * 32, b"\x42" * 32):
+        block_state = state.copy()
+        block = build_empty_block_for_next_slot(spec, block_state)
+        block.body.graffiti = graffiti
+        signed_blocks.append(state_transition_and_sign_block(spec, block_state, block))
+        block_states.append(block_state)
+
+    # Add them after the slots of both votes, so neither block gets the proposer boost
+    assignments = {
+        index: spec.get_committee_assignment(state, justified_epoch + 1, index)
+        for index in (dropping_index, steady_index)
+    }
+    last_attestation_slot = max(slot for _, _, slot in assignments.values())
+    time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, last_attestation_slot + 1)
+    on_tick_and_append_step(spec, store, time_ms, test_steps)
+    for signed_block in signed_blocks:
+        yield from add_block(spec, store, signed_block, test_steps)
+
+    # The checkpoint block of the previous epoch is the justified root
+    assert store.justified_checkpoint == spec.Checkpoint(
+        epoch=justified_epoch, root=checkpoint_root
+    )
+
+    # The effective balances are equal in the justified checkpoint state only
+    checkpoint_validators = spec.get_checkpoint_state(store, store.justified_checkpoint).validators
+    block_validators = store.block_states[checkpoint_root].validators
+    assert block_validators[dropping_index].effective_balance == effective_balance
+    assert checkpoint_validators[dropping_index].effective_balance == lower_effective_balance
+    assert block_validators[steady_index].effective_balance == lower_effective_balance
+    assert checkpoint_validators[steady_index].effective_balance == lower_effective_balance
+
+    # Without votes, the block with the higher root wins the tie-break
+    roots = [signed_block.message.hash_tree_root() for signed_block in signed_blocks]
+    winner = roots.index(max(roots))
+    loser = 1 - winner
+    check_head_against_root(spec, store, roots[winner])
+    output_head_check(spec, store, test_steps)
+
+    def vote(index, target):
+        _, committee_index, attestation_slot = assignments[index]
+        attestation_state = block_states[target].copy()
+        next_slots(spec, attestation_state, attestation_slot - attestation_state.slot)
+        attestation = get_valid_attestation(
+            spec,
+            attestation_state,
+            slot=attestation_slot,
+            index=committee_index,
+            signed=True,
+            filter_participant_set=lambda participants: {index},
+        )
+        assert attestation.data.beacon_block_root == roots[target]
+        return attestation
+
+    # The vote of the dropping validator alone moves the head to the block that loses the tie-break
+    yield from tick_and_run_on_attestation(spec, store, vote(dropping_index, loser), test_steps)
+    check_head_against_root(spec, store, roots[loser])
+    output_head_check(spec, store, test_steps)
+
+    # The vote of the steady validator weighs as much, so the tie-break decides again
+    yield from tick_and_run_on_attestation(spec, store, vote(steady_index, winner), test_steps)
+    check_head_against_root(spec, store, roots[winner])
+    output_head_check(spec, store, test_steps)
+    output_store_checks(spec, store, test_steps, with_viable_for_head_weights=True)
 
     yield "steps", test_steps
 

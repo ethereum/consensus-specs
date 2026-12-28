@@ -70,7 +70,6 @@
     - [Modified `compute_balance_weighted_selection`](#modified-compute_balance_weighted_selection)
     - [Modified `compute_ptc`](#modified-compute_ptc)
     - [New `compute_legacy_xmss_pubkey`](#new-compute_legacy_xmss_pubkey)
-    - [New `compute_legacy_vrf_root`](#new-compute_legacy_vrf_root)
     - [New `compute_deposit_pubkey`](#new-compute_deposit_pubkey)
     - [New `compute_vrf_leaf`](#new-compute_vrf_leaf)
   - [Predicates](#predicates)
@@ -471,8 +470,6 @@ still sum to `WEIGHT_DENOMINATOR`.
 
 | Name                           | Value            |
 | ------------------------------ | ---------------- |
-| `LEGACY_XMSS_PUBKEY_DOMAIN`    | `Bytes1("0x00")` |
-| `LEGACY_VRF_ROOT_DOMAIN`       | `Bytes1("0x01")` |
 | `LEGACY_DEPOSIT_PUBKEY_DOMAIN` | `Bytes1("0x02")` |
 
 ### Misc
@@ -1222,9 +1219,8 @@ class WithdrawalRequest(Container):
 
 *[New in Izar:EIP8558]*
 
-*Note*: `core` is in core rank order, best first, as of the last update that
-ranked it. `orbit` is sorted by validator index. `orbit_candidate_count` is the
-number of candidates the orbit was drawn from.
+*Note*: `core` and `orbit` are sorted by validator index.
+`orbit_candidate_count` is the number of candidates the orbit was drawn from.
 
 ```python
 class AttestingSet(Container):
@@ -1492,24 +1488,17 @@ def compute_ptc(state: BeaconState, slot: Slot) -> PayloadTimelinessCommittee:
 
 *[New in Izar:EIP8530]*
 
+*Note*: The key is the first 40 bytes of the BLS public key, which include its
+sign bit. Every BLS public key of a validator or builder passed a deposit
+signature check, and finding two valid keys that share these bytes is
+infeasible. Finding an XMSS secret key for them is also infeasible.
+
 ```python
 def compute_legacy_xmss_pubkey(pubkey: Bytes48) -> XMSSPubkey:
     """
     Return the XMSS public key derived from the BLS public key ``pubkey``.
     """
-    return XMSSPubkey(keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN) + Bytes8())
-```
-
-#### New `compute_legacy_vrf_root`
-
-*[New in Izar:EIP8530]*
-
-```python
-def compute_legacy_vrf_root(pubkey: Bytes48) -> VRFRoot:
-    """
-    Return the VRF root derived from the BLS public key ``pubkey``.
-    """
-    return VRFRoot(keccak256(pubkey + LEGACY_VRF_ROOT_DOMAIN) + Bytes8())
+    return XMSSPubkey(pubkey[:40])
 ```
 
 #### New `compute_deposit_pubkey`
@@ -2216,7 +2205,7 @@ def compute_core_indices_and_update_churn(
     core = {index for index in previous_core if is_active_validator(state.validators[index], epoch)}
     # During an inactivity leak no validator enters a non-empty core
     if is_in_inactivity_leak(state) and len(core) > 0:
-        return [index for index in previous_core if index in core]
+        return sorted(core)
     budget = state.core_entry_balance + get_core_entry_churn_limit(state)
 
     # The target core is the top of the core and the non-exiting candidates
@@ -2244,7 +2233,7 @@ def compute_core_indices_and_update_churn(
         budget -= cost
     # The leftover budget is kept only while an entrant waits
     state.core_entry_balance = budget if len(admitted) < len(entrants) else Gwei(0)
-    return sorted(staying + admitted, key=lambda index: get_core_rank(state, epoch, index))
+    return sorted(staying + admitted)
 ```
 
 #### New `compute_orbit_indices`
@@ -2453,14 +2442,15 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
         return
 
     if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
-        return
+        if compute_epoch_at_slot(deposit.slot) >= HEZE_FORK_EPOCH:
+            return
 
     index = get_index_for_new_validator(state)
     add_validator_to_registry(
         state,
         PendingValidatorDeposit(
             pubkey=pubkey,
-            vrf_root=compute_legacy_vrf_root(deposit.pubkey),
+            vrf_root=VRFRoot(),
             execution_address=ExecutionAddress(deposit.withdrawal_credentials[12:]),
             max_effective_balance=MAX_EFFECTIVE_BALANCE_IZAR,
             amount=deposit.amount,
@@ -2485,7 +2475,8 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
      validator_pubkeys = [validator.pubkey for validator in state.validators]
 -    if deposit.pubkey not in validator_pubkeys:
 -        if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
--            return
+-            if compute_epoch_at_slot(deposit.slot) >= HEZE_FORK_EPOCH:
+-                return
 -        if is_valid_deposit_signature(
 -            deposit.pubkey, deposit.withdrawal_credentials, deposit.amount, deposit.signature
 -        ):
@@ -2500,14 +2491,15 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 +        return
 +
 +    if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
-+        return
++        if compute_epoch_at_slot(deposit.slot) >= HEZE_FORK_EPOCH:
++            return
 +
 +    index = get_index_for_new_validator(state)
 +    add_validator_to_registry(
 +        state,
 +        PendingValidatorDeposit(
 +            pubkey=pubkey,
-+            vrf_root=compute_legacy_vrf_root(deposit.pubkey),
++            vrf_root=VRFRoot(),
 +            execution_address=ExecutionAddress(deposit.withdrawal_credentials[12:]),
 +            max_effective_balance=MAX_EFFECTIVE_BALANCE_IZAR,
 +            amount=deposit.amount,

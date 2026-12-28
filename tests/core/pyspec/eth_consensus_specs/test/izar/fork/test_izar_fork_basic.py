@@ -464,6 +464,31 @@ def test_fork_pending_new_validator_deposit_xmss_pubkey(spec, phases, state):
 @spec_test
 @with_state
 @with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_legacy_vrf_root_zero(spec, phases, state):
+    """
+    A validator that did not register gets a zero VRF root, and so does the
+    validator that a pending deposit naming a BLS public key creates after the
+    upgrade.
+    """
+    unregistered_index = 0
+    register_xmss_pubkeys(spec, state, range(1, len(state.validators)))
+    new_index = len(state.validators)
+    state.pending_deposits.append(
+        prepare_pending_deposit(spec, new_index, spec.MIN_ACTIVATION_BALANCE, signed=True)
+    )
+    post_spec = phases[IZAR]
+    post_state = yield from run_fork_test(post_spec, state)
+
+    assert post_state.validators[unregistered_index].vrf_root == post_spec.VRFRoot()
+    post_spec.process_pending_deposits(post_state)
+    assert len(post_state.validators) == new_index + 1
+    assert post_state.validators[new_index].vrf_root == post_spec.VRFRoot()
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_state
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
 def test_fork_next_epoch(spec, phases, state):
     register_xmss_pubkeys(spec, state)
     next_epoch(spec, state)

@@ -107,7 +107,7 @@ def move_outside_attesting_set(spec, state, index, registered=True):
     remove_from_attesting_sets(spec, state, index)
     if not registered:
         validator.pubkey = spec.compute_legacy_xmss_pubkey(pubkeys[index])
-        validator.vrf_root = spec.compute_legacy_vrf_root(pubkeys[index])
+        validator.vrf_root = spec.VRFRoot()
     epoch = spec.get_current_epoch(state)
     assert spec.is_active_validator(validator, epoch)
     assert index not in spec.get_active_validator_indices(state, epoch)
