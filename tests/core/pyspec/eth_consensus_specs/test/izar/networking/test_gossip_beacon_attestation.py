@@ -94,8 +94,8 @@ def test_gossip_beacon_attestation__ignore_target_older_than_head_state_holds(sp
 def test_gossip_beacon_attestation__valid_two_epochs_after_head_state(spec, state):
     """
     After a fully empty epoch the head state is two epochs behind the store.
-    An attestation for the current epoch reads its committee from the head
-    state processed to the target epoch, and is valid.
+    An attestation for the current epoch reads its committee from the state of
+    the attested block, here the head, processed to the target epoch, and is valid.
     """
     yield "topic", "meta", "beacon_attestation"
     next_epoch(spec, state)
@@ -135,8 +135,8 @@ def test_gossip_beacon_attestation__valid_two_epochs_after_head_state(spec, stat
 def test_gossip_beacon_attestation__ignore_two_epochs_back_within_clock_disparity(spec, state):
     """
     In the first ``MAXIMUM_GOSSIP_CLOCK_DISPARITY`` of epoch H the clock still
-    admits a target of H - 2 as previous, but the head state of epoch H no
-    longer holds that epoch's attesting set, so the attestation is ignored.
+    admits a target of H - 2 as previous, but the attested block's state of epoch H
+    no longer holds that epoch's attesting set, so the attestation is ignored.
     """
     yield "topic", "meta", "beacon_attestation"
     old_state = state.copy()
@@ -163,7 +163,7 @@ def test_gossip_beacon_attestation__ignore_two_epochs_back_within_clock_disparit
             spec, seen, store, attestation, spec.SubnetID(0), start_ms + offset
         )
         assert result == "ignore", (offset, result, reason)
-        assert reason == "attestation epoch is older than the head state's previous epoch"
+        assert reason == "attestation epoch is older than the attested block's previous epoch"
         messages.append(message)
     yield "messages", "meta", messages
 
@@ -173,8 +173,8 @@ def test_gossip_beacon_attestation__ignore_two_epochs_back_within_clock_disparit
 def test_gossip_beacon_attestation__valid_target_one_epoch_before_head_state(spec, state):
     """
     At the start of epoch H, with the head block in H, an attestation of the
-    previous epoch H - 1 is valid: the head state still holds that epoch's
-    attesting set. Every epoch boundary carries such attestations.
+    previous epoch H - 1 for a block of that epoch is valid. Every epoch
+    boundary carries such attestations.
     """
     yield "topic", "meta", "beacon_attestation"
     yield "state", state
@@ -223,13 +223,14 @@ def test_gossip_beacon_attestation__valid_target_one_epoch_before_head_state(spe
 
 @with_izar_and_later
 @spec_state_test
-def test_gossip_beacon_attestation__committee_from_head_state_not_checkpoint_state(spec, state):
+def test_gossip_beacon_attestation__committee_from_attested_block_not_checkpoint_state(spec, state):
     """
-    The committees of the target epoch come from the head state, not from the
-    checkpoint state. The head block's RANDAO reveal changes the committees of
-    the epoch after next, so an attestation of that epoch from a member of only
-    the head state's committee is valid, and one from a member of only the
-    checkpoint state's committee is rejected.
+    The committees of the target epoch come from the state of the attested block,
+    here the head, not from the justified checkpoint state. The head block's
+    RANDAO reveal changes the committees of the epoch after next, so an
+    attestation of that epoch from a member of only the head state's committee is
+    valid, and one from a member of only the checkpoint state's committee is
+    rejected.
     """
     yield "topic", "meta", "beacon_attestation"
     yield "state", state

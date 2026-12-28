@@ -6,7 +6,6 @@ from eth_consensus_specs.test.gloas.networking.test_gossip_execution_payload_bid
     _seed_bid_context,
 )
 from eth_consensus_specs.test.helpers.gloas.bid import (
-    activate_builders,
     build_signed_bid,
     get_blocks_meta,
     record_head_payload,
@@ -34,13 +33,11 @@ def _run_bid_inclusion_list_bits_scenario(
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
