@@ -2366,7 +2366,8 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     if pubkey not in validator_pubkeys:
         # Do not create validators with BLS withdrawal credentials
         if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
-            return
+            if compute_epoch_at_slot(deposit.slot) >= HEZE_FORK_EPOCH:
+                return
         # [New in Izar:EIP8530]
         # Verify the signature of a legacy deposit, as in Heze
         if is_legacy_pubkey(deposit.pubkey):
@@ -2413,7 +2414,8 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 -    if deposit.pubkey not in validator_pubkeys:
 +    if pubkey not in validator_pubkeys:
          if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
-             return
+             if compute_epoch_at_slot(deposit.slot) >= HEZE_FORK_EPOCH:
+                 return
 -        if is_valid_deposit_signature(
 -            deposit.pubkey, deposit.withdrawal_credentials, deposit.amount, deposit.signature
 -        ):
