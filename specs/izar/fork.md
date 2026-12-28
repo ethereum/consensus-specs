@@ -291,9 +291,14 @@ def initiate_legacy_validator_exits(pre: heze.BeaconState, post: BeaconState) ->
 
 #### New `process_legacy_deposits`
 
-*Note*: A pending deposit for an existing validator is updated to its XMSS
-public key. A deposit for a consolidation source stays with the source, even if
-its entire balance was consolidated at the upgrade.
+Carry surviving Heze deposits into `pending_deposits` in their original order
+with their original slots. The native `pending_validator_deposits` queue starts
+empty.
+
+*Note*: Pending deposits with BLS withdrawal credentials are discarded,
+including top-ups. A remaining pending deposit for an existing validator is
+updated to its XMSS public key. A deposit for a consolidation source stays with
+the source, even if its entire balance was consolidated at the upgrade.
 
 *Note*: A pending deposit for a validator that does not exist yet keeps its BLS
 public key. The validator it creates after the upgrade is exited at once, so the
@@ -313,6 +318,8 @@ def process_legacy_deposits(pre: heze.BeaconState, post: BeaconState) -> None:
 
     pending_deposits = PendingDeposits()
     for deposit in pre.pending_deposits:
+        if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
+            continue
         if deposit.pubkey in bls_pubkey_to_index:
             validator_index = bls_pubkey_to_index[deposit.pubkey]
             xmss_pubkey = post.validators[validator_index].pubkey
@@ -624,6 +631,8 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
         attesting_sets=AttestingSets(),
         # [New in Izar:EIP8558]
         core_entry_balance=Gwei(0),
+        # [New in Izar:EIP8394]
+        pending_validator_deposits=PendingValidatorDeposits(),
     )
 
     process_consolidations(pre, post)

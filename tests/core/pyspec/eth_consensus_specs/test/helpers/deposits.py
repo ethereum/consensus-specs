@@ -2,9 +2,8 @@ from random import Random
 
 from eth_consensus_specs.test.context import expect_assertion_error
 from eth_consensus_specs.test.helpers.epoch_processing import (
-    run_epoch_processing_from,
-    run_epoch_processing_to,
-    run_process_slots_up_to_epoch_boundary,
+    get_deposit_process_name,
+    run_epoch_processing_with,
 )
 from eth_consensus_specs.test.helpers.forks import (
     is_post_altair,
@@ -13,6 +12,7 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_izar,
 )
 from eth_consensus_specs.test.helpers.keys import (
+    bls_pubkey_to_xmss_pubkey,
     builder_pubkey_to_privkey,
     builder_pubkeys,
     get_request_pubkey,
@@ -314,14 +314,17 @@ def prepare_builder_deposit_request(
         if pubkey is None:
             raise ValueError("No unused builder pubkeys available")
 
-    if privkey is None:
-        # Look up privkey from the pubkey->privkey map
-        privkey = builder_pubkey_to_privkey[pubkey]
-
     if withdrawal_credentials is None:
         # Builder withdrawal prefix followed by an eth1 address derived from the pubkey
         withdrawal_credentials = (
             spec.BUILDER_WITHDRAWAL_PREFIX + b"\x00" * 11 + spec.sha256(pubkey)[12:]
+        )
+
+    if is_post_izar(spec):
+        return spec.BuilderDepositRequest(
+            pubkey=bls_pubkey_to_xmss_pubkey.get(pubkey, pubkey),
+            execution_address=spec.ExecutionAddress(withdrawal_credentials[12:]),
+            amount=amount,
         )
 
     request = spec.BuilderDepositRequest(
@@ -330,8 +333,30 @@ def prepare_builder_deposit_request(
         amount=amount,
     )
     if signed:
+        if privkey is None:
+            privkey = builder_pubkey_to_privkey[pubkey]
         request.signature = sign_builder_deposit_request(spec, request, privkey)
     return request
+
+
+def get_pending_deposit_queue(spec, state):
+    if is_post_izar(spec):
+        return state.pending_validator_deposits
+    return state.pending_deposits
+
+
+def pending_validator_top_up(spec, validator, amount):
+    if is_post_izar(spec):
+        return spec.PendingValidatorDeposit(
+            pubkey=validator.pubkey, amount=amount, slot=spec.GENESIS_SLOT
+        )
+    return spec.PendingDeposit(
+        pubkey=validator.pubkey,
+        withdrawal_credentials=validator.withdrawal_credentials,
+        amount=amount,
+        signature=get_placeholder_deposit_signature(spec),
+        slot=spec.GENESIS_SLOT,
+    )
 
 
 def prepare_pending_deposit(
@@ -366,6 +391,17 @@ def prepare_pending_deposit(
     # use GENESIS_SLOT which is always finalized if no slot provided
     if slot is None:
         slot = spec.GENESIS_SLOT
+
+    if is_post_izar(spec):
+        return spec.PendingValidatorDeposit(
+            pubkey=bls_pubkey_to_xmss_pubkey.get(pubkey, pubkey),
+            vrf_root=get_vrf_root(validator_index),
+            execution_address=withdrawal_credentials[12:],
+            max_effective_balance=int.from_bytes(withdrawal_credentials[1:3], "little")
+            * spec.EFFECTIVE_BALANCE_INCREMENT,
+            amount=amount,
+            slot=slot,
+        )
 
     deposit_data = build_deposit_data(
         spec, pubkey, privkey, amount, withdrawal_credentials, fork_version, signed
@@ -560,7 +596,7 @@ def run_pending_deposit_applying(spec, state, pending_deposit, validator_index, 
         )
 
     # append pending deposit
-    state.pending_deposits.append(pending_deposit)
+    get_pending_deposit_queue(spec, state).append(pending_deposit)
 
     pre_validator_count = len(state.validators)
     pre_balance = 0
@@ -572,17 +608,7 @@ def run_pending_deposit_applying(spec, state, pending_deposit, validator_index, 
         pre_balance = get_balance(spec, state, validator_index)
         pre_effective_balance = state.validators[validator_index].effective_balance
 
-    run_process_slots_up_to_epoch_boundary(spec, state)
-    yield "pre_epoch", state
-    run_epoch_processing_to(spec, state, "process_pending_deposits", enable_slots_processing=False)
-
-    yield "pre", state
-    spec.process_pending_deposits(state)
-    yield "post", state
-
-    continue_state = state.copy()
-    run_epoch_processing_from(spec, continue_state, "process_pending_deposits")
-    yield "post_epoch", continue_state
+    yield from run_epoch_processing_with(spec, state, get_deposit_process_name(spec, state))
 
     if effective:
         if is_top_up:
@@ -609,4 +635,4 @@ def run_pending_deposit_applying(spec, state, pending_deposit, validator_index, 
         if is_top_up:
             assert get_balance(spec, state, validator_index) == pre_balance
 
-    assert len(state.pending_deposits) == 0
+    assert len(get_pending_deposit_queue(spec, state)) == 0

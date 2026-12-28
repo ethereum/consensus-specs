@@ -6,7 +6,10 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.constants import HEZE
 from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
-from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
+from eth_consensus_specs.test.helpers.epoch_processing import (
+    get_deposit_process_name,
+    run_epoch_processing_with,
+)
 from eth_consensus_specs.test.helpers.izar.attesting_set import (
     get_core,
     move_outside_attesting_set,
@@ -16,8 +19,17 @@ from eth_consensus_specs.test.helpers.izar.attesting_set import (
 from eth_consensus_specs.test.helpers.keys import get_vrf_root, pubkeys, xmss_pubkeys
 
 
+def legacy_deposit(spec, index, amount, withdrawal_credentials=None):
+    return spec.PendingDeposit(
+        pubkey=pubkeys[index],
+        withdrawal_credentials=withdrawal_credentials or b"\x01" + bytes(11) + b"\x05" * 20,
+        amount=amount,
+        slot=spec.GENESIS_SLOT,
+    )
+
+
 def run_process_pending_deposits(spec, state):
-    yield from run_epoch_processing_with(spec, state, "process_pending_deposits")
+    yield from run_epoch_processing_with(spec, state, get_deposit_process_name(spec, state))
 
 
 @with_izar_and_later
@@ -30,8 +42,7 @@ def test_new_validator_bls_named_deposit_gets_legacy_key(spec, state):
     """
     index = len(state.validators)
     amount = spec.MIN_ACTIVATION_BALANCE
-    deposit = prepare_pending_deposit(spec, index, amount)
-    deposit.pubkey = pubkeys[index]
+    deposit = legacy_deposit(spec, index, amount)
     state.pending_deposits.append(deposit)
 
     yield from run_process_pending_deposits(spec, state)
@@ -61,12 +72,11 @@ def test_new_validator_bls_named_deposits_other_credentials(spec, state):
     """
     index = len(state.validators)
     other_credentials = b"\x01" + b"\x00" * 11 + b"\x66" * 20
-    first = prepare_pending_deposit(
+    first = legacy_deposit(
         spec, index, spec.EFFECTIVE_BALANCE_INCREMENT, withdrawal_credentials=other_credentials
     )
-    second = prepare_pending_deposit(spec, index, spec.MIN_ACTIVATION_BALANCE)
+    second = legacy_deposit(spec, index, spec.MIN_ACTIVATION_BALANCE)
     for deposit in (first, second):
-        deposit.pubkey = pubkeys[index]
         state.pending_deposits.append(deposit)
     assert first.withdrawal_credentials != second.withdrawal_credentials
 
@@ -93,14 +103,14 @@ def test_new_validator_deposit_consumes_churn(spec, state):
     deposit = prepare_pending_deposit(
         spec, pre_validator_count, churn + spec.EFFECTIVE_BALANCE_INCREMENT, signed=True
     )
-    state.pending_deposits.append(deposit)
+    state.pending_validator_deposits.append(deposit)
     state.deposit_balance_to_consume = 0
 
     yield from run_process_pending_deposits(spec, state)
 
     assert len(state.validators) == pre_validator_count
-    assert len(state.pending_deposits) == 1
-    assert state.pending_deposits[0] == deposit
+    assert len(state.pending_validator_deposits) == 1
+    assert state.pending_validator_deposits[0] == deposit
     assert state.deposit_balance_to_consume == churn
 
 
@@ -112,14 +122,14 @@ def test_top_up_deposit_names_xmss_pubkey(spec, state):
     pre_balance = state.balances[validator_index]
     amount = spec.EFFECTIVE_BALANCE_INCREMENT
     deposit = prepare_pending_deposit(spec, validator_index, amount)
-    assert deposit.pubkey == spec.XMSS_DEPOSIT_PREFIX + state.validators[validator_index].pubkey
-    state.pending_deposits.append(deposit)
+    assert deposit.pubkey == state.validators[validator_index].pubkey
+    state.pending_validator_deposits.append(deposit)
 
     yield from run_process_pending_deposits(spec, state)
 
     assert len(state.validators) == pre_validator_count
     assert state.balances[validator_index] == pre_balance + amount
-    assert len(state.pending_deposits) == 0
+    assert len(state.pending_validator_deposits) == 0
 
 
 @with_izar_and_later
@@ -137,13 +147,13 @@ def test_top_up_exited_validator_postponed(spec, state):
     )
     pre_balance = state.balances[validator_index]
     deposit = prepare_pending_deposit(spec, validator_index, spec.EFFECTIVE_BALANCE_INCREMENT)
-    state.pending_deposits.append(deposit)
+    state.pending_validator_deposits.append(deposit)
 
     yield from run_process_pending_deposits(spec, state)
 
     assert state.balances[validator_index] == pre_balance
-    assert len(state.pending_deposits) == 1
-    assert state.pending_deposits[0] == deposit
+    assert len(state.pending_validator_deposits) == 1
+    assert state.pending_validator_deposits[0] == deposit
 
 
 @with_izar_and_later
@@ -160,13 +170,13 @@ def test_top_up_withdrawable_validator_applied_without_churn(spec, state):
     pre_balance = state.balances[validator_index]
     churn = spec.get_activation_churn_limit(state)
     amount = churn + spec.EFFECTIVE_BALANCE_INCREMENT
-    state.pending_deposits.append(prepare_pending_deposit(spec, validator_index, amount))
+    state.pending_validator_deposits.append(prepare_pending_deposit(spec, validator_index, amount))
     state.deposit_balance_to_consume = 0
 
     yield from run_process_pending_deposits(spec, state)
 
     assert state.balances[validator_index] == pre_balance + amount
-    assert len(state.pending_deposits) == 0
+    assert len(state.pending_validator_deposits) == 0
     assert state.deposit_balance_to_consume == 0
 
 
@@ -180,8 +190,7 @@ def test_repeat_deposit_to_new_legacy_validator_is_postponed(spec, state):
     """
     index = len(state.validators)
     amount = spec.MIN_ACTIVATION_BALANCE
-    deposit = prepare_pending_deposit(spec, index, amount)
-    deposit.pubkey = pubkeys[index]
+    deposit = legacy_deposit(spec, index, amount)
     state.pending_deposits.append(deposit)
     state.pending_deposits.append(deposit)
 
@@ -234,7 +243,7 @@ def test_xmss_deposit_creates_entrant(spec, state):
     """
     setup_replacement(spec, state)
     index = len(state.validators)
-    state.pending_deposits.append(prepare_xmss_deposit(spec, index, 64))
+    state.pending_validator_deposits.append(prepare_xmss_deposit(spec, index, 64))
     pre_earliest = state.earliest_consolidation_epoch
 
     yield from run_process_pending_deposits(spec, state)
@@ -271,7 +280,7 @@ def test_xmss_deposit_existing_key_tops_up(spec, state):
     control = state.copy()
     for _ in run_process_pending_deposits(spec, control):
         pass
-    state.pending_deposits.append(prepare_xmss_deposit(spec, 0, 64))
+    state.pending_validator_deposits.append(prepare_xmss_deposit(spec, 0, 64))
 
     yield from run_process_pending_deposits(spec, state)
 
@@ -288,10 +297,93 @@ def test_xmss_deposit_below_activation_balance(spec, state):
     activated until a top-up takes it to the activation balance.
     """
     index = len(state.validators)
-    state.pending_deposits.append(prepare_xmss_deposit(spec, index, 31))
+    state.pending_validator_deposits.append(prepare_xmss_deposit(spec, index, 31))
 
     yield from run_process_pending_deposits(spec, state)
 
     assert len(state.validators) == index + 1
     assert state.validators[index].pubkey == xmss_pubkeys[index]
     assert not spec.is_eligible_for_activation_queue(state.validators[index])
+
+
+@with_izar_and_later
+@spec_state_test
+def test_legacy_refund_clears_churn_carry(spec, state):
+    # The unused churn expires when the legacy queue drains.
+    index = len(state.validators)
+    churn = spec.get_activation_churn_limit(state)
+    unit = spec.EFFECTIVE_BALANCE_INCREMENT
+    legacy = legacy_deposit(spec, index, churn - unit)
+    native = prepare_xmss_deposit(spec, index + 1, 2)
+    state.pending_deposits.append(legacy)
+    state.pending_validator_deposits.append(native)
+    state.deposit_balance_to_consume = 0
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert len(state.validators) == index + 1
+    assert state.validators[index].pubkey == spec.compute_deposit_pubkey(
+        legacy.pubkey, legacy.withdrawal_credentials
+    )
+    assert state.validators[index].exit_epoch == spec.get_current_epoch(state)
+    assert len(state.pending_deposits) == 0
+    assert list(state.pending_validator_deposits) == [native]
+    assert state.deposit_balance_to_consume == 0
+
+
+@with_izar_and_later
+@spec_state_test
+def test_legacy_churn_block_prevents_native_processing(spec, state):
+    churn = spec.get_activation_churn_limit(state)
+    legacy = legacy_deposit(spec, len(state.validators), churn + 1)
+    native = prepare_xmss_deposit(spec, 1, 1)
+    state.pending_deposits.append(legacy)
+    state.pending_validator_deposits.append(native)
+    state.deposit_balance_to_consume = 0
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert list(state.pending_deposits) == [legacy]
+    assert list(state.pending_validator_deposits) == [native]
+    assert state.deposit_balance_to_consume == churn
+
+
+@with_izar_and_later
+@spec_state_test
+def test_unfinalized_legacy_head_stops_both_queues(spec, state):
+    legacy = legacy_deposit(spec, len(state.validators), spec.MIN_DEPOSIT_AMOUNT)
+    legacy.slot = spec.compute_start_slot_at_epoch(state.finalized_checkpoint.epoch) + 1
+    native = prepare_xmss_deposit(spec, 1, 1)
+    native.slot = legacy.slot
+    state.pending_deposits.append(legacy)
+    state.pending_validator_deposits.append(native)
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert list(state.pending_deposits) == [legacy]
+    assert list(state.pending_validator_deposits) == [native]
+    assert state.deposit_balance_to_consume == 0
+
+
+@with_izar_and_later
+@spec_state_test
+def test_native_deposit_sees_validator_created_by_legacy_queue(spec, state):
+    index = len(state.validators)
+    legacy = legacy_deposit(spec, index, spec.MIN_DEPOSIT_AMOUNT)
+    native = spec.PendingValidatorDeposit(
+        pubkey=spec.compute_deposit_pubkey(legacy.pubkey, legacy.withdrawal_credentials),
+        execution_address=b"\x77" * 20,
+        amount=spec.MIN_DEPOSIT_AMOUNT,
+    )
+    state.pending_deposits.append(legacy)
+    state.pending_validator_deposits.append(native)
+
+    yield from run_process_pending_deposits(spec, state)
+
+    # The legacy entry created an exited validator. The native top-up therefore waits.
+    assert len(state.validators) == index + 1
+    assert state.validators[index].exit_epoch == spec.get_current_epoch(state)
+    assert state.validators[index].execution_address == legacy.withdrawal_credentials[12:]
+    assert state.balances[index] == legacy.amount
+    assert len(state.pending_deposits) == 0
+    assert list(state.pending_validator_deposits) == [native]

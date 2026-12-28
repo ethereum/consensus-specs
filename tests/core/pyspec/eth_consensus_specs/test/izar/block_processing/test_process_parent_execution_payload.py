@@ -1,4 +1,5 @@
 from eth_consensus_specs.test.context import (
+    expect_assertion_error,
     spec_configured_state_test,
     spec_state_test,
     with_izar_and_later,
@@ -17,13 +18,19 @@ from eth_consensus_specs.test.helpers.withdrawals import set_parent_block_full
 ADDRESS = b"\x22" * 20
 
 
-def run_parent_execution_payload_processing(spec, state, requests):
+def run_parent_execution_payload_processing(
+    spec, state, requests, *, committed_requests=None, valid=True
+):
     """
     Commit ``requests`` to a full parent and process them through the next
     block.
     """
     set_parent_block_full(spec, state)
-    state.latest_execution_payload_bid.execution_requests_root = spec.hash_tree_root(requests)
+    if committed_requests is None:
+        committed_requests = requests
+    state.latest_execution_payload_bid.execution_requests_root = spec.hash_tree_root(
+        committed_requests
+    )
 
     block = build_empty_block_for_next_slot(spec, state)
     block.body.parent_execution_requests = requests
@@ -31,6 +38,11 @@ def run_parent_execution_payload_processing(spec, state, requests):
 
     yield "pre", state
     yield "block", block
+
+    if not valid:
+        expect_assertion_error(lambda: spec.process_parent_execution_payload(state, block))
+        yield "post", None
+        return
 
     spec.process_parent_execution_payload(state, block)
     yield "post", state
@@ -78,18 +90,29 @@ def prepare_validator_pq_registration_requests(spec, state, validator_index):
 
 @with_izar_and_later
 @spec_state_test
-def test_parent_payload_deposit_processed(spec, state):
+def test_parent_payload_legacy_deposits_ignored(spec, state):
     """
-    A deposit request from a payload after the fork is processed: it adds a
-    pending deposit.
+    Both legacy deposit types are ignored, including existing builder top-ups.
     """
     deposits = prepare_new_validator_deposit_requests(spec, state)
-    requests = spec.ExecutionRequests(deposits=deposits)
-    pre_pending_deposits = list(state.pending_deposits)
+    builder = state.builders[0].copy()
+    legacy_builder = spec.heze.BuilderDepositRequest(
+        pubkey=spec.XMSS_DEPOSIT_PREFIX + builder.pubkey,
+        withdrawal_credentials=spec.BUILDER_WITHDRAWAL_PREFIX + bytes(11) + ADDRESS,
+        amount=spec.MIN_DEPOSIT_AMOUNT,
+    )
+    requests = spec.ExecutionRequests(
+        deposits=deposits,
+        legacy_builder_deposits=spec.heze.BuilderDepositRequests.of(legacy_builder),
+    )
+    pre_pending_deposits = state.pending_deposits.copy()
+    pre_pending_validator_deposits = state.pending_validator_deposits.copy()
 
     yield from run_parent_execution_payload_processing(spec, state, requests)
 
-    assert len(state.pending_deposits) == len(pre_pending_deposits) + len(deposits)
+    assert state.pending_deposits == pre_pending_deposits
+    assert state.pending_validator_deposits == pre_pending_validator_deposits
+    assert state.builders[0] == builder
 
 
 @with_izar_and_later
@@ -170,21 +193,129 @@ def test_parent_payload_builder_pq_registration_ignored(spec, state):
 @spec_configured_state_test({"IZAR_FORK_EPOCH": 1}, activate_at_genesis=True)
 def test_pre_fork_parent_requests(spec, state):
     """
-    The deposit requests of a full parent from before the fork are processed,
-    but its registration requests are not: the keys are those of the upgraded
-    state.
+    Legacy deposit and registration requests of a full Heze parent are ignored.
     """
     advance_to_last_pre_fork_slot(spec, state)
     validator_index = 0
+    legacy_builders = spec.heze.BuilderDepositRequests.of(
+        spec.heze.BuilderDepositRequest(
+            pubkey=builder_pubkeys[0],
+            withdrawal_credentials=spec.BUILDER_WITHDRAWAL_PREFIX + bytes(11) + ADDRESS,
+            amount=spec.MIN_DEPOSIT_AMOUNT,
+        )
+    )
+    builders = state.builders.copy()
     requests = spec.ExecutionRequests(
+        legacy_builder_deposits=legacy_builders,
         deposits=prepare_new_validator_deposit_requests(spec, state),
         validator_pq_registrations=prepare_validator_pq_registration_requests(
             spec, state, validator_index
         ),
     )
-    pre_pending_deposits = len(state.pending_deposits)
+    pre_pending_deposits = state.pending_deposits.copy()
+    pre_pending_validator_deposits = state.pending_validator_deposits.copy()
 
+    committed_requests = spec.heze.ExecutionRequests(
+        builder_deposits=legacy_builders,
+        deposits=spec.ssz_deserialize(
+            spec.heze.DepositRequests, spec.ssz_serialize(requests.deposits)
+        ),
+        validator_pq_registrations=spec.ssz_deserialize(
+            spec.heze.ValidatorPQRegistrationRequests,
+            spec.ssz_serialize(requests.validator_pq_registrations),
+        ),
+    )
+    yield from run_parent_execution_payload_processing(
+        spec, state, requests, committed_requests=committed_requests
+    )
+
+    assert state.builders == builders
+    assert state.pending_deposits == pre_pending_deposits
+    assert state.pending_validator_deposits == pre_pending_validator_deposits
+    assert state.validators[validator_index].pubkey != b"\x33" * 40
+
+
+@with_izar_and_later
+@spec_configured_state_test({"IZAR_FORK_EPOCH": 1}, activate_at_genesis=True)
+def test_pre_fork_parent_cannot_include_xmss_deposit(spec, state):
+    advance_to_last_pre_fork_slot(spec, state)
+    requests = spec.ExecutionRequests(
+        validator_deposits=spec.ValidatorDepositRequests.of(
+            spec.ValidatorDepositRequest(amount=spec.MIN_DEPOSIT_AMOUNT)
+        )
+    )
+    yield from run_parent_execution_payload_processing(
+        spec, state, requests, committed_requests=spec.heze.ExecutionRequests(), valid=False
+    )
+
+
+@with_izar_and_later
+@spec_state_test
+def test_parent_payload_xmss_deposits(spec, state):
+    index = len(state.validators) + len(state.builders)
+    validator = spec.ValidatorDepositRequest(
+        pubkey=xmss_pubkeys[index],
+        vrf_root=get_vrf_root(index),
+        execution_address=ADDRESS,
+        max_effective_balance=512 * spec.EFFECTIVE_BALANCE_INCREMENT,
+        amount=spec.MIN_ACTIVATION_BALANCE,
+    )
+    builder = spec.BuilderDepositRequest(
+        pubkey=xmss_pubkeys[index + 1],
+        execution_address=ADDRESS,
+        amount=spec.MIN_DEPOSIT_AMOUNT,
+    )
+    requests = spec.ExecutionRequests(
+        validator_deposits=spec.ValidatorDepositRequests.of(validator),
+        builder_deposits=spec.BuilderDepositRequests.of(builder),
+    )
+    pending_count = len(state.pending_validator_deposits)
     yield from run_parent_execution_payload_processing(spec, state, requests)
 
-    assert len(state.pending_deposits) == pre_pending_deposits + 1
-    assert state.validators[validator_index].pubkey != b"\x33" * 40
+    assert len(state.pending_validator_deposits) == pending_count + 1
+    pending = state.pending_validator_deposits[-1]
+    assert pending.slot == state.slot
+    assert pending.pubkey == validator.pubkey
+    assert pending.vrf_root == validator.vrf_root
+    assert pending.execution_address == validator.execution_address
+    assert pending.max_effective_balance == validator.max_effective_balance
+    assert pending.amount == validator.amount
+    assert len(state.pending_deposits) == 0
+    # Check the queue representation through the same path used at epoch processing.
+    copy = state.copy()
+    spec.apply_pending_validator_deposit(copy, pending)
+    created = next(v for v in copy.validators if v.pubkey == validator.pubkey)
+    assert created.vrf_root == validator.vrf_root
+    assert created.execution_address == validator.execution_address
+    assert created.max_effective_balance == validator.max_effective_balance
+    assert created.effective_balance == validator.amount
+
+    created_builder = next(b for b in state.builders if b.pubkey == builder.pubkey)
+    assert created_builder.execution_address == builder.execution_address
+    assert created_builder.balance == builder.amount
+
+
+@with_izar_and_later
+@spec_state_test
+def test_parent_payload_xmss_top_ups_preserve_registration(spec, state):
+    validator = state.validators[0].copy()
+    builder = state.builders[0].copy()
+    balance = state.balances[0]
+    amount = spec.MIN_DEPOSIT_AMOUNT
+    requests = spec.ExecutionRequests(
+        validator_deposits=spec.ValidatorDepositRequests.of(
+            spec.ValidatorDepositRequest(pubkey=validator.pubkey, amount=amount)
+        ),
+        builder_deposits=spec.BuilderDepositRequests.of(
+            spec.BuilderDepositRequest(pubkey=builder.pubkey, amount=amount)
+        ),
+    )
+    yield from run_parent_execution_payload_processing(spec, state, requests)
+
+    assert state.builders[0].balance == builder.balance + amount
+    assert state.builders[0].execution_address == builder.execution_address
+    assert state.balances[0] == balance
+    copy = state.copy()
+    spec.apply_pending_validator_deposit(copy, state.pending_validator_deposits[-1])
+    assert copy.balances[0] == balance + amount
+    assert copy.validators[0] == validator

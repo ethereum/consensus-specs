@@ -1,0 +1,86 @@
+import pytest
+from ssz.exceptions import SSZValueError
+
+from eth_consensus_specs.test.context import (
+    expect_assertion_error,
+    single_phase,
+    spec_test,
+    with_izar_and_later,
+)
+
+
+@with_izar_and_later
+@spec_test
+@single_phase
+def test_xmss_deposit_request_encoding(spec):
+    key = b"\x11" * 40
+    root = b"\x22" * 40
+    address = b"\x33" * 20
+    maximum = 512_000_000_000
+    amount = 32_000_000_000
+    validator = spec.ValidatorDepositRequest(
+        pubkey=key,
+        vrf_root=root,
+        execution_address=address,
+        max_effective_balance=maximum,
+        amount=amount,
+    )
+    builder = spec.BuilderDepositRequest(pubkey=key, execution_address=address, amount=amount)
+    requests = spec.ExecutionRequests(
+        validator_deposits=spec.ValidatorDepositRequests.of(validator, validator),
+        builder_deposits=spec.BuilderDepositRequests.of(builder),
+    )
+    value = amount.to_bytes(8, "little")
+    record = key + root + address + maximum.to_bytes(8, "little") + value
+    encoded = [b"\x07" + record * 2, b"\x08" + key + address + value]
+    assert spec.get_execution_requests_list(requests) == encoded
+    assert spec.get_execution_requests(encoded) == requests
+    expect_assertion_error(lambda: spec.get_execution_requests(encoded[::-1]))
+    expect_assertion_error(lambda: spec.get_execution_requests(encoded[:1] * 2))
+
+    # The legacy and XMSS builder records occupy distinct fields and request types.
+    legacy = spec.heze.BuilderDepositRequest(amount=amount)
+    requests.legacy_builder_deposits = spec.heze.BuilderDepositRequests.of(legacy)
+    mixed = [b"\x03" + spec.ssz_serialize(legacy), *encoded]
+    assert spec.get_execution_requests_list(requests) == mixed
+    assert spec.get_execution_requests(mixed) == requests
+
+
+@with_izar_and_later
+@spec_test
+@single_phase
+def test_xmss_deposit_request_bounds(spec):
+    for prefix, size, limit in (
+        (b"\x07", 116, spec.MAX_VALIDATOR_DEPOSIT_REQUESTS_PER_PAYLOAD),
+        (b"\x08", 68, spec.MAX_BUILDER_XMSS_DEPOSIT_REQUESTS_PER_PAYLOAD),
+    ):
+        record = bytes(size)
+        encoded = [prefix + record * limit]
+        assert spec.get_execution_requests_list(spec.get_execution_requests(encoded)) == encoded
+        with pytest.raises(SSZValueError):
+            spec.get_execution_requests([prefix + record[:-1]])
+        with pytest.raises(SSZValueError):
+            spec.get_execution_requests([prefix + record * (limit + 1)])
+
+
+@with_izar_and_later
+@spec_test
+@single_phase
+def test_xmss_deposit_max_effective_balance(spec):
+    unit = spec.EFFECTIVE_BALANCE_INCREMENT
+    maximum = spec.MAX_EFFECTIVE_BALANCE_IZAR
+    state = spec.BeaconState()
+    for requested, expected in (
+        (spec.MIN_ACTIVATION_BALANCE, spec.MIN_ACTIVATION_BALANCE),
+        (512 * unit + 1, 512 * unit),
+        (0, maximum),
+        (spec.MIN_ACTIVATION_BALANCE - 1, maximum),
+        (maximum, maximum),
+        (2**64 - 1, maximum),
+    ):
+        request = spec.ValidatorDepositRequest(max_effective_balance=requested)
+        spec.process_validator_deposit_request(state, request)
+        pending = state.pending_validator_deposits[-1]
+        assert pending.max_effective_balance == requested
+        validator = spec.get_validator_from_deposit(pending)
+        assert validator.max_effective_balance == expected

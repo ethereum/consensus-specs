@@ -4,7 +4,10 @@ from eth_consensus_specs.test.context import (
     with_electra_and_later,
 )
 from eth_consensus_specs.test.helpers.constants import ELECTRA, IZAR
-from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
+from eth_consensus_specs.test.helpers.deposits import (
+    get_pending_deposit_queue,
+    prepare_pending_deposit,
+)
 from eth_consensus_specs.test.helpers.state import transition_to
 from eth_consensus_specs.test.helpers.withdrawals import (
     set_compounding_withdrawal_credential,
@@ -13,21 +16,20 @@ from eth_consensus_specs.test.helpers.withdrawals import (
 
 
 def run_epoch_processing(spec, state, pending_deposits=None, pending_consolidations=None):
-    if pending_deposits is None:
-        pending_deposits = spec.PendingDeposits()
     if pending_consolidations is None:
         pending_consolidations = spec.PendingConsolidations()
     # Transition to the last slot of the epoch
     slot = state.slot + spec.SLOTS_PER_EPOCH - (state.slot % spec.SLOTS_PER_EPOCH) - 1
     transition_to(spec, state, slot)
-    state.pending_deposits = pending_deposits
+    for deposit in pending_deposits or ():
+        get_pending_deposit_queue(spec, state).append(deposit)
     state.pending_consolidations = pending_consolidations
     yield "pre", state
     yield "slots", 1
     spec.process_slots(state, state.slot + 1)
     yield "post", state
 
-    assert state.pending_deposits == spec.PendingDeposits()
+    assert len(get_pending_deposit_queue(spec, state)) == 0
     assert len(state.pending_consolidations) == 0
 
 
@@ -44,7 +46,7 @@ def test_pending_deposit_extra_gwei(spec, state):
         signed=True,
     )
 
-    yield from run_epoch_processing(spec, state, pending_deposits=spec.PendingDeposits.of(deposit))
+    yield from run_epoch_processing(spec, state, pending_deposits=[deposit])
 
     # Check deposit balance is applied correctly
     assert state.balances[index] == deposit.amount
@@ -59,7 +61,7 @@ def test_multiple_pending_deposits_same_pubkey(spec, state):
     deposit = prepare_pending_deposit(
         spec, validator_index=index, amount=spec.MIN_ACTIVATION_BALANCE, signed=True
     )
-    pending_deposits = spec.PendingDeposits.of(deposit, deposit)
+    pending_deposits = [deposit, deposit]
 
     yield from run_epoch_processing(spec, state, pending_deposits=pending_deposits)
 
@@ -84,7 +86,7 @@ def test_multiple_pending_deposits_same_pubkey_different_signature(spec, state):
         spec, validator_index=index, amount=spec.MIN_ACTIVATION_BALANCE // 2, signed=False
     )
 
-    pending_deposits = spec.PendingDeposits.of(deposit0, deposit1)
+    pending_deposits = [deposit0, deposit1]
 
     yield from run_epoch_processing(spec, state, pending_deposits=pending_deposits)
 
@@ -105,7 +107,7 @@ def test_multiple_pending_deposits_same_pubkey_compounding(spec, state):
         signed=True,
         withdrawal_credentials=(spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x11" * 20),
     )
-    pending_deposits = spec.PendingDeposits.of(deposit, deposit)
+    pending_deposits = [deposit, deposit]
 
     yield from run_epoch_processing(spec, state, pending_deposits=pending_deposits)
 
@@ -128,7 +130,7 @@ def test_multiple_pending_deposits_same_pubkey_below_upward_threshold(spec, stat
     deposit_1 = prepare_pending_deposit(
         spec, validator_index=index, amount=spec.EFFECTIVE_BALANCE_INCREMENT, signed=True
     )
-    pending_deposits = spec.PendingDeposits.of(deposit_0, deposit_1)
+    pending_deposits = [deposit_0, deposit_1]
 
     yield from run_epoch_processing(spec, state, pending_deposits=pending_deposits)
 
@@ -155,7 +157,7 @@ def test_multiple_pending_deposits_same_pubkey_above_upward_threshold(spec, stat
         + 1
     )
     deposit_1 = prepare_pending_deposit(spec, validator_index=index, amount=amount, signed=True)
-    pending_deposits = spec.PendingDeposits.of(deposit_0, deposit_1)
+    pending_deposits = [deposit_0, deposit_1]
 
     yield from run_epoch_processing(spec, state, pending_deposits)
 
