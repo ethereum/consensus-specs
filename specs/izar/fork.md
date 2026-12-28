@@ -85,11 +85,15 @@ credentials can no longer be changed after the upgrade, its balance remains
 locked. To avoid this, the validator must switch to execution withdrawal
 credentials with a nonzero execution address before the upgrade.
 
+*Note*: An unregistered validator never proposes after the upgrade, as it is
+exited or slashed, so its VRF root is never checked and is left zero.
+
 ```python
 def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
     """
     Return the validators with their XMSS public keys and VRF roots. An
-    unregistered validator gets keys derived from its BLS public key.
+    unregistered validator gets an XMSS public key derived from its BLS public
+    key and a zero VRF root.
     """
     validators = Validators()
     for validator in pre.validators:
@@ -102,7 +106,7 @@ def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
             Validator(
                 version=Uint8(0),
                 pubkey=compute_legacy_xmss_pubkey(validator.pubkey),
-                vrf_root=compute_legacy_vrf_root(validator.pubkey),
+                vrf_root=VRFRoot(),
                 execution_address=execution_address,
                 max_effective_balance=heze.get_max_effective_balance(validator),
                 effective_balance=validator.effective_balance,
@@ -137,8 +141,8 @@ identified by checking for that derived key. This works only because a
 registered XMSS public key can never be a derived one. The PQ registration
 system contract checks a proof of possession for each registered XMSS public
 key. Producing one for a derived XMSS public key would require an XMSS secret
-key whose public key equals a hash of a BLS public key. Finding such a key is
-computationally infeasible.
+key whose public key equals the first 40 bytes of a BLS public key. Finding such
+a key is computationally infeasible.
 
 ```python
 def is_legacy_validator(
@@ -385,7 +389,7 @@ def initialize_attesting_sets(state: BeaconState) -> None:
 
     rank = lambda index: get_core_rank(state, epoch, index)
     ranked_core_candidates = sorted(core_candidates, key=rank)
-    core = ranked_core_candidates[:CORE_SIZE]
+    core = sorted(ranked_core_candidates[:CORE_SIZE])
 
     core_indices = set(core)
     for next_epoch in (epoch, epoch + 1):
