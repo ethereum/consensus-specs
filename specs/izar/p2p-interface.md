@@ -1471,8 +1471,7 @@ def validate_beacon_attestation_gossip(
 
     state = store.block_states[block_root]
     # [New in Izar:EIP8558]
-    # [IGNORE] The attested block's state holds the attesting set of the target epoch:
-    # the clock disparity admits a target two epochs before the attested block's
+    # [IGNORE] The attested block's state holds the attesting set of the target epoch
     if target_epoch + 1 < get_current_epoch(state):
         raise GossipIgnore("attestation epoch is older than the attested block's previous epoch")
     if get_current_epoch(state) < target_epoch:
