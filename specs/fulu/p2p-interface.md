@@ -24,6 +24,7 @@
   - [Topics and messages](#topics-and-messages)
     - [Global topics](#global-topics)
       - [Modified `beacon_block`](#modified-beacon_block)
+      - [Modified `attester_slashing`](#modified-attester_slashing)
     - [Blob subnets](#blob-subnets)
       - [Deprecated `blob_sidecar_{subnet_id}`](#deprecated-blob_sidecar_subnet_id)
       - [New `data_column_sidecar_{subnet_id}`](#new-data_column_sidecar_subnet_id)
@@ -58,7 +59,7 @@ specifications of previous upgrades, and assumes them as pre-requisite.
 
 | Name                                    | Value                                                                                     | Description                                                       |
 | --------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH` | `Uint64(floorlog2(get_generalized_index(BeaconBlockBody, 'blob_kzg_commitments')))` (= 4) | <!-- predefined --> Merkle proof index for `blob_kzg_commitments` |
+| `KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH` | `Uint64(floorlog2(get_generalized_index(BeaconBlockBody, "blob_kzg_commitments")))` (= 4) | <!-- predefined --> Merkle proof depth for `blob_kzg_commitments` |
 
 ## Configs
 
@@ -123,23 +124,23 @@ class DataColumnsByRootIdentifier(Container):
 ```python
 @dataclass
 class Seen:
-    proposer_slots: Set[Tuple[Slot, ValidatorIndex]]
-    aggregator_epochs: Set[Tuple[Epoch, ValidatorIndex]]
-    aggregate_data_roots: Dict[Tuple[Root, CommitteeIndex], Set[Tuple[bool, ...]]]
-    voluntary_exit_indices: Set[ValidatorIndex]
-    proposer_slashing_indices: Set[ValidatorIndex]
-    attester_slashing_indices: Set[ValidatorIndex]
-    attestation_validator_epochs: Set[Tuple[Epoch, ValidatorIndex]]
-    sync_contribution_aggregator_slots: Set[Tuple[Slot, ValidatorIndex, Uint64]]
-    sync_contribution_data: Dict[Tuple[Slot, Root, Uint64], Set[Tuple[bool, ...]]]
-    sync_message_validator_slots: Set[Tuple[Slot, ValidatorIndex, Uint64]]
-    bls_to_execution_change_indices: Set[ValidatorIndex]
+    proposer_slots: set[tuple[Slot, ValidatorIndex]]
+    aggregator_epochs: set[tuple[Epoch, ValidatorIndex]]
+    aggregate_data_roots: dict[tuple[Root, CommitteeIndex], set[tuple[bool, ...]]]
+    voluntary_exit_indices: set[ValidatorIndex]
+    proposer_slashing_indices: set[ValidatorIndex]
+    attester_slashing_indices: set[ValidatorIndex]
+    attestation_validator_epochs: set[tuple[Epoch, ValidatorIndex]]
+    sync_contribution_aggregator_slots: set[tuple[Slot, ValidatorIndex, Uint64]]
+    sync_contribution_data: dict[tuple[Slot, Root, Uint64], set[tuple[bool, ...]]]
+    sync_message_validator_slots: set[tuple[Slot, ValidatorIndex, Uint64]]
+    bls_to_execution_change_indices: set[ValidatorIndex]
     # [Modified in Fulu:EIP7594]
     # Removed `blob_sidecar_tuples`
     # [New in Fulu:EIP7594]
-    data_column_sidecar_tuples: Set[Tuple[Slot, ValidatorIndex, ColumnIndex]]
+    data_column_sidecar_tuples: set[tuple[Slot, ValidatorIndex, ColumnIndex]]
     # [New in Fulu]
-    partial_data_column_headers: Dict[Root, PartialDataColumnHeader]
+    partial_data_column_headers: dict[Root, PartialDataColumnHeader]
 ```
 
 ### Modified `compute_fork_version`
@@ -216,12 +217,15 @@ def verify_data_column_sidecar_kzg_proofs(sidecar: DataColumnSidecar) -> bool:
     cell_indices = [CellIndex(sidecar.index)] * len(sidecar.column)
 
     # Batch verify that the cells match the corresponding commitments and proofs
-    return kzg.verify_cell_kzg_proof_batch(
-        commitments_bytes=sidecar.kzg_commitments,
-        cell_indices=cell_indices,
-        cells=sidecar.column,
-        proofs_bytes=sidecar.kzg_proofs,
-    )
+    try:
+        return kzg.verify_cell_kzg_proof_batch(
+            commitments_bytes=sidecar.kzg_commitments,
+            cell_indices=cell_indices,
+            cells=sidecar.column,
+            proofs_bytes=sidecar.kzg_proofs,
+        )
+    except Exception:
+        return False
 ```
 
 *Note*: The function `kzg.verify_cell_kzg_proof_batch` is defined in
@@ -300,6 +304,8 @@ Some gossip meshes are upgraded in Fulu to support upgraded types.
 *Note*: This function is modified per EIP-7892. The block's KZG commitment count
 is bounded by
 `get_blob_parameters(compute_epoch_at_slot(block.slot)).max_blobs_per_block`.
+Per EIP-8560, a block with attester slashings is rejected from
+`ATTESTER_SLASHINGS_DISABLED_EPOCH`.
 
 ```python
 def validate_beacon_block_gossip(
@@ -307,7 +313,7 @@ def validate_beacon_block_gossip(
     store: Store,
     signed_beacon_block: SignedBeaconBlock,
     current_time_ms: Uint64,
-    block_payload_statuses: Dict[Root, PayloadValidationStatus],
+    block_payload_statuses: dict[Root, PayloadValidationStatus],
 ) -> None:
     """
     Validate a SignedBeaconBlock for gossip propagation.
@@ -320,6 +326,12 @@ def validate_beacon_block_gossip(
     proposer_slot_key = (block.slot, block.proposer_index)
     if proposer_slot_key in seen.proposer_slots:
         raise GossipIgnore("block is not the first valid block for this slot and proposer")
+
+    # [New in Fulu:EIP8560]
+    # [REJECT] The block contains no attester slashings
+    if compute_epoch_at_slot(block.slot) >= ATTESTER_SLASHINGS_DISABLED_EPOCH:
+        if len(block.body.attester_slashings) > 0:
+            raise GossipReject("block contains attester slashings")
 
     # [IGNORE] The block is not from a future slot
     # (MAY be queued for processing at the appropriate slot)
@@ -368,7 +380,7 @@ def validate_beacon_block_gossip(
         raise GossipReject("invalid proposer signature")
 
     # [REJECT] The block's execution payload timestamp is correct with respect to the slot
-    if execution_payload.timestamp != compute_time_at_slot(state, block.slot):
+    if execution_payload.timestamp != compute_time_at_slot(state.genesis_time, block.slot):
         raise GossipReject("incorrect execution payload timestamp")
 
     # [REJECT] The block is from a higher slot than its parent
@@ -397,6 +409,73 @@ def validate_beacon_block_gossip(
 
     # Mark this block as seen
     seen.proposer_slots.add(proposer_slot_key)
+```
+
+##### Modified `attester_slashing`
+
+```python
+def validate_attester_slashing_gossip(
+    seen: Seen,
+    store: Store,
+    attester_slashing: AttesterSlashing,
+    # [New in Fulu:EIP8560]
+    current_time_ms: Uint64,
+) -> None:
+    """
+    Validate an AttesterSlashing for gossip propagation.
+    Raises GossipIgnore or GossipReject on validation failure.
+    """
+    # [New in Fulu:EIP8560]
+    # [IGNORE] The current epoch is before ATTESTER_SLASHINGS_DISABLED_EPOCH
+    if not is_future_epoch(store, ATTESTER_SLASHINGS_DISABLED_EPOCH, current_time_ms):
+        raise GossipIgnore("attester slashings are disabled")
+
+    attestation_1 = attester_slashing.attestation_1
+    attestation_2 = attester_slashing.attestation_2
+
+    attesting_indices_1 = set(attestation_1.attesting_indices)
+    attesting_indices_2 = set(attestation_2.attesting_indices)
+    slashable_indices = attesting_indices_1.intersection(attesting_indices_2)
+
+    # [IGNORE] At least one index in the intersection has not yet been seen
+    new_indices = slashable_indices.difference(seen.attester_slashing_indices)
+    if len(new_indices) == 0:
+        raise GossipIgnore("all attester slashing indices already seen")
+
+    # [REJECT] The attestation data is slashable (double vote or surround vote)
+    if not is_slashable_attestation_data(attestation_1.data, attestation_2.data):
+        raise GossipReject("attestation data is not slashable")
+
+    state = store.block_states[get_head(store).root]
+
+    # [REJECT] All validator indices in the first indexed attestation are valid
+    if any(index >= len(state.validators) for index in attestation_1.attesting_indices):
+        raise GossipReject("validator index out of range in indexed attestation 1")
+
+    # [REJECT] The first indexed attestation has valid properties
+    if not is_valid_indexed_attestation(state, attestation_1):
+        raise GossipReject("invalid indexed attestation 1")
+
+    # [REJECT] All validator indices in the second indexed attestation are valid
+    if any(index >= len(state.validators) for index in attestation_2.attesting_indices):
+        raise GossipReject("validator index out of range in indexed attestation 2")
+
+    # [REJECT] The second indexed attestation has valid properties
+    if not is_valid_indexed_attestation(state, attestation_2):
+        raise GossipReject("invalid indexed attestation 2")
+
+    # [REJECT] At least one validator in the intersection is slashable
+    slashable_any = False
+    current_epoch = get_current_epoch(state)
+    for index in slashable_indices:
+        if is_slashable_validator(state.validators[index], current_epoch):
+            slashable_any = True
+            break
+    if not slashable_any:
+        raise GossipReject("no slashable validators in intersection")
+
+    # Mark these indices as seen
+    seen.attester_slashing_indices.update(slashable_indices)
 ```
 
 #### Blob subnets
@@ -860,7 +939,6 @@ Per `fork_version = compute_fork_version(epoch)`:
 | `DENEB_FORK_VERSION`     | `deneb.SignedBeaconBlock`     |
 | `ELECTRA_FORK_VERSION`   | `electra.SignedBeaconBlock`   |
 | `FULU_FORK_VERSION`      | `fulu.SignedBeaconBlock`      |
-| `GLOAS_FORK_VERSION`     | `gloas.SignedBeaconBlock`     |
 
 ## The discovery domain: discv5
 
@@ -896,20 +974,24 @@ object (`ENRForkID`):
 
 The fields of `ENRForkID` are defined as:
 
-- `fork_digest` is `compute_fork_digest(genesis_validators_root, epoch)` where:
-  - `genesis_validators_root` is the static `Root` found in
-    `state.genesis_validators_root`.
-  - `epoch` is the node's current epoch defined by the wall-clock time (not
-    necessarily the epoch to which the node is sync).
-- `next_fork_version` is the fork version corresponding to the next planned fork
-  at a future epoch. The fork version will only change for regular forks, _not
-  BPO forks_. Note that it is possible for the blob schedule to define a change
-  at the same epoch as a regular fork; this situation would be considered a
-  regular fork. If no future fork is planned, set
-  `next_fork_version = current_fork_version` to signal this fact.
+- `fork_digest` is
+  `compute_fork_digest(genesis_validators_root, current_epoch)`.
+- `next_fork_version` is the fork version that will be in effect at
+  `next_fork_epoch`: `compute_fork_version(current_epoch)` if
+  `next_fork_epoch == FAR_FUTURE_EPOCH`, otherwise
+  `compute_fork_version(next_fork_epoch)`.
 - `next_fork_epoch` is the epoch at which the next fork (whether a regular fork
   _or a BPO fork_) is planned. If no future fork is planned, set
   `next_fork_epoch = FAR_FUTURE_EPOCH` to signal this fact.
+
+*Note*: In the definitions above, `genesis_validators_root` is the static `Root`
+found in `state.genesis_validators_root` and `current_epoch` is the node's
+current epoch defined by the wall-clock time (not necessarily the epoch to which
+the node is sync).
+
+*Note*: Because `next_fork_epoch` accounts for BPO forks, it is possible for
+`next_fork_version` to equal the current fork version even when a future fork is
+planned.
 
 #### Custody group count
 

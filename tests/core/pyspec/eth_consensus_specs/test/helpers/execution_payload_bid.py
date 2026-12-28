@@ -1,6 +1,11 @@
 from eth_consensus_specs.test.context import expect_assertion_error
-from eth_consensus_specs.test.helpers.forks import is_post_heze
+from eth_consensus_specs.test.helpers.forks import is_post_eip7805
 from eth_consensus_specs.test.helpers.keys import builder_privkeys
+from eth_consensus_specs.test.helpers.signatures import (
+    get_execution_payload_bid_signature,
+    get_invalid_signature,
+    get_placeholder_signature,
+)
 
 
 def run_execution_payload_bid_processing(spec, state, block, valid=True):
@@ -98,7 +103,7 @@ def prepare_signed_execution_payload_bid(
     }
     if execution_requests_root is not None:
         bid_kwargs["execution_requests_root"] = execution_requests_root
-    if is_post_heze(spec) and inclusion_list_bits is not None:
+    if is_post_eip7805(spec) and inclusion_list_bits is not None:
         bid_kwargs["inclusion_list_bits"] = inclusion_list_bits
 
     bid = spec.ExecutionPayloadBid(**bid_kwargs)
@@ -107,14 +112,14 @@ def prepare_signed_execution_payload_bid(
         # Check if this is a self-build case
         if builder_index == spec.BUILDER_INDEX_SELF_BUILD:
             # Self-builds must use G2_POINT_AT_INFINITY
-            signature = spec.bls.G2_POINT_AT_INFINITY
+            signature = get_placeholder_signature(spec)
         else:
             # External builders use real signatures
             privkey = builder_privkeys[builder_index]
-            signature = spec.get_execution_payload_bid_signature(state, bid, privkey)
+            signature = get_execution_payload_bid_signature(spec, state, bid, privkey)
     else:
         # Invalid signature
-        signature = spec.BLSSignature()
+        signature = get_invalid_signature(spec)
 
     return spec.SignedExecutionPayloadBid(
         message=bid,

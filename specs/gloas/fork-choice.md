@@ -1,7 +1,5 @@
 # Gloas -- Fork Choice
 
-*Note*: This document is a work-in-progress for researchers and implementers.
-
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
 
 - [Introduction](#introduction)
@@ -38,12 +36,13 @@
   - [New `get_proposal_roots`](#new-get_proposal_roots)
   - [New `should_apply_proposer_boost`](#new-should_apply_proposer_boost)
   - [Modified `get_weight`](#modified-get_weight)
+  - [Modified `get_filtered_node_tree`](#modified-get_filtered_node_tree)
   - [Modified `get_node_children`](#modified-get_node_children)
   - [Modified `get_head`](#modified-get_head)
   - [Modified `get_latest_message_epoch`](#modified-get_latest_message_epoch)
+  - [New `execution_payload_envelope_matches_block`](#new-execution_payload_envelope_matches_block)
   - [New `verify_execution_payload_envelope`](#new-verify_execution_payload_envelope)
   - [New `is_valid_dependent_root`](#new-is_valid_dependent_root)
-  - [New `compute_shuffling_lookahead_start_slot`](#new-compute_shuffling_lookahead_start_slot)
   - [Modified `get_attestation_due_ms`](#modified-get_attestation_due_ms)
   - [Modified `get_aggregate_due_ms`](#modified-get_aggregate_due_ms)
   - [Modified `get_sync_message_due_ms`](#modified-get_sync_message_due_ms)
@@ -101,16 +100,16 @@ class CustodyColumnBits(BitVector):
 
 ## Constants
 
-| Name                                 | Value                           |
-| ------------------------------------ | ------------------------------- |
-| `PAYLOAD_TIMELY_THRESHOLD`           | `Uint64(PTC_SIZE // 2)` (= 256) |
-| `DATA_AVAILABILITY_TIMELY_THRESHOLD` | `Uint64(PTC_SIZE // 2)` (= 256) |
-| `PAYLOAD_STATUS_EMPTY`               | `PayloadStatus(0)`              |
-| `PAYLOAD_STATUS_FULL`                | `PayloadStatus(1)`              |
-| `PAYLOAD_STATUS_PENDING`             | `PayloadStatus(2)`              |
-| `ATTESTATION_TIMELINESS_INDEX`       | `Uint64(0)`                     |
-| `PTC_TIMELINESS_INDEX`               | `Uint64(1)`                     |
-| `NUM_BLOCK_TIMELINESS_DEADLINES`     | `Uint64(2)`                     |
+| Name                                      | Value              |
+| ----------------------------------------- | ------------------ |
+| `PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR`    | `Uint64(2)`        |
+| `DATA_AVAILABILITY_THRESHOLD_DENOMINATOR` | `Uint64(2)`        |
+| `PAYLOAD_STATUS_EMPTY`                    | `PayloadStatus(0)` |
+| `PAYLOAD_STATUS_FULL`                     | `PayloadStatus(1)` |
+| `PAYLOAD_STATUS_PENDING`                  | `PayloadStatus(2)` |
+| `ATTESTATION_TIMELINESS_INDEX`            | `Uint64(0)`        |
+| `PTC_TIMELINESS_INDEX`                    | `Uint64(1)`        |
+| `NUM_BLOCK_TIMELINESS_DEADLINES`          | `Uint64(2)`        |
 
 ## Protocols
 
@@ -144,10 +143,10 @@ def notify_forkchoice_updated(
     head_block_hash: Hash32,
     safe_block_hash: Hash32,
     finalized_block_hash: Hash32,
-    payload_attributes: Optional[PayloadAttributes],
+    payload_attributes: PayloadAttributes | None,
     # [New in Gloas:EIP8070]
-    custody_columns: Optional[CustodyColumnBits],
-) -> Optional[PayloadId]: ...
+    custody_columns: CustodyColumnBits | None,
+) -> PayloadId | None: ...
 ```
 
 ## Helpers
@@ -210,29 +209,29 @@ class EquivocatingProposal:
 ```python
 @dataclass
 class Store:
-    time: Uint64
-    genesis_time: Uint64
+    time_ms: Uint64
+    genesis_time_ms: Uint64
     justified_checkpoint: Checkpoint
     finalized_checkpoint: Checkpoint
     unrealized_justified_checkpoint: Checkpoint
     unrealized_finalized_checkpoint: Checkpoint
     proposer_boost_root: Root
-    equivocating_indices: Set[ValidatorIndex]
-    blocks: Dict[Root, BeaconBlock]
-    block_states: Dict[Root, BeaconState]
+    equivocating_indices: set[ValidatorIndex]
+    blocks: dict[Root, BeaconBlock]
+    block_states: dict[Root, BeaconState]
     # [Modified in Gloas:EIP7732]
-    block_timeliness: Dict[Root, list[bool]]
-    checkpoint_states: Dict[Checkpoint, BeaconState]
-    latest_messages: Dict[ValidatorIndex, LatestMessage]
-    unrealized_justifications: Dict[Root, Checkpoint]
+    block_timeliness: dict[Root, list[bool]]
+    checkpoint_states: dict[Checkpoint, BeaconState]
+    latest_messages: dict[ValidatorIndex, LatestMessage]
+    unrealized_justifications: dict[Root, Checkpoint]
     # [New in Gloas:EIP7732]
-    payloads: Dict[Root, ExecutionPayloadEnvelope]
+    payloads: dict[Root, ExecutionPayloadEnvelope]
     # [New in Gloas:EIP7732]
-    payload_timeliness_vote: Dict[Root, list[Optional[Boolean]]]
+    payload_timeliness_vote: dict[Root, list[Boolean | None]]
     # [New in Gloas:EIP7732]
-    payload_data_availability_vote: Dict[Root, list[Optional[Boolean]]]
+    payload_data_availability_vote: dict[Root, list[Boolean | None]]
     # [New in Gloas]
-    equivocating_proposals: Dict[Root, EquivocatingProposal]
+    equivocating_proposals: dict[Root, EquivocatingProposal]
 ```
 
 ### Modified `get_forkchoice_store`
@@ -244,15 +243,15 @@ def get_forkchoice_store(anchor_state: BeaconState, anchor_block: BeaconBlock) -
     anchor_epoch = get_current_epoch(anchor_state)
     justified_checkpoint = Checkpoint(epoch=anchor_epoch, root=anchor_root)
     finalized_checkpoint = Checkpoint(epoch=anchor_epoch, root=anchor_root)
-    proposer_boost_root = Root()
+    genesis_time_ms = seconds_to_milliseconds(anchor_state.genesis_time)
     return Store(
-        time=Uint64(anchor_state.genesis_time + SLOT_DURATION_MS * anchor_state.slot // 1000),
-        genesis_time=anchor_state.genesis_time,
+        time_ms=compute_time_at_slot_ms(genesis_time_ms, anchor_state.slot),
+        genesis_time_ms=genesis_time_ms,
         justified_checkpoint=justified_checkpoint,
         finalized_checkpoint=finalized_checkpoint,
         unrealized_justified_checkpoint=justified_checkpoint,
         unrealized_finalized_checkpoint=finalized_checkpoint,
-        proposer_boost_root=proposer_boost_root,
+        proposer_boost_root=Root(),
         equivocating_indices=set(),
         blocks={anchor_root: anchor_block.copy()},
         block_states={anchor_root: anchor_state.copy()},
@@ -296,8 +295,6 @@ def notify_ptc_messages(
     Extracts a list of ``PayloadAttestationMessage`` from ``payload_attestations`` and updates the store with them
     These Payload attestations are assumed to be in the beacon block hence signature verification is not needed
     """
-    if state.slot == 0:
-        return
     for payload_attestation in payload_attestations:
         indexed_payload_attestation = get_indexed_payload_attestation(state, payload_attestation)
         for idx in indexed_payload_attestation.attesting_indices:
@@ -361,8 +358,10 @@ def payload_timeliness(store: Store, root: Root, timely: bool) -> bool:
     if not is_payload_verified(store, root):
         return not timely
 
-    votes = [bool(v) for v in store.payload_timeliness_vote[root] if v is not None]
-    return sum(vote == timely for vote in votes) > PAYLOAD_TIMELY_THRESHOLD
+    votes = [bool(vote) for vote in store.payload_timeliness_vote[root] if vote is not None]
+    ptc_size = len(store.payload_timeliness_vote[root])
+    threshold = ptc_size // PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR
+    return sum(vote == timely for vote in votes) > threshold
 ```
 
 ### New `payload_data_availability`
@@ -382,8 +381,10 @@ def payload_data_availability(store: Store, root: Root, available: bool) -> bool
     if not is_payload_verified(store, root):
         return not available
 
-    votes = [bool(v) for v in store.payload_data_availability_vote[root] if v is not None]
-    return sum(vote == available for vote in votes) > DATA_AVAILABILITY_TIMELY_THRESHOLD
+    votes = [bool(vote) for vote in store.payload_data_availability_vote[root] if vote is not None]
+    ptc_size = len(store.payload_data_availability_vote[root])
+    threshold = ptc_size // DATA_AVAILABILITY_THRESHOLD_DENOMINATOR
+    return sum(vote == available for vote in votes) > threshold
 ```
 
 ### New `get_parent_payload_status`
@@ -554,7 +555,7 @@ def get_payload_status_tiebreaker(store: Store, node: ForkChoiceNode) -> Uint8:
 ```python
 def get_proposal_roots(
     store: Store, slot: Slot, proposer_index: ValidatorIndex, timely: bool = False
-) -> Set[Root]:
+) -> set[Root]:
     """
     Return the roots of the beacon blocks known to have been proposed by
     ``proposer_index`` at ``slot``, taking into consideration both the imported
@@ -617,7 +618,7 @@ def get_weight(store: Store, node: ForkChoiceNode) -> Gwei:
     if is_previous_slot_payload_decision(store, node):
         return Gwei(0)
 
-    state = store.checkpoint_states[store.justified_checkpoint]
+    state = get_checkpoint_state(store, store.justified_checkpoint)
     attestation_score = get_attestation_score(store, node, state)
     # [Modified in Gloas:EIP7732]
     if not should_apply_proposer_boost(store):
@@ -637,15 +638,29 @@ def get_weight(store: Store, node: ForkChoiceNode) -> Gwei:
     return attestation_score + proposer_score
 ```
 
+### Modified `get_filtered_node_tree`
+
+```python
+def get_filtered_node_tree(store: Store) -> Sequence[ForkChoiceNode]:
+    """
+    Retrieve a filtered node tree from ``store``, only returning branches
+    whose leaf state's justified/finalized info agrees with that in ``store``.
+    """
+    # [Modified in Gloas:EIP7732]
+    base = ForkChoiceNode(
+        root=store.justified_checkpoint.root,
+        payload_status=PAYLOAD_STATUS_PENDING,
+    )
+    return filter_node_tree(store, base)
+```
+
 ### Modified `get_node_children`
 
 *Note*: This function is modified to introduce new type of children nodes
 representing *full* and *empty* blocks.
 
 ```python
-def get_node_children(
-    store: Store, blocks: Dict[Root, BeaconBlock], node: ForkChoiceNode
-) -> Sequence[ForkChoiceNode]:
+def get_node_children(store: Store, node: ForkChoiceNode) -> Sequence[ForkChoiceNode]:
     if node.payload_status == PAYLOAD_STATUS_PENDING:
         children = [ForkChoiceNode(root=node.root, payload_status=PAYLOAD_STATUS_EMPTY)]
         if is_payload_verified(store, node.root):
@@ -654,10 +669,10 @@ def get_node_children(
     else:
         return [
             ForkChoiceNode(root=root, payload_status=PAYLOAD_STATUS_PENDING)
-            for root in blocks
+            for root in store.blocks
             if (
-                blocks[root].parent_root == node.root
-                and node.payload_status == get_parent_payload_status(store, blocks[root])
+                store.blocks[root].parent_root == node.root
+                and node.payload_status == get_parent_payload_status(store, store.blocks[root])
             )
         ]
 ```
@@ -665,12 +680,22 @@ def get_node_children(
 ### Modified `get_head`
 
 *Note*: Modified to use `get_payload_status_tiebreaker` to break the ties
-between *full* and *empty* nodes.
+between *full* and *empty* nodes including a guard that ensures that *pending*
+node is never returned.
 
 ```python
 def get_head(store: Store) -> ForkChoiceNode:
-    # Get filtered block tree that only includes viable branches
-    blocks = get_filtered_block_tree(store)
+    # Get filtered node tree that only includes viable branches
+    nodes = get_filtered_node_tree(store)
+
+    # [New in Gloas:EIP7732]
+    # Return empty node if there are no viable nodes
+    if not any(nodes):
+        return ForkChoiceNode(
+            root=store.justified_checkpoint.root,
+            payload_status=PAYLOAD_STATUS_EMPTY,
+        )
+
     # Execute the LMD-GHOST fork-choice
     head = ForkChoiceNode(
         root=store.justified_checkpoint.root,
@@ -679,7 +704,7 @@ def get_head(store: Store) -> ForkChoiceNode:
     )
 
     while True:
-        children = get_node_children(store, blocks, head)
+        children = [child for child in get_node_children(store, head) if child in nodes]
         if len(children) == 0:
             return head
         # Sort by latest attesting balance with ties broken lexicographically
@@ -701,6 +726,39 @@ def get_latest_message_epoch(latest_message: LatestMessage) -> Epoch:
     return compute_epoch_at_slot(latest_message.slot)
 ```
 
+### New `execution_payload_envelope_matches_block`
+
+```python
+def execution_payload_envelope_matches_block(
+    envelope: ExecutionPayloadEnvelope,
+    beacon_block_root: Root,
+    slot: Slot,
+    parent_beacon_block_root: Root,
+    parent_block_hash: Hash32,
+    bid: ExecutionPayloadBid,
+) -> bool:
+    if envelope.builder_index != bid.builder_index:
+        return False
+    if envelope.payload.gas_limit != bid.gas_limit:
+        return False
+    if envelope.payload.slot_number != slot:
+        return False
+    if envelope.beacon_block_root != beacon_block_root:
+        return False
+    if envelope.parent_beacon_block_root != parent_beacon_block_root:
+        return False
+    if envelope.payload.prev_randao != bid.prev_randao:
+        return False
+    if envelope.payload.block_hash != bid.block_hash:
+        return False
+    if envelope.payload.parent_hash != parent_block_hash:
+        return False
+    if hash_tree_root(envelope.execution_requests) != bid.execution_requests_root:
+        return False
+
+    return True
+```
+
 ### New `verify_execution_payload_envelope`
 
 ```python
@@ -712,32 +770,25 @@ def verify_execution_payload_envelope(
     envelope = signed_envelope.message
     payload = envelope.payload
 
-    # Verify signature
-    assert verify_execution_payload_envelope_signature(state, signed_envelope)
-
-    # Verify consistency with the beacon block
     header = state.latest_block_header.copy()
     header.state_root = hash_tree_root(state)
-    assert envelope.beacon_block_root == hash_tree_root(header)
-    assert envelope.parent_beacon_block_root == state.latest_block_header.parent_root
+    block_root = hash_tree_root(header)
 
-    # Verify consistency with the committed bid
-    bid = state.latest_execution_payload_bid
-    assert envelope.builder_index == bid.builder_index
-    assert payload.prev_randao == bid.prev_randao
-    assert payload.gas_limit == bid.gas_limit
-    assert payload.block_hash == bid.block_hash
-    assert hash_tree_root(envelope.execution_requests) == bid.execution_requests_root
+    assert execution_payload_envelope_matches_block(
+        envelope,
+        block_root,
+        state.slot,
+        state.latest_block_header.parent_root,
+        state.latest_block_hash,
+        state.latest_execution_payload_bid,
+    )
 
-    # Verify the execution payload is valid
-    assert payload.slot_number == state.slot
-    assert payload.parent_hash == state.latest_block_hash
-    assert payload.timestamp == compute_time_at_slot(state, state.slot)
+    assert payload.timestamp == compute_time_at_slot(state.genesis_time, state.slot)
     assert hash_tree_root(payload.withdrawals) == hash_tree_root(state.payload_expected_withdrawals)
+    assert verify_execution_payload_envelope_signature(state, signed_envelope)
 
-    # Compute versioned hashes
     versioned_hashes = VersionedHashes()
-    for commitment in bid.blob_kzg_commitments:
+    for commitment in state.latest_execution_payload_bid.blob_kzg_commitments:
         versioned_hashes.append(kzg_commitment_to_versioned_hash(commitment))
 
     assert execution_engine.verify_and_notify_new_payload(
@@ -766,15 +817,6 @@ def is_valid_dependent_root(store: Store, root: Root, dependent_slot: Slot) -> b
             if block.slot > dependent_slot:
                 return True
     return False
-```
-
-### New `compute_shuffling_lookahead_start_slot`
-
-```python
-def compute_shuffling_lookahead_start_slot(epoch: Epoch) -> Slot:
-    if epoch <= MIN_SEED_LOOKAHEAD:
-        return GENESIS_SLOT
-    return compute_start_slot_at_epoch(epoch - MIN_SEED_LOOKAHEAD)
 ```
 
 ### Modified `get_attestation_due_ms`
@@ -831,8 +873,7 @@ def compute_timeliness(store: Store, slot: Slot) -> list[bool]:
     Return, for each block timeliness deadline, whether the current store time
     is before that deadline of ``slot``.
     """
-    seconds_since_genesis = store.time - store.genesis_time
-    time_into_slot_ms = seconds_to_milliseconds(seconds_since_genesis) % SLOT_DURATION_MS
+    time_into_slot_ms = get_time_into_slot_ms(store)
     is_current_slot = get_current_slot(store) == slot
     return [
         is_current_slot and time_into_slot_ms < threshold
@@ -859,7 +900,7 @@ def is_head_late(store: Store, head_root: Root) -> bool:
 ```python
 def is_head_weak(store: Store, head_root: Root) -> bool:
     # Calculate weight threshold for weak head
-    justified_state = store.checkpoint_states[store.justified_checkpoint]
+    justified_state = get_checkpoint_state(store, store.justified_checkpoint)
     reorg_threshold = calculate_committee_fraction(justified_state, REORG_HEAD_WEIGHT_THRESHOLD)
 
     # Compute head weight including equivocations
@@ -873,9 +914,9 @@ def is_head_weak(store: Store, head_root: Root) -> bool:
         committee = get_beacon_committee(head_state, head_block.slot, CommitteeIndex(index))
         head_weight += Gwei(
             sum(
-                justified_state.validators[i].effective_balance
-                for i in committee
-                if i in store.equivocating_indices
+                justified_state.validators[index].effective_balance
+                for index in committee
+                if index in store.equivocating_indices
             )
         )
 
@@ -889,7 +930,7 @@ root regardless of its payload status.
 
 ```python
 def is_parent_strong(store: Store, root: Root) -> bool:
-    justified_state = store.checkpoint_states[store.justified_checkpoint]
+    justified_state = get_checkpoint_state(store, store.justified_checkpoint)
     parent_threshold = calculate_committee_fraction(justified_state, REORG_PARENT_WEIGHT_THRESHOLD)
     parent_root = store.blocks[root].parent_root
     # [Modified in Gloas:EIP7732]
@@ -1032,7 +1073,7 @@ def update_latest_messages(
     beacon_block_root = attestation.data.beacon_block_root
     payload_present = attestation.data.index == 1
     non_equivocating_attesting_indices = [
-        i for i in attesting_indices if i not in store.equivocating_indices
+        index for index in attesting_indices if index not in store.equivocating_indices
     ]
     for i in non_equivocating_attesting_indices:
         if i not in store.latest_messages or slot > store.latest_messages[i].slot:
@@ -1128,6 +1169,10 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
         store.finalized_checkpoint.epoch,
     )
     assert store.finalized_checkpoint.root == finalized_checkpoint_block
+
+    # Attester slashings are disabled
+    if compute_epoch_at_slot(block.slot) >= ATTESTER_SLASHINGS_DISABLED_EPOCH:
+        assert len(block.body.attester_slashings) == 0
 
     # Make a copy of the state to avoid mutability issues
     state = store.block_states[block.parent_root].copy()

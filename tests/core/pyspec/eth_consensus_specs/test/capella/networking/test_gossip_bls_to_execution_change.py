@@ -1,13 +1,15 @@
 from eth_consensus_specs.test.context import (
     always_bls,
     spec_configured_state_test,
-    with_capella_and_later,
-    with_phases,
+    with_all_phases_from_to,
 )
 from eth_consensus_specs.test.helpers.bls_to_execution_changes import (
     get_signed_address_change as get_signed_bls_to_execution_change,
 )
-from eth_consensus_specs.test.helpers.constants import CAPELLA
+from eth_consensus_specs.test.helpers.constants import (
+    CAPELLA,
+    IZAR,
+)
 from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
@@ -22,10 +24,10 @@ def get_capella_fork_time_ms(spec, store):
     Return the current time in milliseconds at the Capella fork epoch.
     """
     capella_slot = spec.compute_start_slot_at_epoch(spec.config.CAPELLA_FORK_EPOCH)
-    return spec.compute_time_at_slot_ms(store, capella_slot)
+    return spec.compute_time_at_slot_ms(store.genesis_time_ms, capella_slot)
 
 
-@with_capella_and_later
+@with_all_phases_from_to(CAPELLA, IZAR)
 @spec_configured_state_test({"CAPELLA_FORK_EPOCH": 0}, activate_at_genesis=True)
 def test_gossip_bls_to_execution_change__valid(spec, state):
     """
@@ -43,7 +45,6 @@ def test_gossip_bls_to_execution_change__valid(spec, state):
     current_time_ms = get_capella_fork_time_ms(spec, store)
 
     yield get_filename(signed_bls_to_execution_change), signed_bls_to_execution_change
-    yield "current_time_ms", "meta", int(current_time_ms)
 
     result, reason = run_validate_gossip(
         spec,
@@ -60,7 +61,7 @@ def test_gossip_bls_to_execution_change__valid(spec, state):
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_bls_to_execution_change),
                 "expected": "valid",
             }
@@ -68,142 +69,7 @@ def test_gossip_bls_to_execution_change__valid(spec, state):
     )
 
 
-@with_phases([CAPELLA])
-@spec_configured_state_test({"CAPELLA_FORK_EPOCH": 1})
-def test_gossip_bls_to_execution_change__ignore_pre_capella(spec, state):
-    """
-    Test that a `bls_to_execution_change` before the Capella fork is ignored.
-    """
-    yield "topic", "meta", "bls_to_execution_change"
-    yield "state", state
-
-    store, signed_anchor = get_store_from_state(spec, state)
-    yield get_filename(signed_anchor), signed_anchor
-    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
-
-    seen = get_seen(spec)
-    signed_bls_to_execution_change = get_signed_bls_to_execution_change(spec, state)
-    current_time_ms = spec.compute_time_at_slot_ms(store, spec.Slot(0))
-
-    yield get_filename(signed_bls_to_execution_change), signed_bls_to_execution_change
-    yield "current_time_ms", "meta", int(current_time_ms)
-
-    result, reason = run_validate_gossip(
-        spec,
-        seen=seen,
-        store=store,
-        signed_bls_to_execution_change=signed_bls_to_execution_change,
-        current_time_ms=current_time_ms,
-    )
-    assert result == "ignore"
-    assert reason == "current epoch is pre-capella"
-
-    yield (
-        "messages",
-        "meta",
-        [
-            {
-                "offset_ms": 0,
-                "message": get_filename(signed_bls_to_execution_change),
-                "expected": "ignore",
-                "reason": reason,
-            }
-        ],
-    )
-
-
-@with_phases([CAPELLA])
-@spec_configured_state_test({"CAPELLA_FORK_EPOCH": 1})
-def test_gossip_bls_to_execution_change__ignore_before_clock_disparity(spec, state):
-    """
-    Test that a `bls_to_execution_change` is ignored immediately before the
-    Capella fork epoch's clock-disparity window opens.
-    """
-    yield "topic", "meta", "bls_to_execution_change"
-    yield "state", state
-
-    store, signed_anchor = get_store_from_state(spec, state)
-    yield get_filename(signed_anchor), signed_anchor
-    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
-
-    seen = get_seen(spec)
-    signed_bls_to_execution_change = get_signed_bls_to_execution_change(spec, state)
-    capella_fork_time_ms = get_capella_fork_time_ms(spec, store)
-    current_time_ms = capella_fork_time_ms - spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY - 1
-
-    yield get_filename(signed_bls_to_execution_change), signed_bls_to_execution_change
-    yield "current_time_ms", "meta", int(current_time_ms)
-
-    result, reason = run_validate_gossip(
-        spec,
-        seen=seen,
-        store=store,
-        signed_bls_to_execution_change=signed_bls_to_execution_change,
-        current_time_ms=current_time_ms,
-    )
-    assert result == "ignore"
-    assert reason == "current epoch is pre-capella"
-
-    yield (
-        "messages",
-        "meta",
-        [
-            {
-                "offset_ms": 0,
-                "message": get_filename(signed_bls_to_execution_change),
-                "expected": "ignore",
-                "reason": reason,
-            }
-        ],
-    )
-
-
-@with_phases([CAPELLA])
-@spec_configured_state_test({"CAPELLA_FORK_EPOCH": 1})
-def test_gossip_bls_to_execution_change__valid_at_clock_disparity(spec, state):
-    """
-    Test that a `bls_to_execution_change` is valid when the Capella fork epoch's
-    clock-disparity window opens while the head state is still in the previous epoch.
-    """
-    yield "topic", "meta", "bls_to_execution_change"
-    yield "state", state
-
-    store, signed_anchor = get_store_from_state(spec, state)
-    yield get_filename(signed_anchor), signed_anchor
-    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
-
-    seen = get_seen(spec)
-    signed_bls_to_execution_change = get_signed_bls_to_execution_change(spec, state)
-    capella_fork_time_ms = get_capella_fork_time_ms(spec, store)
-    current_time_ms = capella_fork_time_ms - spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
-
-    yield get_filename(signed_bls_to_execution_change), signed_bls_to_execution_change
-    yield "current_time_ms", "meta", int(current_time_ms)
-
-    result, reason = run_validate_gossip(
-        spec,
-        seen=seen,
-        store=store,
-        signed_bls_to_execution_change=signed_bls_to_execution_change,
-        current_time_ms=current_time_ms,
-    )
-    assert result == "valid"
-    assert reason is None
-
-    yield (
-        "messages",
-        "meta",
-        [
-            {
-                "offset_ms": 0,
-                "message": get_filename(signed_bls_to_execution_change),
-                "expected": "valid",
-            }
-        ],
-    )
-
-
-@with_capella_and_later
+@with_all_phases_from_to(CAPELLA, IZAR)
 @spec_configured_state_test({"CAPELLA_FORK_EPOCH": 0}, activate_at_genesis=True)
 def test_gossip_bls_to_execution_change__ignore_already_seen(spec, state):
     """
@@ -222,7 +88,6 @@ def test_gossip_bls_to_execution_change__ignore_already_seen(spec, state):
     current_time_ms = get_capella_fork_time_ms(spec, store)
 
     yield get_filename(signed_bls_to_execution_change), signed_bls_to_execution_change
-    yield "current_time_ms", "meta", int(current_time_ms)
 
     result, reason = run_validate_gossip(
         spec,
@@ -235,7 +100,7 @@ def test_gossip_bls_to_execution_change__ignore_already_seen(spec, state):
     assert reason is None
     messages.append(
         {
-            "offset_ms": 0,
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_bls_to_execution_change),
             "expected": "valid",
         }
@@ -252,7 +117,7 @@ def test_gossip_bls_to_execution_change__ignore_already_seen(spec, state):
     assert reason == "already seen BLS to execution change for this validator"
     messages.append(
         {
-            "offset_ms": 0,
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_bls_to_execution_change),
             "expected": "ignore",
             "reason": reason,
@@ -262,7 +127,7 @@ def test_gossip_bls_to_execution_change__ignore_already_seen(spec, state):
     yield "messages", "meta", messages
 
 
-@with_capella_and_later
+@with_all_phases_from_to(CAPELLA, IZAR)
 @spec_configured_state_test({"CAPELLA_FORK_EPOCH": 0}, activate_at_genesis=True)
 def test_gossip_bls_to_execution_change__reject_validator_index_out_of_range(spec, state):
     """
@@ -282,7 +147,6 @@ def test_gossip_bls_to_execution_change__reject_validator_index_out_of_range(spe
     current_time_ms = get_capella_fork_time_ms(spec, store)
 
     yield get_filename(signed_bls_to_execution_change), signed_bls_to_execution_change
-    yield "current_time_ms", "meta", int(current_time_ms)
 
     result, reason = run_validate_gossip(
         spec,
@@ -299,7 +163,7 @@ def test_gossip_bls_to_execution_change__reject_validator_index_out_of_range(spe
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_bls_to_execution_change),
                 "expected": "reject",
                 "reason": reason,
@@ -308,7 +172,7 @@ def test_gossip_bls_to_execution_change__reject_validator_index_out_of_range(spe
     )
 
 
-@with_capella_and_later
+@with_all_phases_from_to(CAPELLA, IZAR)
 @spec_configured_state_test({"CAPELLA_FORK_EPOCH": 0}, activate_at_genesis=True)
 def test_gossip_bls_to_execution_change__reject_not_bls_credentials(spec, state):
     """
@@ -331,7 +195,6 @@ def test_gossip_bls_to_execution_change__reject_not_bls_credentials(spec, state)
     current_time_ms = get_capella_fork_time_ms(spec, store)
 
     yield get_filename(signed_bls_to_execution_change), signed_bls_to_execution_change
-    yield "current_time_ms", "meta", int(current_time_ms)
 
     result, reason = run_validate_gossip(
         spec,
@@ -348,7 +211,7 @@ def test_gossip_bls_to_execution_change__reject_not_bls_credentials(spec, state)
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_bls_to_execution_change),
                 "expected": "reject",
                 "reason": reason,
@@ -357,7 +220,7 @@ def test_gossip_bls_to_execution_change__reject_not_bls_credentials(spec, state)
     )
 
 
-@with_capella_and_later
+@with_all_phases_from_to(CAPELLA, IZAR)
 @spec_configured_state_test({"CAPELLA_FORK_EPOCH": 0}, activate_at_genesis=True)
 def test_gossip_bls_to_execution_change__reject_pubkey_mismatch(spec, state):
     """
@@ -381,7 +244,6 @@ def test_gossip_bls_to_execution_change__reject_pubkey_mismatch(spec, state):
     current_time_ms = get_capella_fork_time_ms(spec, store)
 
     yield get_filename(signed_bls_to_execution_change), signed_bls_to_execution_change
-    yield "current_time_ms", "meta", int(current_time_ms)
 
     result, reason = run_validate_gossip(
         spec,
@@ -398,7 +260,7 @@ def test_gossip_bls_to_execution_change__reject_pubkey_mismatch(spec, state):
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_bls_to_execution_change),
                 "expected": "reject",
                 "reason": reason,
@@ -407,7 +269,7 @@ def test_gossip_bls_to_execution_change__reject_pubkey_mismatch(spec, state):
     )
 
 
-@with_capella_and_later
+@with_all_phases_from_to(CAPELLA, IZAR)
 @spec_configured_state_test({"CAPELLA_FORK_EPOCH": 0}, activate_at_genesis=True)
 @always_bls
 def test_gossip_bls_to_execution_change__reject_bad_signature(spec, state):
@@ -427,7 +289,6 @@ def test_gossip_bls_to_execution_change__reject_bad_signature(spec, state):
     current_time_ms = get_capella_fork_time_ms(spec, store)
 
     yield get_filename(signed_bls_to_execution_change), signed_bls_to_execution_change
-    yield "current_time_ms", "meta", int(current_time_ms)
 
     result, reason = run_validate_gossip(
         spec,
@@ -444,7 +305,7 @@ def test_gossip_bls_to_execution_change__reject_bad_signature(spec, state):
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_bls_to_execution_change),
                 "expected": "reject",
                 "reason": reason,

@@ -2,14 +2,19 @@ from eth_consensus_specs.test.context import (
     spec_state_test,
     with_electra_and_later,
 )
+from eth_consensus_specs.test.helpers.deposits import get_placeholder_deposit_signature
 from eth_consensus_specs.test.helpers.epoch_processing import (
     run_epoch_processing_to,
     run_epoch_processing_with,
 )
+from eth_consensus_specs.test.helpers.keys import get_request_pubkey
 from eth_consensus_specs.test.helpers.state import (
     next_epoch_with_full_participation,
 )
 from eth_consensus_specs.test.helpers.withdrawals import (
+    get_max_effective_balance,
+    get_withdrawal_credentials,
+    set_compounding_withdrawal_credential,
     set_compounding_withdrawal_credential_with_balance,
     set_eth1_withdrawal_credential_with_balance,
 )
@@ -32,8 +37,7 @@ def test_basic_pending_consolidation(spec, state):
     # Set withdrawable epoch to current epoch to allow processing
     state.validators[source_index].withdrawable_epoch = current_epoch
     # Set the target withdrawal credential to eth1
-    eth1_withdrawal_credential = spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x11" * 20
-    state.validators[target_index].withdrawal_credentials = eth1_withdrawal_credential
+    set_eth1_withdrawal_credential_with_balance(spec, state, target_index)
 
     yield from run_epoch_processing_with(spec, state, "process_pending_consolidations")
 
@@ -54,8 +58,7 @@ def test_consolidation_not_yet_withdrawable_validator(spec, state):
         spec.PendingConsolidation(source_index=source_index, target_index=target_index)
     )
     # Set the target to eth1 withdrawal credentials
-    eth1_withdrawal_credential = spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x11" * 20
-    state.validators[target_index].withdrawal_credentials = eth1_withdrawal_credential
+    set_eth1_withdrawal_credential_with_balance(spec, state, target_index)
     # Initiate exit of source validator
     spec.initiate_validator_exit(state, source_index)
 
@@ -88,9 +91,8 @@ def test_skip_consolidation_when_source_slashed(spec, state):
         spec.PendingConsolidation(source_index=source1_index, target_index=target1_index)
     )
 
-    eth1_withdrawal_credential = spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x11" * 20
-    state.validators[target0_index].withdrawal_credentials = eth1_withdrawal_credential
-    state.validators[target1_index].withdrawal_credentials = eth1_withdrawal_credential
+    set_eth1_withdrawal_credential_with_balance(spec, state, target0_index)
+    set_eth1_withdrawal_credential_with_balance(spec, state, target1_index)
 
     # Set withdrawable epoch of sources to current epoch to allow processing
     state.validators[source0_index].withdrawable_epoch = spec.get_current_epoch(state)
@@ -128,9 +130,8 @@ def test_all_consolidation_cases_together(spec, state):
     # Set second source validator as slashed
     state.validators[source_index[1]].slashed = True
     # Set targets withdrawal credentials to eth1
-    eth1_withdrawal_credential = spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x11" * 20
     for i in range(4):
-        state.validators[target_index[i]].withdrawal_credentials = eth1_withdrawal_credential
+        set_eth1_withdrawal_credential_with_balance(spec, state, target_index[i])
     # Initiate exit of third source validator
     spec.initiate_validator_exit(state, 2)
 
@@ -146,7 +147,7 @@ def test_all_consolidation_cases_together(spec, state):
         assert state.balances[source_index[i]] == pre_balances[source_index[i]]
         assert state.balances[target_index[i]] == pre_balances[target_index[i]]
     # First consolidation is processed, second is skipped, last two are left in the queue
-    state.pending_consolidations = spec.PendingConsolidations(data=pre_pending_consolidations[2:])
+    assert list(state.pending_consolidations) == list(pre_pending_consolidations)[2:]
 
 
 @with_electra_and_later
@@ -166,8 +167,7 @@ def test_pending_consolidation_future_epoch(spec, state):
         spec.PendingConsolidation(source_index=source_index, target_index=target_index)
     )
     # Set the target withdrawal credential to eth1
-    eth1_withdrawal_credential = spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x11" * 20
-    state.validators[target_index].withdrawal_credentials = eth1_withdrawal_credential
+    set_eth1_withdrawal_credential_with_balance(spec, state, target_index)
 
     # Advance to withdrawable_epoch - 1 with full participation
     target_epoch = state.validators[source_index].withdrawable_epoch - spec.Epoch(1)
@@ -209,12 +209,8 @@ def test_pending_consolidation_compounding_creds(spec, state):
         spec.PendingConsolidation(source_index=source_index, target_index=target_index)
     )
     # Set the source and the target withdrawal credential to compounding
-    state.validators[source_index].withdrawal_credentials = (
-        spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x11" * 20
-    )
-    state.validators[target_index].withdrawal_credentials = (
-        spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x12" * 20
-    )
+    set_compounding_withdrawal_credential(spec, state, source_index, address=b"\x11" * 20)
+    set_compounding_withdrawal_credential(spec, state, target_index, address=b"\x12" * 20)
 
     # Advance to withdrawable_epoch - 1 with full participation
     target_epoch = state.validators[source_index].withdrawable_epoch - spec.Epoch(1)
@@ -261,20 +257,16 @@ def test_pending_consolidation_with_pending_deposit(spec, state):
     )
     # append pending deposit
     pending_deposit = spec.PendingDeposit(
-        pubkey=source.pubkey,
-        withdrawal_credentials=source.withdrawal_credentials,
+        pubkey=get_request_pubkey(spec, state.validators[source_index].pubkey),
+        withdrawal_credentials=get_withdrawal_credentials(spec, source),
         amount=spec.MIN_ACTIVATION_BALANCE,
-        signature=spec.bls.G2_POINT_AT_INFINITY,
+        signature=get_placeholder_deposit_signature(spec),
         slot=spec.GENESIS_SLOT,
     )
     state.pending_deposits.append(pending_deposit)
     # Set the source and the target withdrawal credential to compounding
-    state.validators[source_index].withdrawal_credentials = (
-        spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x11" * 20
-    )
-    state.validators[target_index].withdrawal_credentials = (
-        spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x12" * 20
-    )
+    set_compounding_withdrawal_credential(spec, state, source_index, address=b"\x11" * 20)
+    set_compounding_withdrawal_credential(spec, state, target_index, address=b"\x12" * 20)
 
     # Advance to withdrawable_epoch - 1 with full participation
     target_epoch = source.withdrawable_epoch - spec.Epoch(1)
@@ -325,8 +317,8 @@ def test_pending_consolidation_source_balance_less_than_max_effective(spec, stat
 
     pre_balance_target = state.balances[target_index]
 
-    assert state.balances[source_index] < spec.get_max_effective_balance(
-        state.validators[source_index]
+    assert state.balances[source_index] < get_max_effective_balance(
+        spec, state.validators[source_index]
     )
 
     yield from run_epoch_processing_with(spec, state, "process_pending_consolidations")
@@ -359,7 +351,7 @@ def test_pending_consolidation_source_balance_greater_than_max_effective(spec, s
 
     pre_balance_target = state.balances[target_index]
 
-    source_max_effective_balance = spec.get_max_effective_balance(state.validators[source_index])
+    source_max_effective_balance = get_max_effective_balance(spec, state.validators[source_index])
     assert state.balances[source_index] > source_max_effective_balance
 
     yield from run_epoch_processing_with(spec, state, "process_pending_consolidations")
@@ -393,8 +385,8 @@ def test_pending_consolidation_source_balance_less_than_max_effective_compoundin
 
     pre_balance_target = state.balances[target_index]
 
-    assert state.balances[source_index] < spec.get_max_effective_balance(
-        state.validators[source_index]
+    assert state.balances[source_index] < get_max_effective_balance(
+        spec, state.validators[source_index]
     )
 
     yield from run_epoch_processing_with(spec, state, "process_pending_consolidations")
@@ -427,7 +419,7 @@ def test_pending_consolidation_source_balance_greater_than_max_effective_compoun
 
     pre_balance_target = state.balances[target_index]
 
-    source_max_effective_balance = spec.get_max_effective_balance(state.validators[source_index])
+    source_max_effective_balance = get_max_effective_balance(spec, state.validators[source_index])
     assert state.balances[source_index] > source_max_effective_balance
 
     yield from run_epoch_processing_with(spec, state, "process_pending_consolidations")
@@ -472,7 +464,7 @@ def prepare_consolidation_and_state(
 
     # Set source balances
     source = state.validators[source_index]
-    max_eb = spec.get_max_effective_balance(source)
+    max_eb = get_max_effective_balance(spec, source)
     if eb_to_min_ab == "<":
         source.effective_balance = spec.MIN_ACTIVATION_BALANCE - spec.EFFECTIVE_BALANCE_INCREMENT
     elif eb_to_min_ab == "=":
@@ -520,7 +512,8 @@ def run_balance_computation_test(spec, state, instance_tuples):
     for source_index in range(0, max_index, 2):
         target_index = source_index + 1
         consolidated_balance = min(
-            pre_state.validators[source_index].effective_balance, pre_state.balances[source_index]
+            pre_state.validators[source_index].effective_balance,
+            pre_state.balances[source_index],
         )
         assert (
             state.balances[source_index] == pre_state.balances[source_index] - consolidated_balance

@@ -1,10 +1,15 @@
 from eth_consensus_specs.test.context import (
     always_bls,
-    spec_state_test,
+    spec_state_test_with_matching_config,
+    with_all_phases_from_to,
     with_gloas_and_later,
 )
 from eth_consensus_specs.test.helpers.block import (
     build_empty_block_for_next_slot,
+)
+from eth_consensus_specs.test.helpers.constants import (
+    GLOAS,
+    IZAR,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
     add_payload_attestation_message,
@@ -14,6 +19,10 @@ from eth_consensus_specs.test.helpers.fork_choice import (
     tick_store_to_slot,
 )
 from eth_consensus_specs.test.helpers.keys import privkeys
+from eth_consensus_specs.test.helpers.signatures import (
+    get_dummy_signature,
+    sign,
+)
 from eth_consensus_specs.test.helpers.state import (
     state_transition_and_sign_block,
 )
@@ -42,7 +51,7 @@ def _build_signed_payload_attestation_message(
 
     domain = spec.get_domain(state, spec.DOMAIN_PTC_ATTESTER, spec.compute_epoch_at_slot(data.slot))
     signing_root = spec.compute_signing_root(data, domain)
-    signature = spec.bls.Sign(privkeys[validator_index], signing_root)
+    signature = sign(spec, privkeys[validator_index], signing_root)
 
     return spec.PayloadAttestationMessage(
         validator_index=validator_index,
@@ -60,7 +69,7 @@ def _setup_test(spec, state):
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 def test_on_payload_attestation_message_unknown_block_root(spec, state):
     """
     Test that messages for an unknown beacon_block_root are rejected.
@@ -94,7 +103,7 @@ def test_on_payload_attestation_message_unknown_block_root(spec, state):
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 def test_on_payload_attestation_message_slot_mismatch(spec, state):
     """
     Test that a message whose slot doesn't match the block's slot is dropped without error.
@@ -123,7 +132,7 @@ def test_on_payload_attestation_message_slot_mismatch(spec, state):
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 def test_on_payload_attestation_message_not_ptc_member(spec, state):
     """
     Test that a message from a validator outside the PTC is rejected.
@@ -158,7 +167,7 @@ def test_on_payload_attestation_message_not_ptc_member(spec, state):
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 @always_bls
 def test_on_payload_attestation_message_current_slot_and_signature(spec, state):
     """
@@ -174,7 +183,7 @@ def test_on_payload_attestation_message_current_slot_and_signature(spec, state):
         ptc[0],
         payload_present=True,
     )
-    invalid_sig_msg.signature = spec.BLSSignature()
+    invalid_sig_msg.signature = get_dummy_signature(spec)
     yield from add_payload_attestation_message(
         spec,
         store,
@@ -214,7 +223,7 @@ def test_on_payload_attestation_message_current_slot_and_signature(spec, state):
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 def test_on_payload_attestation_message_valid(spec, state):
     """
     Test that valid messages update attestations.
@@ -271,7 +280,7 @@ def test_on_payload_attestation_message_valid(spec, state):
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_state_test_with_matching_config
 def test_on_payload_attestation_message_multiple_ptc_members_vote_independently(spec, state):
     """
     Test that two different PTC members voting for the same block update independent vote sets.
@@ -336,8 +345,8 @@ def test_on_payload_attestation_message_multiple_ptc_members_vote_independently(
     yield "steps", test_steps
 
 
-@with_gloas_and_later
-@spec_state_test
+@with_all_phases_from_to(GLOAS, IZAR)
+@spec_state_test_with_matching_config
 def test_on_payload_attestation_message_from_block(spec, state):
     """
     Test that a PayloadAttestation included in a block updates the vote arrays

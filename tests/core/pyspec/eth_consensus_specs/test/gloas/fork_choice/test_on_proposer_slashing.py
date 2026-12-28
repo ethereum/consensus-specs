@@ -26,10 +26,13 @@ def _tick_past_payload_attestation_due(spec, store, slot, test_steps):
     """
     Tick the store to just past the payload attestation deadline of ``slot``.
     """
-    slot_start = store.genesis_time + slot * spec.config.SLOT_DURATION_MS // 1000
-    late_time = slot_start + spec.get_payload_attestation_due_ms() // 1000 + 1
-    if store.time < late_time:
-        on_tick_and_append_step(spec, store, late_time, test_steps)
+    late_time_ms = (
+        spec.compute_time_at_slot_ms(store.genesis_time_ms, slot)
+        + spec.get_payload_attestation_due_ms()
+        + spec.seconds_to_milliseconds(1)
+    )
+    if store.time_ms < late_time_ms:
+        on_tick_and_append_step(spec, store, late_time_ms, test_steps)
 
 
 def _setup_test(spec, state):

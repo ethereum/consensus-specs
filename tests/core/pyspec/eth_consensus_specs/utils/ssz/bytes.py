@@ -56,8 +56,16 @@ class Bytes32(BytesN, Root):
     LENGTH = 32
 
 
+class Bytes40(BytesN):
+    LENGTH = 40
+
+
 class Bytes48(BytesN):
     LENGTH = 48
+
+
+class Bytes80(BytesN):
+    LENGTH = 80
 
 
 class Bytes96(BytesN):

@@ -1,8 +1,9 @@
 from eth_consensus_specs.test.context import (
     always_bls,
     spec_state_test,
-    with_all_phases,
+    with_all_phases_from_to,
 )
+from eth_consensus_specs.test.helpers.constants import IZAR, PHASE0
 from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
@@ -32,7 +33,7 @@ def create_signed_voluntary_exit(spec, state, validator_index, epoch=None):
     return sign_voluntary_exit(spec, state, voluntary_exit, privkeys[validator_index])
 
 
-@with_all_phases
+@with_all_phases_from_to(PHASE0, IZAR)
 @spec_state_test
 def test_gossip_voluntary_exit__valid(spec, state):
     """
@@ -49,8 +50,7 @@ def test_gossip_voluntary_exit__valid(spec, state):
     store, signed_anchor = get_store_from_state(spec, state)
     yield get_filename(signed_anchor), signed_anchor
     yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
-    current_time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     # Pick a validator to exit
     validator_index = 0
@@ -75,7 +75,7 @@ def test_gossip_voluntary_exit__valid(spec, state):
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_exit),
                 "expected": "valid",
             }
@@ -83,7 +83,7 @@ def test_gossip_voluntary_exit__valid(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_from_to(PHASE0, IZAR)
 @spec_state_test
 def test_gossip_voluntary_exit__ignore_already_seen(spec, state):
     """
@@ -101,8 +101,7 @@ def test_gossip_voluntary_exit__ignore_already_seen(spec, state):
     store, signed_anchor = get_store_from_state(spec, state)
     yield get_filename(signed_anchor), signed_anchor
     yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
-    current_time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     # Pick a validator to exit
     validator_index = 0
@@ -124,7 +123,7 @@ def test_gossip_voluntary_exit__ignore_already_seen(spec, state):
     assert reason is None
     messages.append(
         {
-            "offset_ms": 0,
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_exit),
             "expected": "valid",
         }
@@ -143,7 +142,7 @@ def test_gossip_voluntary_exit__ignore_already_seen(spec, state):
     assert reason == "already seen voluntary exit for this validator"
     messages.append(
         {
-            "offset_ms": 50,
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_exit),
             "expected": "ignore",
             "reason": reason,
@@ -153,7 +152,7 @@ def test_gossip_voluntary_exit__ignore_already_seen(spec, state):
     yield "messages", "meta", messages
 
 
-@with_all_phases
+@with_all_phases_from_to(PHASE0, IZAR)
 @spec_state_test
 def test_gossip_voluntary_exit__reject_validator_index_out_of_range(spec, state):
     """
@@ -170,8 +169,7 @@ def test_gossip_voluntary_exit__reject_validator_index_out_of_range(spec, state)
     store, signed_anchor = get_store_from_state(spec, state)
     yield get_filename(signed_anchor), signed_anchor
     yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
-    current_time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     # Create voluntary exit with invalid validator index
     invalid_index = len(state.validators) + 100
@@ -199,7 +197,7 @@ def test_gossip_voluntary_exit__reject_validator_index_out_of_range(spec, state)
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_exit),
                 "expected": "reject",
                 "reason": reason,
@@ -208,7 +206,7 @@ def test_gossip_voluntary_exit__reject_validator_index_out_of_range(spec, state)
     )
 
 
-@with_all_phases
+@with_all_phases_from_to(PHASE0, IZAR)
 @spec_state_test
 def test_gossip_voluntary_exit__reject_validator_not_active(spec, state):
     """
@@ -229,8 +227,7 @@ def test_gossip_voluntary_exit__reject_validator_not_active(spec, state):
     store, signed_anchor = get_store_from_state(spec, state)
     yield get_filename(signed_anchor), signed_anchor
     yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
-    current_time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     # Create voluntary exit
     signed_exit = create_signed_voluntary_exit(spec, state, validator_index)
@@ -252,7 +249,7 @@ def test_gossip_voluntary_exit__reject_validator_not_active(spec, state):
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_exit),
                 "expected": "reject",
                 "reason": reason,
@@ -261,7 +258,7 @@ def test_gossip_voluntary_exit__reject_validator_not_active(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_from_to(PHASE0, IZAR)
 @spec_state_test
 def test_gossip_voluntary_exit__ignore_already_initiated_exit(spec, state):
     """
@@ -282,8 +279,7 @@ def test_gossip_voluntary_exit__ignore_already_initiated_exit(spec, state):
     store, signed_anchor = get_store_from_state(spec, state)
     yield get_filename(signed_anchor), signed_anchor
     yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
-    current_time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     # Create voluntary exit
     signed_exit = create_signed_voluntary_exit(spec, state, validator_index)
@@ -305,7 +301,7 @@ def test_gossip_voluntary_exit__ignore_already_initiated_exit(spec, state):
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_exit),
                 "expected": "ignore",
                 "reason": reason,
@@ -314,7 +310,7 @@ def test_gossip_voluntary_exit__ignore_already_initiated_exit(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_from_to(PHASE0, IZAR)
 @spec_state_test
 def test_gossip_voluntary_exit__ignore_epoch_in_future(spec, state):
     """
@@ -331,8 +327,7 @@ def test_gossip_voluntary_exit__ignore_epoch_in_future(spec, state):
     store, signed_anchor = get_store_from_state(spec, state)
     yield get_filename(signed_anchor), signed_anchor
     yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
-    current_time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     # Pick a validator
     validator_index = 0
@@ -358,7 +353,7 @@ def test_gossip_voluntary_exit__ignore_epoch_in_future(spec, state):
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_exit),
                 "expected": "ignore",
                 "reason": reason,
@@ -367,7 +362,7 @@ def test_gossip_voluntary_exit__ignore_epoch_in_future(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_from_to(PHASE0, IZAR)
 @spec_state_test
 def test_gossip_voluntary_exit__ignore_far_future_epoch(spec, state):
     """
@@ -384,8 +379,7 @@ def test_gossip_voluntary_exit__ignore_far_future_epoch(spec, state):
     store, signed_anchor = get_store_from_state(spec, state)
     yield get_filename(signed_anchor), signed_anchor
     yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
-    current_time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     signed_exit = create_signed_voluntary_exit(
         spec, state, validator_index=0, epoch=spec.FAR_FUTURE_EPOCH
@@ -407,7 +401,7 @@ def test_gossip_voluntary_exit__ignore_far_future_epoch(spec, state):
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_exit),
                 "expected": "ignore",
                 "reason": reason,
@@ -416,7 +410,7 @@ def test_gossip_voluntary_exit__ignore_far_future_epoch(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_from_to(PHASE0, IZAR)
 @spec_state_test
 def test_gossip_voluntary_exit__ignore_before_clock_disparity(spec, state):
     """
@@ -440,9 +434,8 @@ def test_gossip_voluntary_exit__ignore_before_clock_disparity(spec, state):
     yield get_filename(signed_exit), signed_exit
 
     epoch_start_slot = spec.compute_start_slot_at_epoch(exit_epoch)
-    epoch_start_time_ms = spec.compute_time_at_slot_ms(store, epoch_start_slot)
-    current_time_ms = epoch_start_time_ms - spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY - 1
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, epoch_start_slot)
+    current_time_ms -= spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY + 1
 
     result, reason = run_validate_gossip(
         spec,
@@ -459,7 +452,7 @@ def test_gossip_voluntary_exit__ignore_before_clock_disparity(spec, state):
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_exit),
                 "expected": "ignore",
                 "reason": reason,
@@ -468,7 +461,7 @@ def test_gossip_voluntary_exit__ignore_before_clock_disparity(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_from_to(PHASE0, IZAR)
 @spec_state_test
 def test_gossip_voluntary_exit__valid_at_clock_disparity(spec, state):
     """
@@ -492,9 +485,8 @@ def test_gossip_voluntary_exit__valid_at_clock_disparity(spec, state):
     yield get_filename(signed_exit), signed_exit
 
     epoch_start_slot = spec.compute_start_slot_at_epoch(exit_epoch)
-    epoch_start_time_ms = spec.compute_time_at_slot_ms(store, epoch_start_slot)
-    current_time_ms = epoch_start_time_ms - spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, epoch_start_slot)
+    current_time_ms -= spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
 
     result, reason = run_validate_gossip(
         spec,
@@ -511,7 +503,7 @@ def test_gossip_voluntary_exit__valid_at_clock_disparity(spec, state):
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_exit),
                 "expected": "valid",
             }
@@ -519,7 +511,7 @@ def test_gossip_voluntary_exit__valid_at_clock_disparity(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_from_to(PHASE0, IZAR)
 @spec_state_test
 def test_gossip_voluntary_exit__valid_previous_epoch(spec, state):
     """
@@ -536,8 +528,7 @@ def test_gossip_voluntary_exit__valid_previous_epoch(spec, state):
     store, signed_anchor = get_store_from_state(spec, state)
     yield get_filename(signed_anchor), signed_anchor
     yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
-    current_time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     exit_epoch = spec.get_current_epoch(state) - 1
     signed_exit = create_signed_voluntary_exit(spec, state, validator_index=0, epoch=exit_epoch)
@@ -558,7 +549,7 @@ def test_gossip_voluntary_exit__valid_previous_epoch(spec, state):
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_exit),
                 "expected": "valid",
             }
@@ -566,7 +557,7 @@ def test_gossip_voluntary_exit__valid_previous_epoch(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_from_to(PHASE0, IZAR)
 @spec_state_test
 def test_gossip_voluntary_exit__reject_not_active_long_enough(spec, state):
     """
@@ -585,8 +576,7 @@ def test_gossip_voluntary_exit__reject_not_active_long_enough(spec, state):
     store, signed_anchor = get_store_from_state(spec, state)
     yield get_filename(signed_anchor), signed_anchor
     yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
-    current_time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     # Pick a validator
     validator_index = 0
@@ -611,7 +601,7 @@ def test_gossip_voluntary_exit__reject_not_active_long_enough(spec, state):
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_exit),
                 "expected": "reject",
                 "reason": reason,
@@ -620,7 +610,7 @@ def test_gossip_voluntary_exit__reject_not_active_long_enough(spec, state):
     )
 
 
-@with_all_phases
+@with_all_phases_from_to(PHASE0, IZAR)
 @spec_state_test
 @always_bls
 def test_gossip_voluntary_exit__reject_invalid_signature(spec, state):
@@ -638,8 +628,7 @@ def test_gossip_voluntary_exit__reject_invalid_signature(spec, state):
     store, signed_anchor = get_store_from_state(spec, state)
     yield get_filename(signed_anchor), signed_anchor
     yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
-    current_time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
 
     # Pick a validator
     validator_index = 0
@@ -670,7 +659,7 @@ def test_gossip_voluntary_exit__reject_invalid_signature(spec, state):
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_exit),
                 "expected": "reject",
                 "reason": reason,

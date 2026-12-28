@@ -141,22 +141,22 @@ class VersionedHashes(List[VersionedHash]):
 
 | Name                         | Value            | Description                                     |
 | ---------------------------- | ---------------- | ----------------------------------------------- |
-| `VERSIONED_HASH_VERSION_KZG` | `Bytes1('0x01')` | Version byte of a blob's versioned hash         |
+| `VERSIONED_HASH_VERSION_KZG` | `Bytes1("0x01")` | Version byte of a blob's versioned hash         |
 | `BYTES_PER_FIELD_ELEMENT`    | `Uint64(32)`     | Bytes used to encode a BLS scalar field element |
 
 ## Presets
 
 ### Blob
 
-| Name                      | Value          | Description                        |
-| ------------------------- | -------------- | ---------------------------------- |
-| `FIELD_ELEMENTS_PER_BLOB` | `Uint64(4096)` | Number of field elements in a blob |
+| Name                      | Value          |
+| ------------------------- | -------------- |
+| `FIELD_ELEMENTS_PER_BLOB` | `Uint64(4096)` |
 
 ### Execution
 
-| Name                             | Value                     | Description                                                                     |
-| -------------------------------- | ------------------------- | ------------------------------------------------------------------------------- |
-| `MAX_BLOB_COMMITMENTS_PER_BLOCK` | `Uint64(2**12)` (= 4,096) | Upgrade independent fixed theoretical limit same as `TARGET_BLOB_GAS_PER_BLOCK` |
+| Name                             | Value                     |
+| -------------------------------- | ------------------------- |
+| `MAX_BLOB_COMMITMENTS_PER_BLOCK` | `Uint64(2**12)` (= 4,096) |
 
 ## Configs
 
@@ -315,9 +315,9 @@ def kzg_commitment_to_versioned_hash(kzg_commitment: KZGCommitment) -> Versioned
 #### Modified `get_attestation_participation_flag_indices`
 
 *Note*: The function `get_attestation_participation_flag_indices` is modified to
-set the `TIMELY_TARGET_FLAG` for any correct target attestation, regardless of
-`inclusion_delay` as a baseline reward for any speed of inclusion of an
-attestation that contributes to justification of the contained chain for
+set the `TIMELY_TARGET_FLAG_INDEX` flag for any correct target attestation,
+regardless of `inclusion_delay` as a baseline reward for any speed of inclusion
+of an attestation that contributes to justification of the contained chain for
 EIP-7045.
 
 ```python
@@ -518,7 +518,7 @@ def process_execution_payload(
     # Verify prev_randao
     assert payload.prev_randao == get_randao_mix(state, get_current_epoch(state))
     # Verify timestamp
-    assert payload.timestamp == compute_time_at_slot(state, state.slot)
+    assert payload.timestamp == compute_time_at_slot(state.genesis_time, state.slot)
     # [New in Deneb:EIP4844]
     # Verify commitments are under limit
     assert len(body.blob_kzg_commitments) <= MAX_BLOBS_PER_BLOCK

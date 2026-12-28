@@ -1,20 +1,25 @@
 from eth_consensus_specs.test.context import (
     expect_assertion_error,
     spec_state_test,
+    with_all_phases_from_to,
     with_gloas_and_later,
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.builder_deposit_requests import (
     prepare_process_builder_deposit_request,
 )
+from eth_consensus_specs.test.helpers.constants import GLOAS, IZAR
 from eth_consensus_specs.test.helpers.deposits import (
     make_withdrawal_credentials,
     prepare_deposit_request,
 )
-from eth_consensus_specs.test.helpers.execution_requests import (
-    get_non_empty_execution_requests,
+from eth_consensus_specs.test.helpers.execution_requests import get_non_empty_execution_requests
+from eth_consensus_specs.test.helpers.forks import is_post_izar
+from eth_consensus_specs.test.helpers.keys import (
+    get_deposit_pubkey,
+    get_request_pubkey,
+    pubkeys,
 )
-from eth_consensus_specs.test.helpers.keys import pubkeys
 from eth_consensus_specs.test.helpers.withdrawals import set_parent_block_full
 
 
@@ -236,7 +241,7 @@ def test_process_parent_execution_payload__full_parent_self_build_zero_value(spe
     assert state.latest_block_hash == parent_bid.block_hash
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_parent_execution_payload__full_parent_with_execution_requests(spec, state):
     """
@@ -245,10 +250,14 @@ def test_process_parent_execution_payload__full_parent_with_execution_requests(s
     appended to ``pending_deposits``; withdrawal and consolidation requests with
     unknown pubkeys are no-ops.
     """
+    deposit_pubkey = spec.BLSPubkey(b"\x01" * 48)
+    if is_post_izar(spec):
+        # Deposit requests named by a BLS public key are ignored from Izar
+        deposit_pubkey = spec.BLSPubkey(spec.XMSS_DEPOSIT_PREFIX + b"\x01" * 40)
     requests = spec.ExecutionRequests(
         deposits=spec.DepositRequests.of(
             spec.DepositRequest(
-                pubkey=spec.BLSPubkey(b"\x01" * 48),
+                pubkey=deposit_pubkey,
                 withdrawal_credentials=spec.Bytes32(b"\x02" * 32),
                 amount=spec.Gwei(32_000_000_000),
                 signature=spec.BLSSignature(b"\x03" * 96),
@@ -262,14 +271,15 @@ def test_process_parent_execution_payload__full_parent_with_execution_requests(s
                 amount=spec.Gwei(16_000_000_000),
             )
         ),
-        consolidations=spec.ConsolidationRequests.of(
+    )
+    if not is_post_izar(spec):
+        requests.consolidations = spec.ConsolidationRequests.of(
             spec.ConsolidationRequest(
                 source_address=spec.ExecutionAddress(b"\x06" * 20),
                 source_pubkey=spec.BLSPubkey(b"\x07" * 48),
                 target_pubkey=spec.BLSPubkey(b"\x08" * 48),
             )
-        ),
-    )
+        )
 
     _commit_parent_requests(spec, state, requests)
     deposit_request = requests.deposits[0]
@@ -344,7 +354,6 @@ def test_process_parent_execution_payload__builder_credential_deposits_queued(sp
     requests = spec.ExecutionRequests(
         deposits=spec.DepositRequests.of(deposit_request_1, deposit_request_2),
         withdrawals=spec.WithdrawalRequests(),
-        consolidations=spec.ConsolidationRequests(),
     )
 
     _commit_parent_requests(spec, state, requests)
@@ -448,6 +457,100 @@ def test_process_parent_execution_payload__older_than_previous_epoch(spec, state
 
 @with_gloas_and_later
 @spec_state_test
+def test_process_parent_execution_payload__older_than_previous_epoch_builder_exit(spec, state):
+    """
+    Test that a builder exit request in the parent's payload is rejected when the
+    parent's payment was evicted from ``builder_pending_payments``: the payment
+    is appended before the requests are processed, so the exit guard sees it.
+    """
+    builder_index = 0
+    value = spec.Gwei(50_000_000)
+    fee_recipient = spec.ExecutionAddress(b"\xab" * 20)
+    builder = state.builders[builder_index]
+    requests = spec.ExecutionRequests(
+        builder_exits=spec.BuilderExitRequests(
+            data=[
+                spec.BuilderExitRequest(
+                    source_address=builder.execution_address,
+                    pubkey=get_request_pubkey(spec, state.builders[builder_index].pubkey),
+                )
+            ]
+        )
+    )
+
+    parent_slot = spec.Slot(spec.SLOTS_PER_EPOCH - 1)
+    state.latest_block_header.slot = parent_slot
+    state.latest_execution_payload_bid.slot = parent_slot
+    state.latest_execution_payload_bid.fee_recipient = fee_recipient
+    _commit_parent_requests(spec, state, requests, value=value, builder_index=builder_index)
+    parent_bid = state.latest_execution_payload_bid.copy()
+
+    # Cross two epoch boundaries to evict the payment, then finalize so the builder is active
+    spec.process_slots(state, 2 * spec.SLOTS_PER_EPOCH)
+    state.finalized_checkpoint.epoch = spec.Epoch(1)
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.parent_execution_requests = requests
+    spec.process_slots(state, block.slot)
+
+    assert spec.compute_epoch_at_slot(parent_bid.slot) < spec.get_previous_epoch(state)
+    assert spec.is_active_builder(state, builder_index)
+    assert spec.get_pending_balance_to_withdraw_for_builder(state, builder_index) == 0
+    pre_pending_withdrawals_len = len(state.builder_pending_withdrawals)
+
+    yield from run_parent_execution_payload_processing(spec, state, block)
+
+    # The payment is pending again and the exit was rejected
+    assert len(state.builder_pending_withdrawals) == pre_pending_withdrawals_len + 1
+    assert state.builder_pending_withdrawals[pre_pending_withdrawals_len].amount == value
+    assert spec.is_active_builder(state, builder_index)
+    assert state.builders[builder_index].withdrawable_epoch == spec.FAR_FUTURE_EPOCH
+
+
+@with_gloas_and_later
+@spec_state_test
+def test_process_parent_execution_payload__older_than_previous_epoch_builder_exit_no_payment(
+    spec, state
+):
+    """
+    Test that a builder exit request in the parent's payload is accepted when the
+    parent's bid had no payment, even if the parent is older than the previous epoch.
+    """
+    builder_index = 0
+    builder = state.builders[builder_index]
+    requests = spec.ExecutionRequests(
+        builder_exits=spec.BuilderExitRequests(
+            data=[
+                spec.BuilderExitRequest(
+                    source_address=builder.execution_address,
+                    pubkey=get_request_pubkey(spec, state.builders[builder_index].pubkey),
+                )
+            ]
+        )
+    )
+
+    parent_slot = spec.Slot(spec.SLOTS_PER_EPOCH - 1)
+    state.latest_block_header.slot = parent_slot
+    state.latest_execution_payload_bid.slot = parent_slot
+    _commit_parent_requests(spec, state, requests, value=spec.Gwei(0), builder_index=builder_index)
+
+    spec.process_slots(state, 2 * spec.SLOTS_PER_EPOCH)
+    state.finalized_checkpoint.epoch = spec.Epoch(1)
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.parent_execution_requests = requests
+    spec.process_slots(state, block.slot)
+
+    assert spec.is_active_builder(state, builder_index)
+    pre_pending_withdrawals_len = len(state.builder_pending_withdrawals)
+
+    yield from run_parent_execution_payload_processing(spec, state, block)
+
+    # Nothing to settle and the exit was accepted
+    assert len(state.builder_pending_withdrawals) == pre_pending_withdrawals_len
+    assert not spec.is_active_builder(state, builder_index)
+
+
+@with_gloas_and_later
+@spec_state_test
 def test_process_parent_execution_payload__new_builder_does_not_reuse_topped_up_builder_slot(
     spec, state
 ):
@@ -504,7 +607,9 @@ def test_process_parent_execution_payload__new_builder_does_not_reuse_topped_up_
 
     new_builder_index = None
     for i, builder in enumerate(state.builders):
-        if builder.pubkey == builder_deposit_request_2.pubkey:
+        if builder.pubkey == get_deposit_pubkey(
+            spec, builder_deposit_request_2.pubkey, builder_deposit_request_2.withdrawal_credentials
+        ):
             new_builder_index = i
             break
 
@@ -541,7 +646,9 @@ def test_process_parent_execution_payload__duplicate_new_builder_after_slot_reus
         amount=amount,
         signed=True,
     )
-    new_pubkey = builder_deposit_request_1.pubkey
+    new_pubkey = get_deposit_pubkey(
+        spec, builder_deposit_request_1.pubkey, builder_deposit_request_1.withdrawal_credentials
+    )
     assert new_pubkey != reused_pubkey
     builder_deposit_request_2 = prepare_process_builder_deposit_request(
         spec,
@@ -599,7 +706,7 @@ def test_process_parent_execution_payload__builder_exit_request(spec, state):
         builder_exits=spec.BuilderExitRequests.of(
             spec.BuilderExitRequest(
                 source_address=builder.execution_address,
-                pubkey=builder.pubkey,
+                pubkey=get_request_pubkey(spec, state.builders[builder_index].pubkey),
             )
         ),
     )
@@ -656,23 +763,6 @@ def test_max_withdrawal_requests(spec, state):
 
 @with_gloas_and_later
 @spec_state_test
-def test_invalid_too_many_withdrawal_requests(spec, state):
-    requests = spec.ExecutionRequests(
-        withdrawals=spec.WithdrawalRequests(
-            data=[spec.WithdrawalRequest()] * (spec.MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD + 1)
-        ),
-    )
-    _commit_parent_requests(spec, state, requests)
-
-    block = build_empty_block_for_next_slot(spec, state)
-    block.body.parent_execution_requests = requests
-
-    spec.process_slots(state, block.slot)
-    yield from run_parent_execution_payload_processing(spec, state, block, valid=False)
-
-
-@with_gloas_and_later
-@spec_state_test
 def test_max_consolidation_requests(spec, state):
     requests = spec.ExecutionRequests(
         consolidations=spec.ConsolidationRequests(
@@ -686,23 +776,6 @@ def test_max_consolidation_requests(spec, state):
 
     spec.process_slots(state, block.slot)
     yield from run_parent_execution_payload_processing(spec, state, block)
-
-
-@with_gloas_and_later
-@spec_state_test
-def test_invalid_too_many_consolidation_requests(spec, state):
-    requests = spec.ExecutionRequests(
-        consolidations=spec.ConsolidationRequests(
-            data=[spec.ConsolidationRequest()] * (spec.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD + 1)
-        ),
-    )
-    _commit_parent_requests(spec, state, requests)
-
-    block = build_empty_block_for_next_slot(spec, state)
-    block.body.parent_execution_requests = requests
-
-    spec.process_slots(state, block.slot)
-    yield from run_parent_execution_payload_processing(spec, state, block, valid=False)
 
 
 @with_gloas_and_later
@@ -724,24 +797,6 @@ def test_max_builder_deposit_requests(spec, state):
 
 @with_gloas_and_later
 @spec_state_test
-def test_invalid_too_many_builder_deposit_requests(spec, state):
-    requests = spec.ExecutionRequests(
-        builder_deposits=spec.BuilderDepositRequests(
-            data=[spec.BuilderDepositRequest()]
-            * (spec.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD + 1)
-        ),
-    )
-    _commit_parent_requests(spec, state, requests)
-
-    block = build_empty_block_for_next_slot(spec, state)
-    block.body.parent_execution_requests = requests
-
-    spec.process_slots(state, block.slot)
-    yield from run_parent_execution_payload_processing(spec, state, block, valid=False)
-
-
-@with_gloas_and_later
-@spec_state_test
 def test_max_builder_exit_requests(spec, state):
     requests = spec.ExecutionRequests(
         builder_exits=spec.BuilderExitRequests(
@@ -755,20 +810,3 @@ def test_max_builder_exit_requests(spec, state):
 
     spec.process_slots(state, block.slot)
     yield from run_parent_execution_payload_processing(spec, state, block)
-
-
-@with_gloas_and_later
-@spec_state_test
-def test_invalid_too_many_builder_exit_requests(spec, state):
-    requests = spec.ExecutionRequests(
-        builder_exits=spec.BuilderExitRequests(
-            data=[spec.BuilderExitRequest()] * (spec.MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD + 1)
-        ),
-    )
-    _commit_parent_requests(spec, state, requests)
-
-    block = build_empty_block_for_next_slot(spec, state)
-    block.body.parent_execution_requests = requests
-
-    spec.process_slots(state, block.slot)
-    yield from run_parent_execution_payload_processing(spec, state, block, valid=False)

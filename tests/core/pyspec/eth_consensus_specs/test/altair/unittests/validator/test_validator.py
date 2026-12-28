@@ -4,11 +4,13 @@ from collections import defaultdict
 from eth_consensus_specs.test.context import (
     always_bls,
     spec_state_test,
-    with_altair_and_later,
+    with_all_phases_from_to,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block
 from eth_consensus_specs.test.helpers.constants import (
+    ALTAIR,
+    IZAR,
     MAINNET,
     MINIMAL,
 )
@@ -28,7 +30,7 @@ def ensure_assignments_in_sync_committee(spec, state, epoch, sync_committee, act
         assert spec.is_assigned_to_sync_committee(state, epoch, validator_index)
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 def test_is_assigned_to_sync_committee(spec, state):
     epoch = spec.get_current_epoch(state)
@@ -83,7 +85,7 @@ def _get_sync_committee_signature(
     )
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @with_presets([MINIMAL], reason="too slow")
 @spec_state_test
 @always_bls
@@ -126,7 +128,43 @@ def test_process_sync_committee_contributions(spec, state):
     spec.process_block(state, block)
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
+@with_presets([MINIMAL], reason="too slow")
+@spec_state_test
+@always_bls
+def test_process_sync_committee_contributions_cancelling_participants(spec, state):
+    # skip over slots at genesis
+    transition_to(spec, state, state.slot + 3)
+
+    block = build_empty_block(spec, state)
+    previous_slot = state.slot - 1
+    target_block_root = spec.get_block_root_at_slot(state, previous_slot)
+    aggregation_bits = spec.SyncSubcommitteeBits()
+    aggregation_bits[0] = True
+    signature = _get_sync_committee_signature(spec, state, previous_slot, target_block_root, 0, 0)
+
+    contributions = [
+        spec.SyncCommitteeContribution(
+            slot=block.slot,
+            beacon_block_root=target_block_root,
+            subcommittee_index=subcommittee_index,
+            aggregation_bits=aggregation_bits,
+            signature=contribution_signature,
+        )
+        for subcommittee_index, contribution_signature in [
+            (0, signature),
+            (1, bls.G2_to_bytes96(bls.neg(bls.bytes96_to_G2(signature)))),
+        ]
+    ]
+
+    spec.process_sync_committee_contributions(block, set(contributions))
+
+    assert not any(block.body.sync_aggregate.sync_committee_bits)
+    assert block.body.sync_aggregate.sync_committee_signature == spec.G2_POINT_AT_INFINITY
+    spec.process_block(state, block)
+
+
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 def test_get_sync_committee_message(spec, state):
@@ -165,7 +203,7 @@ def _get_expected_subnets_by_pubkey(sync_committee_members):
     return expected_subnets_by_pubkey
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @with_presets([MINIMAL], reason="too slow")
 @spec_state_test
 def test_compute_subnets_for_sync_committee(state, spec):
@@ -190,12 +228,12 @@ def test_compute_subnets_for_sync_committee(state, spec):
 
     for _, pubkey in some_sync_committee_members:
         validator_index = _validator_index_for_pubkey(state, pubkey)
-        subnets = spec.compute_subnets_for_sync_committee(state, validator_index)
+        subnets = spec.compute_subnets_for_sync_committee(state, state.slot, validator_index)
         expected_subnets = expected_subnets_by_pubkey[pubkey]
         assert subnets == expected_subnets
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @with_presets([MINIMAL], reason="too slow")
 @spec_state_test
 def test_compute_subnets_for_sync_committee_slot_period_boundary(state, spec):
@@ -220,12 +258,43 @@ def test_compute_subnets_for_sync_committee_slot_period_boundary(state, spec):
 
     for _, pubkey in some_sync_committee_members:
         validator_index = _validator_index_for_pubkey(state, pubkey)
-        subnets = spec.compute_subnets_for_sync_committee(state, validator_index)
+        subnets = spec.compute_subnets_for_sync_committee(state, state.slot, validator_index)
         expected_subnets = expected_subnets_by_pubkey[pubkey]
         assert subnets == expected_subnets
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
+@with_presets([MINIMAL], reason="too slow to reach the second period boundary")
+@spec_state_test
+def test_compute_subnets_for_sync_committee_message_slot_with_stale_head(state, spec):
+    period_length = spec.Uint64(spec.EPOCHS_PER_SYNC_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH
+    message_slot = 2 * period_length - 1
+    transition_to(spec, state, message_slot - 1)
+    assert state.current_sync_committee != state.next_sync_committee
+
+    message_committee = state.next_sync_committee.copy()
+    expected_subnets = _get_expected_subnets_by_pubkey(
+        (
+            (_subnet_for_sync_committee_index(spec, index), pubkey)
+            for index, pubkey in enumerate(message_committee.pubkeys)
+        )
+    )
+    for validator_index, validator in enumerate(state.validators):
+        assert (
+            spec.compute_subnets_for_sync_committee(state, message_slot, validator_index)
+            == expected_subnets[validator.pubkey]
+        )
+
+    transition_to(spec, state, message_slot + 1)
+    assert state.current_sync_committee == message_committee
+    for validator_index, validator in enumerate(state.validators):
+        assert (
+            spec.compute_subnets_for_sync_committee(state, message_slot, validator_index)
+            == expected_subnets[validator.pubkey]
+        )
+
+
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 def test_get_sync_committee_selection_proof(spec, state):
@@ -251,7 +320,8 @@ def test_get_sync_committee_selection_proof(spec, state):
     assert bls.Verify(pubkey, signing_root, sync_committee_selection_proof)
 
 
-@with_altair_and_later
+# Not Izar: Izar has no sync committee, so it defines no `is_sync_committee_aggregator`
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @with_presets([MAINNET], reason="to test against the mainnet SYNC_COMMITTEE_SIZE")
 def test_is_sync_committee_aggregator(spec, state):
@@ -267,7 +337,7 @@ def test_is_sync_committee_aggregator(spec, state):
     assert target_count * 0.9 <= is_aggregator_count <= target_count * 1.1
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 def test_get_contribution_and_proof(spec, state):
     aggregator_index = 10
@@ -298,7 +368,7 @@ def test_get_contribution_and_proof(spec, state):
     )
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 def test_get_contribution_and_proof_signature(spec, state):

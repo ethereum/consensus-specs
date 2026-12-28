@@ -1,7 +1,5 @@
 # Gloas Partial Columns -- Networking
 
-*Note*: This document is a work-in-progress for researchers and implementers.
-
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
 
 - [Introduction](#introduction)
@@ -40,6 +38,8 @@ class CellsBitList(ProgressiveBitList):
     """
     A bitfield over the cells of a column, one bit per blob.
     """
+
+    LIMIT = MAX_BLOB_COMMITMENTS_PER_BLOCK
 ```
 
 ## Containers
@@ -103,6 +103,10 @@ def compute_max_partial_data_column_sidecar_size() -> Uint64:
 ### Blob subnets
 
 #### Modified `data_column_sidecar_{subnet_id}` (partial messages)
+
+*Note*: The Partial Message Group ID is the SSZ encoded
+`PartialDataColumnGroupID` prefixed with the version byte `0x01`.
+Implementations MUST ignore unknown versions.
 
 *Note*: The KZG commitments needed to verify a partial sidecar are now carried
 by the bid at

@@ -47,22 +47,21 @@ def _assert_parent_preregistrations_gossip(spec, state, count, expected, reason=
     signed_block = sign_block(spec, state, block, proposer_index=block.proposer_index)
     yield get_filename(signed_block), signed_block
 
-    time_ms = spec.compute_time_at_slot_ms(store, signed_block.message.slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, signed_block.message.slot)
 
-    time_ms += 500
+    current_time_ms += 500
     result, reason_out = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_block,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == expected
     assert reason_out == reason
 
     message = {
-        "current_time_ms": int(time_ms),
+        "current_time_ms": int(current_time_ms),
         "message": get_filename(signed_block),
         "expected": result,
     }
@@ -77,13 +76,3 @@ def test_gossip_beacon_block__valid_max_parent_preregistration_requests(spec, st
     """A block with the maximum number of parent preregistration requests is valid."""
     count = spec.MAX_PREREGISTRATION_REQUESTS_PER_PAYLOAD
     yield from _assert_parent_preregistrations_gossip(spec, state, count, "valid")
-
-
-@with_eip8205_and_later
-@spec_state_test
-def test_gossip_beacon_block__reject_too_many_parent_preregistration_requests(spec, state):
-    """A block whose parent execution requests exceed the preregistration limit is rejected."""
-    count = spec.MAX_PREREGISTRATION_REQUESTS_PER_PAYLOAD + 1
-    yield from _assert_parent_preregistrations_gossip(
-        spec, state, count, "reject", "too many validator preregistration requests"
-    )

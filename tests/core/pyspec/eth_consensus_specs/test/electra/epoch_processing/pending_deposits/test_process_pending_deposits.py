@@ -5,19 +5,28 @@ from eth_consensus_specs.test.context import (
     single_phase,
     spec_state_test,
     spec_test,
+    with_all_phases_from_to,
     with_custom_state,
     with_electra_and_later,
     with_electra_only,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.churn import get_activation_churn_limit
-from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.constants import (
+    ELECTRA,
+    HEZE,
+    IZAR,
+    MINIMAL,
+)
 from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
+from eth_consensus_specs.test.helpers.forks import is_post_heze
+from eth_consensus_specs.test.helpers.keys import get_deposit_pubkey
 from eth_consensus_specs.test.helpers.state import (
     advance_finality_to,
     next_epoch_with_full_participation,
     set_full_participation,
+    set_slot_without_processing,
 )
 
 
@@ -78,7 +87,9 @@ def _check_pending_deposits_induced_new_validators(
         validator_index = pre_validator_count + index
         validator = state.validators[validator_index]
         assert state.balances[validator_index] == deposit.amount
-        assert validator.pubkey == deposit.pubkey
+        assert state.validators[validator_index].pubkey == get_deposit_pubkey(
+            spec, deposit.pubkey, deposit.withdrawal_credentials
+        )
         # Effective balance is updated after pending deposits by process_effective_balance_updates
         assert validator.effective_balance == spec.Gwei(0)
         assert validator.withdrawal_credentials == deposit.withdrawal_credentials
@@ -88,7 +99,9 @@ def _check_pending_deposits_induced_new_validators(
         validator_index = pre_validator_count + len(eth1_bridge_deposits) + index
         validator = state.validators[validator_index]
         assert state.balances[validator_index] == deposit.amount
-        assert validator.pubkey == deposit.pubkey
+        assert state.validators[validator_index].pubkey == get_deposit_pubkey(
+            spec, deposit.pubkey, deposit.withdrawal_credentials
+        )
         assert validator.withdrawal_credentials == deposit.withdrawal_credentials
         # Validators induced from deposit requests get instant update of the EB
         assert validator.effective_balance == deposit.amount
@@ -139,7 +152,7 @@ def test_process_pending_deposits_eth1_bridge_transition_not_applied(spec, state
     assert state.deposit_balance_to_consume == 0
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, HEZE)
 @spec_state_test
 def test_process_pending_deposits_eth1_bridge_transition_complete(spec, state):
     # There is no pending Eth1 bridge deposits
@@ -162,11 +175,12 @@ def test_process_pending_deposits_eth1_bridge_transition_complete(spec, state):
     assert state.deposit_balance_to_consume == 0
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_process_pending_deposits_not_finalized(spec, state):
     # complete eth1 bridge transition
-    state.deposit_requests_start_index = 0
+    if not is_post_heze(spec):
+        state.deposit_requests_start_index = 0
     # advance state three epochs into the future
     for _ in range(3):
         next_epoch_with_full_participation(spec, state)
@@ -203,7 +217,7 @@ def test_process_pending_deposits_not_finalized(spec, state):
     )
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_process_pending_deposits_limit_is_reached(spec, state):
     # set pending deposits to the maximum
@@ -325,7 +339,7 @@ def test_process_pending_deposits_multiple_pending_deposits_above_churn(spec, st
     ]
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 @always_bls
 def test_process_pending_deposits_multiple_for_new_validator(spec, state):
@@ -358,6 +372,44 @@ def test_process_pending_deposits_multiple_for_new_validator(spec, state):
     assert state.balances[validator_index] == amount * 6
     # No more pending deposits
     assert state.pending_deposits == spec.PendingDeposits()
+
+
+# Izar verifies no deposit signature
+@with_all_phases_from_to(ELECTRA, IZAR)
+@spec_state_test
+@always_bls
+def test_process_pending_deposits_invalid_signature_consumes_churn(spec, state):
+    """
+    - There are two pending deposits in the state.
+    - The first pending deposit is for a new public key and has an invalid signature.
+      It should be ignored, but it should still consume churn.
+    - The second pending deposit does not fit in the remaining churn and should stay in the queue.
+    """
+    # A new validator, pubkey doesn't exist in the state
+    new_validator_index = len(state.validators)
+    top_up_index = 0
+    increment = spec.EFFECTIVE_BALANCE_INCREMENT
+    churn_limit = get_activation_churn_limit(spec, state)
+
+    # The first deposit leaves one increment of churn, the second needs two
+    invalid_deposit = prepare_pending_deposit(
+        spec, new_validator_index, churn_limit - increment, signed=False
+    )
+    blocked_deposit = prepare_pending_deposit(spec, top_up_index, 2 * increment)
+    state.pending_deposits.append(invalid_deposit)
+    state.pending_deposits.append(blocked_deposit)
+    pre_balance = state.balances[top_up_index]
+
+    yield from run_process_pending_deposits(spec, state)
+
+    # The first deposit did not create a validator
+    assert len(state.validators) == new_validator_index
+    # The second deposit was not applied
+    assert state.balances[top_up_index] == pre_balance
+    # The first deposit consumed churn, leaving one increment
+    assert state.deposit_balance_to_consume == increment
+    # The second deposit is still in the queue
+    assert list(state.pending_deposits) == [blocked_deposit]
 
 
 @with_electra_and_later
@@ -467,7 +519,7 @@ def test_process_pending_deposits_mixture_of_skipped_and_above_churn(spec, state
     ]
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_process_pending_deposits_withdrawable_validator(spec, state):
     index = 0
@@ -480,7 +532,9 @@ def test_process_pending_deposits_withdrawable_validator(spec, state):
     spec.initiate_validator_exit(state, index)
     # Set epoch to withdrawable epoch + 1 to allow processing of the deposit
     withdrawable_epoch = state.validators[index].withdrawable_epoch
-    state.slot = spec.compute_start_slot_at_epoch(withdrawable_epoch + 1)
+    set_slot_without_processing(
+        spec, state, spec.compute_start_slot_at_epoch(withdrawable_epoch + 1)
+    )
 
     yield from run_process_pending_deposits(spec, state)
 
@@ -504,7 +558,7 @@ def test_process_pending_deposits_withdrawable_validator_not_churned(spec, state
     spec.initiate_validator_exit(state, 0)
     # Set epoch to withdrawable epoch + 1 to allow processing of the deposit
     withdraw_epoch = state.validators[0].withdrawable_epoch
-    state.slot = spec.compute_start_slot_at_epoch(withdraw_epoch + 1)
+    set_slot_without_processing(spec, state, spec.compute_start_slot_at_epoch(withdraw_epoch + 1))
     # Don't use run_epoch_processing_with to avoid penalties being applied
     yield "pre", state
     spec.process_pending_deposits(state)

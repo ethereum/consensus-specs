@@ -13,11 +13,11 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_altair,
     is_post_bellatrix,
     is_post_deneb,
-    is_post_eip8148,
-    is_post_eip8321,
     is_post_electra,
     is_post_fulu,
     is_post_gloas,
+    is_post_heze,
+    is_post_izar,
 )
 from eth_consensus_specs.test.helpers.fulu.state import (
     initialize_proposer_lookahead,
@@ -25,12 +25,20 @@ from eth_consensus_specs.test.helpers.fulu.state import (
 from eth_consensus_specs.test.helpers.gloas.state import (
     initialize_ptc_window,
 )
-from eth_consensus_specs.test.helpers.keys import builder_pubkeys, pubkeys
+from eth_consensus_specs.test.helpers.keys import (
+    builder_pubkeys,
+    get_vrf_root,
+    pubkeys,
+    xmss_builder_pubkeys,
+    xmss_pubkeys,
+)
+
+GENESIS_ETH1_BLOCK_HASH = b"\xda" * 32
 
 
 def build_mock_builder(spec, i: int, balance: int):
     return spec.Builder(
-        pubkey=builder_pubkeys[i],
+        pubkey=xmss_builder_pubkeys[i] if is_post_izar(spec) else builder_pubkeys[i],
         execution_address=spec.ExecutionAddress(spec.sha256(builder_pubkeys[i])[12:]),
         balance=balance,
         deposit_epoch=0,
@@ -58,19 +66,35 @@ def build_mock_validator(spec, i: int, balance: int):
         withdrawal_credentials = spec.BLS_WITHDRAWAL_PREFIX + spec.sha256(withdrawal_pubkey)[1:]
         max_effective_balance = spec.MAX_EFFECTIVE_BALANCE
 
-    validator = spec.Validator(
+    effective_balance = min(
+        balance - balance % spec.EFFECTIVE_BALANCE_INCREMENT, max_effective_balance
+    )
+    if is_post_izar(spec):
+        # The validator that the Izar upgrade makes of a registered one, with an
+        # execution address even for BLS withdrawal credentials
+        return spec.Validator(
+            pubkey=xmss_pubkeys[i],
+            vrf_root=get_vrf_root(i),
+            execution_address=spec.ExecutionAddress(spec.sha256(withdrawal_pubkey)[12:]),
+            max_effective_balance=max_effective_balance
+            if balance > spec.MIN_ACTIVATION_BALANCE
+            else spec.MIN_ACTIVATION_BALANCE,
+            activation_eligibility_epoch=spec.FAR_FUTURE_EPOCH,
+            activation_epoch=spec.FAR_FUTURE_EPOCH,
+            exit_epoch=spec.FAR_FUTURE_EPOCH,
+            withdrawable_epoch=spec.FAR_FUTURE_EPOCH,
+            effective_balance=effective_balance,
+        )
+
+    return spec.Validator(
         pubkey=active_pubkey,
         withdrawal_credentials=withdrawal_credentials,
         activation_eligibility_epoch=spec.FAR_FUTURE_EPOCH,
         activation_epoch=spec.FAR_FUTURE_EPOCH,
         exit_epoch=spec.FAR_FUTURE_EPOCH,
         withdrawable_epoch=spec.FAR_FUTURE_EPOCH,
-        effective_balance=min(
-            balance - balance % spec.EFFECTIVE_BALANCE_INCREMENT, max_effective_balance
-        ),
+        effective_balance=effective_balance,
     )
-
-    return validator
 
 
 def get_sample_genesis_execution_payload(spec, eth1_block_hash=None):
@@ -111,7 +135,7 @@ def get_sample_genesis_execution_payload(spec, eth1_block_hash=None):
 def create_genesis_state(spec, validator_balances, activation_threshold, builder_count=8):
     deposit_root = b"\x42" * 32
 
-    eth1_block_hash = b"\xda" * 32
+    eth1_block_hash = GENESIS_ETH1_BLOCK_HASH
     previous_version = spec.config.GENESIS_FORK_VERSION
     current_version = spec.config.GENESIS_FORK_VERSION
 
@@ -121,12 +145,6 @@ def create_genesis_state(spec, validator_balances, activation_threshold, builder
 
     state = spec.BeaconState(
         genesis_time=0,
-        eth1_deposit_index=len(validator_balances),
-        eth1_data=spec.Eth1Data(
-            deposit_root=deposit_root,
-            deposit_count=len(validator_balances),
-            block_hash=eth1_block_hash,
-        ),
         fork=spec.Fork(
             previous_version=previous_version,
             current_version=current_version,
@@ -137,6 +155,14 @@ def create_genesis_state(spec, validator_balances, activation_threshold, builder
         ),
         randao_mixes=spec.RandaoMixes(data=[eth1_block_hash] * spec.EPOCHS_PER_HISTORICAL_VECTOR),
     )
+
+    if not is_post_heze(spec):
+        state.eth1_deposit_index = len(validator_balances)
+        state.eth1_data = spec.Eth1Data(
+            deposit_root=deposit_root,
+            deposit_count=len(validator_balances),
+            block_hash=eth1_block_hash,
+        )
 
     # We "hack" in the initial validators,
     #  as it is much faster than creating and processing genesis deposits for every single test case.
@@ -158,10 +184,15 @@ def create_genesis_state(spec, validator_balances, activation_threshold, builder
             state.current_epoch_participation.append(spec.ParticipationFlags(0b0000_0000))
             state.inactivity_scores.append(spec.Uint64(0))
 
+    if is_post_izar(spec):
+        # The attesting sets of the first two epochs are those of an upgrade at
+        # genesis: a core of at most CORE_SIZE validators and an orbit
+        spec.initialize_attesting_sets(state)
+
     # Set genesis validators root for domain separation and chain versioning
     state.genesis_validators_root = spec.hash_tree_root(state.validators)
 
-    if is_post_altair(spec):
+    if is_post_altair(spec) and not is_post_izar(spec):
         # Fill in sync committees
         # Note: A duplicate committee is assigned for the current and next committee at genesis
         state.current_sync_committee = spec.get_next_sync_committee(state)
@@ -182,6 +213,7 @@ def create_genesis_state(spec, validator_balances, activation_threshold, builder
             # The genesis bid's block hash is the empty hash
             block_hash=spec.Hash32(),
             parent_block_hash=genesis_payload.block_hash,
+            gas_limit=genesis_payload.gas_limit,
             execution_requests_root=spec.hash_tree_root(spec.ExecutionRequests()),
         )
         # Use realistic body root in the latest block header
@@ -193,10 +225,11 @@ def create_genesis_state(spec, validator_balances, activation_threshold, builder
     elif is_post_bellatrix(spec):
         state.latest_execution_payload_header = get_execution_payload_header(spec, genesis_payload)
 
-    if is_post_fulu(spec):
-        state.deposit_requests_start_index = state.eth1_data.deposit_count
-    elif is_post_electra(spec):
-        state.deposit_requests_start_index = spec.UNSET_DEPOSIT_REQUESTS_START_INDEX
+    if not is_post_heze(spec):
+        if is_post_fulu(spec):
+            state.deposit_requests_start_index = state.eth1_data.deposit_count
+        elif is_post_electra(spec):
+            state.deposit_requests_start_index = spec.UNSET_DEPOSIT_REQUESTS_START_INDEX
 
     if is_post_electra(spec):
         state.deposit_balance_to_consume = 0
@@ -222,16 +255,6 @@ def create_genesis_state(spec, validator_balances, activation_threshold, builder
         )
         state.builder_pending_withdrawals = spec.BuilderPendingWithdrawals()
         state.ptc_window = initialize_ptc_window(spec, state)
-
-    if is_post_eip8148(spec):
-        state.validator_sweep_thresholds = spec.SweepThresholds(
-            data=[spec.Gwei(0)] * len(validator_balances)
-        )
-
-    if is_post_eip8321(spec):
-        state.randao_commitments = spec.RandaoCommitments(
-            data=[spec.Bytes32()] * len(validator_balances)
-        )
 
     if is_post_fulu(spec):
         # Initialize proposer lookahead list

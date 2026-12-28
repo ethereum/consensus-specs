@@ -6,14 +6,15 @@ from eth_consensus_specs.test.helpers.forks import (
     is_post_bellatrix,
     is_post_electra,
     is_post_gloas,
+    is_post_izar,
 )
 from eth_consensus_specs.test.helpers.keys import pubkey_to_privkey
+from eth_consensus_specs.test.helpers.signatures import sign
 from eth_consensus_specs.test.helpers.state import get_balance, next_epoch
 from eth_consensus_specs.test.helpers.sync_committee import (
     compute_committee_indices,
     compute_sync_committee_participant_reward_and_penalty,
 )
-from eth_consensus_specs.utils import bls
 
 
 def get_min_slashing_penalty_quotient(spec):
@@ -32,10 +33,6 @@ def get_whistleblower_reward_quotient(spec):
         return spec.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA
     else:
         return spec.WHISTLEBLOWER_REWARD_QUOTIENT
-
-
-def get_max_proposer_slashings(spec):
-    return spec.MAX_PROPOSER_SLASHINGS
 
 
 def check_proposer_slashing_effect(
@@ -59,9 +56,8 @@ def check_proposer_slashing_effect(
         - slashings[epoch % EPOCHS_PER_SLASHINGS_VECTOR] incremented by effective_balance
         - balances[slashed_index] decreased by slash penalty
         - balances[proposer_index] increased by whistleblower reward
-        - [GLOAS+] builder_pending_payments entry cleared if the slashed validator is the
-          payment's proposer and the header slot is within the 2-epoch window; left intact
-          otherwise
+        - [GLOAS+] builder_pending_payments entries cleared if the slashed validator is the
+          payment's proposer, left intact otherwise
     """
     current_epoch = spec.get_current_epoch(state)
     pre_validator = pre_state.validators[slashed_index]
@@ -104,7 +100,7 @@ def check_proposer_slashing_effect(
 
     sc_reward_for_slashed = sc_penalty_for_slashed = 0
     sc_reward_for_proposer = sc_penalty_for_proposer = 0
-    if is_post_altair(spec) and block is not None:
+    if is_post_altair(spec) and not is_post_izar(spec) and block is not None:
         committee_indices = compute_committee_indices(state, state.current_sync_committee)
         committee_bits = block.body.sync_aggregate.sync_committee_bits
         sc_reward_for_slashed, sc_penalty_for_slashed = (
@@ -128,21 +124,21 @@ def check_proposer_slashing_effect(
 
     if proposer_index != slashed_index:
         assert (
-            get_balance(state, slashed_index)
-            == get_balance(pre_state, slashed_index)
+            get_balance(spec, state, slashed_index)
+            == get_balance(spec, pre_state, slashed_index)
             - slash_penalty
             + sc_reward_for_slashed
             - sc_penalty_for_slashed
         )
-        assert get_balance(state, proposer_index) >= (
-            get_balance(pre_state, proposer_index)
+        assert get_balance(spec, state, proposer_index) >= (
+            get_balance(spec, pre_state, proposer_index)
             + whistleblower_reward
             + sc_reward_for_proposer
             - sc_penalty_for_proposer
         )
     else:
-        assert get_balance(state, slashed_index) >= (
-            get_balance(pre_state, slashed_index)
+        assert get_balance(spec, state, slashed_index) >= (
+            get_balance(spec, pre_state, slashed_index)
             - slash_penalty
             + whistleblower_reward
             + sc_reward_for_slashed
@@ -151,28 +147,11 @@ def check_proposer_slashing_effect(
 
     # GLOAS: Verify builder pending payments
     if is_post_gloas(spec) and proposer_slashing is not None:
-        header_slot = proposer_slashing.signed_header_1.message.slot
-        proposal_epoch = spec.compute_epoch_at_slot(header_slot)
-
-        if proposal_epoch == current_epoch:
-            payment_index = spec.SLOTS_PER_EPOCH + header_slot % spec.SLOTS_PER_EPOCH
-        elif proposal_epoch == spec.get_previous_epoch(state):
-            payment_index = header_slot % spec.SLOTS_PER_EPOCH
-        else:
-            payment_index = None
-
-        if payment_index is None:
-            # Slot is outside the 2-epoch window: payments are untouched
-            assert state.builder_pending_payments == pre_state.builder_pending_payments
-        elif pre_state.builder_pending_payments[payment_index].proposer_index == slashed_index:
-            # The slashed validator is this payment's proposer, so it is cleared
-            assert state.builder_pending_payments[payment_index] == spec.BuilderPendingPayment()
-        else:
-            # This payment has a different proposer, so it is left intact
-            assert (
-                state.builder_pending_payments[payment_index]
-                == pre_state.builder_pending_payments[payment_index]
-            )
+        for payment_index, pre_payment in enumerate(pre_state.builder_pending_payments):
+            if pre_payment.proposer_index == slashed_index:
+                assert state.builder_pending_payments[payment_index] == spec.BuilderPendingPayment()
+            else:
+                assert state.builder_pending_payments[payment_index] == pre_payment
 
 
 def get_valid_proposer_slashing(
@@ -243,7 +222,9 @@ def get_proposer_slashing_for_blocks(spec, state, signed_block_1, signed_block_2
         )
         signing_root = spec.compute_signing_root(header, domain)
         signed_headers.append(
-            spec.SignedBeaconBlockHeader(message=header, signature=bls.Sign(privkey, signing_root))
+            spec.SignedBeaconBlockHeader(
+                message=header, signature=sign(spec, privkey, signing_root)
+            )
         )
 
     return spec.ProposerSlashing(
@@ -426,17 +407,13 @@ def prepare_process_proposer_slashing(
         state.validators[effective_proposer_1].effective_balance = proposer_effective_balance
 
     # Set builder payment (GLOAS+)
-    # Uses slot from header_1, consistent with spec's process_proposer_slashing
     if is_post_gloas(spec) and builder_payment_amount is not None:
         payment_slot = effective_slot_1
         payment_epoch = spec.compute_epoch_at_slot(payment_slot)
 
-        # Calculate payment index based on what current_epoch will be after advance_epochs_after
-        effective_current_epoch = current_epoch + (advance_epochs_after or 0)
-
-        if payment_epoch == effective_current_epoch:
+        if payment_epoch == current_epoch:
             payment_index = spec.SLOTS_PER_EPOCH + payment_slot % spec.SLOTS_PER_EPOCH
-        elif payment_epoch == effective_current_epoch - 1:
+        elif payment_epoch == current_epoch - 1:
             # Previous epoch
             payment_index = payment_slot % spec.SLOTS_PER_EPOCH
         else:

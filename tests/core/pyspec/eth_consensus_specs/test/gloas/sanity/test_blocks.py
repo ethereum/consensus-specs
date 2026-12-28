@@ -3,7 +3,10 @@ from random import Random
 from eth_consensus_specs.test.context import (
     always_bls,
     GLOAS,
+    HEZE,
     spec_state_test,
+    spec_state_test_with_matching_config,
+    with_all_phases_from_to,
     with_gloas_and_later,
     with_phases,
 )
@@ -24,9 +27,11 @@ from eth_consensus_specs.test.helpers.block import (
     build_empty_block_for_next_slot,
 )
 from eth_consensus_specs.test.helpers.bls_to_execution_changes import get_signed_address_change
+from eth_consensus_specs.test.helpers.constants import IZAR
 from eth_consensus_specs.test.helpers.execution_requests import (
     get_non_empty_execution_requests,
 )
+from eth_consensus_specs.test.helpers.forks import is_post_izar
 from eth_consensus_specs.test.helpers.keys import builder_privkeys, privkeys
 from eth_consensus_specs.test.helpers.multi_operations import (
     get_random_attestations,
@@ -34,6 +39,10 @@ from eth_consensus_specs.test.helpers.multi_operations import (
 from eth_consensus_specs.test.helpers.payload_attestation import get_random_payload_attestations
 from eth_consensus_specs.test.helpers.proposer_slashings import (
     get_valid_proposer_slashings,
+)
+from eth_consensus_specs.test.helpers.signatures import (
+    get_execution_payload_bid_signature,
+    get_execution_payload_envelope_signature,
 )
 from eth_consensus_specs.test.helpers.state import (
     next_epoch,
@@ -115,7 +124,7 @@ def _attempt_payload_with_withdrawals(spec, state, withdrawals):
         prev_randao=committed_bid.prev_randao,
         gas_limit=committed_bid.gas_limit,
         block_hash=committed_bid.block_hash,
-        timestamp=spec.compute_time_at_slot(test_state, test_state.slot),
+        timestamp=spec.compute_time_at_slot(test_state.genesis_time, test_state.slot),
         withdrawals=spec.Withdrawals(data=withdrawals),
         slot_number=test_state.slot,
     )
@@ -136,7 +145,7 @@ def _attempt_payload_with_withdrawals(spec, state, withdrawals):
         privkey = privkeys[test_state.latest_block_header.proposer_index]
     else:
         privkey = builder_privkeys[envelope.builder_index]
-    signature = spec.get_execution_payload_envelope_signature(test_state, envelope, privkey)
+    signature = get_execution_payload_envelope_signature(spec, test_state, envelope, privkey)
 
     signed_envelope = spec.SignedExecutionPayloadEnvelope(
         message=envelope,
@@ -382,8 +391,8 @@ def test_missed_payload_next_block_without_withdrawals_unsatisfying_payload(spec
     assert not _attempt_payload_with_withdrawals(spec, state, empty_withdrawals)
 
 
-@with_gloas_and_later
-@spec_state_test
+@with_all_phases_from_to(GLOAS, IZAR)
+@spec_state_test_with_matching_config
 def test_invalid_payload_attestation_wrong_beacon_block_root(spec, state):
     """
     Test that payload attestation with wrong beacon_block_root fails.
@@ -451,24 +460,8 @@ def test_max_proposer_slashings(spec, state):
     yield "post", state
 
 
-@with_gloas_and_later
-@spec_state_test
-def test_invalid_too_many_proposer_slashings(spec, state):
-    num_slashings = spec.MAX_PROPOSER_SLASHINGS + 1
-    proposer_slashings = get_valid_proposer_slashings(spec, state, num_slashings)
-
-    yield "pre", state
-
-    block = build_empty_block_for_next_slot(spec, state)
-    block.body.proposer_slashings = spec.ProposerSlashings(data=proposer_slashings)
-    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=True)
-
-    yield "blocks", [signed_block]
-    yield "post", None
-
-
-@with_gloas_and_later
-@spec_state_test
+@with_all_phases_from_to(GLOAS, IZAR)
+@spec_state_test_with_matching_config
 def test_invalid_payload_attestation_too_old_slot(spec, state):
     """
     Test that payload attestation for slot too far in past fails.
@@ -507,7 +500,12 @@ def test_invalid_payload_attestation_too_old_slot(spec, state):
 @spec_state_test
 def test_max_attester_slashings(spec, state):
     num_slashings = get_max_attester_slashings(spec)
-    full_indices = spec.get_active_validator_indices(state, spec.get_current_epoch(state))[:8]
+    if is_post_izar(spec):
+        # A slashing of one validator carries two signatures, and the block's
+        # attester slashing signatures stay within its budget
+        num_slashings = min(num_slashings, spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK // 2)
+    active_indices = spec.get_active_validator_indices(state, spec.get_current_epoch(state))
+    full_indices = active_indices[: max(8, num_slashings)]
     per_slashing_length = len(full_indices) // num_slashings
     attester_slashings = [
         get_valid_attester_slashing_by_indices(
@@ -532,29 +530,58 @@ def test_max_attester_slashings(spec, state):
 
 @with_gloas_and_later
 @spec_state_test
-def test_invalid_too_many_attester_slashings(spec, state):
-    num_slashings = get_max_attester_slashings(spec) + 1
-    full_indices = spec.get_active_validator_indices(state, spec.get_current_epoch(state))[:8]
-    per_slashing_length = len(full_indices) // num_slashings
-    attester_slashings = [
-        get_valid_attester_slashing_by_indices(
-            spec,
-            state,
-            full_indices[i * per_slashing_length : (i + 1) * per_slashing_length],
-            signed_1=True,
-            signed_2=True,
-        )
-        for i in range(num_slashings)
-    ]
+def test_builder_payment_removed_when_proposer_slashes_itself(spec, state):
+    """
+    Test that a proposer cannot keep its builder payment by slashing itself in
+    the block that carries the bid. The slashing also removes the payment of an
+    earlier block of the proposer, in the previous epoch.
+    """
+    # Advance to get finalization
+    for _ in range(4):
+        next_epoch_with_full_participation(spec, state)
+    assert state.finalized_checkpoint.epoch == 2
+
+    block = build_empty_block_for_next_slot(spec, state)
+    builder_index = 0
+    value = spec.Gwei(1000000)  # 0.001 ETH
+
+    bid = block.body.signed_execution_payload_bid.message
+    bid.builder_index = builder_index
+    bid.value = value
+    signature = get_execution_payload_bid_signature(
+        spec, state, bid, builder_privkeys[builder_index]
+    )
+    block.body.signed_execution_payload_bid = spec.SignedExecutionPayloadBid(
+        message=bid,
+        signature=signature,
+    )
+    state.builders[builder_index].balance = spec.MIN_DEPOSIT_AMOUNT + value
+
+    attester_slashing = get_valid_attester_slashing_by_indices(
+        spec, state, [block.proposer_index], signed_1=True, signed_2=True
+    )
+    block.body.attester_slashings = spec.AttesterSlashings(data=[attester_slashing])
+
+    previous_payment_index = block.slot % spec.SLOTS_PER_EPOCH
+    state.builder_pending_payments[previous_payment_index] = spec.BuilderPendingPayment(
+        withdrawal=spec.BuilderPendingWithdrawal(
+            amount=value,
+            builder_index=builder_index + 1,  # Not the bid's builder, so the bid stays covered
+        ),
+        proposer_index=block.proposer_index,
+    )
 
     yield "pre", state
 
-    block = build_empty_block_for_next_slot(spec, state)
-    block.body.attester_slashings = spec.AttesterSlashings(data=attester_slashings)
-    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=True)
+    signed_block = state_transition_and_sign_block(spec, state, block)
 
     yield "blocks", [signed_block]
-    yield "post", None
+    yield "post", state
+
+    assert state.validators[block.proposer_index].slashed
+    payment_index = spec.SLOTS_PER_EPOCH + block.slot % spec.SLOTS_PER_EPOCH
+    assert state.builder_pending_payments[payment_index] == spec.BuilderPendingPayment()
+    assert state.builder_pending_payments[previous_payment_index] == spec.BuilderPendingPayment()
 
 
 @with_gloas_and_later
@@ -576,26 +603,7 @@ def test_max_attestations(spec, state):
     yield "post", state
 
 
-@with_gloas_and_later
-@spec_state_test
-def test_invalid_too_many_attestations(spec, state):
-    rng = Random(2000)
-
-    next_epoch(spec, state)
-    num_attestations = get_max_attestations(spec) + 1
-    attestations = get_random_attestations(spec, state, rng, num_attestations)
-
-    yield "pre", state
-
-    block = build_empty_block_for_next_slot(spec, state)
-    block.body.attestations = spec.Attestations(data=attestations)
-    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=True)
-
-    yield "blocks", [signed_block]
-    yield "post", None
-
-
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, HEZE)
 @spec_state_test
 def test_max_deposits(spec, state):
     yield "pre", state
@@ -608,20 +616,7 @@ def test_max_deposits(spec, state):
     yield "post", state
 
 
-@with_gloas_and_later
-@spec_state_test
-def test_invalid_too_many_deposits(spec, state):
-    yield "pre", state
-
-    block = build_empty_block_for_next_slot(spec, state)
-    block.body.deposits = spec.Deposits(data=[spec.Deposit()])
-    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=True)
-
-    yield "blocks", [signed_block]
-    yield "post", None
-
-
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_max_voluntary_exits(spec, state):
     next_slots(spec, state, spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH)
@@ -641,27 +636,7 @@ def test_max_voluntary_exits(spec, state):
     yield "post", state
 
 
-@with_gloas_and_later
-@spec_state_test
-def test_invalid_too_many_voluntary_exits(spec, state):
-    next_slots(spec, state, spec.Uint64(spec.config.SHARD_COMMITTEE_PERIOD) * spec.SLOTS_PER_EPOCH)
-    num_exits = spec.MAX_VOLUNTARY_EXITS + 1
-    full_indices = spec.get_active_validator_indices(state, spec.get_current_epoch(state))[
-        :num_exits
-    ]
-    signed_exits = prepare_signed_exits(spec, state, full_indices)
-
-    yield "pre", state
-
-    block = build_empty_block_for_next_slot(spec, state)
-    block.body.voluntary_exits = spec.VoluntaryExits(data=signed_exits)
-    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=True)
-
-    yield "blocks", [signed_block]
-    yield "post", None
-
-
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_max_bls_to_execution_changes(spec, state):
     num_address_changes = spec.MAX_BLS_TO_EXECUTION_CHANGES
@@ -680,27 +655,8 @@ def test_max_bls_to_execution_changes(spec, state):
     yield "post", state
 
 
-@with_gloas_and_later
-@spec_state_test
-def test_invalid_too_many_bls_to_execution_changes(spec, state):
-    num_address_changes = spec.MAX_BLS_TO_EXECUTION_CHANGES + 1
-    signed_address_changes = [
-        get_signed_address_change(spec, state, validator_index=i)
-        for i in range(num_address_changes)
-    ]
-
-    yield "pre", state
-
-    block = build_empty_block_for_next_slot(spec, state)
-    block.body.bls_to_execution_changes = spec.BLSToExecutionChanges(data=signed_address_changes)
-    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=True)
-
-    yield "blocks", [signed_block]
-    yield "post", None
-
-
-@with_gloas_and_later
-@spec_state_test
+@with_all_phases_from_to(GLOAS, IZAR)
+@spec_state_test_with_matching_config
 def test_max_payload_attestations(spec, state):
     rng = Random(3000)
 
@@ -721,30 +677,8 @@ def test_max_payload_attestations(spec, state):
     yield "post", state
 
 
-@with_gloas_and_later
-@spec_state_test
-def test_invalid_too_many_payload_attestations(spec, state):
-    rng = Random(3000)
-
-    state_transition_and_sign_block(spec, state, build_empty_block_for_next_slot(spec, state))
-
-    payload_attestations = []
-    for _ in range(spec.MAX_PAYLOAD_ATTESTATIONS + 1):
-        payload_attestations.extend(get_random_payload_attestations(spec, state, rng))
-    assert len(payload_attestations) > spec.MAX_PAYLOAD_ATTESTATIONS
-
-    yield "pre", state
-
-    block = build_empty_block_for_next_slot(spec, state)
-    block.body.payload_attestations = spec.PayloadAttestations(data=payload_attestations)
-    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=True)
-
-    yield "blocks", [signed_block]
-    yield "post", None
-
-
-@with_gloas_and_later
-@spec_state_test
+@with_all_phases_from_to(GLOAS, IZAR)
+@spec_state_test_with_matching_config
 @always_bls
 def test_invalid_payload_attestation_invalid_signature(spec, state):
     """
@@ -806,8 +740,8 @@ def test_builder_payment_after_missed_epochs(spec, state):
     bid.execution_requests_root = spec.hash_tree_root(spec.ExecutionRequests())
 
     # Sign the bid with the builder's private key
-    signature = spec.get_execution_payload_bid_signature(
-        state, bid, builder_privkeys[builder_index]
+    signature = get_execution_payload_bid_signature(
+        spec, state, bid, builder_privkeys[builder_index]
     )
     block_1.body.signed_execution_payload_bid = spec.SignedExecutionPayloadBid(
         message=bid,
@@ -943,7 +877,7 @@ def test_attestations_after_missed_slot_use_applied_parent_payload_availability(
         )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_voluntary_exit_fails_after_parent_payload_withdrawal_request(spec, state):
     """

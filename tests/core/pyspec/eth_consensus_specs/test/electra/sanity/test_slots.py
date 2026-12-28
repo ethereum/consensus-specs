@@ -1,9 +1,15 @@
 from eth_consensus_specs.test.context import (
     spec_state_test,
+    with_all_phases_from_to,
     with_electra_and_later,
 )
+from eth_consensus_specs.test.helpers.constants import ELECTRA, IZAR
 from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
 from eth_consensus_specs.test.helpers.state import transition_to
+from eth_consensus_specs.test.helpers.withdrawals import (
+    set_compounding_withdrawal_credential,
+    set_eth1_withdrawal_credential_with_balance,
+)
 
 
 def run_epoch_processing(spec, state, pending_deposits=None, pending_consolidations=None):
@@ -45,7 +51,7 @@ def test_pending_deposit_extra_gwei(spec, state):
     assert state.validators[index].effective_balance == spec.MIN_ACTIVATION_BALANCE
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_multiple_pending_deposits_same_pubkey(spec, state):
     # Create multiple deposits with the same pubkey
@@ -172,13 +178,9 @@ def test_pending_consolidation(spec, state):
     # Set withdrawable epoch to current epoch to allow processing
     state.validators[source_index].withdrawable_epoch = current_epoch
     # Set the source withdrawal credential to eth1
-    state.validators[source_index].withdrawal_credentials = (
-        spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x11" * 20
-    )
+    set_eth1_withdrawal_credential_with_balance(spec, state, source_index)
     # Set the target withdrawal credential to compounding
-    state.validators[target_index].withdrawal_credentials = (
-        spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x11" * 20
-    )
+    set_compounding_withdrawal_credential(spec, state, target_index)
     pending_consolidations = spec.PendingConsolidations.of(
         spec.PendingConsolidation(source_index=source_index, target_index=target_index)
     )

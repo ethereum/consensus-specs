@@ -1,4 +1,4 @@
-from pysetup.constants import PHASE0
+from pysetup.constants import GET_ETH1_DATA_STUB, PHASE0
 
 from .base import BaseSpecBuilder
 
@@ -27,7 +27,7 @@ from dataclasses import (
 )
 from hashlib import sha256 as sha256_hash
 from typing import (
-    Any, Callable, Dict, DefaultDict, Set, Sequence, Tuple, Optional, TypeAlias, TypeVar, NamedTuple, Final
+    Any, Callable, Counter, Sequence, TypeAlias, TypeVar, NamedTuple, Final
 )
 
 from ssz.bitfields import BitList, BitVector
@@ -45,20 +45,20 @@ from eth_consensus_specs.utils import bls
     @classmethod
     def preparations(cls) -> str:
         return """
-SSZObject = TypeVar('SSZObject', bound=SSZType)
+SSZObject = TypeVar("SSZObject", bound=SSZType)
 """
 
     @classmethod
+    def implement_optimizations(cls, functions: dict[str, str]) -> dict[str, str]:
+        # Unlike a sundry function, this stub can be deprecated by a later fork
+        functions["get_eth1_data"] = GET_ETH1_DATA_STUB.strip()
+        return functions
+
+    @classmethod
     def sundry_functions(cls) -> str:
-        return '''
-def get_eth1_data(block: Eth1Block) -> Eth1Data:
-    """
-    A stub function return mocking Eth1Data.
-    """
-    return Eth1Data(
-        deposit_root=block.deposit_root,
-        deposit_count=block.deposit_count,
-        block_hash=Hash32(hash_tree_root(block)))
+        return """
+def get_root_confirmed_before_restart() -> Root:
+    return Root()
 
 
 def cache_this(key_fn, value_fn, lru_size):
@@ -84,7 +84,7 @@ get_total_active_balance = cache_this(
 
 _get_base_reward = get_base_reward
 get_base_reward = cache_this(
-    lambda state, index: (state.validators.hash_tree_root(), state.slot, index),
+    lambda state, index, *args: (state.validators.hash_tree_root(), state.slot, index, *args),
     _get_base_reward, lru_size=2048)
 
 _get_committee_count_per_slot = get_committee_count_per_slot
@@ -108,4 +108,4 @@ get_attesting_indices = cache_this(
         state.randao_mixes.hash_tree_root(),
         state.validators.hash_tree_root(), attestation.hash_tree_root()
     ),
-    _get_attesting_indices, lru_size=SLOTS_PER_EPOCH * MAX_COMMITTEES_PER_SLOT * 3)'''
+    _get_attesting_indices, lru_size=SLOTS_PER_EPOCH * MAX_COMMITTEES_PER_SLOT * 3)"""

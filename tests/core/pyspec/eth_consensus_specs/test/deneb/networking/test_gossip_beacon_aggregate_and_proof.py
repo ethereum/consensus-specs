@@ -1,9 +1,13 @@
 from eth_consensus_specs.test.context import (
     spec_state_test,
-    with_deneb_and_later,
+    with_all_phases_from_to,
 )
 from eth_consensus_specs.test.helpers.attestations import (
     get_valid_attestation,
+)
+from eth_consensus_specs.test.helpers.constants import (
+    DENEB,
+    IZAR,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
@@ -64,21 +68,25 @@ def prepare_signed_aggregate_and_proof(spec, state, slot):
 
 def epoch_window_open_time(spec, store, attestation_epoch):
     return (
-        spec.compute_time_at_slot_ms(store, spec.compute_start_slot_at_epoch(attestation_epoch))
+        spec.compute_time_at_slot_ms(
+            store.genesis_time_ms, spec.compute_start_slot_at_epoch(attestation_epoch)
+        )
         - spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
     )
 
 
 def epoch_window_close_time(spec, store, attestation_epoch):
     return (
-        spec.compute_time_at_slot_ms(store, spec.compute_start_slot_at_epoch(attestation_epoch + 2))
+        spec.compute_time_at_slot_ms(
+            store.genesis_time_ms, spec.compute_start_slot_at_epoch(attestation_epoch + 2)
+        )
         + spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
     )
 
 
-def build_message(signed_agg, current_time_ms, offset_ms, expected, reason=None):
+def build_message(signed_agg, current_time_ms, expected, reason=None):
     message = {
-        "offset_ms": int(offset_ms),
+        "current_time_ms": int(current_time_ms),
         "message": get_filename(signed_agg),
         "expected": expected,
     }
@@ -87,7 +95,7 @@ def build_message(signed_agg, current_time_ms, offset_ms, expected, reason=None)
     return message
 
 
-@with_deneb_and_later
+@with_all_phases_from_to(DENEB, IZAR)
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__accepts_one_millisecond_before_slot_start(spec, state):
     """Test that an aggregate is accepted one millisecond before its slot starts."""
@@ -101,9 +109,9 @@ def test_gossip_beacon_aggregate_and_proof__accepts_one_millisecond_before_slot_
     yield get_filename(signed_agg), signed_agg
 
     current_time_ms = (
-        spec.compute_time_at_slot_ms(store, signed_agg.message.aggregate.data.slot) - 1
+        spec.compute_time_at_slot_ms(store.genesis_time_ms, signed_agg.message.aggregate.data.slot)
+        - 1
     )
-    yield "current_time_ms", "meta", int(current_time_ms)
 
     seen = get_seen(spec)
     kwargs = {}
@@ -120,10 +128,10 @@ def test_gossip_beacon_aggregate_and_proof__accepts_one_millisecond_before_slot_
     assert result == "valid"
     assert reason is None
 
-    yield "messages", "meta", [build_message(signed_agg, current_time_ms, 0, "valid")]
+    yield "messages", "meta", [build_message(signed_agg, current_time_ms, "valid")]
 
 
-@with_deneb_and_later
+@with_all_phases_from_to(DENEB, IZAR)
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__accepts_at_slot_start(spec, state):
     """Test that an aggregate is accepted exactly at its slot start."""
@@ -136,8 +144,9 @@ def test_gossip_beacon_aggregate_and_proof__accepts_at_slot_start(spec, state):
     yield "state", anchor_state
     yield get_filename(signed_agg), signed_agg
 
-    current_time_ms = spec.compute_time_at_slot_ms(store, signed_agg.message.aggregate.data.slot)
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, signed_agg.message.aggregate.data.slot
+    )
 
     seen = get_seen(spec)
     kwargs = {}
@@ -154,10 +163,10 @@ def test_gossip_beacon_aggregate_and_proof__accepts_at_slot_start(spec, state):
     assert result == "valid"
     assert reason is None
 
-    yield "messages", "meta", [build_message(signed_agg, current_time_ms, 0, "valid")]
+    yield "messages", "meta", [build_message(signed_agg, current_time_ms, "valid")]
 
 
-@with_deneb_and_later
+@with_all_phases_from_to(DENEB, IZAR)
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__ignores_first_slot_before_epoch_window_opens(
     spec, state
@@ -179,7 +188,6 @@ def test_gossip_beacon_aggregate_and_proof__ignores_first_slot_before_epoch_wind
     yield get_filename(signed_agg), signed_agg
 
     current_time_ms = epoch_window_open_time(spec, store, attestation_epoch) - 1
-    yield "current_time_ms", "meta", int(current_time_ms)
 
     seen = get_seen(spec)
     kwargs = {}
@@ -196,10 +204,10 @@ def test_gossip_beacon_aggregate_and_proof__ignores_first_slot_before_epoch_wind
     assert result == "ignore"
     assert reason == "aggregate slot is from a future slot"
 
-    yield "messages", "meta", [build_message(signed_agg, current_time_ms, 0, "ignore", reason)]
+    yield "messages", "meta", [build_message(signed_agg, current_time_ms, "ignore", reason)]
 
 
-@with_deneb_and_later
+@with_all_phases_from_to(DENEB, IZAR)
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__accepts_first_slot_when_epoch_window_opens(spec, state):
     """Test that a first-slot aggregate is accepted when the Deneb epoch window opens."""
@@ -216,7 +224,6 @@ def test_gossip_beacon_aggregate_and_proof__accepts_first_slot_when_epoch_window
     yield get_filename(signed_agg), signed_agg
 
     current_time_ms = epoch_window_open_time(spec, store, attestation_epoch)
-    yield "current_time_ms", "meta", int(current_time_ms)
 
     seen = get_seen(spec)
     kwargs = {}
@@ -233,10 +240,10 @@ def test_gossip_beacon_aggregate_and_proof__accepts_first_slot_when_epoch_window
     assert result == "valid"
     assert reason is None
 
-    yield "messages", "meta", [build_message(signed_agg, current_time_ms, 0, "valid")]
+    yield "messages", "meta", [build_message(signed_agg, current_time_ms, "valid")]
 
 
-@with_deneb_and_later
+@with_all_phases_from_to(DENEB, IZAR)
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__accepts_first_slot_when_epoch_window_closes(
     spec, state
@@ -255,7 +262,6 @@ def test_gossip_beacon_aggregate_and_proof__accepts_first_slot_when_epoch_window
     yield get_filename(signed_agg), signed_agg
 
     current_time_ms = epoch_window_close_time(spec, store, attestation_epoch)
-    yield "current_time_ms", "meta", int(current_time_ms)
 
     seen = get_seen(spec)
     kwargs = {}
@@ -272,10 +278,10 @@ def test_gossip_beacon_aggregate_and_proof__accepts_first_slot_when_epoch_window
     assert result == "valid"
     assert reason is None
 
-    yield "messages", "meta", [build_message(signed_agg, current_time_ms, 0, "valid")]
+    yield "messages", "meta", [build_message(signed_agg, current_time_ms, "valid")]
 
 
-@with_deneb_and_later
+@with_all_phases_from_to(DENEB, IZAR)
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__ignores_first_slot_after_epoch_window_closes(
     spec, state
@@ -294,7 +300,6 @@ def test_gossip_beacon_aggregate_and_proof__ignores_first_slot_after_epoch_windo
     yield get_filename(signed_agg), signed_agg
 
     current_time_ms = epoch_window_close_time(spec, store, attestation_epoch) + 1
-    yield "current_time_ms", "meta", int(current_time_ms)
 
     seen = get_seen(spec)
     kwargs = {}
@@ -311,10 +316,10 @@ def test_gossip_beacon_aggregate_and_proof__ignores_first_slot_after_epoch_windo
     assert result == "ignore"
     assert reason == "aggregate epoch is not current or previous epoch"
 
-    yield "messages", "meta", [build_message(signed_agg, current_time_ms, 0, "ignore", reason)]
+    yield "messages", "meta", [build_message(signed_agg, current_time_ms, "ignore", reason)]
 
 
-@with_deneb_and_later
+@with_all_phases_from_to(DENEB, IZAR)
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__accepts_last_slot_one_millisecond_before_slot_start(
     spec, state
@@ -339,9 +344,9 @@ def test_gossip_beacon_aggregate_and_proof__accepts_last_slot_one_millisecond_be
     yield get_filename(signed_agg), signed_agg
 
     current_time_ms = (
-        spec.compute_time_at_slot_ms(store, signed_agg.message.aggregate.data.slot) - 1
+        spec.compute_time_at_slot_ms(store.genesis_time_ms, signed_agg.message.aggregate.data.slot)
+        - 1
     )
-    yield "current_time_ms", "meta", int(current_time_ms)
 
     seen = get_seen(spec)
     kwargs = {}
@@ -358,10 +363,10 @@ def test_gossip_beacon_aggregate_and_proof__accepts_last_slot_one_millisecond_be
     assert result == "valid"
     assert reason is None
 
-    yield "messages", "meta", [build_message(signed_agg, current_time_ms, 0, "valid")]
+    yield "messages", "meta", [build_message(signed_agg, current_time_ms, "valid")]
 
 
-@with_deneb_and_later
+@with_all_phases_from_to(DENEB, IZAR)
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__accepts_last_slot_at_slot_start(spec, state):
     """Test that a last-slot aggregate is accepted exactly at its slot start."""
@@ -380,8 +385,9 @@ def test_gossip_beacon_aggregate_and_proof__accepts_last_slot_at_slot_start(spec
     yield "state", anchor_state
     yield get_filename(signed_agg), signed_agg
 
-    current_time_ms = spec.compute_time_at_slot_ms(store, signed_agg.message.aggregate.data.slot)
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(
+        store.genesis_time_ms, signed_agg.message.aggregate.data.slot
+    )
 
     seen = get_seen(spec)
     kwargs = {}
@@ -398,10 +404,10 @@ def test_gossip_beacon_aggregate_and_proof__accepts_last_slot_at_slot_start(spec
     assert result == "valid"
     assert reason is None
 
-    yield "messages", "meta", [build_message(signed_agg, current_time_ms, 0, "valid")]
+    yield "messages", "meta", [build_message(signed_agg, current_time_ms, "valid")]
 
 
-@with_deneb_and_later
+@with_all_phases_from_to(DENEB, IZAR)
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__accepts_last_slot_when_epoch_window_closes(spec, state):
     """Test that a last-slot aggregate is accepted at the last valid Deneb epoch time."""
@@ -421,7 +427,6 @@ def test_gossip_beacon_aggregate_and_proof__accepts_last_slot_when_epoch_window_
     yield get_filename(signed_agg), signed_agg
 
     current_time_ms = epoch_window_close_time(spec, store, attestation_epoch)
-    yield "current_time_ms", "meta", int(current_time_ms)
 
     seen = get_seen(spec)
     kwargs = {}
@@ -438,10 +443,10 @@ def test_gossip_beacon_aggregate_and_proof__accepts_last_slot_when_epoch_window_
     assert result == "valid"
     assert reason is None
 
-    yield "messages", "meta", [build_message(signed_agg, current_time_ms, 0, "valid")]
+    yield "messages", "meta", [build_message(signed_agg, current_time_ms, "valid")]
 
 
-@with_deneb_and_later
+@with_all_phases_from_to(DENEB, IZAR)
 @spec_state_test
 def test_gossip_beacon_aggregate_and_proof__ignores_last_slot_after_epoch_window_closes(
     spec, state
@@ -463,7 +468,6 @@ def test_gossip_beacon_aggregate_and_proof__ignores_last_slot_after_epoch_window
     yield get_filename(signed_agg), signed_agg
 
     current_time_ms = epoch_window_close_time(spec, store, attestation_epoch) + 1
-    yield "current_time_ms", "meta", int(current_time_ms)
 
     seen = get_seen(spec)
     kwargs = {}
@@ -480,4 +484,4 @@ def test_gossip_beacon_aggregate_and_proof__ignores_last_slot_after_epoch_window
     assert result == "ignore"
     assert reason == "aggregate epoch is not current or previous epoch"
 
-    yield "messages", "meta", [build_message(signed_agg, current_time_ms, 0, "ignore", reason)]
+    yield "messages", "meta", [build_message(signed_agg, current_time_ms, "ignore", reason)]

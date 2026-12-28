@@ -26,6 +26,7 @@ from eth_consensus_specs.test.helpers.gossip import (
     PAYLOAD_STATUS_NOT_VALIDATED,
     PAYLOAD_STATUS_VALID,
     run_validate_gossip,
+    setup_store_with_failed_block,
     wrap_genesis_block,
 )
 from eth_consensus_specs.test.helpers.state import (
@@ -57,19 +58,18 @@ def test_gossip_beacon_block__valid_execution_enabled(spec, state):
 
     yield get_filename(signed_block), signed_block
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, signed_block.message.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, signed_block.message.slot)
 
     kwargs = {}
     if not is_post_gloas(spec):
         kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_block,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         **kwargs,
     )
     assert result == "valid"
@@ -78,7 +78,13 @@ def test_gossip_beacon_block__valid_execution_enabled(spec, state):
     yield (
         "messages",
         "meta",
-        [{"offset_ms": 500, "message": get_filename(signed_block), "expected": "valid"}],
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_block),
+                "expected": "valid",
+            }
+        ],
     )
 
 
@@ -107,16 +113,15 @@ def test_gossip_beacon_block__valid_execution_disabled(spec, state):
 
     yield get_filename(signed_block), signed_block
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, signed_block.message.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, signed_block.message.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_block,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         block_payload_statuses={},
     )
     assert result == "valid"
@@ -125,7 +130,13 @@ def test_gossip_beacon_block__valid_execution_disabled(spec, state):
     yield (
         "messages",
         "meta",
-        [{"offset_ms": 500, "message": get_filename(signed_block), "expected": "valid"}],
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_block),
+                "expected": "valid",
+            }
+        ],
     )
 
 
@@ -157,16 +168,15 @@ def test_gossip_beacon_block__reject_incorrect_execution_payload_timestamp(spec,
 
     yield get_filename(signed_block), signed_block
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, block.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, block.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_block,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         block_payload_statuses={},
     )
     assert result == "reject"
@@ -177,7 +187,7 @@ def test_gossip_beacon_block__reject_incorrect_execution_payload_timestamp(spec,
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_block),
                 "expected": "reject",
                 "reason": reason,
@@ -200,18 +210,11 @@ def test_gossip_beacon_block__reject_parent_consensus_failed_execution_not_verif
     yield "state", anchor_state
 
     seen = get_seen(spec)
-    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
-    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    store, signed_anchor, signed_block = setup_store_with_failed_block(spec, state)
 
     yield get_filename(signed_anchor), signed_anchor
-
-    block = build_empty_block_for_next_slot(spec, state)
-    signed_block = state_transition_and_sign_block(spec, state, block)
-
     yield get_filename(signed_block), signed_block
 
-    # Add to store.blocks but NOT store.block_states (simulating failed consensus validation)
-    store.blocks[signed_block.message.hash_tree_root()] = signed_block.message
     # Parent payload status is NOT_VALIDATED, i.e. execution is not yet validated.
 
     yield (
@@ -244,16 +247,15 @@ def test_gossip_beacon_block__reject_parent_consensus_failed_execution_not_verif
 
     yield get_filename(signed_child), signed_child
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, child_block.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, child_block.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_child,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         block_payload_statuses=get_spec_block_payload_statuses(
             spec,
             {signed_block.message.hash_tree_root(): PAYLOAD_STATUS_NOT_VALIDATED},
@@ -267,7 +269,7 @@ def test_gossip_beacon_block__reject_parent_consensus_failed_execution_not_verif
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_child),
                 "expected": "reject",
                 "reason": reason,
@@ -290,20 +292,14 @@ def test_gossip_beacon_block__ignore_parent_consensus_failed_execution_known(spe
     yield "state", anchor_state
 
     seen = get_seen(spec)
-    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
-    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    store, signed_anchor, signed_block = setup_store_with_failed_block(spec, state)
 
     yield get_filename(signed_anchor), signed_anchor
-
-    block = build_empty_block_for_next_slot(spec, state)
-    signed_block = state_transition_and_sign_block(spec, state, block)
-
     yield get_filename(signed_block), signed_block
 
     parent_root = signed_block.message.hash_tree_root()
 
     # Parent has a known execution status but failed consensus validation.
-    store.blocks[parent_root] = signed_block.message
     block_payload_statuses = {parent_root: PAYLOAD_STATUS_VALID}
 
     yield (
@@ -335,16 +331,15 @@ def test_gossip_beacon_block__ignore_parent_consensus_failed_execution_known(spe
 
     yield get_filename(signed_child), signed_child
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, child_block.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, child_block.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_child,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         block_payload_statuses=get_spec_block_payload_statuses(spec, block_payload_statuses),
     )
     assert result == "ignore"
@@ -355,7 +350,7 @@ def test_gossip_beacon_block__ignore_parent_consensus_failed_execution_known(spe
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_child),
                 "expected": "ignore",
                 "reason": reason,
@@ -425,16 +420,15 @@ def test_gossip_beacon_block__ignore_parent_execution_verified_invalid(spec, sta
 
     yield get_filename(signed_child), signed_child
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, child_block.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, child_block.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_child,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         block_payload_statuses=get_spec_block_payload_statuses(spec, block_payload_statuses),
     )
     assert result == "ignore"
@@ -445,7 +439,7 @@ def test_gossip_beacon_block__ignore_parent_execution_verified_invalid(spec, sta
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_child),
                 "expected": "ignore",
                 "reason": reason,
@@ -514,16 +508,15 @@ def test_gossip_beacon_block__valid_parent_execution_verified_valid(spec, state)
 
     yield get_filename(signed_child), signed_child
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, child_block.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, child_block.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_child,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         block_payload_statuses=get_spec_block_payload_statuses(spec, block_payload_statuses),
     )
     assert result == "valid"
@@ -532,7 +525,13 @@ def test_gossip_beacon_block__valid_parent_execution_verified_valid(spec, state)
     yield (
         "messages",
         "meta",
-        [{"offset_ms": 500, "message": get_filename(signed_child), "expected": "valid"}],
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_child),
+                "expected": "valid",
+            }
+        ],
     )
 
 
@@ -596,16 +595,15 @@ def test_gossip_beacon_block__valid_parent_optimistic(spec, state):
 
     yield get_filename(signed_child), signed_child
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, child_block.slot)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, child_block.slot)
 
-    yield "current_time_ms", "meta", int(block_time_ms)
-
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_child,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         block_payload_statuses=get_spec_block_payload_statuses(spec, block_payload_statuses),
     )
     assert result == "valid"
@@ -614,5 +612,11 @@ def test_gossip_beacon_block__valid_parent_optimistic(spec, state):
     yield (
         "messages",
         "meta",
-        [{"offset_ms": 500, "message": get_filename(signed_child), "expected": "valid"}],
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_child),
+                "expected": "valid",
+            }
+        ],
     )

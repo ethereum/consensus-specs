@@ -1,26 +1,36 @@
 from random import Random
 
 from eth_consensus_specs.test.context import (
+    spec_configured_state_test,
     spec_state_test,
     with_all_phases_from_to,
+)
+from eth_consensus_specs.test.helpers.attester_slashings import (
+    get_valid_attester_slashing,
 )
 from eth_consensus_specs.test.helpers.blob import (
     build_block_with_blobs,
     build_block_with_blobs_for_next_slot,
     get_data_column_sidecars,
 )
-from eth_consensus_specs.test.helpers.block import sign_block
+from eth_consensus_specs.test.helpers.block import (
+    build_empty_block_for_next_slot,
+    sign_block,
+)
 from eth_consensus_specs.test.helpers.constants import (
     FULU,
     GLOAS,
+    IZAR,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
     BlobData,
+    check_head_against_root,
     get_genesis_forkchoice_store_and_block,
     on_tick_and_append_step,
+    tick_and_add_block,
     tick_and_add_block_with_data,
 )
-from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
+from eth_consensus_specs.test.helpers.state import next_slots, state_transition_and_sign_block
 
 
 def flip_one_bit_in_bytes(data: bytes, index: int = 0) -> bytes:
@@ -61,9 +71,9 @@ def test_on_block_peerdas__ok(spec, state):
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
     yield "anchor_state", state
     yield "anchor_block", anchor_block
-    current_time = state.slot * spec.config.SLOT_DURATION_MS // 1000 + store.genesis_time
-    on_tick_and_append_step(spec, store, current_time, test_steps)
-    assert store.time == current_time
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+    on_tick_and_append_step(spec, store, current_time_ms, test_steps)
+    assert store.time_ms == current_time_ms
 
     # On receiving a block of `GENESIS_SLOT + 1` slot
     block, blobs, kzg_commitments, _ = build_block_with_blobs_for_next_slot(
@@ -104,9 +114,9 @@ def run_on_block_peerdas_invalid_test(spec, state, fn):
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
     yield "anchor_state", state
     yield "anchor_block", anchor_block
-    current_time = state.slot * spec.config.SLOT_DURATION_MS // 1000 + store.genesis_time
-    on_tick_and_append_step(spec, store, current_time, test_steps)
-    assert store.time == current_time
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+    on_tick_and_append_step(spec, store, current_time_ms, test_steps)
+    assert store.time_ms == current_time_ms
 
     block, blobs, kzg_commitments, _ = build_block_with_blobs_for_next_slot(
         spec, state, rng=rng, blob_count=2
@@ -352,3 +362,110 @@ def test_on_block_peerdas__invalid_wrong_proof_2(spec, state):
         return sidecars
 
     yield from run_on_block_peerdas_invalid_test(spec, state, invalid_wrong_proof)
+
+
+@with_all_phases_from_to(FULU, GLOAS)
+@spec_state_test
+def test_on_block_peerdas__invalid_wrong_block(spec, state):
+    """
+    Test a sidecar of a different block for negative PeerDAS on_block test.
+    """
+    alt_sidecars = get_alt_sidecars(spec, state)
+
+    def invalid_wrong_block(sidecars, alt_sidecars=alt_sidecars):
+        # A well-formed sidecar whose header does not hash to the block root
+        sidecars[0] = alt_sidecars[0]
+        return sidecars
+
+    yield from run_on_block_peerdas_invalid_test(spec, state, invalid_wrong_block)
+
+
+@with_all_phases_from_to(FULU, GLOAS)
+@spec_state_test
+def test_on_block_peerdas__invalid_wrong_commitments_with_proofs(spec, state):
+    """
+    Test commitments not included in the block for negative PeerDAS on_block test.
+    """
+    alt_sidecars = get_alt_sidecars(spec, state)
+
+    def invalid_wrong_commitments_with_proofs(sidecars, alt_sidecars=alt_sidecars):
+        # The column, commitments and proofs are consistent with each other,
+        # but the commitments are not the ones included in the block
+        sidecars[0].column = alt_sidecars[0].column
+        sidecars[0].kzg_commitments = alt_sidecars[0].kzg_commitments
+        sidecars[0].kzg_proofs = alt_sidecars[0].kzg_proofs
+        return sidecars
+
+    yield from run_on_block_peerdas_invalid_test(spec, state, invalid_wrong_commitments_with_proofs)
+
+
+@with_all_phases_from_to(FULU, IZAR)
+@spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 1}, activate_at_genesis=True)
+def test_on_block_attester_slashing_activation_epoch(spec, state):
+    """
+    Test that on_block accepts a block with an attester slashing before
+    ``ATTESTER_SLASHINGS_DISABLED_EPOCH`` and rejects one from that epoch.
+    """
+    test_steps = []
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    yield "anchor_state", state
+    yield "anchor_block", anchor_block
+
+    next_slots(spec, state, spec.SLOTS_PER_EPOCH - 2)
+    block = build_empty_block_for_next_slot(spec, state)
+    assert (
+        spec.compute_epoch_at_slot(block.slot) + 1 == spec.config.ATTESTER_SLASHINGS_DISABLED_EPOCH
+    )
+    block.body.attester_slashings.append(
+        get_valid_attester_slashing(spec, state, signed_1=True, signed_2=True)
+    )
+    signed_block = state_transition_and_sign_block(spec, state, block)
+    yield from tick_and_add_block(spec, store, signed_block, test_steps)
+    check_head_against_root(spec, store, signed_block.message.hash_tree_root())
+
+    block = build_empty_block_for_next_slot(spec, state)
+    assert spec.compute_epoch_at_slot(block.slot) == spec.config.ATTESTER_SLASHINGS_DISABLED_EPOCH
+    block.body.attester_slashings.append(
+        get_valid_attester_slashing(spec, state, signed_1=True, signed_2=True)
+    )
+    signed_block = state_transition_and_sign_block(spec, state, block)
+    yield from tick_and_add_block(spec, store, signed_block, test_steps, valid=False)
+
+    yield "steps", test_steps
+
+
+@with_all_phases_from_to(FULU, IZAR)
+@spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 1}, activate_at_genesis=True)
+def test_on_block_attester_slashing_before_activation_slot_received_late(spec, state):
+    """
+    Test that on_block accepts a block with an attester slashing from before
+    ``ATTESTER_SLASHINGS_DISABLED_EPOCH`` when it is processed after that epoch starts,
+    as after a late arrival or while syncing.
+    """
+    test_steps = []
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    yield "anchor_state", state
+    yield "anchor_block", anchor_block
+
+    next_slots(spec, state, spec.SLOTS_PER_EPOCH - 2)
+    block = build_empty_block_for_next_slot(spec, state)
+    assert (
+        spec.compute_epoch_at_slot(block.slot) + 1 == spec.config.ATTESTER_SLASHINGS_DISABLED_EPOCH
+    )
+    block.body.attester_slashings.append(
+        get_valid_attester_slashing(spec, state, signed_1=True, signed_2=True)
+    )
+    signed_block = state_transition_and_sign_block(spec, state, block)
+
+    # The clock passes into the disabled epoch before the block arrives
+    disabled_epoch_start_slot = spec.compute_start_slot_at_epoch(
+        spec.config.ATTESTER_SLASHINGS_DISABLED_EPOCH
+    )
+    time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, disabled_epoch_start_slot)
+    on_tick_and_append_step(spec, store, time_ms, test_steps)
+    assert spec.get_current_store_epoch(store) == spec.config.ATTESTER_SLASHINGS_DISABLED_EPOCH
+
+    yield from tick_and_add_block(spec, store, signed_block, test_steps)
+    check_head_against_root(spec, store, signed_block.message.hash_tree_root())
+
+    yield "steps", test_steps

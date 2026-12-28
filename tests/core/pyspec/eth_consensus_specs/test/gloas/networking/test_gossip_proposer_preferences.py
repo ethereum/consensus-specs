@@ -1,4 +1,5 @@
 from eth_consensus_specs.test.context import (
+    always_bls,
     spec_configured_state_test,
     spec_state_test_with_matching_config,
     with_gloas_and_later,
@@ -18,6 +19,7 @@ from eth_consensus_specs.test.helpers.gloas.proposer_preferences import (
 )
 from eth_consensus_specs.test.helpers.gossip import (
     add_pending_block_to_store,
+    get_far_future_slots,
     get_filename,
     get_seen,
     run_validate_gossip,
@@ -77,23 +79,22 @@ def test_gossip_proposer_preferences__valid(spec, state):
     signed_prefs = build_signed_proposer_preferences(spec, state)
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
-    time_ms += 100
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "valid"
     assert reason is None
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
         }
@@ -103,7 +104,7 @@ def test_gossip_proposer_preferences__valid(spec, state):
 
 
 @with_phases([GLOAS])
-@spec_configured_state_test({"GLOAS_FORK_EPOCH": 1})
+@spec_configured_state_test({"GLOAS_FORK_EPOCH": 1}, activate_at_genesis=True)
 def test_gossip_proposer_preferences__ignore_pre_gloas_epoch(spec, state):
     """Preferences for a proposal slot before the Gloas fork are ignored."""
     anchor_state = state.copy()
@@ -129,8 +130,7 @@ def test_gossip_proposer_preferences__ignore_pre_gloas_epoch(spec, state):
     )
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, spec.Slot(0))
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, spec.Slot(0))
     messages = []
 
     result, reason = run_validate_gossip(
@@ -138,13 +138,13 @@ def test_gossip_proposer_preferences__ignore_pre_gloas_epoch(spec, state):
         seen=get_seen(spec),
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "ignore"
     assert reason == "proposal epoch is pre-gloas"
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
             "reason": reason,
@@ -155,7 +155,7 @@ def test_gossip_proposer_preferences__ignore_pre_gloas_epoch(spec, state):
 
 
 @with_phases([GLOAS])
-@spec_configured_state_test({"GLOAS_FORK_EPOCH": 2})
+@spec_configured_state_test({"GLOAS_FORK_EPOCH": 2}, activate_at_genesis=True)
 def test_gossip_proposer_preferences__valid_at_gloas_fork_epoch(spec, state):
     """Preferences for a proposal slot in the Gloas fork epoch are valid."""
     anchor_state = state.copy()
@@ -176,23 +176,22 @@ def test_gossip_proposer_preferences__valid_at_gloas_fork_epoch(spec, state):
     assert proposal_epoch == fork_epoch
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
-    time_ms += 100
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "valid"
     assert reason is None
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
         }
@@ -247,8 +246,7 @@ def test_gossip_proposer_preferences__ignore_slot_before_lookahead(spec, state):
     )
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, epoch_start_slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, epoch_start_slot)
     messages = []
 
     result, reason = run_validate_gossip(
@@ -256,13 +254,13 @@ def test_gossip_proposer_preferences__ignore_slot_before_lookahead(spec, state):
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "ignore"
     assert reason == "proposal slot has already started"
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
             "reason": reason,
@@ -302,8 +300,7 @@ def test_gossip_proposer_preferences__valid_at_first_lookahead_slot(spec, state)
     )
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, epoch_start_slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, epoch_start_slot)
     messages = []
 
     result, reason = run_validate_gossip(
@@ -311,13 +308,13 @@ def test_gossip_proposer_preferences__valid_at_first_lookahead_slot(spec, state)
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "valid"
     assert reason is None
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
         }
@@ -356,8 +353,7 @@ def test_gossip_proposer_preferences__valid_at_last_lookahead_slot(spec, state):
     )
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, epoch_start_slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, epoch_start_slot)
     messages = []
 
     result, reason = run_validate_gossip(
@@ -365,13 +361,13 @@ def test_gossip_proposer_preferences__valid_at_last_lookahead_slot(spec, state):
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "valid"
     assert reason is None
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
         }
@@ -409,8 +405,7 @@ def test_gossip_proposer_preferences__ignore_slot_after_lookahead(spec, state):
     )
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, epoch_start_slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, epoch_start_slot)
     messages = []
 
     result, reason = run_validate_gossip(
@@ -418,18 +413,72 @@ def test_gossip_proposer_preferences__ignore_slot_after_lookahead(spec, state):
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "ignore"
     assert reason == "proposer for the proposal slot is not yet known"
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
             "reason": reason,
         }
     )
+
+    yield "messages", "meta", messages
+
+
+@with_gloas_and_later
+@spec_state_test_with_matching_config
+def test_gossip_proposer_preferences__ignore_far_future_slot(spec, state):
+    """Preferences for slots whose start time overflows are ignored.
+
+    Their lookahead epoch has not started, so no proposer is assigned yet.
+    """
+    anchor_state = state.copy()
+    yield "topic", "meta", "proposer_preferences"
+
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+
+    yield "state", anchor_state
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+    messages = []
+
+    for slot in get_far_future_slots(spec):
+        # The dependent root and signature are placeholders, this check fires
+        # before either is used.
+        signed_prefs = build_signed_proposer_preferences(
+            spec,
+            state,
+            proposal_slot=slot,
+            validator_index=spec.ValidatorIndex(0),
+            dependent_root=spec.Root(),
+            valid_signature=False,
+        )
+        yield get_filename(signed_prefs), signed_prefs
+
+        result, reason = run_validate_gossip(
+            spec,
+            seen=get_seen(spec),
+            store=store,
+            signed_proposer_preferences=signed_prefs,
+            current_time_ms=current_time_ms,
+        )
+        assert result == "ignore"
+        assert reason == "proposer for the proposal slot is not yet known"
+        messages.append(
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_prefs),
+                "expected": result,
+                "reason": reason,
+            }
+        )
 
     yield "messages", "meta", messages
 
@@ -488,12 +537,11 @@ def test_gossip_proposer_preferences__ignore_outside_lookahead_disparity(spec, s
     yield "blocks", "meta", [{"block": get_filename(b)} for b in blocks]
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = (
-        spec.compute_time_at_slot_ms(store, lookahead_start_slot)
+    current_time_ms = (
+        spec.compute_time_at_slot_ms(store.genesis_time_ms, lookahead_start_slot)
         - spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
         - 1
     )
-    yield "current_time_ms", "meta", int(time_ms)
     messages = []
 
     result, reason = run_validate_gossip(
@@ -501,13 +549,13 @@ def test_gossip_proposer_preferences__ignore_outside_lookahead_disparity(spec, s
         seen=get_seen(spec),
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "ignore"
     assert reason == "proposer for the proposal slot is not yet known"
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
             "reason": reason,
@@ -539,11 +587,10 @@ def test_gossip_proposer_preferences__valid_at_lookahead_disparity_edge(spec, st
     yield "blocks", "meta", [{"block": get_filename(b)} for b in blocks]
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = (
-        spec.compute_time_at_slot_ms(store, lookahead_start_slot)
+    current_time_ms = (
+        spec.compute_time_at_slot_ms(store.genesis_time_ms, lookahead_start_slot)
         - spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
     )
-    yield "current_time_ms", "meta", int(time_ms)
     messages = []
 
     result, reason = run_validate_gossip(
@@ -551,13 +598,13 @@ def test_gossip_proposer_preferences__valid_at_lookahead_disparity_edge(spec, st
         seen=get_seen(spec),
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "valid"
     assert reason is None
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
         }
@@ -590,11 +637,10 @@ def test_gossip_proposer_preferences__valid_at_slot_start_disparity_edge(spec, s
     yield get_filename(signed_prefs), signed_prefs
 
     proposal_slot = signed_prefs.message.proposal_slot
-    time_ms = (
-        spec.compute_time_at_slot_ms(store, proposal_slot)
+    current_time_ms = (
+        spec.compute_time_at_slot_ms(store.genesis_time_ms, proposal_slot)
         + spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
     )
-    yield "current_time_ms", "meta", int(time_ms)
     messages = []
 
     result, reason = run_validate_gossip(
@@ -602,13 +648,13 @@ def test_gossip_proposer_preferences__valid_at_slot_start_disparity_edge(spec, s
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "valid"
     assert reason is None
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
         }
@@ -639,12 +685,11 @@ def test_gossip_proposer_preferences__ignore_outside_slot_start_disparity(spec, 
     # Past start(proposal_slot) + DISPARITY the slot has started even for a peer
     # whose clock is behind, so the preferences are ignored.
     proposal_slot = signed_prefs.message.proposal_slot
-    time_ms = (
-        spec.compute_time_at_slot_ms(store, proposal_slot)
+    current_time_ms = (
+        spec.compute_time_at_slot_ms(store.genesis_time_ms, proposal_slot)
         + spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
         + 1
     )
-    yield "current_time_ms", "meta", int(time_ms)
     messages = []
 
     result, reason = run_validate_gossip(
@@ -652,13 +697,13 @@ def test_gossip_proposer_preferences__ignore_outside_slot_start_disparity(spec, 
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "ignore"
     assert reason == "proposal slot has already started"
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
             "reason": reason,
@@ -690,23 +735,22 @@ def test_gossip_proposer_preferences__ignore_dependent_block_unseen(spec, state)
     )
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
-    time_ms += 100
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "ignore"
     assert reason == "dependent block has not been seen"
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
             "reason": reason,
@@ -735,43 +779,42 @@ def test_gossip_proposer_preferences__ignore_duplicate(spec, state):
     signed_prefs = build_signed_proposer_preferences(spec, state)
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
     # First validation populates seen.
-    time_ms += 100
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "valid"
     assert reason is None
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
         }
     )
 
     # Replay should be ignored.
-    time_ms += 100
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "ignore"
     assert reason == "already seen preferences for this dependent root and proposal slot"
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
             "reason": reason,
@@ -807,23 +850,22 @@ def test_gossip_proposer_preferences__reject_wrong_proposer(spec, state):
     )
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
-    time_ms += 100
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "reject"
     assert reason == "validator is not the proposer for the given slot"
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
             "reason": reason,
@@ -835,6 +877,7 @@ def test_gossip_proposer_preferences__reject_wrong_proposer(spec, state):
 
 @with_gloas_and_later
 @spec_state_test_with_matching_config
+@always_bls
 def test_gossip_proposer_preferences__reject_invalid_signature(spec, state):
     """Preferences with an invalid signature are rejected."""
     anchor_state = state.copy()
@@ -852,23 +895,22 @@ def test_gossip_proposer_preferences__reject_invalid_signature(spec, state):
     signed_prefs = build_signed_proposer_preferences(spec, state, valid_signature=False)
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
-    time_ms += 100
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "reject"
     assert reason == "invalid proposer preferences signature"
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
             "reason": reason,
@@ -910,23 +952,22 @@ def test_gossip_proposer_preferences__ignore_slot_from_past_epoch(spec, state):
     )
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
-    time_ms += 100
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "ignore"
     assert reason == "proposal slot has already started"
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
             "reason": reason,
@@ -971,23 +1012,22 @@ def test_gossip_proposer_preferences__ignore_dependent_block_state_unavailable(s
     signed_prefs = build_signed_proposer_preferences(spec, state, dependent_root=dependent_root)
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
-    time_ms += 100
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "ignore"
     assert reason == "dependent block failed validation"
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
             "reason": reason,
@@ -1040,23 +1080,22 @@ def test_gossip_proposer_preferences__reject_dependent_block_at_lookahead_epoch_
     )
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
-    time_ms += 100
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "reject"
     assert reason == "dependent block is after the shuffling dependent slot"
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
             "reason": reason,
@@ -1104,23 +1143,22 @@ def test_gossip_proposer_preferences__ignore_dependent_block_not_possible(spec, 
     )
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
-    time_ms += 100
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "ignore"
     assert reason == "dependent block is not a possible dependent block"
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
             "reason": reason,
@@ -1165,23 +1203,22 @@ def test_gossip_proposer_preferences__valid_dependent_block_is_head(spec, state)
     )
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
-    time_ms += 100
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "valid"
     assert reason is None
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
         }
@@ -1242,23 +1279,22 @@ def test_gossip_proposer_preferences__valid_dependent_block_on_fork(spec, state)
     )
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
-    time_ms += 100
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "valid"
     assert reason is None
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
         }
@@ -1328,15 +1364,14 @@ def test_gossip_proposer_preferences__valid_dependent_block_across_empty_epochs(
     yield "blocks", "meta", [{"block": get_filename(block)} for block in blocks]
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, validation_state.slot)
-    yield "current_time_ms", "meta", int(time_ms)
-    time_ms += 100
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, validation_state.slot)
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=get_seen(spec),
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "valid"
     assert reason is None
@@ -1345,7 +1380,7 @@ def test_gossip_proposer_preferences__valid_dependent_block_across_empty_epochs(
         "meta",
         [
             {
-                "current_time_ms": int(time_ms),
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_prefs),
                 "expected": result,
             }
@@ -1383,23 +1418,22 @@ def test_gossip_proposer_preferences__valid_genesis_dependent_root_in_genesis_ep
     yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
-    time_ms += 100
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=get_seen(spec),
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "valid"
     assert reason is None
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
         }
@@ -1442,23 +1476,22 @@ def test_gossip_proposer_preferences__reject_non_genesis_dependent_root_in_genes
     yield "blocks", "meta", [{"block": get_filename(b)} for b in blocks]
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
-    time_ms += 100
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "reject"
     assert reason == "dependent block is after the shuffling dependent slot"
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
             "reason": reason,
@@ -1499,23 +1532,22 @@ def test_gossip_proposer_preferences__valid_genesis_dependent_root_at_lookahead_
     yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
-    time_ms += 100
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=get_seen(spec),
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "valid"
     assert reason is None
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
         }
@@ -1559,23 +1591,22 @@ def test_gossip_proposer_preferences__reject_non_genesis_dependent_root_at_looka
     yield "blocks", "meta", [{"block": get_filename(b)} for b in blocks]
     yield get_filename(signed_prefs), signed_prefs
 
-    time_ms = spec.compute_time_at_slot_ms(store, state.slot)
-    yield "current_time_ms", "meta", int(time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
-    time_ms += 100
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_proposer_preferences=signed_prefs,
-        current_time_ms=time_ms,
+        current_time_ms=current_time_ms,
     )
     assert result == "reject"
     assert reason == "dependent block is after the shuffling dependent slot"
     messages.append(
         {
-            "current_time_ms": int(time_ms),
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
             "expected": result,
             "reason": reason,

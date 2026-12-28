@@ -7,34 +7,41 @@ from eth_consensus_specs.test.context import (
     single_phase,
     spec_state_test,
     spec_test,
-    with_altair_and_later,
+    with_all_phases_from_to,
     with_custom_state,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.block import (
     build_empty_block_for_next_slot,
+    get_proposer_index_maybe,
 )
 from eth_consensus_specs.test.helpers.constants import (
+    ALTAIR,
+    IZAR,
     MAINNET,
     MINIMAL,
 )
+from eth_consensus_specs.test.helpers.keys import privkeys
 from eth_consensus_specs.test.helpers.state import (
     next_epoch_via_block,
+    set_negated_key,
     state_transition_and_sign_block,
     transition_to,
 )
 from eth_consensus_specs.test.helpers.sync_committee import (
     compute_aggregate_sync_committee_signature,
     compute_committee_indices,
+    compute_sync_committee_signature,
     run_successful_sync_committee_test,
     run_sync_committee_processing,
 )
 from eth_consensus_specs.test.helpers.voluntary_exits import (
     get_unslashed_exited_validators,
 )
+from eth_consensus_specs.utils import bls
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 def test_invalid_signature_bad_domain(spec, state):
@@ -55,7 +62,7 @@ def test_invalid_signature_bad_domain(spec, state):
     yield from run_sync_committee_processing(spec, state, block, expect_exception=True)
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 def test_invalid_signature_missing_participant(spec, state):
@@ -80,7 +87,7 @@ def test_invalid_signature_missing_participant(spec, state):
     yield from run_sync_committee_processing(spec, state, block, expect_exception=True)
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 def test_invalid_signature_no_participants(spec, state):
@@ -98,7 +105,7 @@ def test_invalid_signature_no_participants(spec, state):
 # No-participants, with valid signature, is tested in test_sync_committee_rewards_empty_participants already.
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 def test_invalid_signature_infinite_signature_with_all_participants(spec, state):
@@ -113,7 +120,7 @@ def test_invalid_signature_infinite_signature_with_all_participants(spec, state)
     yield from run_sync_committee_processing(spec, state, block, expect_exception=True)
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 def test_invalid_signature_infinite_signature_with_single_participant(spec, state):
@@ -128,7 +135,39 @@ def test_invalid_signature_infinite_signature_with_single_participant(spec, stat
     yield from run_sync_committee_processing(spec, state, block, expect_exception=True)
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
+@spec_state_test
+@always_bls
+def test_invalid_signature_infinite_signature_with_cancelling_participants(spec, state):
+    proposer_index = get_proposer_index_maybe(spec, state, state.slot + 1)
+    committee_indices = compute_committee_indices(state)
+    participant = committee_indices[0]
+    other_position = next(
+        position
+        for position, index in enumerate(committee_indices)
+        if index not in (participant, proposer_index)
+    )
+    privkey = set_negated_key(spec, state, committee_indices[other_position], participant)
+
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.sync_aggregate = spec.SyncAggregate(
+        sync_committee_bits=spec.SyncCommitteeBits(
+            data=[position in (0, other_position) for position in range(len(committee_indices))]
+        ),
+        sync_committee_signature=bls.Aggregate(
+            [
+                compute_sync_committee_signature(
+                    spec, state, block.slot - 1, key, block_root=block.parent_root
+                )
+                for key in [privkeys[participant], privkey]
+            ]
+        ),
+    )
+    assert block.body.sync_aggregate.sync_committee_signature == spec.G2_POINT_AT_INFINITY
+    yield from run_sync_committee_processing(spec, state, block, expect_exception=True)
+
+
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 def test_invalid_signature_extra_participant(spec, state):
@@ -157,7 +196,7 @@ def is_duplicate_sync_committee(committee_indices):
     return len(dup) > 0
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @with_presets([MINIMAL], reason="to create nonduplicate committee")
 @spec_test
 @with_custom_state(balances_fn=default_balances_electra, threshold_fn=default_activation_threshold)
@@ -174,7 +213,7 @@ def test_sync_committee_rewards_nonduplicate_committee(spec, state):
     yield from run_successful_sync_committee_test(spec, state, committee_indices, committee_bits)
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @with_presets([MAINNET], reason="to create duplicate committee")
 @spec_state_test
 def test_sync_committee_rewards_duplicate_committee_no_participation(spec, state):
@@ -189,7 +228,7 @@ def test_sync_committee_rewards_duplicate_committee_no_participation(spec, state
     yield from run_successful_sync_committee_test(spec, state, committee_indices, committee_bits)
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @with_presets([MAINNET], reason="to create duplicate committee")
 @spec_state_test
 def test_sync_committee_rewards_duplicate_committee_half_participation(spec, state):
@@ -205,7 +244,7 @@ def test_sync_committee_rewards_duplicate_committee_half_participation(spec, sta
     yield from run_successful_sync_committee_test(spec, state, committee_indices, committee_bits)
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @with_presets([MAINNET], reason="to create duplicate committee")
 @spec_state_test
 def test_sync_committee_rewards_duplicate_committee_full_participation(spec, state):
@@ -262,7 +301,7 @@ def _run_sync_committee_selected_twice(
     return validator_index
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @with_presets([MAINNET], reason="to create duplicate committee")
 @spec_state_test
 def test_sync_committee_rewards_duplicate_committee_zero_balance_only_participate_first_one(
@@ -280,7 +319,7 @@ def test_sync_committee_rewards_duplicate_committee_zero_balance_only_participat
     assert state.balances[validator_index] == 0
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @with_presets([MAINNET], reason="to create duplicate committee")
 @spec_state_test
 def test_sync_committee_rewards_duplicate_committee_zero_balance_only_participate_second_one(
@@ -301,7 +340,7 @@ def test_sync_committee_rewards_duplicate_committee_zero_balance_only_participat
     assert state.balances[validator_index] > 0
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @with_presets([MAINNET], reason="to create duplicate committee")
 @spec_state_test
 def test_sync_committee_rewards_duplicate_committee_max_effective_balance_only_participate_first_one(
@@ -318,7 +357,7 @@ def test_sync_committee_rewards_duplicate_committee_max_effective_balance_only_p
     assert state.balances[validator_index] == spec.MAX_EFFECTIVE_BALANCE
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @with_presets([MAINNET], reason="to create duplicate committee")
 @spec_state_test
 def test_sync_committee_rewards_duplicate_committee_max_effective_balance_only_participate_second_one(
@@ -335,7 +374,7 @@ def test_sync_committee_rewards_duplicate_committee_max_effective_balance_only_p
     assert state.balances[validator_index] == spec.MAX_EFFECTIVE_BALANCE
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 def test_sync_committee_rewards_not_full_participants(spec, state):
@@ -346,7 +385,7 @@ def test_sync_committee_rewards_not_full_participants(spec, state):
     yield from run_successful_sync_committee_test(spec, state, committee_indices, committee_bits)
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 def test_sync_committee_rewards_empty_participants(spec, state):
@@ -356,7 +395,7 @@ def test_sync_committee_rewards_empty_participants(spec, state):
     yield from run_successful_sync_committee_test(spec, state, committee_indices, committee_bits)
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 def test_invalid_signature_past_block(spec, state):
@@ -394,7 +433,7 @@ def test_invalid_signature_past_block(spec, state):
     yield from run_sync_committee_processing(spec, state, invalid_block, expect_exception=True)
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @with_presets([MINIMAL], reason="to produce different committee sets")
 @spec_state_test
 @always_bls
@@ -435,7 +474,7 @@ def test_invalid_signature_previous_committee(spec, state):
     yield from run_sync_committee_processing(spec, state, block, expect_exception=True)
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 @with_presets([MINIMAL], reason="too slow")
@@ -481,7 +520,7 @@ def test_valid_signature_future_committee(spec, state):
     yield from run_sync_committee_processing(spec, state, block)
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 @with_presets([MINIMAL], reason="prefer short search to find matching proposer")
@@ -527,7 +566,7 @@ def test_proposer_in_committee_without_participation(spec, state):
         )
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 @with_presets([MINIMAL], reason="prefer short search to find matching proposer")
@@ -587,7 +626,7 @@ def _exit_validator_from_committee_and_transition_state(
     return exited_validator_index
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 def test_sync_committee_with_participating_exited_member(spec, state):
@@ -626,7 +665,7 @@ def test_sync_committee_with_participating_exited_member(spec, state):
     yield from run_sync_committee_processing(spec, state, block)
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 def test_sync_committee_with_nonparticipating_exited_member(spec, state):
@@ -669,7 +708,7 @@ def test_sync_committee_with_nonparticipating_exited_member(spec, state):
     yield from run_sync_committee_processing(spec, state, block)
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 def test_sync_committee_with_participating_withdrawable_member(spec, state):
@@ -708,7 +747,7 @@ def test_sync_committee_with_participating_withdrawable_member(spec, state):
     yield from run_sync_committee_processing(spec, state, block)
 
 
-@with_altair_and_later
+@with_all_phases_from_to(ALTAIR, IZAR)
 @spec_state_test
 @always_bls
 def test_sync_committee_with_nonparticipating_withdrawable_member(spec, state):

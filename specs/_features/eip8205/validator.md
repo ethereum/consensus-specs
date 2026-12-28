@@ -37,6 +37,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
     consolidations = ConsolidationRequests()
     builder_deposits = BuilderDepositRequests()
     builder_exits = BuilderExitRequests()
+    validator_pq_registrations = ValidatorPQRegistrationRequests()
+    builder_pq_registrations = BuilderPQRegistrationRequests()
     # [New in EIP8205]
     preregistrations = PreregistrationRequests()
 
@@ -46,6 +48,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         CONSOLIDATION_REQUEST_TYPE,
         BUILDER_DEPOSIT_REQUEST_TYPE,
         BUILDER_EXIT_REQUEST_TYPE,
+        VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
+        BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
         # [New in EIP8205]
         PREREGISTRATION_REQUEST_TYPE,
     ]
@@ -73,6 +77,12 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
             builder_deposits = ssz_deserialize(BuilderDepositRequests, request_data)
         elif request_type == BUILDER_EXIT_REQUEST_TYPE:
             builder_exits = ssz_deserialize(BuilderExitRequests, request_data)
+        elif request_type == VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE:
+            validator_pq_registrations = ssz_deserialize(
+                ValidatorPQRegistrationRequests, request_data
+            )
+        elif request_type == BUILDER_PQ_REGISTRATION_REQUEST_TYPE:
+            builder_pq_registrations = ssz_deserialize(BuilderPQRegistrationRequests, request_data)
         # [New in EIP8205]
         elif request_type == PREREGISTRATION_REQUEST_TYPE:
             preregistrations = ssz_deserialize(PreregistrationRequests, request_data)
@@ -83,6 +93,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         consolidations=consolidations,
         builder_deposits=builder_deposits,
         builder_exits=builder_exits,
+        validator_pq_registrations=validator_pq_registrations,
+        builder_pq_registrations=builder_pq_registrations,
         # [New in EIP8205]
         preregistrations=preregistrations,
     )

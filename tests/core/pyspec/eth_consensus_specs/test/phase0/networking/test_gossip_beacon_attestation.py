@@ -24,9 +24,13 @@ from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
     run_validate_gossip,
+    setup_store_with_failed_block,
     wrap_genesis_block,
 )
 from eth_consensus_specs.test.helpers.keys import privkeys
+from eth_consensus_specs.test.helpers.signatures import (
+    get_dummy_signature,
+)
 from eth_consensus_specs.test.helpers.state import (
     next_slot,
     state_transition_and_sign_block,
@@ -35,7 +39,8 @@ from eth_consensus_specs.test.helpers.state import (
 
 def get_correct_subnet_for_attestation(spec, state, attestation):
     """Get the correct subnet for an attestation."""
-    committees_per_slot = spec.get_committee_count_per_slot(state, attestation.data.target.epoch)
+    epoch = spec.compute_epoch_at_slot(attestation.data.slot)
+    committees_per_slot = spec.get_committee_count_per_slot(state, epoch)
     committee_index = (
         attestation.committee_index if is_post_electra(spec) else attestation.data.index
     )
@@ -83,20 +88,19 @@ def test_gossip_beacon_attestation__valid(spec, state):
 
     yield get_filename(attestation), attestation
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, attestation.data.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
     subnet_id = get_correct_subnet_for_attestation(spec, state, attestation)
     kwargs = {}
     if is_post_gloas(spec):
         kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         attestation=attestation,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
         **kwargs,
     )
@@ -109,7 +113,7 @@ def test_gossip_beacon_attestation__valid(spec, state):
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(attestation),
                 "expected": "valid",
             }
@@ -149,20 +153,19 @@ def test_gossip_beacon_attestation__reject_committee_index_out_of_range(spec, st
 
     yield get_filename(attestation), attestation
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, attestation.data.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
     subnet_id = spec.Uint64(0)
     kwargs = {}
     if is_post_gloas(spec):
         kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         attestation=attestation,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
         **kwargs,
     )
@@ -175,7 +178,7 @@ def test_gossip_beacon_attestation__reject_committee_index_out_of_range(spec, st
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(attestation),
                 "expected": "reject",
                 "reason": reason,
@@ -213,19 +216,18 @@ def test_gossip_beacon_attestation__reject_wrong_subnet(spec, state):
     # Get correct subnet and use a different one
     correct_subnet = get_correct_subnet_for_attestation(spec, state, attestation)
     wrong_subnet = spec.Uint64((correct_subnet + 1) % spec.config.ATTESTATION_SUBNET_COUNT)
-    block_time_ms = spec.compute_time_at_slot_ms(store, attestation.data.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
     kwargs = {}
     if is_post_gloas(spec):
         kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         attestation=attestation,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=wrong_subnet,
         **kwargs,
     )
@@ -238,7 +240,7 @@ def test_gossip_beacon_attestation__reject_wrong_subnet(spec, state):
         [
             {
                 "subnet_id": int(wrong_subnet),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(attestation),
                 "expected": "reject",
                 "reason": reason,
@@ -282,10 +284,8 @@ def test_gossip_beacon_attestation__ignore_slot_not_in_range(spec, state):
     yield get_filename(attestation), attestation
 
     # Set current time to be before the attestation slot (too far in future)
-    attestation_slot_time_ms = spec.compute_time_at_slot_ms(store, attestation.data.slot)
-    current_time_ms = attestation_slot_time_ms - spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY - 1
-
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
+    current_time_ms -= spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY + 1
 
     subnet_id = get_correct_subnet_for_attestation(spec, state, attestation)
     kwargs = {}
@@ -309,7 +309,7 @@ def test_gossip_beacon_attestation__ignore_slot_not_in_range(spec, state):
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(attestation),
                 "expected": "ignore",
                 "reason": reason,
@@ -356,10 +356,8 @@ def test_gossip_beacon_attestation__valid_within_clock_disparity(spec, state):
     yield get_filename(attestation), attestation
 
     # Set current time to exactly the boundary (should still be valid)
-    attestation_slot_time_ms = spec.compute_time_at_slot_ms(store, attestation.data.slot)
-    current_time_ms = attestation_slot_time_ms - spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
-
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
+    current_time_ms -= spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
 
     subnet_id = get_correct_subnet_for_attestation(spec, state, attestation)
     kwargs = {}
@@ -383,7 +381,7 @@ def test_gossip_beacon_attestation__valid_within_clock_disparity(spec, state):
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(attestation),
                 "expected": "valid",
             }
@@ -427,11 +425,10 @@ def test_gossip_beacon_attestation__valid_within_clock_disparity_old(spec, state
 
     # Set current time to exactly the boundary (should still be valid)
     attestation_latest_ms = spec.compute_time_at_slot_ms(
-        store, spec.Slot(attestation.data.slot + spec.config.ATTESTATION_PROPAGATION_SLOT_RANGE + 1)
+        store.genesis_time_ms,
+        spec.Slot(attestation.data.slot + spec.config.ATTESTATION_PROPAGATION_SLOT_RANGE + 1),
     )
     current_time_ms = attestation_latest_ms + spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
-
-    yield "current_time_ms", "meta", int(current_time_ms)
 
     subnet_id = get_correct_subnet_for_attestation(spec, state, attestation)
     kwargs = {}
@@ -455,7 +452,7 @@ def test_gossip_beacon_attestation__valid_within_clock_disparity_old(spec, state
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(attestation),
                 "expected": "valid",
             }
@@ -499,11 +496,10 @@ def test_gossip_beacon_attestation__ignore_slot_too_old(spec, state):
 
     # Set current time to just past the expiry boundary
     attestation_latest_ms = spec.compute_time_at_slot_ms(
-        store, spec.Slot(attestation.data.slot + spec.config.ATTESTATION_PROPAGATION_SLOT_RANGE + 1)
+        store.genesis_time_ms,
+        spec.Slot(attestation.data.slot + spec.config.ATTESTATION_PROPAGATION_SLOT_RANGE + 1),
     )
     current_time_ms = attestation_latest_ms + spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY + 1
-
-    yield "current_time_ms", "meta", int(current_time_ms)
 
     subnet_id = get_correct_subnet_for_attestation(spec, state, attestation)
     kwargs = {}
@@ -527,7 +523,7 @@ def test_gossip_beacon_attestation__ignore_slot_too_old(spec, state):
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(attestation),
                 "expected": "ignore",
                 "reason": reason,
@@ -566,20 +562,19 @@ def test_gossip_beacon_attestation__reject_epoch_mismatch(spec, state):
 
     yield get_filename(attestation), attestation
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, attestation.data.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
     subnet_id = get_correct_subnet_for_attestation(spec, state, attestation)
     kwargs = {}
     if is_post_gloas(spec):
         kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         attestation=attestation,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
         **kwargs,
     )
@@ -592,7 +587,7 @@ def test_gossip_beacon_attestation__reject_epoch_mismatch(spec, state):
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(attestation),
                 "expected": "reject",
                 "reason": reason,
@@ -634,20 +629,19 @@ def test_gossip_beacon_attestation__reject_not_unaggregated(spec, state):
 
     yield get_filename(attestation), attestation
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, attestation.data.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
     subnet_id = get_correct_subnet_for_attestation(spec, state, attestation)
     kwargs = {}
     if is_post_gloas(spec):
         kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         attestation=attestation,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
         **kwargs,
     )
@@ -660,7 +654,7 @@ def test_gossip_beacon_attestation__reject_not_unaggregated(spec, state):
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(attestation),
                 "expected": "reject",
                 "reason": reason,
@@ -700,20 +694,19 @@ def test_gossip_beacon_attestation__reject_aggregation_bits_size_mismatch(spec, 
 
     yield get_filename(attestation), attestation
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, attestation.data.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
     subnet_id = get_correct_subnet_for_attestation(spec, state, attestation)
     kwargs = {}
     if is_post_gloas(spec):
         kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         attestation=attestation,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
         **kwargs,
     )
@@ -726,7 +719,7 @@ def test_gossip_beacon_attestation__reject_aggregation_bits_size_mismatch(spec, 
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(attestation),
                 "expected": "reject",
                 "reason": reason,
@@ -773,21 +766,20 @@ def test_gossip_beacon_attestation__ignore_already_seen(spec, state):
 
     yield get_filename(attestation), attestation
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, attestation.data.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
     # First validation should pass
     subnet_id = get_correct_subnet_for_attestation(spec, state, attestation)
     kwargs = {}
     if is_post_gloas(spec):
         kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         attestation=attestation,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
         **kwargs,
     )
@@ -796,7 +788,7 @@ def test_gossip_beacon_attestation__ignore_already_seen(spec, state):
     messages.append(
         {
             "subnet_id": int(subnet_id),
-            "offset_ms": 500,
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(attestation),
             "expected": "valid",
         }
@@ -806,12 +798,13 @@ def test_gossip_beacon_attestation__ignore_already_seen(spec, state):
     kwargs = {}
     if is_post_gloas(spec):
         kwargs["block_payload_statuses"] = {}
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         attestation=attestation,
-        current_time_ms=block_time_ms + 600,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
         **kwargs,
     )
@@ -820,7 +813,7 @@ def test_gossip_beacon_attestation__ignore_already_seen(spec, state):
     messages.append(
         {
             "subnet_id": int(subnet_id),
-            "offset_ms": 600,
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(attestation),
             "expected": "ignore",
             "reason": reason,
@@ -870,20 +863,19 @@ def test_gossip_beacon_attestation__ignore_block_not_seen(spec, state):
 
     yield get_filename(attestation), attestation
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, attestation.data.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
     subnet_id = get_correct_subnet_for_attestation(spec, state, attestation)
     kwargs = {}
     if is_post_gloas(spec):
         kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         attestation=attestation,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
         **kwargs,
     )
@@ -896,7 +888,7 @@ def test_gossip_beacon_attestation__ignore_block_not_seen(spec, state):
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(attestation),
                 "expected": "ignore",
                 "reason": reason,
@@ -916,21 +908,10 @@ def test_gossip_beacon_attestation__reject_block_failed_validation(spec, state):
     yield "state", anchor_state
 
     seen = get_seen(spec)
-    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
-    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    store, signed_anchor, signed_block = setup_store_with_failed_block(spec, state)
 
     yield get_filename(signed_anchor), signed_anchor
-
-    next_slot(spec, state)
-
-    # Build and apply a block
-    block = build_empty_block_for_next_slot(spec, state)
-    signed_block = state_transition_and_sign_block(spec, state, block)
-
     yield get_filename(signed_block), signed_block
-
-    # Add block to store.blocks but NOT to store.block_states (simulating failed validation)
-    store.blocks[signed_block.message.hash_tree_root()] = signed_block.message
 
     yield (
         "blocks",
@@ -942,7 +923,9 @@ def test_gossip_beacon_attestation__reject_block_failed_validation(spec, state):
     )
 
     # Create an attestation
-    attestation = get_valid_attestation(spec, state, signed=False)
+    attestation = get_valid_attestation(
+        spec, state, signed=False, beacon_block_root=signed_block.message.hash_tree_root()
+    )
 
     if is_post_electra(spec):
         attestation = to_single_attestation(spec, state, attestation)
@@ -958,20 +941,19 @@ def test_gossip_beacon_attestation__reject_block_failed_validation(spec, state):
 
     yield get_filename(attestation), attestation
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, attestation.data.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
     subnet_id = get_correct_subnet_for_attestation(spec, state, attestation)
     kwargs = {}
     if is_post_gloas(spec):
         kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         attestation=attestation,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
         **kwargs,
     )
@@ -984,7 +966,7 @@ def test_gossip_beacon_attestation__reject_block_failed_validation(spec, state):
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(attestation),
                 "expected": "reject",
                 "reason": reason,
@@ -1026,24 +1008,23 @@ def test_gossip_beacon_attestation__reject_invalid_signature(spec, state):
         single_bit[0] = True
         attestation.aggregation_bits = spec.AggregationBits(data=single_bit)
     # Invalid signature (zeros)
-    attestation.signature = spec.BLSSignature(b"\x00" * 96)
+    attestation.signature = get_dummy_signature(spec)
 
     yield get_filename(attestation), attestation
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, attestation.data.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
     subnet_id = get_correct_subnet_for_attestation(spec, state, attestation)
     kwargs = {}
     if is_post_gloas(spec):
         kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         attestation=attestation,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
         **kwargs,
     )
@@ -1056,7 +1037,7 @@ def test_gossip_beacon_attestation__reject_invalid_signature(spec, state):
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(attestation),
                 "expected": "reject",
                 "reason": reason,
@@ -1105,20 +1086,19 @@ def test_gossip_beacon_attestation__reject_target_not_ancestor(spec, state):
 
     yield get_filename(attestation), attestation
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, attestation.data.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
     subnet_id = get_correct_subnet_for_attestation(spec, state, attestation)
     kwargs = {}
     if is_post_gloas(spec):
         kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         attestation=attestation,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
         **kwargs,
     )
@@ -1131,7 +1111,7 @@ def test_gossip_beacon_attestation__reject_target_not_ancestor(spec, state):
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(attestation),
                 "expected": "reject",
                 "reason": reason,
@@ -1202,20 +1182,19 @@ def test_gossip_beacon_attestation__ignore_finalized_not_ancestor(spec, state):
 
     yield "finalized_checkpoint", "meta", {"epoch": 0, "root": "0x" + "ef" * 32}
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, attestation.data.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, attestation.data.slot)
 
     subnet_id = get_correct_subnet_for_attestation(spec, state, attestation)
     kwargs = {}
     if is_post_gloas(spec):
         kwargs["block_payload_statuses"] = {}
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         attestation=attestation,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         subnet_id=subnet_id,
         **kwargs,
     )
@@ -1228,7 +1207,7 @@ def test_gossip_beacon_attestation__ignore_finalized_not_ancestor(spec, state):
         [
             {
                 "subnet_id": int(subnet_id),
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(attestation),
                 "expected": "ignore",
                 "reason": reason,

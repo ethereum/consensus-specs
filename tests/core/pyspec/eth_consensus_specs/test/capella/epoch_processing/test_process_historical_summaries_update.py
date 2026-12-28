@@ -3,6 +3,7 @@ from eth_consensus_specs.test.context import (
     with_capella_and_later,
 )
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
+from eth_consensus_specs.test.helpers.state import set_slot_without_processing
 
 
 def run_process_historical_summaries_update(spec, state):
@@ -13,7 +14,7 @@ def run_process_historical_summaries_update(spec, state):
 @spec_state_test
 def test_historical_summaries_accumulator(spec, state):
     # skip ahead to near the end of the historical batch period (excl block before epoch processing)
-    state.slot = spec.SLOTS_PER_HISTORICAL_ROOT - 1
+    set_slot_without_processing(spec, state, spec.SLOTS_PER_HISTORICAL_ROOT - 1)
     pre_historical_summaries = state.historical_summaries.copy()
 
     yield from run_process_historical_summaries_update(spec, state)

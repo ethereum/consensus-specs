@@ -25,13 +25,14 @@ upgrade when ready.
 | 4    | **Deneb**     | `269568`   | [Spec](specs/deneb)     |
 | 5    | **Electra**   | `364032`   | [Spec](specs/electra)   |
 | 6    | **Fulu**      | `411392`   | [Spec](specs/fulu)      |
+| 7    | **Gloas**     | `505600`   | [Spec](specs/gloas)     |
 
 ### Unstable specifications
 
-| Seq. | Code Name | Fork Epoch | Link                |
-| ---- | --------- | ---------- | ------------------- |
-| 7    | **Gloas** | TBD        | [Spec](specs/gloas) |
-| 8    | **Heze**  | TBD        | [Spec](specs/heze)  |
+| Seq. | Code Name | Fork Epoch | Link               |
+| ---- | --------- | ---------- | ------------------ |
+| 8    | **Heze**  | TBD        | [Spec](specs/heze) |
+| 9    | **Izar**  | TBD        | [Spec](specs/izar) |
 
 ### Rendered viewers
 

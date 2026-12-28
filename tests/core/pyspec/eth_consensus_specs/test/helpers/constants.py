@@ -14,12 +14,12 @@ ELECTRA = SpecForkName("electra")
 FULU = SpecForkName("fulu")
 GLOAS = SpecForkName("gloas")
 HEZE = SpecForkName("heze")
+IZAR = SpecForkName("izar")
 
 # Experimental phases (not included in default "ALL_PHASES"):
+EIP7805 = SpecForkName("eip7805")
 EIP8025 = SpecForkName("eip8025")
-EIP8148 = SpecForkName("eip8148")
 EIP8205 = SpecForkName("eip8205")
-EIP8321 = SpecForkName("eip8321")
 
 #
 # SpecFork settings
@@ -27,7 +27,6 @@ EIP8321 = SpecForkName("eip8321")
 
 # The forks that are deployed on Mainnet
 MAINNET_FORKS = (PHASE0, ALTAIR, BELLATRIX, CAPELLA, DENEB, ELECTRA, FULU)
-LATEST_FORK = MAINNET_FORKS[-1]
 # The forks that pytest can run with.
 # Note: when adding a new fork here, all tests from previous forks with decorator `with_X_and_later`
 #       will run on the new fork. To skip this behaviour, add the fork to `ALLOWED_TEST_RUNNER_FORKS`
@@ -36,16 +35,16 @@ ALL_PHASES = (
     *MAINNET_FORKS,
     GLOAS,
     HEZE,
+    IZAR,
     # Experimental patches
+    EIP7805,
     EIP8025,
-    EIP8148,
     EIP8205,
-    EIP8321,
 )
 # The forks that have light client specs
 LIGHT_CLIENT_TESTING_FORKS = [item for item in MAINNET_FORKS if item != PHASE0] + [GLOAS]
 # The forks that output to the test vectors.
-TESTGEN_FORKS = (*MAINNET_FORKS, GLOAS, HEZE)
+TESTGEN_FORKS = (*MAINNET_FORKS, GLOAS, HEZE, IZAR)
 # Forks allowed in the test runner `--fork` flag, to fail fast in case of typos
 ALLOWED_TEST_RUNNER_FORKS = ALL_PHASES
 
@@ -61,11 +60,11 @@ PREVIOUS_FORK_OF = {
     FULU: ELECTRA,
     GLOAS: FULU,
     HEZE: GLOAS,
+    IZAR: HEZE,
     # Experimental patches
+    EIP7805: HEZE,
     EIP8025: GLOAS,
-    EIP8148: HEZE,
     EIP8205: HEZE,
-    EIP8321: HEZE,
 }
 
 # For fork transition tests
@@ -79,6 +78,7 @@ POST_FORK_OF = {
     ELECTRA: FULU,
     FULU: GLOAS,
     GLOAS: HEZE,
+    HEZE: IZAR,
 }
 
 ALL_PRE_POST_FORKS = POST_FORK_OF.items()
@@ -98,9 +98,6 @@ AFTER_ELECTRA_PRE_POST_FORKS = ELECTRA_TRANSITION_UPGRADES_AND_AFTER.items()
 #
 MAINNET = PresetBaseName("mainnet")
 MINIMAL = PresetBaseName("minimal")
-
-ALL_PRESETS = (MINIMAL, MAINNET)
-
 
 #
 # Number

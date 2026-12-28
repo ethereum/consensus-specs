@@ -21,10 +21,15 @@ from eth_consensus_specs.test.helpers.fork_choice import (
 )
 from eth_consensus_specs.test.helpers.forks import is_post_bellatrix, is_post_gloas
 from eth_consensus_specs.test.helpers.gossip import (
+    get_far_future_slots,
     get_filename,
     get_seen,
     run_validate_gossip,
+    setup_store_with_failed_block,
     wrap_genesis_block,
+)
+from eth_consensus_specs.test.helpers.signatures import (
+    get_dummy_signature,
 )
 from eth_consensus_specs.test.helpers.state import (
     state_transition_and_sign_block,
@@ -53,21 +58,20 @@ def test_gossip_beacon_block__valid_block(spec, state):
 
     yield get_filename(signed_block), signed_block
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, signed_block.message.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, signed_block.message.slot)
 
     kwargs = (
         {"block_payload_statuses": {}}
         if is_post_bellatrix(spec) and not is_post_gloas(spec)
         else {}
     )
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_block,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         **kwargs,
     )
     assert result == "valid"
@@ -76,7 +80,13 @@ def test_gossip_beacon_block__valid_block(spec, state):
     yield (
         "messages",
         "meta",
-        [{"offset_ms": 500, "message": get_filename(signed_block), "expected": "valid"}],
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_block),
+                "expected": "valid",
+            }
+        ],
     )
 
 
@@ -102,10 +112,8 @@ def test_gossip_beacon_block__ignore_future_slot(spec, state):
 
     yield get_filename(signed_block), signed_block
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, signed_block.message.slot)
-    current_time_ms = block_time_ms - spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY - 1
-
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, signed_block.message.slot)
+    current_time_ms -= spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY + 1
 
     kwargs = (
         {"block_payload_statuses": {}}
@@ -128,13 +136,67 @@ def test_gossip_beacon_block__ignore_future_slot(spec, state):
         "meta",
         [
             {
-                "offset_ms": 0,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_block),
                 "expected": "ignore",
                 "reason": reason,
             }
         ],
     )
+
+
+@with_all_phases
+@spec_state_test
+def test_gossip_beacon_block__ignore_far_future_slot(spec, state):
+    """
+    Test that blocks at slots whose start time overflows are ignored.
+    """
+    anchor_state = state.copy()
+    yield "topic", "meta", "beacon_block"
+    yield "state", anchor_state
+
+    seen = get_seen(spec)
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+
+    kwargs = (
+        {"block_payload_statuses": {}}
+        if is_post_bellatrix(spec) and not is_post_gloas(spec)
+        else {}
+    )
+    messages = []
+    for slot in get_far_future_slots(spec):
+        block = build_empty_block_for_next_slot(spec, state)
+        block.slot = slot
+        signed_block = sign_block(spec, state, block, proposer_index=block.proposer_index)
+
+        yield get_filename(signed_block), signed_block
+
+        result, reason = run_validate_gossip(
+            spec,
+            seen=seen,
+            store=store,
+            signed_beacon_block=signed_block,
+            current_time_ms=current_time_ms,
+            **kwargs,
+        )
+        assert result == "ignore"
+        assert reason == "block is from a future slot"
+        messages.append(
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_block),
+                "expected": "ignore",
+                "reason": reason,
+            }
+        )
+
+    yield "messages", "meta", messages
 
 
 @with_all_phases
@@ -159,10 +221,8 @@ def test_gossip_beacon_block__valid_within_clock_disparity(spec, state):
 
     yield get_filename(signed_block), signed_block
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, signed_block.message.slot)
-    current_time_ms = block_time_ms - spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
-
-    yield "current_time_ms", "meta", int(current_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, signed_block.message.slot)
+    current_time_ms -= spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
 
     kwargs = (
         {"block_payload_statuses": {}}
@@ -183,7 +243,13 @@ def test_gossip_beacon_block__valid_within_clock_disparity(spec, state):
     yield (
         "messages",
         "meta",
-        [{"offset_ms": 0, "message": get_filename(signed_block), "expected": "valid"}],
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_block),
+                "expected": "valid",
+            }
+        ],
     )
 
 
@@ -210,9 +276,7 @@ def test_gossip_beacon_block__ignore_already_seen_proposer_slot(spec, state):
 
     yield get_filename(signed_block), signed_block
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, signed_block.message.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, signed_block.message.slot)
 
     # First block should be valid
     kwargs = (
@@ -220,17 +284,24 @@ def test_gossip_beacon_block__ignore_already_seen_proposer_slot(spec, state):
         if is_post_bellatrix(spec) and not is_post_gloas(spec)
         else {}
     )
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_block,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         **kwargs,
     )
     assert result == "valid"
     assert reason is None
-    messages.append({"offset_ms": 500, "message": get_filename(signed_block), "expected": "valid"})
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "message": get_filename(signed_block),
+            "expected": "valid",
+        }
+    )
 
     # Second block with same proposer/slot should be ignored
     kwargs = (
@@ -238,19 +309,20 @@ def test_gossip_beacon_block__ignore_already_seen_proposer_slot(spec, state):
         if is_post_bellatrix(spec) and not is_post_gloas(spec)
         else {}
     )
+    current_time_ms += 100
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_block,
-        current_time_ms=block_time_ms + 600,
+        current_time_ms=current_time_ms,
         **kwargs,
     )
     assert result == "ignore"
     assert reason == "block is not the first valid block for this slot and proposer"
     messages.append(
         {
-            "offset_ms": 600,
+            "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_block),
             "expected": "ignore",
             "reason": reason,
@@ -309,21 +381,20 @@ def test_gossip_beacon_block__ignore_slot_not_greater_than_finalized(spec, state
 
     yield get_filename(signed_block), signed_block
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, block.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, block.slot)
 
     kwargs = (
         {"block_payload_statuses": {}}
         if is_post_bellatrix(spec) and not is_post_gloas(spec)
         else {}
     )
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_block,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         **kwargs,
     )
     assert result == "ignore"
@@ -334,7 +405,7 @@ def test_gossip_beacon_block__ignore_slot_not_greater_than_finalized(spec, state
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_block),
                 "expected": "ignore",
                 "reason": reason,
@@ -375,21 +446,20 @@ def test_gossip_beacon_block__ignore_parent_not_seen(spec, state):
 
     yield get_filename(signed_block), signed_block
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, signed_block.message.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, signed_block.message.slot)
 
     kwargs = (
         {"block_payload_statuses": {}}
         if is_post_bellatrix(spec) and not is_post_gloas(spec)
         else {}
     )
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_block,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         **kwargs,
     )
     assert result == "ignore"
@@ -400,7 +470,7 @@ def test_gossip_beacon_block__ignore_parent_not_seen(spec, state):
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_block),
                 "expected": "ignore",
                 "reason": reason,
@@ -429,20 +499,13 @@ def test_gossip_beacon_block__reject_parent_failed_validation(spec, state):
     yield "state", anchor_state
 
     seen = get_seen(spec)
-    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
-    signed_anchor = wrap_genesis_block(spec, anchor_block)
-
-    yield get_filename(signed_anchor), signed_anchor
-
     block = build_empty_block_for_next_slot(spec, state)
     if is_post_bellatrix(spec):
         block.body.execution_payload = spec.ExecutionPayload()
-    signed_block = state_transition_and_sign_block(spec, state, block)
+    store, signed_anchor, signed_block = setup_store_with_failed_block(spec, state, block=block)
 
+    yield get_filename(signed_anchor), signed_anchor
     yield get_filename(signed_block), signed_block
-
-    # Add block to store.blocks but NOT to store.block_states (simulating failed validation)
-    store.blocks[signed_block.message.hash_tree_root()] = signed_block.message
 
     yield (
         "blocks",
@@ -472,21 +535,20 @@ def test_gossip_beacon_block__reject_parent_failed_validation(spec, state):
 
     yield get_filename(signed_child), signed_child
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, child_block.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, child_block.slot)
 
     kwargs = (
         {"block_payload_statuses": {}}
         if is_post_bellatrix(spec) and not is_post_gloas(spec)
         else {}
     )
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_child,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         **kwargs,
     )
     assert result == "reject"
@@ -500,7 +562,7 @@ def test_gossip_beacon_block__reject_parent_failed_validation(spec, state):
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_child),
                 "expected": "reject",
                 "reason": reason,
@@ -550,21 +612,20 @@ def test_gossip_beacon_block__reject_slot_not_higher_than_parent(spec, state):
 
     yield get_filename(signed_block), signed_block
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, block.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, block.slot)
 
     kwargs = (
         {"block_payload_statuses": {}}
         if is_post_bellatrix(spec) and not is_post_gloas(spec)
         else {}
     )
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_block,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         **kwargs,
     )
     assert result == "reject"
@@ -575,7 +636,7 @@ def test_gossip_beacon_block__reject_slot_not_higher_than_parent(spec, state):
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_block),
                 "expected": "reject",
                 "reason": reason,
@@ -633,21 +694,20 @@ def test_gossip_beacon_block__reject_finalized_checkpoint_not_ancestor(spec, sta
 
     yield get_filename(signed_child), signed_child
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, child_block.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, child_block.slot)
 
     kwargs = (
         {"block_payload_statuses": {}}
         if is_post_bellatrix(spec) and not is_post_gloas(spec)
         else {}
     )
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_child,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         **kwargs,
     )
     assert result == "reject"
@@ -658,7 +718,7 @@ def test_gossip_beacon_block__reject_finalized_checkpoint_not_ancestor(spec, sta
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_child),
                 "expected": "reject",
                 "reason": reason,
@@ -689,25 +749,24 @@ def test_gossip_beacon_block__reject_invalid_proposer_signature(spec, state):
     signed_block = state_transition_and_sign_block(spec, state, block)
 
     # Corrupt the signature
-    signed_block.signature = b"\x00" * 96
+    signed_block.signature = get_dummy_signature(spec)
 
     yield get_filename(signed_block), signed_block
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, signed_block.message.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, signed_block.message.slot)
 
     kwargs = (
         {"block_payload_statuses": {}}
         if is_post_bellatrix(spec) and not is_post_gloas(spec)
         else {}
     )
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_block,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         **kwargs,
     )
     assert result == "reject"
@@ -718,7 +777,7 @@ def test_gossip_beacon_block__reject_invalid_proposer_signature(spec, state):
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_block),
                 "expected": "reject",
                 "reason": reason,
@@ -752,21 +811,20 @@ def test_gossip_beacon_block__reject_invalid_proposer_index(spec, state):
 
     yield get_filename(signed_block), signed_block
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, signed_block.message.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, signed_block.message.slot)
 
     kwargs = (
         {"block_payload_statuses": {}}
         if is_post_bellatrix(spec) and not is_post_gloas(spec)
         else {}
     )
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_block,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         **kwargs,
     )
     assert result == "reject"
@@ -777,7 +835,7 @@ def test_gossip_beacon_block__reject_invalid_proposer_index(spec, state):
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_block),
                 "expected": "reject",
                 "reason": reason,
@@ -817,21 +875,20 @@ def test_gossip_beacon_block__reject_wrong_proposer_index(spec, state):
 
     yield get_filename(signed_block), signed_block
 
-    block_time_ms = spec.compute_time_at_slot_ms(store, signed_block.message.slot)
-
-    yield "current_time_ms", "meta", int(block_time_ms)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, signed_block.message.slot)
 
     kwargs = (
         {"block_payload_statuses": {}}
         if is_post_bellatrix(spec) and not is_post_gloas(spec)
         else {}
     )
+    current_time_ms += 500
     result, reason = run_validate_gossip(
         spec,
         seen=seen,
         store=store,
         signed_beacon_block=signed_block,
-        current_time_ms=block_time_ms + 500,
+        current_time_ms=current_time_ms,
         **kwargs,
     )
     assert result == "reject"
@@ -842,7 +899,7 @@ def test_gossip_beacon_block__reject_wrong_proposer_index(spec, state):
         "meta",
         [
             {
-                "offset_ms": 500,
+                "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_block),
                 "expected": "reject",
                 "reason": reason,

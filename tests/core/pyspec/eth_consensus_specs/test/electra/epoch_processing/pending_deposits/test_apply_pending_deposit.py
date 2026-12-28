@@ -1,8 +1,10 @@
 from eth_consensus_specs.test.context import (
     always_bls,
     spec_state_test,
+    with_all_phases_from_to,
     with_electra_and_later,
 )
+from eth_consensus_specs.test.helpers.constants import ELECTRA, IZAR
 from eth_consensus_specs.test.helpers.deposits import (
     prepare_pending_deposit,
     run_pending_deposit_applying,
@@ -51,7 +53,7 @@ def test_apply_pending_deposit_over_min_activation(spec, state):
     yield from run_pending_deposit_applying(spec, state, pending_deposit, validator_index)
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_apply_pending_deposit_over_min_activation_next_increment(spec, state):
     # fresh deposit = next validator index = validator appended to registry
@@ -158,7 +160,7 @@ def test_apply_pending_deposit_compounding_withdrawal_credentials_over_max(spec,
     yield from run_pending_deposit_applying(spec, state, pending_deposit, validator_index)
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_apply_pending_deposit_compounding_withdrawal_credentials_over_max_next_increment(
     spec, state
@@ -242,7 +244,7 @@ def test_apply_pending_deposit_correct_sig_but_forked_state(spec, state):
     yield from run_pending_deposit_applying(spec, state, pending_deposit, validator_index)
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 @always_bls
 def test_apply_pending_deposit_incorrect_sig_new_deposit(spec, state):
@@ -271,7 +273,7 @@ def test_apply_pending_deposit_top_up__min_activation_balance(spec, state):
     assert state.validators[validator_index].effective_balance == spec.MIN_ACTIVATION_BALANCE
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_apply_pending_deposit_top_up__min_activation_balance_compounding(spec, state):
     validator_index = 0
@@ -293,7 +295,7 @@ def test_apply_pending_deposit_top_up__min_activation_balance_compounding(spec, 
     assert state.validators[validator_index].effective_balance == spec.MIN_ACTIVATION_BALANCE
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 def test_apply_pending_deposit_top_up__max_effective_balance_compounding(spec, state):
     validator_index = 0
@@ -334,7 +336,7 @@ def test_apply_pending_deposit_top_up__less_effective_balance(spec, state):
     assert state.validators[validator_index].effective_balance == initial_effective_balance
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 @always_bls
 def test_apply_pending_deposit_incorrect_sig_top_up(spec, state):
@@ -368,7 +370,7 @@ def test_apply_pending_deposit_incorrect_withdrawal_credentials_top_up(spec, sta
     yield from run_pending_deposit_applying(spec, state, pending_deposit, validator_index)
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 @always_bls
 def test_apply_pending_deposit_key_validate_invalid_subgroup(spec, state):
@@ -389,7 +391,7 @@ def test_apply_pending_deposit_key_validate_invalid_subgroup(spec, state):
     )
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 @always_bls
 def test_apply_pending_deposit_key_validate_invalid_decompression(spec, state):
@@ -410,7 +412,7 @@ def test_apply_pending_deposit_key_validate_invalid_decompression(spec, state):
     )
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 @always_bls
 def test_apply_pending_deposit_key_validate_invalid_not_on_curve(spec, state):
@@ -431,7 +433,7 @@ def test_apply_pending_deposit_key_validate_invalid_not_on_curve(spec, state):
     )
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 @always_bls
 def test_apply_pending_deposit_key_validate_invalid_identity(spec, state):
@@ -452,7 +454,7 @@ def test_apply_pending_deposit_key_validate_invalid_identity(spec, state):
     )
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 @always_bls
 def test_apply_pending_deposit_ineffective_deposit_with_bad_fork_version(spec, state):
@@ -471,7 +473,7 @@ def test_apply_pending_deposit_ineffective_deposit_with_bad_fork_version(spec, s
     )
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 @always_bls
 def test_apply_pending_deposit_with_previous_fork_version(spec, state):
@@ -495,7 +497,7 @@ def test_apply_pending_deposit_with_previous_fork_version(spec, state):
     )
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @spec_state_test
 @always_bls
 def test_ineffective_deposit_with_current_fork_version(spec, state):
