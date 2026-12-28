@@ -9,7 +9,6 @@ from eth_consensus_specs.test.helpers.execution_payload import (
     commit_bid_to_execution_payload,
 )
 from eth_consensus_specs.test.helpers.gloas.bid import (
-    activate_builders,
     append_head_with_requests,
     build_signed_bid,
     get_blocks_meta,
@@ -55,14 +54,13 @@ def _seed_bid_context(
     messages,
     current_time_ms,
     seed_prefs=True,
-    seed_envelope=True,
     advance_to_payload_attestation_due=True,
 ):
     """
-    Yield and validate the proposer preferences and payload envelope messages
-    that seed ``seen`` for a fully valid bid, appending their entries to
-    ``messages``. ``head_payload`` is the head block's envelope, already
-    recorded in the store by ``record_head_payload``.
+    Yield and validate the proposer preferences message that seeds ``seen`` for
+    a fully valid bid, appending its entry to ``messages``, and yield
+    ``head_payload``. This is the head block's envelope, already recorded in the
+    store by ``record_head_payload``, or None if the store has no payload.
 
     Together with an advanced store and active builders, this satisfies every
     bid validation condition, so tests can flip exactly the one condition
@@ -110,24 +108,9 @@ def _seed_bid_context(
             }
         )
 
-    if seed_envelope:
-        current_time_ms += 10
+    if head_payload is not None:
         assert head_payload.message.payload.block_hash == parent_block_hash
         yield get_filename(head_payload), head_payload
-        result, reason = run_validate_gossip(
-            spec,
-            seen=seen,
-            store=store,
-            signed_execution_payload_envelope=head_payload,
-        )
-        assert result == "valid"
-        assert reason is None
-        messages.append(
-            {
-                "message": get_filename(head_payload),
-                "expected": result,
-            }
-        )
 
     if advance_to_payload_attestation_due:
         current_time_ms = _advance_to_payload_attestation_due(
@@ -145,13 +128,11 @@ def test_gossip_execution_payload_bid__valid(spec, state):
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -218,8 +199,7 @@ def _setup_store_with_head_on_parent(spec, state, late, equivocation=False):
     beacon parent recorded. A ``late`` head arrived after its slot's attestation
     deadline. With ``equivocation``, the head's proposer has published a second
     block for the head's slot, and either block may be the head. Returns (store,
-    blocks, parent_root, head_root, parent_state, parent_payload,
-    finalized_checkpoint_meta).
+    blocks, parent_root, head_root, parent_state, parent_payload).
     """
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
     parent_state = state.copy()
@@ -236,10 +216,6 @@ def _setup_store_with_head_on_parent(spec, state, late, equivocation=False):
     head_slot_roots.append(
         _append_block(spec, state, store, blocks, parent_block_hash, block_hash, late=late)
     )
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
-    parent_state.finalized_checkpoint = state.finalized_checkpoint
-    for root in (parent_root, *head_slot_roots):
-        store.block_states[root].finalized_checkpoint = state.finalized_checkpoint
 
     parent_payload = build_signed_execution_payload_envelope(
         spec, parent_state, parent_root, parent_block
@@ -260,7 +236,6 @@ def _setup_store_with_head_on_parent(spec, state, late, equivocation=False):
         head_root,
         parent_state,
         parent_payload,
-        finalized_checkpoint_meta,
     )
 
 
@@ -282,7 +257,6 @@ def _run_bid_on_head_parent(
         head_root,
         parent_state,
         parent_payload,
-        finalized_checkpoint_meta,
     ) = _setup_store_with_head_on_parent(spec, state, late=late, equivocation=equivocation)
     parent_randao = spec.get_randao_mix(parent_state, spec.get_current_epoch(parent_state))
     head_randao = spec.get_randao_mix(state, spec.get_current_epoch(state))
@@ -297,7 +271,6 @@ def _run_bid_on_head_parent(
     if late:
         blocks_meta[-1]["late"] = True
     yield "blocks", "meta", blocks_meta
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     head_slot_start_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -369,13 +342,11 @@ def _run_bid_around_payload_attestation_due(spec, state, bid_time_offset_ms, exp
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -511,13 +482,11 @@ def test_gossip_execution_payload_bid__valid_zero_value_first_bid(spec, state):
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -572,13 +541,11 @@ def test_gossip_execution_payload_bid__ignore_slot_too_far_future(spec, state):
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -630,13 +597,11 @@ def test_gossip_execution_payload_bid__ignore_slot_outside_lower_disparity(spec,
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     # Lower edge: (bid_slot - 1)'s start - MAXIMUM_GOSSIP_CLOCK_DISPARITY. One
     # ms before that places the bid outside the disparity window. The seeding
@@ -710,13 +675,11 @@ def test_gossip_execution_payload_bid__valid_slot_at_upper_disparity(spec, state
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     seen = get_seen(spec)
     common_fee = spec.ExecutionAddress(b"\x11" * 20)
@@ -752,17 +715,6 @@ def test_gossip_execution_payload_bid__valid_slot_at_upper_disparity(spec, state
     )
 
     yield get_filename(head_payload), head_payload
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
 
     signed_bid = build_signed_bid(
         spec,
@@ -810,13 +762,11 @@ def test_gossip_execution_payload_bid__ignore_slot_outside_upper_disparity(spec,
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -882,13 +832,11 @@ def test_gossip_execution_payload_bid__ignore_builder_bid_limit_reached(spec, st
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -1111,13 +1059,11 @@ def test_gossip_execution_payload_bid__ignore_not_highest_value(spec, state):
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -1211,13 +1157,11 @@ def test_gossip_execution_payload_bid__ignore_equal_value(spec, state):
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -1310,13 +1254,11 @@ def test_gossip_execution_payload_bid__valid_higher_value(spec, state):
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -1409,13 +1351,11 @@ def test_gossip_execution_payload_bid__reject_builder_index_out_of_range(spec, s
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -1479,13 +1419,11 @@ def test_gossip_execution_payload_bid__ignore_builder_cannot_cover(spec, state):
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -1541,13 +1479,11 @@ def test_gossip_execution_payload_bid__reject_execution_payment_nonzero(spec, st
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -1603,7 +1539,7 @@ def test_gossip_execution_payload_bid__reject_builder_not_active(spec, state):
     anchor_state = state.copy()
     yield "topic", "meta", "execution_payload_bid"
 
-    store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
+    store, blocks, parent_root = setup_store_advanced_for_bid(spec, state, finalize=False)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
@@ -1624,7 +1560,7 @@ def test_gossip_execution_payload_bid__reject_builder_not_active(spec, state):
     builder_index = spec.BuilderIndex(0)
     # The chain of empty blocks never finalizes, so builder.deposit_epoch (0)
     # is not less than the finalized epoch (0) and is_active_builder returns
-    # False. No finalized_checkpoint meta is emitted, deliberately.
+    # False.
     assert not spec.is_active_builder(state, builder_index)
     signed_bid = build_signed_bid(
         spec,
@@ -1678,13 +1614,11 @@ def test_gossip_execution_payload_bid__reject_builder_not_payload_version(spec, 
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -1757,14 +1691,12 @@ def test_gossip_execution_payload_bid__ignore_builder_exit_in_parent_payload(spe
         ),
     )
     parent_root = append_head_with_requests(spec, state, store, blocks, requests)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     assert spec.is_active_builder(state, builder_index)
     head_payload = record_head_payload(spec, state, store, blocks, execution_requests=requests)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -1837,14 +1769,12 @@ def test_gossip_execution_payload_bid__valid_parent_exit_unknown_pubkey(spec, st
         ),
     )
     parent_root = append_head_with_requests(spec, state, store, blocks, requests)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     assert spec.is_active_builder(state, builder_index)
     head_payload = record_head_payload(spec, state, store, blocks, execution_requests=requests)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -1916,14 +1846,12 @@ def test_gossip_execution_payload_bid__valid_parent_exit_wrong_source_address(sp
         ),
     )
     parent_root = append_head_with_requests(spec, state, store, blocks, requests)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     assert spec.is_active_builder(state, builder_index)
     head_payload = record_head_payload(spec, state, store, blocks, execution_requests=requests)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -2067,13 +1995,11 @@ def test_gossip_execution_payload_bid__reject_too_many_blobs(spec, state):
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -2140,13 +2066,11 @@ def test_gossip_execution_payload_bid__valid_max_blobs(spec, state):
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -2212,13 +2136,11 @@ def test_gossip_execution_payload_bid__ignore_parent_block_unknown(spec, state):
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, _ = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -2280,13 +2202,11 @@ def test_gossip_execution_payload_bid__reject_slot_not_higher_than_parent(spec, 
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     # The bid targets the head's own slot, so bid.slot == parent.slot.
     assert blocks[-1].message.slot == state.slot
@@ -2376,24 +2296,20 @@ def test_gossip_execution_payload_bid__reject_slot_not_higher_than_parent(spec, 
 @with_gloas_and_later
 @spec_state_test_with_matching_config
 def test_gossip_execution_payload_bid__ignore_parent_block_hash_unknown(spec, state):
-    """A bid whose parent_block_hash is not in seen.execution_payloads is ignored.
+    """A bid whose parent_block_hash is not the hash of a verified payload is ignored.
 
-    No envelope is seeded, which is exactly the condition under test. The gas
-    limit compatibility check requires the parent payload, so it can only be
-    evaluated once the parent block hash is known.
+    The head block's payload is not in the store, which is exactly the condition
+    under test. The gas limit compatibility check requires the parent payload, so
+    it can only be evaluated once the payload is verified.
     """
     anchor_state = state.copy()
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
-    head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
-    yield get_filename(head_payload), head_payload
-    yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
+    yield "blocks", "meta", get_blocks_meta(blocks)
 
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
@@ -2404,11 +2320,7 @@ def test_gossip_execution_payload_bid__ignore_parent_block_hash_unknown(spec, st
         proposal_slot,
         parent_block_hash,
         current_time_ms,
-    ) = yield from (
-        _seed_bid_context(
-            spec, state, store, head_payload, messages, current_time_ms, seed_envelope=False
-        )
-    )
+    ) = yield from _seed_bid_context(spec, state, store, None, messages, current_time_ms)
 
     signed_bid = build_signed_bid(
         spec,
@@ -2432,7 +2344,7 @@ def test_gossip_execution_payload_bid__ignore_parent_block_hash_unknown(spec, st
         current_time_ms=current_time_ms,
     )
     assert result == "ignore"
-    assert reason == "bid's parent block hash is not a known execution payload"
+    assert reason == "bid's parent block hash is not a verified execution payload"
     messages.append(
         {
             "current_time_ms": int(current_time_ms),
@@ -2452,8 +2364,8 @@ def test_gossip_execution_payload_bid__ignore_parent_state_unavailable(spec, sta
     anchor_state = state.copy()
     yield "topic", "meta", "execution_payload_bid"
 
-    store, blocks, head_root = setup_store_advanced_for_bid(spec, state)
-    head_signed_block = blocks[-1]
+    store, blocks, _ = setup_store_advanced_for_bid(spec, state)
+    head_payload = record_head_payload(spec, state, store, blocks)
     # Build the bid's parent on a copy: it has been seen but not yet imported,
     # so it has no post-state and the yielded state stays at the head block.
     parent_state = state.copy()
@@ -2461,18 +2373,17 @@ def test_gossip_execution_payload_bid__ignore_parent_state_unavailable(spec, sta
     signed_parent = state_transition_and_sign_block(spec, parent_state, parent_block)
     add_pending_block_to_store(store, signed_parent)
     parent_root = signed_parent.message.hash_tree_root()
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
+    yield get_filename(head_payload), head_payload
     yield get_filename(signed_parent), signed_parent
     yield (
         "blocks",
         "meta",
-        [{"block": get_filename(b)} for b in blocks]
+        get_blocks_meta(blocks, head_payload)
         + [{"block": get_filename(signed_parent), "pending": True}],
     )
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     seen = get_seen(spec)
     current_time_ms = spec.compute_time_at_slot_ms(
@@ -2480,32 +2391,12 @@ def test_gossip_execution_payload_bid__ignore_parent_state_unavailable(spec, sta
     )
     messages = []
 
-    # Make the bid's parent block hash a known execution payload by validating
-    # a real envelope for the head block. The pending parent is an empty
-    # block, so the bid builds on the same payload.
-    current_time_ms += 50
-    signed_envelope = build_signed_execution_payload_envelope(
-        spec, state, head_root, head_signed_block
-    )
-    yield get_filename(signed_envelope), signed_envelope
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=signed_envelope
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(signed_envelope),
-            "expected": result,
-        }
-    )
-
     signed_bid = build_signed_bid(
         spec,
         state,
         builder_index=spec.BuilderIndex(0),
         slot=spec.Slot(signed_parent.message.slot + 1),
-        parent_block_hash=signed_envelope.message.payload.block_hash,
+        parent_block_hash=head_payload.message.payload.block_hash,
         parent_block_root=parent_root,
         value=spec.Gwei(1),
     )
@@ -2554,32 +2445,16 @@ def test_gossip_execution_payload_bid__ignore_slot_past_parent_lookahead(spec, s
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     seen = get_seen(spec)
     messages = []
 
-    # Make the parent's execution payload a known payload by validating its
-    # envelope, so the bid passes the parent-known checks before the lookahead
-    # check.
     yield get_filename(head_payload), head_payload
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
 
     # A bid for a slot more than MIN_SEED_LOOKAHEAD epochs past the parent's
     # epoch: the parent cannot supply the proposer lookahead dependent root.
@@ -2632,33 +2507,17 @@ def test_gossip_execution_payload_bid__ignore_preferences_not_seen(spec, state):
     # in for the lookup to land on a non-underflowing slot.
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
     head_payload = record_head_payload(spec, state, store, blocks)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     seen = get_seen(spec)
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     messages = []
 
-    # Make the bid's parent block hash a known execution payload by validating
-    # a real envelope for the parent block. Leave seen.proposer_preferences
-    # empty.
-    current_time_ms += 50
+    # Leave seen.proposer_preferences empty.
     yield get_filename(head_payload), head_payload
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
 
     next_slot_value = spec.Slot(state.slot + 1)
     builder_index = spec.BuilderIndex(0)
@@ -2706,13 +2565,11 @@ def test_gossip_execution_payload_bid__ignore_fee_recipient_mismatch(spec, state
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     seen = get_seen(spec)
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
@@ -2749,19 +2606,7 @@ def test_gossip_execution_payload_bid__ignore_fee_recipient_mismatch(spec, state
         }
     )
 
-    current_time_ms += 10
     yield get_filename(head_payload), head_payload
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
 
     signed_bid = build_signed_bid(
         spec,
@@ -2809,13 +2654,11 @@ def test_gossip_execution_payload_bid__ignore_gas_limit_incompatible(spec, state
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     seen = get_seen(spec)
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
@@ -2851,19 +2694,7 @@ def test_gossip_execution_payload_bid__ignore_gas_limit_incompatible(spec, state
         }
     )
 
-    current_time_ms += 10
     yield get_filename(head_payload), head_payload
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
 
     # Pick a gas_limit far outside the EIP-1559 step from parent.
     incompatible_gas_limit = spec.Uint64(int(parent_gas_limit) + 1_000_000)
@@ -2913,13 +2744,11 @@ def test_gossip_execution_payload_bid__reject_incorrect_prev_randao(spec, state)
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     seen = get_seen(spec)
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
@@ -2955,19 +2784,7 @@ def test_gossip_execution_payload_bid__reject_incorrect_prev_randao(spec, state)
         }
     )
 
-    current_time_ms += 10
     yield get_filename(head_payload), head_payload
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
 
     # All other checks pass and only prev_randao is wrong. The expected value is
     # the parent state's current-epoch RANDAO mix, so use a clearly different one.
@@ -3021,13 +2838,11 @@ def test_gossip_execution_payload_bid__reject_block_hash_equals_parent_block_has
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     seen = get_seen(spec)
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
@@ -3063,19 +2878,7 @@ def test_gossip_execution_payload_bid__reject_block_hash_equals_parent_block_has
         }
     )
 
-    current_time_ms += 10
     yield get_filename(head_payload), head_payload
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
 
     # All other checks pass and only block_hash is wrong: it equals the
     # parent_block_hash, which a real execution payload can never produce.
@@ -3128,13 +2931,11 @@ def test_gossip_execution_payload_bid__reject_invalid_signature(spec, state):
     yield "topic", "meta", "execution_payload_bid"
 
     store, blocks, parent_root = setup_store_advanced_for_bid(spec, state)
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     seen = get_seen(spec)
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
@@ -3170,19 +2971,7 @@ def test_gossip_execution_payload_bid__reject_invalid_signature(spec, state):
         }
     )
 
-    current_time_ms += 10
     yield get_filename(head_payload), head_payload
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
 
     signed_bid = build_signed_bid(
         spec,
@@ -3235,25 +3024,21 @@ def _run_bid_gas_limit_scenario(
     """
     Drive a full bid gossip validation with a specific (parent, bid, target)
     gas_limit triple and assert the expected outcome. Yields the standard
-    bid-gossip reference fixture (state, blocks, seeded prefs + envelope,
-    bid, messages).
+    bid-gossip reference fixture (state, blocks, seeded prefs, bid, messages).
     """
     anchor_state = state.copy()
     yield "topic", "meta", "execution_payload_bid"
 
     # The head block's bid commits to parent_gas_limit, so the envelope's
-    # payload.gas_limit (which gets seeded into seen.execution_payloads)
-    # equals it.
+    # payload.gas_limit equals it.
     store, blocks, parent_root = setup_store_advanced_for_bid(
         spec, state, head_gas_limit=spec.Uint64(parent_gas_limit)
     )
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     head_payload = record_head_payload(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
     yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     seen = get_seen(spec)
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
@@ -3288,20 +3073,8 @@ def _run_bid_gas_limit_scenario(
         }
     )
 
-    current_time_ms += 10
     yield get_filename(head_payload), head_payload
     assert head_payload.message.payload.gas_limit == parent_gas_limit
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
 
     signed_bid = build_signed_bid(
         spec,
@@ -3376,7 +3149,6 @@ def test_gossip_execution_payload_bid__valid_gas_limit_after_empty_parent(spec, 
     parent_root = record_block_in_store(spec, store, signed_empty_parent, state.copy())
     blocks.append(signed_empty_parent)
 
-    finalized_checkpoint_meta = activate_builders(spec, state, store, blocks)
     yield "state", anchor_state
     for signed in blocks:
         yield get_filename(signed), signed
@@ -3384,7 +3156,6 @@ def test_gossip_execution_payload_bid__valid_gas_limit_after_empty_parent(spec, 
     blocks_meta = get_blocks_meta(blocks)
     blocks_meta[-2]["payload"] = get_filename(signed_envelope)
     yield "blocks", "meta", blocks_meta
-    yield "finalized_checkpoint", "meta", finalized_checkpoint_meta
 
     seen = get_seen(spec)
     current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
@@ -3415,22 +3186,6 @@ def test_gossip_execution_payload_bid__valid_gas_limit_after_empty_parent(spec, 
         {
             "current_time_ms": int(current_time_ms),
             "message": get_filename(signed_prefs),
-            "expected": result,
-        }
-    )
-
-    current_time_ms += 10
-    result, reason = run_validate_gossip(
-        spec,
-        seen=seen,
-        store=store,
-        signed_execution_payload_envelope=signed_envelope,
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(signed_envelope),
             "expected": result,
         }
     )
@@ -3684,19 +3439,7 @@ def test_gossip_execution_payload_bid__valid_requires_state_advanced_across_epoc
         }
     )
 
-    current_time_ms += 10
     yield get_filename(head_payload), head_payload
-    result, reason = run_validate_gossip(
-        spec, seen=seen, store=store, signed_execution_payload_envelope=head_payload
-    )
-    assert result == "valid"
-    assert reason is None
-    messages.append(
-        {
-            "message": get_filename(head_payload),
-            "expected": result,
-        }
-    )
 
     signed_bid = build_signed_bid(
         spec,
