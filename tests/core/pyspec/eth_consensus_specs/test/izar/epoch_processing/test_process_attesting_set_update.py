@@ -73,6 +73,29 @@ def test_larger_candidate_replaces_smallest_core_validator(spec, state):
 
 
 @with_izar_and_later
+@spec_configured_state_test({**fork_epochs_at_genesis(IZAR), **NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
+def test_core_sorted_by_validator_index(spec, state):
+    """
+    The update stores the core sorted by validator index, not in rank order:
+    an entrant that tops the ranking, at a higher index than every validator
+    that stays, comes last.
+    """
+    next_epoch(spec, state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    set_effective_balance(spec, state, outside[0], 40)
+    epoch = target_epoch(spec, state)
+
+    yield from run_attesting_set_update(spec, state)
+
+    core = get_core(spec, state, epoch)
+    ranked = sorted(core, key=lambda index: spec.get_core_rank(state, epoch, index))
+    assert ranked[0] == outside[0]
+    assert core[-1] == outside[0]
+    assert core == sorted(set(core))
+
+
+@with_izar_and_later
 @spec_configured_state_test(
     {**fork_epochs_at_genesis(IZAR), **NO_ORBIT, **fixed_churn(103), "CORE_SIZE": CAP}
 )
@@ -243,6 +266,38 @@ def test_no_core_entry_during_inactivity_leak(spec, state):
     assert leaver not in core
     assert len(core) == CAP - 1
     assert state.core_entry_balance == ETH
+
+
+@with_izar_and_later
+@spec_configured_state_test({**fork_epochs_at_genesis(IZAR), **NO_ORBIT, **CHURN, "CORE_SIZE": CAP})
+def test_leak_keeps_core_sorted_by_validator_index(spec, state):
+    """
+    During an inactivity leak the core takes no entrant, and the update stores
+    the validators that stay sorted by validator index, whatever the order of
+    the previous core.
+    """
+    for _ in range(spec.MIN_EPOCHS_TO_INACTIVITY_PENALTY + 2):
+        next_epoch(spec, state)
+    assert spec.is_in_inactivity_leak(state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    set_effective_balance(spec, state, outside[0], 40)
+    epoch = target_epoch(spec, state)
+    previous = spec.get_attesting_set(state, epoch - 1)
+    previous_core = list(previous.core)
+    leaver = previous_core[0]
+    state.validators[leaver].exit_epoch = spec.get_current_epoch(state)
+    state.attesting_sets[(epoch - 1) % spec.ATTESTING_SET_EPOCHS] = spec.AttestingSet(
+        epoch=previous.epoch,
+        core=spec.AttestingSetIndices(data=list(reversed(previous_core))),
+        orbit=previous.orbit,
+        orbit_candidate_count=previous.orbit_candidate_count,
+    )
+
+    yield from run_attesting_set_update(spec, state)
+
+    core = get_core(spec, state, epoch)
+    assert core == sorted(index for index in previous_core if index != leaver)
 
 
 @with_izar_and_later

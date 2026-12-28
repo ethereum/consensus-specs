@@ -5,6 +5,7 @@ from eth_consensus_specs.test.context import (
     with_all_phases_from_to,
 )
 from eth_consensus_specs.test.helpers.attestations import (
+    get_attestation_signature,
     get_valid_attestation,
     to_single_attestation,
 )
@@ -23,6 +24,8 @@ from eth_consensus_specs.test.helpers.forks import is_post_electra, is_post_gloa
 from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
+    get_store_from_state,
+    import_diverged_branches,
     run_validate_gossip,
     setup_store_with_failed_block,
     setup_store_with_finalized_fork,
@@ -49,6 +52,24 @@ def get_correct_subnet_for_attestation(spec, state, attestation):
     return spec.compute_subnet_for_attestation(
         committees_per_slot, attestation.data.slot, committee_index
     )
+
+
+def get_unaggregated_attestation(spec, state, beacon_block_root, committee, attester_index):
+    """
+    Get a vote for ``beacon_block_root``, in the slot of ``state``, from
+    ``attester_index`` alone. It is a member of ``committee``, the committee
+    with index 0.
+    """
+    attestation = get_valid_attestation(spec, state, beacon_block_root=beacon_block_root)
+    if is_post_electra(spec):
+        return to_single_attestation(spec, state, attestation, attester_index=attester_index)
+    attestation.aggregation_bits = spec.AggregationBits(
+        data=[index == attester_index for index in committee]
+    )
+    attestation.signature = get_attestation_signature(
+        spec, state, attestation.data, privkeys[attester_index]
+    )
+    return attestation
 
 
 @with_all_phases
@@ -1190,3 +1211,132 @@ def test_gossip_beacon_attestation__ignore_finalized_not_ancestor(spec, state):
             }
         ],
     )
+
+
+@with_all_phases
+@spec_state_test
+@always_bls
+def test_gossip_beacon_attestation__valid_target_epoch_after_empty_epochs(spec, state):
+    """
+    Two empty epochs separate the attested block, here the head, from the target
+    epoch. The RANDAO mix that seeds the target epoch is only written at the
+    start of the first of them, so the state of the attested block has to be
+    processed to the target epoch to give the right committees.
+    """
+    yield "topic", "meta", "beacon_attestation"
+    yield "state", state.copy()
+    store, signed_anchor = get_store_from_state(spec, state)
+
+    # The block's RANDAO reveal changes the mix that seeds the target epoch
+    block = build_empty_block_for_next_slot(spec, state)
+    signed_block = state_transition_and_sign_block(spec, state, block)
+    spec.on_tick(store, spec.compute_time_at_slot_ms(store.genesis_time_ms, block.slot))
+    spec.on_block(store, signed_block)
+    signed_blocks = [signed_anchor, signed_block]
+    for signed in signed_blocks:
+        yield get_filename(signed), signed
+    yield "blocks", "meta", [{"block": get_filename(b)} for b in signed_blocks]
+
+    block_epoch = spec.get_current_epoch(state)
+    target_epoch = spec.Epoch(block_epoch + spec.MIN_SEED_LOOKAHEAD + 2)
+    transition_to(spec, state, spec.compute_start_slot_at_epoch(target_epoch))
+    committee = spec.get_beacon_committee(state, state.slot, spec.CommitteeIndex(0))
+    attestation = get_unaggregated_attestation(
+        spec, state, block.hash_tree_root(), committee, attester_index=committee[0]
+    )
+    yield get_filename(attestation), attestation
+
+    subnet_id = get_correct_subnet_for_attestation(spec, state, attestation)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot) + 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=get_seen(spec),
+        store=store,
+        attestation=attestation,
+        current_time_ms=current_time_ms,
+        subnet_id=subnet_id,
+        **({"block_payload_statuses": {}} if is_post_gloas(spec) else {}),
+    )
+    assert result == "valid", reason
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "subnet_id": int(subnet_id),
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(attestation),
+                "expected": result,
+            }
+        ],
+    )
+
+
+@with_all_phases
+@spec_state_test
+@always_bls
+def test_gossip_beacon_attestation__committee_from_attested_block_branch(spec, state):
+    """
+    Two branches that split two epochs ago have different committees. An
+    attestation is checked with the committees of the block it votes for: a
+    vote for either branch is valid, although only one of them is the head, and
+    a vote from a member of only the other branch's committee is rejected.
+    """
+    yield "topic", "meta", "beacon_attestation"
+    yield "state", state
+    store, signed_anchor = get_store_from_state(spec, state)
+    signed_blocks, branches = import_diverged_branches(spec, state, store)
+    signed_blocks = [signed_anchor, *signed_blocks]
+    for signed_block in signed_blocks:
+        yield get_filename(signed_block), signed_block
+    yield "blocks", "meta", [{"block": get_filename(b)} for b in signed_blocks]
+
+    slot = branches[0][1].slot
+    committees = [
+        spec.get_beacon_committee(branch_state, slot, spec.CommitteeIndex(0))
+        for _, branch_state in branches
+    ]
+    # For each branch, its committee and a validator that is only in that one
+    voters = [
+        (own, next(index for index in own if index not in other))
+        for own, other in [committees, committees[::-1]]
+    ]
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, slot) + 500
+
+    seen = get_seen(spec)
+    messages = []
+    for branch_voters, expected in [(voters[::-1], "reject"), (voters, "valid")]:
+        for (block_root, branch_state), voter in zip(branches, branch_voters, strict=True):
+            committee, attester_index = voter
+            attestation = get_unaggregated_attestation(
+                spec, branch_state, block_root, committee, attester_index
+            )
+            yield get_filename(attestation), attestation
+            subnet_id = get_correct_subnet_for_attestation(spec, branch_state, attestation)
+            result, reason = run_validate_gossip(
+                spec,
+                seen=seen,
+                store=store,
+                attestation=attestation,
+                current_time_ms=current_time_ms,
+                subnet_id=subnet_id,
+                **({"block_payload_statuses": {}} if is_post_gloas(spec) else {}),
+            )
+            assert result == expected, reason
+            message = {
+                "subnet_id": int(subnet_id),
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(attestation),
+                "expected": result,
+            }
+            if expected == "reject":
+                # Before Electra the attester is given by its position in the
+                # committee, where the attested branch has another validator
+                assert reason == (
+                    "attester is not a member of the committee"
+                    if is_post_electra(spec)
+                    else "invalid attestation signature"
+                )
+                message["reason"] = reason
+            messages.append(message)
+    yield "messages", "meta", messages

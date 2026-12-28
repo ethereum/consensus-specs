@@ -28,6 +28,8 @@ from eth_consensus_specs.test.helpers.forks import is_post_deneb, is_post_electr
 from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
+    get_store_from_state,
+    import_diverged_branches,
     run_validate_gossip,
     setup_store_with_failed_block,
     setup_store_with_finalized_fork,
@@ -1690,3 +1692,122 @@ def test_gossip_beacon_aggregate_and_proof__ignore_finalized_not_ancestor(spec, 
             }
         ],
     )
+
+
+@with_all_phases_from_to(PHASE0, IZAR)
+@spec_state_test
+@always_bls
+def test_gossip_beacon_aggregate_and_proof__valid_target_epoch_after_empty_epochs(spec, state):
+    """
+    Two empty epochs separate the attested block, here the head, from the target
+    epoch. The RANDAO mix that seeds the target epoch is only written at the
+    start of the first of them, so the state of the attested block has to be
+    processed to the target epoch to give the right committees.
+    """
+    yield "topic", "meta", "beacon_aggregate_and_proof"
+    yield "state", state.copy()
+    store, signed_anchor = get_store_from_state(spec, state)
+
+    # The block's RANDAO reveal changes the mix that seeds the target epoch
+    block = build_empty_block_for_next_slot(spec, state)
+    signed_block = state_transition_and_sign_block(spec, state, block)
+    spec.on_tick(store, spec.compute_time_at_slot_ms(store.genesis_time_ms, block.slot))
+    spec.on_block(store, signed_block)
+    signed_blocks = [signed_anchor, signed_block]
+    for signed in signed_blocks:
+        yield get_filename(signed), signed
+    yield "blocks", "meta", [{"block": get_filename(b)} for b in signed_blocks]
+
+    block_epoch = spec.get_current_epoch(state)
+    target_epoch = spec.Epoch(block_epoch + spec.MIN_SEED_LOOKAHEAD + 2)
+    transition_to(spec, state, spec.compute_start_slot_at_epoch(target_epoch))
+    attestation = get_valid_attestation(
+        spec, state, beacon_block_root=block.hash_tree_root(), signed=True
+    )
+    signed_agg = create_signed_aggregate_and_proof(spec, state, attestation)
+    yield get_filename(signed_agg), signed_agg
+
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot) + 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=get_seen(spec),
+        store=store,
+        signed_aggregate_and_proof=signed_agg,
+        current_time_ms=current_time_ms,
+        **({"block_payload_statuses": {}} if is_post_gloas(spec) else {}),
+    )
+    assert result == "valid", reason
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_agg),
+                "expected": result,
+            }
+        ],
+    )
+
+
+@with_all_phases_from_to(PHASE0, IZAR)
+@spec_state_test
+@always_bls
+def test_gossip_beacon_aggregate_and_proof__committee_from_attested_block_branch(spec, state):
+    """
+    Two branches that split two epochs ago have different committees. An
+    aggregate is checked with the committees of the block it votes for: a vote
+    for either branch is valid, although only one of them is the head, and one
+    whose aggregator is only in the other branch's committee is rejected.
+    """
+    yield "topic", "meta", "beacon_aggregate_and_proof"
+    yield "state", state
+    store, signed_anchor = get_store_from_state(spec, state)
+    signed_blocks, branches = import_diverged_branches(spec, state, store)
+    signed_blocks = [signed_anchor, *signed_blocks]
+    for signed_block in signed_blocks:
+        yield get_filename(signed_block), signed_block
+    yield "blocks", "meta", [{"block": get_filename(b)} for b in signed_blocks]
+
+    slot = branches[0][1].slot
+    committees = [
+        spec.get_beacon_committee(branch_state, slot, spec.CommitteeIndex(0))
+        for _, branch_state in branches
+    ]
+    # For each branch, a validator that is only in its committee
+    members = [
+        next(index for index in own if index not in other)
+        for own, other in [committees, committees[::-1]]
+    ]
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, slot) + 500
+
+    seen = get_seen(spec)
+    messages = []
+    for aggregators, expected in [(members[::-1], "reject"), (members, "valid")]:
+        for (block_root, branch_state), aggregator_index in zip(branches, aggregators, strict=True):
+            attestation = get_valid_attestation(
+                spec, branch_state, beacon_block_root=block_root, signed=True
+            )
+            signed_agg = create_signed_aggregate_and_proof(
+                spec, branch_state, attestation, aggregator_index=aggregator_index
+            )
+            yield get_filename(signed_agg), signed_agg
+            result, reason = run_validate_gossip(
+                spec,
+                seen=seen,
+                store=store,
+                signed_aggregate_and_proof=signed_agg,
+                current_time_ms=current_time_ms,
+                **({"block_payload_statuses": {}} if is_post_gloas(spec) else {}),
+            )
+            assert result == expected, reason
+            message = {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_agg),
+                "expected": result,
+            }
+            if expected == "reject":
+                assert reason == "aggregator is not a member of the committee"
+                message["reason"] = reason
+            messages.append(message)
+    yield "messages", "meta", messages
