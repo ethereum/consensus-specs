@@ -291,7 +291,7 @@ def test_get_head_state_across_the_upgrade(spec, phases, state):
 def test_payload_attestation_message_gossip_with_heze_head(spec, phases, state):
     """
     ``validate_payload_attestation_message_gossip`` validates a message for an
-    Izar block through ``get_head_state`` while the head is still a Heze block.
+    Izar block with that block's state while the head is still a Heze block.
     """
     post_spec, store, _ = setup_heze_store(spec, phases, state)
     fork_slot = post_spec.compute_start_slot_at_epoch(FORK_EPOCH)
@@ -321,17 +321,15 @@ def test_payload_attestation_message_gossip_with_heze_head(spec, phases, state):
     izar_root = signed.message.hash_tree_root()
     assert post_spec.get_head(store).root == heze_root
     assert isinstance(store.block_states[heze_root], spec.BeaconState)
-    cached_key = post_spec.Checkpoint(epoch=post_spec.Epoch(FORK_EPOCH), root=heze_root)
-    assert cached_key not in store.checkpoint_states
 
-    validator_index = post_spec.get_ptc(upgraded_heze, fork_slot)[0]
+    validator_index = post_spec.get_ptc(chain_state, fork_slot)[0]
     data = post_spec.PayloadAttestationData(
         beacon_block_root=izar_root,
         slot=fork_slot,
         payload_present=True,
         blob_data_available=True,
     )
-    domain = post_spec.get_domain(upgraded_heze, post_spec.DOMAIN_PTC_ATTESTER, FORK_EPOCH)
+    domain = post_spec.get_domain(chain_state, post_spec.DOMAIN_PTC_ATTESTER, FORK_EPOCH)
     signing_root = post_spec.compute_signing_root(data, domain)
     izar_msg = post_spec.PayloadAttestationMessage(
         validator_index=validator_index,
@@ -346,7 +344,6 @@ def test_payload_attestation_message_gossip_with_heze_head(spec, phases, state):
         current_time_ms=fork_time_ms,
     )
     assert result == "valid", reason
-    assert cached_key in store.checkpoint_states
 
 
 @with_phases(phases=[HEZE], other_phases=[IZAR])
@@ -354,17 +351,18 @@ def test_payload_attestation_message_gossip_with_heze_head(spec, phases, state):
 @spec_test
 @with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "IZAR_FORK_EPOCH": FORK_EPOCH})
 @with_state
-def test_beacon_attestation_gossip_with_heze_head(spec, phases, state):
+def test_beacon_attestation_gossip_for_heze_block(spec, phases, state):
     """
-    ``validate_beacon_attestation_gossip`` accepts an attestation for the
-    upgrade epoch while the head is still a Heze block.
+    ``validate_beacon_attestation_gossip`` accepts an attestation of the upgrade
+    epoch that votes for a Heze block, both while that block is the head and
+    once an Izar block is.
     """
     post_spec, store, root = setup_heze_store(spec, phases, state)
     fork_slot = post_spec.compute_start_slot_at_epoch(FORK_EPOCH)
     fork_time_ms = post_spec.compute_time_at_slot_ms(store.genesis_time_ms, fork_slot)
     assert isinstance(store.block_states[post_spec.get_head(store).root], spec.BeaconState)
 
-    # An Izar attestation for F validates against the Heze head processed to F
+    # An Izar attestation for F validates against the Heze block's state processed to F
     upgraded = post_spec.get_checkpoint_state(store, store.justified_checkpoint)
     committee_index = post_spec.CommitteeIndex(0)
     attester_index = post_spec.get_beacon_committee(upgraded, fork_slot, committee_index)[0]
@@ -387,16 +385,30 @@ def test_beacon_attestation_gossip_with_heze_head(spec, phases, state):
     subnet_id = post_spec.compute_subnet_for_attestation(
         committees_per_slot, fork_slot, committee_index
     )
-    result, reason = run_validate_gossip(
-        post_spec,
-        seen=get_seen(post_spec),
-        store=store,
-        attestation=izar_att,
-        current_time_ms=fork_time_ms,
-        subnet_id=subnet_id,
-        block_payload_statuses={},
-    )
+
+    def validate():
+        return run_validate_gossip(
+            post_spec,
+            seen=get_seen(post_spec),
+            store=store,
+            attestation=izar_att,
+            current_time_ms=fork_time_ms,
+            subnet_id=subnet_id,
+            block_payload_statuses={},
+        )
+
+    result, reason = validate()
     assert result == "valid", reason
+
+    chain_state = state.copy()
+    spec.process_slots(chain_state, fork_slot)
+    chain_state = post_spec.upgrade_to_izar(chain_state)
+    signed = _state_transition_and_sign_block_at_slot(post_spec, chain_state)
+    post_spec.on_block(store, signed)
+    assert post_spec.get_head(store).root == signed.message.hash_tree_root()
+    result, reason = validate()
+    assert result == "valid", reason
+    assert isinstance(store.block_states[root], spec.BeaconState)
 
 
 @with_phases(phases=[HEZE], other_phases=[IZAR])
