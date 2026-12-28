@@ -36,11 +36,8 @@ joins with a deposit instead, see [Becoming a builder](#becoming-a-builder).
 
 *[Modified in Izar:EIP8394:EIP8530]*
 
-Once the new deposit contract is enabled, the execution layer emits a
-`BuilderDepositRequest` containing the XMSS public key, execution address and
-amount. A deposit for an existing builder credits its balance and preserves its
-execution address. Legacy builder deposits, including top-ups, receive no credit
-or refund in Izar.
+Submit builder deposits through the new deposit contract once it is enabled.
+Legacy builder deposits, including top-ups, receive no credit or refund in Izar.
 
 ### Exiting
 

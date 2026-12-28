@@ -879,7 +879,6 @@ class ConsolidationRequest(Container):
 
 ```python
 class ExecutionRequests(ProgressiveContainer):
-    # [Modified in Izar:EIP8394]
     ACTIVE_FIELDS = active_fields(width=9)
 
     deposits: DepositRequests
@@ -2448,7 +2447,7 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
             slot=deposit.slot,
         ),
     )
-    # Only a new BLS key carried over from Heze can reach this path.
+
     epoch = get_current_epoch(state)
     state.validators[index].exit_epoch = epoch
     state.validators[index].withdrawable_epoch = epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
@@ -2497,6 +2496,7 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 +            slot=deposit.slot,
 +        ),
 +    )
++
 +    epoch = get_current_epoch(state)
 +    state.validators[index].exit_epoch = epoch
 +    state.validators[index].withdrawable_epoch = epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
@@ -3594,9 +3594,6 @@ def process_attestation(
 
 *[New in Izar:EIP8394]*
 
-Queue the five request fields and the slot at which the request is processed.
-The balance cap is normalized only when the deposit creates a validator.
-
 ```python
 def process_validator_deposit_request(state: BeaconState, request: ValidatorDepositRequest) -> None:
     state.pending_validator_deposits.append(
@@ -4331,8 +4328,7 @@ def apply_parent_execution_payload(
 *[Modified in Izar:EIP8394]*
 
 *Note*: A full parent from before the fork commits to the Heze
-`ExecutionRequests` root. The seven shared lists have unchanged wire encodings,
-but the new active fields change the container root even when empty.
+`ExecutionRequests` root.
 
 ```python
 def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> None:

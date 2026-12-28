@@ -295,10 +295,6 @@ def initiate_legacy_validator_exits(pre: heze.BeaconState, post: BeaconState) ->
 
 #### New `process_legacy_deposits`
 
-Carry surviving Heze deposits into `pending_deposits` in their original order
-with their original slots. The native `pending_validator_deposits` queue starts
-empty.
-
 *Note*: Pending deposits with BLS withdrawal credentials are discarded,
 including top-ups. A remaining pending deposit for an existing validator is
 updated to its XMSS public key. A deposit for a consolidation source stays with

@@ -211,11 +211,8 @@ sign data throughout the lifetime of the validator.
 
 *[Modified in Izar:EIP8394:EIP8530]*
 
-Once the new deposit contract is enabled, the execution layer emits a
-`ValidatorDepositRequest` containing the XMSS public key, VRF root, execution
-address, maximum effective balance and amount. For an existing validator, only
-the amount is credited. Deposits sent through the legacy contract receive no
-credit or refund in Izar.
+Submit deposits through the new deposit contract once it is enabled. Deposits
+sent through the legacy contract receive no credit or refund in Izar.
 
 ## Validator assignments
 
@@ -565,11 +562,10 @@ zero bytes, and the `bid.value` MUST be zero. All other conditions on
 
 When building on a full parent from before the fork,
 `store.payloads[head.root].execution_requests` has the Heze `ExecutionRequests`
-type. The proposer converts it to the Izar type by copying the seven request
-lists in field order, including Heze `builder_deposits` into Izar
-`legacy_builder_deposits`. The two new lists are empty. Use this conversion both
-for `parent_execution_requests` and for the call to
-`apply_parent_execution_payload` in `prepare_execution_payload`.
+type. The proposer converts it to the Izar type by copying its request lists,
+with `builder_deposits` becoming `legacy_builder_deposits`, both for
+`parent_execution_requests` and for the call to `apply_parent_execution_payload`
+in `prepare_execution_payload`.
 
 ##### Execution requests
 
