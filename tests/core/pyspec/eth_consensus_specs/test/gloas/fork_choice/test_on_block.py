@@ -1,4 +1,5 @@
 from eth_consensus_specs.test.context import (
+    spec_configured_state_test,
     spec_state_test,
     with_all_phases_from_to,
     with_gloas_and_later,
@@ -85,7 +86,7 @@ def test_on_block_parent_full_accepts_verified_payload(spec, state):
 
 
 @with_all_phases_from_to(GLOAS, IZAR)
-@spec_state_test
+@spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 0}, activate_at_genesis=True)
 def test_on_block_rejects_attester_slashing(spec, state):
     """
     Test that on_block rejects a block with an attester slashing, and accepts
@@ -115,7 +116,7 @@ def test_on_block_rejects_attester_slashing(spec, state):
 
 
 @with_gloas_and_later
-@spec_state_test
+@spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 0}, activate_at_genesis=True)
 def test_on_block_accepts_proposer_slashing(spec, state):
     """
     Test that on_block accepts a block with a proposer slashing, since only

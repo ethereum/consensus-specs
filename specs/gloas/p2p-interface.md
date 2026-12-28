@@ -35,7 +35,6 @@
     - [Global topics](#global-topics)
       - [Modified `beacon_block`](#modified-beacon_block)
       - [Modified `beacon_aggregate_and_proof`](#modified-beacon_aggregate_and_proof)
-      - [Modified `attester_slashing`](#modified-attester_slashing)
       - [New `execution_payload`](#new-execution_payload)
       - [New `payload_attestation_message`](#new-payload_attestation_message)
       - [New `execution_payload_bid`](#new-execution_payload_bid)
@@ -200,8 +199,6 @@ class Seen:
     data_column_sidecar_tuples: set[tuple[Root, ColumnIndex]]
     # [Modified in Gloas:EIP7732]
     # Removed `partial_data_column_headers`
-    # [New in Gloas:EIP7732]
-    execution_payloads: dict[Hash32, ExecutionPayload]
     # [New in Gloas:EIP7732]
     execution_payload_envelopes: set[tuple[Root, BuilderIndex]]
     # [New in Gloas:EIP7732]
@@ -641,10 +638,10 @@ def validate_beacon_block_gossip(
     if proposer_slot_key in seen.proposer_slots:
         raise GossipIgnore("block is not the first valid block for this slot and proposer")
 
-    # [New in Gloas:EIP8560]
     # [REJECT] The block contains no attester slashings
-    if len(block.body.attester_slashings) > 0:
-        raise GossipReject("block contains attester slashings")
+    if compute_epoch_at_slot(block.slot) >= ATTESTER_SLASHINGS_DISABLED_EPOCH:
+        if len(block.body.attester_slashings) > 0:
+            raise GossipReject("block contains attester slashings")
 
     # [IGNORE] The block is not from a future slot
     # (MAY be queued for processing at the appropriate slot)
@@ -786,13 +783,6 @@ def validate_beacon_aggregate_and_proof_gossip(
     if block_root not in store.block_states:
         raise GossipReject("block being voted for failed validation")
 
-    state = store.block_states[get_head(store).root]
-
-    # [REJECT] The committee index is within the expected range
-    committee_count = get_committee_count_per_slot(state, aggregate.data.target.epoch)
-    if index >= committee_count:
-        raise GossipReject("committee index out of range")
-
     # [IGNORE] The aggregate attestation's slot is not from a future slot
     # (MAY be queued for processing at the appropriate slot)
     if is_future_slot(store, aggregate.data.slot, current_time_ms):
@@ -806,6 +796,16 @@ def validate_beacon_aggregate_and_proof_gossip(
     # [REJECT] The aggregate attestation's epoch matches its target
     if aggregate.data.target.epoch != compute_epoch_at_slot(aggregate.data.slot):
         raise GossipReject("attestation epoch does not match target epoch")
+
+    state = store.block_states[block_root]
+    if get_current_epoch(state) < target_epoch:
+        state = state.copy()
+        process_slots(state, compute_start_slot_at_epoch(target_epoch))
+
+    # [REJECT] The committee index is within the expected range
+    committee_count = get_committee_count_per_slot(state, aggregate.data.target.epoch)
+    if index >= committee_count:
+        raise GossipReject("committee index out of range")
 
     # [REJECT] The number of aggregation bits matches the committee size
     committee = get_beacon_committee(state, aggregate.data.slot, index)
@@ -862,73 +862,6 @@ def validate_beacon_aggregate_and_proof_gossip(
     if aggregate_cache_key not in seen.aggregate_data_roots:
         seen.aggregate_data_roots[aggregate_cache_key] = set()
     seen.aggregate_data_roots[aggregate_cache_key].add(aggregate_bits)
-```
-
-##### Modified `attester_slashing`
-
-```python
-def validate_attester_slashing_gossip(
-    seen: Seen,
-    store: Store,
-    attester_slashing: AttesterSlashing,
-    # [New in Gloas:EIP8560]
-    current_time_ms: Uint64,
-) -> None:
-    """
-    Validate an AttesterSlashing for gossip propagation.
-    Raises GossipIgnore or GossipReject on validation failure.
-    """
-    # [New in Gloas:EIP8560]
-    # [IGNORE] The current epoch is before the Gloas fork epoch
-    if not is_future_epoch(store, GLOAS_FORK_EPOCH, current_time_ms):
-        raise GossipIgnore("attester slashings are disabled")
-
-    attestation_1 = attester_slashing.attestation_1
-    attestation_2 = attester_slashing.attestation_2
-
-    attesting_indices_1 = set(attestation_1.attesting_indices)
-    attesting_indices_2 = set(attestation_2.attesting_indices)
-    slashable_indices = attesting_indices_1.intersection(attesting_indices_2)
-
-    # [IGNORE] At least one index in the intersection has not yet been seen
-    new_indices = slashable_indices.difference(seen.attester_slashing_indices)
-    if len(new_indices) == 0:
-        raise GossipIgnore("all attester slashing indices already seen")
-
-    # [REJECT] The attestation data is slashable (double vote or surround vote)
-    if not is_slashable_attestation_data(attestation_1.data, attestation_2.data):
-        raise GossipReject("attestation data is not slashable")
-
-    state = store.block_states[get_head(store).root]
-
-    # [REJECT] All validator indices in the first indexed attestation are valid
-    if any(index >= len(state.validators) for index in attestation_1.attesting_indices):
-        raise GossipReject("validator index out of range in indexed attestation 1")
-
-    # [REJECT] The first indexed attestation has valid properties
-    if not is_valid_indexed_attestation(state, attestation_1):
-        raise GossipReject("invalid indexed attestation 1")
-
-    # [REJECT] All validator indices in the second indexed attestation are valid
-    if any(index >= len(state.validators) for index in attestation_2.attesting_indices):
-        raise GossipReject("validator index out of range in indexed attestation 2")
-
-    # [REJECT] The second indexed attestation has valid properties
-    if not is_valid_indexed_attestation(state, attestation_2):
-        raise GossipReject("invalid indexed attestation 2")
-
-    # [REJECT] At least one validator in the intersection is slashable
-    slashable_any = False
-    current_epoch = get_current_epoch(state)
-    for index in slashable_indices:
-        if is_slashable_validator(state.validators[index], current_epoch):
-            slashable_any = True
-            break
-    if not slashable_any:
-        raise GossipReject("no slashable validators in intersection")
-
-    # Mark these indices as seen
-    seen.attester_slashing_indices.update(slashable_indices)
 ```
 
 ##### New `execution_payload`
@@ -1037,9 +970,8 @@ def validate_execution_payload_envelope_gossip(
     if not verify_execution_payload_envelope_signature(state, signed_execution_payload_envelope):
         raise GossipReject("invalid envelope signature")
 
-    # Mark this envelope as seen and store its payload
+    # Mark this envelope as seen
     seen.execution_payload_envelopes.add(envelope_key)
-    seen.execution_payloads[payload.block_hash] = payload
 ```
 
 ##### New `payload_attestation_message`
@@ -1086,7 +1018,7 @@ def validate_payload_attestation_message_gossip(
     if store.blocks[data.beacon_block_root].slot != data.slot:
         raise GossipIgnore("payload attestation's block is not at the assigned slot")
 
-    state = store.block_states[get_head(store).root]
+    state = store.block_states[data.beacon_block_root]
 
     # [REJECT] The validator index is valid
     if validator_index >= len(state.validators):
@@ -1195,12 +1127,16 @@ def validate_execution_payload_bid_gossip(
     if bid.fee_recipient != proposer_preferences.fee_recipient:
         raise GossipIgnore("bid's fee recipient does not match the proposer's preference")
 
-    # [IGNORE] The bid's parent block hash is the hash of a known execution payload
-    if bid.parent_block_hash not in seen.execution_payloads:
-        raise GossipIgnore("bid's parent block hash is not a known execution payload")
+    payloads: dict[Hash32, ExecutionPayload] = {}
+    for envelope in store.payloads.values():
+        payloads[envelope.payload.block_hash] = envelope.payload
+
+    # [IGNORE] The bid's parent block hash is the hash of a verified execution payload
+    if bid.parent_block_hash not in payloads:
+        raise GossipIgnore("bid's parent block hash is not a verified execution payload")
 
     # [IGNORE] The bid's gas limit is compatible with the proposer's target gas limit
-    parent_gas_limit = seen.execution_payloads[bid.parent_block_hash].gas_limit
+    parent_gas_limit = payloads[bid.parent_block_hash].gas_limit
     if not is_gas_limit_target_compatible(
         parent_gas_limit, bid.gas_limit, proposer_preferences.target_gas_limit
     ):
@@ -1397,20 +1333,6 @@ def validate_beacon_attestation_gossip(
     if block_root not in store.block_states:
         raise GossipReject("block being voted for failed validation")
 
-    state = store.block_states[get_head(store).root]
-
-    # [REJECT] The committee index is within the expected range
-    committees_per_slot = get_committee_count_per_slot(state, target_epoch)
-    if committee_index >= committees_per_slot:
-        raise GossipReject("committee index out of range")
-
-    # [REJECT] The attestation is for the correct subnet
-    expected_subnet = compute_subnet_for_attestation(
-        committees_per_slot, data.slot, committee_index
-    )
-    if expected_subnet != subnet_id:
-        raise GossipReject("attestation is for wrong subnet")
-
     # [IGNORE] The attestation's slot is not from a future slot
     # (MAY be queued for processing at the appropriate slot)
     if is_future_slot(store, data.slot, current_time_ms):
@@ -1424,6 +1346,23 @@ def validate_beacon_attestation_gossip(
     # [REJECT] The attestation's epoch matches its target
     if target_epoch != compute_epoch_at_slot(data.slot):
         raise GossipReject("attestation epoch does not match target epoch")
+
+    state = store.block_states[block_root]
+    if get_current_epoch(state) < target_epoch:
+        state = state.copy()
+        process_slots(state, compute_start_slot_at_epoch(target_epoch))
+
+    # [REJECT] The committee index is within the expected range
+    committees_per_slot = get_committee_count_per_slot(state, target_epoch)
+    if committee_index >= committees_per_slot:
+        raise GossipReject("committee index out of range")
+
+    # [REJECT] The attestation is for the correct subnet
+    expected_subnet = compute_subnet_for_attestation(
+        committees_per_slot, data.slot, committee_index
+    )
+    if expected_subnet != subnet_id:
+        raise GossipReject("attestation is for wrong subnet")
 
     # [REJECT] The attester is a member of the committee
     committee = get_beacon_committee(state, data.slot, committee_index)

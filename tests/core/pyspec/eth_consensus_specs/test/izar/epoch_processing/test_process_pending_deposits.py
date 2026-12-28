@@ -56,7 +56,7 @@ def test_new_validator_bls_named_deposit_gets_legacy_key(spec, state):
     assert len(state.validators) == index + 1
     validator = state.validators[index]
     assert validator.pubkey == spec.compute_legacy_xmss_pubkey(pubkeys[index])
-    assert validator.vrf_root == spec.compute_legacy_vrf_root(pubkeys[index])
+    assert validator.vrf_root == spec.VRFRoot()
     assert validator.execution_address == deposit.withdrawal_credentials[12:]
     epoch = spec.get_current_epoch(state)
     assert validator.activation_epoch == spec.FAR_FUTURE_EPOCH

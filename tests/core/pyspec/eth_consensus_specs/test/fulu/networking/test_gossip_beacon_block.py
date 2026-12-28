@@ -4,14 +4,23 @@ from frozendict import frozendict
 
 from eth_consensus_specs.test.context import (
     spec_configured_state_test,
+    with_all_phases_from_to,
     with_fulu_and_later,
+)
+from eth_consensus_specs.test.helpers.attester_slashings import (
+    get_valid_attester_slashing,
 )
 from eth_consensus_specs.test.helpers.blob import (
     build_block_with_blobs,
     build_block_with_blobs_for_next_slot,
     get_max_blob_count,
 )
-from eth_consensus_specs.test.helpers.block import sign_block
+from eth_consensus_specs.test.helpers.block import (
+    build_empty_block,
+    build_empty_block_for_next_slot,
+    sign_block,
+)
+from eth_consensus_specs.test.helpers.constants import FULU, GLOAS, IZAR
 from eth_consensus_specs.test.helpers.execution_payload import (
     build_state_with_complete_transition,
 )
@@ -229,3 +238,146 @@ def test_gossip_beacon_block__valid_previous_epoch_blob_limit_plus_one_at_epoch_
             }
         ],
     )
+
+
+@with_all_phases_from_to(FULU, GLOAS)
+@spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 0}, activate_at_genesis=True)
+def test_gossip_beacon_block__reject_attester_slashing(spec, state):
+    """
+    Test that a block with an attester slashing is rejected from
+    ``ATTESTER_SLASHINGS_DISABLED_EPOCH``.
+    """
+    yield "topic", "meta", "beacon_block"
+
+    state = build_state_with_complete_transition(spec, state)
+    anchor_state = state.copy()
+    yield "state", anchor_state
+
+    seen = get_seen(spec)
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.attester_slashings.append(spec.AttesterSlashing())
+    signed_block = sign_block(spec, state, block, proposer_index=block.proposer_index)
+
+    yield get_filename(signed_block), signed_block
+
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, block.slot) + 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_beacon_block=signed_block,
+        current_time_ms=current_time_ms,
+        block_payload_statuses={},
+    )
+    assert result == "reject"
+    assert reason == "block contains attester slashings"
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_block),
+                "expected": "reject",
+                "reason": reason,
+            }
+        ],
+    )
+
+
+def run_attester_slashing_block_gossip(spec, state, slot, time_offset_ms):
+    """
+    Validate a block at ``slot`` with an attester slashing, ``time_offset_ms``
+    after the start of its slot, yielding the vector. Return the result and
+    reason.
+    """
+    yield "topic", "meta", "beacon_block"
+
+    state = build_state_with_complete_transition(spec, state)
+    anchor_state = state.copy()
+    yield "state", anchor_state
+
+    seen = get_seen(spec)
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    block = build_empty_block(spec, state, slot=slot)
+    block.body.attester_slashings.append(
+        get_valid_attester_slashing(spec, state, signed_1=True, signed_2=True)
+    )
+    signed_block = sign_block(spec, state, block, proposer_index=block.proposer_index)
+
+    yield get_filename(signed_block), signed_block
+
+    slot_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, slot)
+    current_time_ms = spec.Uint64(int(slot_time_ms) + time_offset_ms)
+    kwargs = {}
+    if not is_post_gloas(spec):
+        kwargs["block_payload_statuses"] = {}
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_beacon_block=signed_block,
+        current_time_ms=current_time_ms,
+        **kwargs,
+    )
+
+    message = {
+        "current_time_ms": int(current_time_ms),
+        "message": get_filename(signed_block),
+        "expected": result,
+    }
+    if reason is not None:
+        message["reason"] = reason
+    yield "messages", "meta", [message]
+
+    return result, reason
+
+
+@with_all_phases_from_to(FULU, IZAR)
+@spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 1}, activate_at_genesis=True)
+def test_gossip_beacon_block__valid_attester_slashing_before_activation_epoch(spec, state):
+    """
+    Test that a block with an attester slashing in the last slot before
+    ``ATTESTER_SLASHINGS_DISABLED_EPOCH`` is valid, though it is received in
+    that epoch.
+    """
+    activation_slot = spec.compute_start_slot_at_epoch(
+        spec.config.ATTESTER_SLASHINGS_DISABLED_EPOCH
+    )
+
+    result, reason = yield from run_attester_slashing_block_gossip(
+        spec, state, activation_slot - 1, int(spec.config.SLOT_DURATION_MS)
+    )
+    assert result == "valid"
+    assert reason is None
+
+
+@with_all_phases_from_to(FULU, IZAR)
+@spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 1}, activate_at_genesis=True)
+def test_gossip_beacon_block__reject_attester_slashing_at_activation_epoch(spec, state):
+    """
+    Test that a block with an attester slashing in the first slot of
+    ``ATTESTER_SLASHINGS_DISABLED_EPOCH`` is rejected, though it is received
+    before that epoch, within the clock disparity.
+    """
+    activation_slot = spec.compute_start_slot_at_epoch(
+        spec.config.ATTESTER_SLASHINGS_DISABLED_EPOCH
+    )
+
+    result, reason = yield from run_attester_slashing_block_gossip(
+        spec, state, activation_slot, -int(spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY)
+    )
+    assert result == "reject"
+    assert reason == "block contains attester slashings"

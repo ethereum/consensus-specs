@@ -6,7 +6,9 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.constants import IZAR
 from eth_consensus_specs.test.helpers.izar.attesting_set import (
     CHURN,
+    fixed_churn,
     get_core,
+    NO_CHURN,
     NO_ORBIT,
     outside_core,
 )
@@ -54,3 +56,96 @@ def test_top_up_at_epoch_end_ranks_candidate_into_core(spec, state):
     assert state.validators[candidate].effective_balance > 32 * ETH
     assert candidate in get_core(spec, state, epoch)
     assert len(get_core(spec, state, epoch)) == CAP
+
+
+@with_izar_and_later
+@spec_configured_state_test(
+    {
+        **fork_epochs_at_genesis(IZAR),
+        **NO_ORBIT,
+        **fixed_churn(128),
+        "CORE_SIZE": CAP,
+    }
+)
+def test_consolidation_from_core_ranks_target_into_core(spec, state):
+    """
+    The source of a consolidation leaves the core at its exit epoch. Its
+    balance moves at its withdrawable epoch and ranks the target, below every
+    validator of a full core until then, into the core of the following epoch.
+    """
+    next_epoch(spec, state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    source, target = 0, outside[0]
+    set_compounding_withdrawal_credential(spec, state, target)
+    state.validators[target].effective_balance = 31 * ETH
+    state.balances[target] = 31 * ETH
+    # The first epoch whose attesting set is not fixed yet
+    exit_epoch = spec.get_current_epoch(state) + spec.MIN_SEED_LOOKAHEAD + 1
+    withdrawable_epoch = exit_epoch + 1
+    state.validators[source].exit_epoch = exit_epoch
+    state.validators[source].withdrawable_epoch = withdrawable_epoch
+    state.pending_consolidations.append(
+        spec.PendingConsolidation(source_index=source, target_index=target)
+    )
+    slots = spec.compute_start_slot_at_epoch(withdrawable_epoch) - state.slot
+
+    yield "pre", state
+    yield "slots", int(slots)
+    cores = {}
+    for _ in range(exit_epoch - spec.get_current_epoch(state) + 1):
+        next_epoch(spec, state)
+        for epoch in (spec.get_current_epoch(state), spec.get_current_epoch(state) + 1):
+            cores[epoch] = get_core(spec, state, epoch)
+    yield "post", state
+
+    assert spec.get_current_epoch(state) == withdrawable_epoch
+    assert len(state.pending_consolidations) == 0
+    assert state.balances[source] == 0
+    assert state.validators[target].effective_balance > 32 * ETH
+    assert source in cores[exit_epoch - 1]
+    assert source not in cores[exit_epoch]
+    assert target not in cores[withdrawable_epoch]
+    assert target in cores[withdrawable_epoch + 1]
+
+
+@with_izar_and_later
+@spec_configured_state_test(
+    {
+        **fork_epochs_at_genesis(IZAR),
+        **NO_ORBIT,
+        **NO_CHURN,
+        "CORE_SIZE": CAP,
+    }
+)
+def test_consolidation_into_core_validator_without_entry_budget(spec, state):
+    """
+    A consolidation from outside the core into a core validator raises the
+    core's balance in the next epoch, without any entry budget.
+    """
+    next_epoch(spec, state)
+    outside = list(range(CAP, len(state.validators)))
+    outside_core(spec, state, outside)
+    source, target = outside[0], 0
+    set_compounding_withdrawal_credential(spec, state, target)
+    epoch = spec.get_current_epoch(state)
+    state.validators[source].exit_epoch = epoch
+    state.validators[source].withdrawable_epoch = epoch + 1
+    state.pending_consolidations.append(
+        spec.PendingConsolidation(source_index=source, target_index=target)
+    )
+    pre_core = get_core(spec, state, epoch + 1)
+    pre_core_balance = spec.get_total_core_balance(state)
+    slots = spec.SLOTS_PER_EPOCH - state.slot % spec.SLOTS_PER_EPOCH
+
+    yield "pre", state
+    yield "slots", int(slots)
+    spec.process_slots(state, state.slot + slots)
+    yield "post", state
+
+    assert len(state.pending_consolidations) == 0
+    assert state.balances[source] == 0
+    assert state.validators[target].effective_balance > 32 * ETH
+    assert get_core(spec, state, epoch + 1) == pre_core
+    assert spec.get_total_core_balance(state) > pre_core_balance
+    assert state.core_entry_balance == 0

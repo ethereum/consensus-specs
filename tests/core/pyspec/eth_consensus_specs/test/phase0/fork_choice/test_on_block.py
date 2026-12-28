@@ -47,7 +47,6 @@ from eth_consensus_specs.test.helpers.fork_choice import (
 from eth_consensus_specs.test.helpers.forks import (
     is_post_bellatrix,
     is_post_gloas,
-    is_post_izar,
 )
 from eth_consensus_specs.test.helpers.state import (
     next_epoch,
@@ -1589,9 +1588,8 @@ def test_pull_up_on_tick(spec, state):
 @spec_state_test
 def test_on_block_with_attester_slashing(spec, state):
     """
-    Test that before Gloas and from Izar a block with an attester slashing
-    discards the votes of the validators it slashes, and from Gloas until Izar
-    it is rejected and keeps them.
+    Test that a block with an attester slashing discards the votes of the
+    validators it slashes.
     """
     test_steps = []
     genesis_state = state.copy()
@@ -1652,16 +1650,10 @@ def test_on_block_with_attester_slashing(spec, state):
     check_head_against_root(spec, store, spec.hash_tree_root(block_1))
     output_head_check(spec, store, test_steps)
 
-    if is_post_gloas(spec) and not is_post_izar(spec):
-        # Attester slashings are disabled, so block_3 is rejected
-        yield from add_block(spec, store, signed_block_3, test_steps, valid=False)
-        assert len(store.equivocating_indices) == 0
-        check_head_against_root(spec, store, spec.hash_tree_root(block_1))
-    else:
-        # Without the discarded votes, block_2 wins the tie and block_3 is the head
-        yield from add_block(spec, store, signed_block_3, test_steps)
-        assert len(store.equivocating_indices) > 0
-        check_head_against_root(spec, store, spec.hash_tree_root(block_3))
+    # Without the discarded votes, block_2 wins the tie and block_3 is the head
+    yield from add_block(spec, store, signed_block_3, test_steps)
+    assert len(store.equivocating_indices) > 0
+    check_head_against_root(spec, store, spec.hash_tree_root(block_3))
     output_head_check(spec, store, test_steps)
 
     yield "steps", test_steps

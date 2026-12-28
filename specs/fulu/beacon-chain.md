@@ -45,6 +45,8 @@ Fulu is a consensus-layer upgrade containing a number of features. Including:
   lookahead
 - [EIP-7892](https://eips.ethereum.org/EIPS/eip-7892): Blob Parameter Only
   Hardforks
+- [EIP-8560](https://eips.ethereum.org/EIPS/eip-8560): Temporarily Disable
+  Attester Slashings
 
 ## Types
 

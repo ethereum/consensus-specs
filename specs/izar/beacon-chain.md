@@ -65,7 +65,6 @@
     - [Modified `compute_balance_weighted_selection`](#modified-compute_balance_weighted_selection)
     - [Modified `compute_ptc`](#modified-compute_ptc)
     - [New `compute_legacy_xmss_pubkey`](#new-compute_legacy_xmss_pubkey)
-    - [New `compute_legacy_vrf_root`](#new-compute_legacy_vrf_root)
     - [New `compute_validator_deposit_pubkey`](#new-compute_validator_deposit_pubkey)
     - [New `compute_builder_deposit_pubkey`](#new-compute_builder_deposit_pubkey)
     - [New `compute_vrf_leaf`](#new-compute_vrf_leaf)
@@ -281,7 +280,7 @@ class VRFProof(Vector[Bytes40]):
 ```python
 class XMSSPubkey(Bytes40):
     """
-    A leanXMSS public key, the Merkle root followed by the public parameter.
+    A leanXMSS public key, the public parameter followed by the Merkle root.
     """
 ```
 
@@ -393,8 +392,6 @@ still sum to `WEIGHT_DENOMINATOR`.
 
 | Name                           | Value            |
 | ------------------------------ | ---------------- |
-| `LEGACY_XMSS_PUBKEY_DOMAIN`    | `Bytes1("0x00")` |
-| `LEGACY_VRF_ROOT_DOMAIN`       | `Bytes1("0x01")` |
 | `LEGACY_DEPOSIT_PUBKEY_DOMAIN` | `Bytes1("0x02")` |
 
 ### Misc
@@ -1121,9 +1118,8 @@ class WithdrawalRequest(Container):
 
 *[New in Izar:EIP8558]*
 
-*Note*: `core` is in core rank order, best first, as of the last update that
-ranked it. `orbit` is sorted by validator index. `orbit_candidate_count` is the
-number of candidates the orbit was drawn from.
+*Note*: `core` and `orbit` are sorted by validator index.
+`orbit_candidate_count` is the number of candidates the orbit was drawn from.
 
 ```python
 class AttestingSet(Container):
@@ -1379,24 +1375,17 @@ def compute_ptc(state: BeaconState, slot: Slot) -> PayloadTimelinessCommittee:
 
 *[New in Izar:EIP8530]*
 
+*Note*: The key is the first 40 bytes of the BLS public key, which include its
+sign bit. Every BLS public key of a validator or builder passed a deposit
+signature check, and finding two valid keys that share these bytes is
+infeasible. Finding an XMSS secret key for them is also infeasible.
+
 ```python
 def compute_legacy_xmss_pubkey(pubkey: Bytes48) -> XMSSPubkey:
     """
     Return the XMSS public key derived from the BLS public key ``pubkey``.
     """
-    return XMSSPubkey(keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN) + Bytes8())
-```
-
-#### New `compute_legacy_vrf_root`
-
-*[New in Izar:EIP8530]*
-
-```python
-def compute_legacy_vrf_root(pubkey: Bytes48) -> VRFRoot:
-    """
-    Return the VRF root derived from the BLS public key ``pubkey``.
-    """
-    return VRFRoot(keccak256(pubkey + LEGACY_VRF_ROOT_DOMAIN) + Bytes8())
+    return XMSSPubkey(pubkey[:40])
 ```
 
 #### New `compute_validator_deposit_pubkey`
@@ -1464,7 +1453,7 @@ def compute_deposit_vrf_root(deposit: PendingDeposit) -> VRFRoot:
     Return the VRF root of the validator that ``deposit`` creates.
     """
     if is_legacy_pubkey(deposit.pubkey):
-        return compute_legacy_vrf_root(deposit.pubkey)
+        return VRFRoot()
     return VRFRoot(deposit.signature[:40])
 ```
 
@@ -2137,7 +2126,7 @@ def compute_core_indices_and_update_churn(
     core = {index for index in previous_core if is_active_validator(state.validators[index], epoch)}
     # During an inactivity leak no validator enters a non-empty core
     if is_in_inactivity_leak(state) and len(core) > 0:
-        return [index for index in previous_core if index in core]
+        return sorted(core)
     budget = state.core_entry_balance + get_core_entry_churn_limit(state)
 
     # The target core is the top of the core and the non-exiting candidates
@@ -2165,7 +2154,7 @@ def compute_core_indices_and_update_churn(
         budget -= cost
     # The leftover budget is kept only while an entrant waits
     state.core_entry_balance = budget if len(admitted) < len(entrants) else Gwei(0)
-    return sorted(staying + admitted, key=lambda index: get_core_rank(state, epoch, index))
+    return sorted(staying + admitted)
 ```
 
 #### New `compute_orbit_indices`
@@ -3423,7 +3412,7 @@ def process_attestation(
 *Note*: A deposit request that names a BLS public key is ignored, and its amount
 is not credited, including one from the last payload before the upgrade, which
 is applied after it. Only deposits already pending at the upgrade can name a BLS
-public key, see `compute_pending_deposits`.
+public key.
 
 ```python
 def process_deposit_request(state: BeaconState, deposit_request: DepositRequest) -> None:

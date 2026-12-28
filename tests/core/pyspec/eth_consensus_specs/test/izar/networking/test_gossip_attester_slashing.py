@@ -1,5 +1,6 @@
 from eth_consensus_specs.test.context import (
     always_bls,
+    spec_configured_state_test,
     spec_state_test,
     with_izar_and_later,
 )
@@ -13,14 +14,18 @@ from eth_consensus_specs.test.helpers.gossip import (
     get_store_from_state,
     run_validate_gossip,
 )
+from eth_consensus_specs.test.helpers.izar.fork import advance_to_fork
 
 
-def run_attester_slashing_gossip(spec, state, attester_slashings):
+def run_attester_slashing_gossip(spec, state, attester_slashings, time_offsets_ms=None):
     """
     Validate each of ``attester_slashings`` in turn at the start of the
-    state's slot, yielding the vector. Return the results and reasons, and the
-    seen cache after the last.
+    state's slot, or its offset in ``time_offsets_ms`` from it, yielding the
+    vector. Return the results and reasons, and the seen cache after the last.
     """
+    if time_offsets_ms is None:
+        time_offsets_ms = [0] * len(attester_slashings)
+
     yield "topic", "meta", "attester_slashing"
     yield "state", state
 
@@ -29,10 +34,11 @@ def run_attester_slashing_gossip(spec, state, attester_slashings):
     yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
 
     seen = get_seen(spec)
-    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+    slot_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
     results = []
     messages = []
-    for attester_slashing in attester_slashings:
+    for attester_slashing, offset_ms in zip(attester_slashings, time_offsets_ms, strict=True):
+        current_time_ms = slot_time_ms + offset_ms
         yield get_filename(attester_slashing), attester_slashing
         result, reason = run_validate_gossip(
             spec,
@@ -160,6 +166,30 @@ def test_gossip_attester_slashing__ignore_already_seen(spec, state):
         spec, state, [attester_slashing, attester_slashing]
     )
     assert results == [("valid", None), ("ignore", "all attester slashing indices already seen")]
+
+
+@with_izar_and_later
+@spec_configured_state_test(
+    {"ATTESTER_SLASHINGS_DISABLED_EPOCH": 0, "IZAR_FORK_EPOCH": 1}, activate_at_genesis=True
+)
+def test_gossip_attester_slashing__ignore_before_upgrade(spec, state):
+    """
+    Test that a valid attester slashing is ignored from
+    ``ATTESTER_SLASHINGS_DISABLED_EPOCH`` until the clock is within
+    ``MAXIMUM_GOSSIP_CLOCK_DISPARITY`` of the upgrade, whatever the epoch of the
+    head state, and valid at the upgrade.
+    """
+    advance_to_fork(spec, state)
+    attester_slashing = get_signed_attester_slashing(spec, state)
+
+    disparity_ms = int(spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY)
+    results, _ = yield from run_attester_slashing_gossip(
+        spec,
+        state,
+        [attester_slashing, attester_slashing],
+        time_offsets_ms=[-disparity_ms - 1, 0],
+    )
+    assert results == [("ignore", "attester slashings are disabled"), ("valid", None)]
 
 
 @with_izar_and_later

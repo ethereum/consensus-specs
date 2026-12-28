@@ -156,6 +156,43 @@ def test_fork_unregistered_builder_payment_paid(spec, phases, state):
 @spec_test
 @with_state
 @with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_registered_builder_payments_kept(spec, phases, state):
+    """
+    The pending payments of a builder that registered stay in their slots with
+    their weight, and none is paid at the upgrade, whether it reached the
+    quorum or not. That of a builder that did not register, between them, is
+    cleared.
+    """
+    register_xmss_pubkeys(spec, state)
+    registered, unregistered = 0, 1
+    register_builder_xmss_pubkeys(spec, state, [registered])
+    quorum = spec.get_builder_payment_quorum_threshold(state)
+    # The payments of the last slots before the upgrade
+    first = spec.SLOTS_PER_EPOCH - 4
+    for offset, (builder_index, weight) in enumerate(
+        [(registered, quorum), (unregistered, 0), (registered, quorum - 1), (registered, 0)]
+    ):
+        state.builder_pending_payments[first + offset] = spec.BuilderPendingPayment(
+            weight=weight,
+            withdrawal=spec.BuilderPendingWithdrawal(
+                fee_recipient=spec.ExecutionAddress(b"\x42" * 20),
+                amount=(offset + 1) * spec.EFFECTIVE_BALANCE_INCREMENT,
+                builder_index=builder_index,
+            ),
+        )
+    pre_payments = list(state.builder_pending_payments)
+    pre_withdrawals = list(state.builder_pending_withdrawals)
+    post_state = yield from run_fork_test(phases[IZAR], state)
+
+    pre_payments[first + 1] = phases[IZAR].BuilderPendingPayment()
+    assert list(post_state.builder_pending_payments) == pre_payments
+    assert list(post_state.builder_pending_withdrawals) == pre_withdrawals
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_state
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
 def test_fork_no_builders(spec, phases, state):
     register_xmss_pubkeys(spec, state)
     state.builders = spec.Builders()
@@ -383,6 +420,31 @@ def test_fork_pending_new_validator_deposit_xmss_pubkey(spec, phases, state):
     assert validator.execution_address == legacy_deposit.withdrawal_credentials[12:]
     assert validator.exit_epoch == post_spec.get_current_epoch(post_state)
     assert post_state.balances[new_index] == spec.MIN_ACTIVATION_BALANCE
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_state
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_legacy_vrf_root_zero(spec, phases, state):
+    """
+    A validator that did not register gets a zero VRF root, and so does the
+    validator that a pending deposit naming a BLS public key creates after the
+    upgrade.
+    """
+    unregistered_index = 0
+    register_xmss_pubkeys(spec, state, range(1, len(state.validators)))
+    new_index = len(state.validators)
+    state.pending_deposits.append(
+        prepare_pending_deposit(spec, new_index, spec.MIN_ACTIVATION_BALANCE, signed=True)
+    )
+    post_spec = phases[IZAR]
+    post_state = yield from run_fork_test(post_spec, state)
+
+    assert post_state.validators[unregistered_index].vrf_root == post_spec.VRFRoot()
+    post_spec.process_pending_deposits(post_state)
+    assert len(post_state.validators) == new_index + 1
+    assert post_state.validators[new_index].vrf_root == post_spec.VRFRoot()
 
 
 @with_phases(phases=[HEZE], other_phases=[IZAR])
