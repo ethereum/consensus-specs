@@ -154,6 +154,8 @@ Izar is a consensus-layer upgrade containing a number of features. Including:
   Custom sweep threshold for validators
 - [EIP-8390](https://github.com/ethereum/EIPs/blob/432053151fc6498519e0f118b38bac4f07b6b5ae/EIPS/eip-8390.md):
   Remove the Sync Committee
+- [EIP-8394](https://github.com/ethereum/EIPs/blob/98ec91fba9f2cd5226293c20b9a08dfb13d701b1/EIPS/eip-8394.md):
+  Post-quantum-ready deposit contract
 - [EIP-8530](https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md):
   Post-Quantum Consensus Signatures
 - [EIP-8558](https://github.com/ethereum/EIPs/blob/92808c5065daa5690cd46c1e6973bd30e8ae6be2/EIPS/eip-8558.md):
@@ -164,17 +166,6 @@ Izar is a consensus-layer upgrade containing a number of features. Including:
 *Note*: These EIPs are in draft and may change or be removed. Each link above
 points to the specific version targeted by this specification, which may differ
 from the latest published version of the EIPs.
-
-The deposit requests below adapt
-[EIP-8394](https://eips.ethereum.org/EIPS/eip-8394) to Izar. They use separate
-validator and builder request types, 40-byte keys and explicit execution
-addresses. Validator requests also carry the VRF root and maximum effective
-balance. The execution layer must verify proof of possession for any request
-that can create a validator or builder. Until the corresponding contract is
-enabled, it produces no requests of that type. Izar ignores both legacy deposit
-request types, including requests in a full Heze parent. These requests receive
-no credit or refund. Deposits already pending at the upgrade follow the
-[fork migration](./fork.md#new-process_legacy_deposits).
 
 ## Types
 
