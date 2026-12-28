@@ -322,11 +322,9 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     if deposit.pubkey not in validator_pubkeys:
         # [New in Heze:EIP8365]
         # Do not create validators with BLS withdrawal credentials
-        if (
-            deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX
-            and compute_epoch_at_slot(deposit.slot) >= HEZE_FORK_EPOCH
-        ):
-            return
+        if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
+            if compute_epoch_at_slot(deposit.slot) >= HEZE_FORK_EPOCH:
+                return
         # Verify the deposit signature (proof of possession) which is not checked by the deposit contract
         if is_valid_deposit_signature(
             deposit.pubkey, deposit.withdrawal_credentials, deposit.amount, deposit.signature
