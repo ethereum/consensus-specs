@@ -761,7 +761,6 @@ def validate_beacon_aggregate_and_proof_gossip(
     if aggregate.data.target.epoch != compute_epoch_at_slot(aggregate.data.slot):
         raise GossipReject("attestation epoch does not match target epoch")
 
-    # The target epoch's committees on the attested block's branch, not the head's
     state = store.block_states[block_root]
     if get_current_epoch(state) < target_epoch:
         state = state.copy()
@@ -1056,7 +1055,6 @@ def validate_beacon_attestation_gossip(
     if target_epoch != compute_epoch_at_slot(data.slot):
         raise GossipReject("attestation epoch does not match target epoch")
 
-    # The target epoch's committees on the attested block's branch, not the head's
     state = store.block_states[block_root]
     if get_current_epoch(state) < target_epoch:
         state = state.copy()

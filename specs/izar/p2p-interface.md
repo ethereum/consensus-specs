@@ -907,7 +907,6 @@ def validate_payload_attestation_message_gossip(
     if store.blocks[data.beacon_block_root].slot != data.slot:
         raise GossipIgnore("payload attestation's block is not at the assigned slot")
 
-    # The PTC on the attested block's branch, not the head's
     state = store.block_states[data.beacon_block_root]
 
     # [REJECT] The validator index is valid
@@ -1470,7 +1469,6 @@ def validate_beacon_attestation_gossip(
     if target_epoch < IZAR_FORK_EPOCH:
         raise GossipIgnore("attestation epoch is before the izar upgrade")
 
-    # The target epoch's committees on the attested block's branch, not the head's
     state = store.block_states[block_root]
     # [New in Izar:EIP8558]
     # [IGNORE] The attested block's state holds the attesting set of the target epoch:
