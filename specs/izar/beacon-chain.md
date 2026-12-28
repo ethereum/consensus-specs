@@ -392,7 +392,6 @@ still sum to `WEIGHT_DENOMINATOR`.
 
 | Name                           | Value            |
 | ------------------------------ | ---------------- |
-| `LEGACY_XMSS_PUBKEY_DOMAIN`    | `Bytes1("0x00")` |
 | `LEGACY_VRF_ROOT_DOMAIN`       | `Bytes1("0x01")` |
 | `LEGACY_DEPOSIT_PUBKEY_DOMAIN` | `Bytes1("0x02")` |
 
@@ -1378,12 +1377,17 @@ def compute_ptc(state: BeaconState, slot: Slot) -> PayloadTimelinessCommittee:
 
 *[New in Izar:EIP8530]*
 
+*Note*: The key is the first 40 bytes of the BLS public key, which include its
+sign bit. Every BLS public key of a validator or builder passed a deposit
+signature check, and finding two valid keys that share these bytes is
+infeasible. Finding an XMSS secret key for them is also infeasible.
+
 ```python
 def compute_legacy_xmss_pubkey(pubkey: Bytes48) -> XMSSPubkey:
     """
     Return the XMSS public key derived from the BLS public key ``pubkey``.
     """
-    return XMSSPubkey(keccak256(pubkey + LEGACY_XMSS_PUBKEY_DOMAIN) + Bytes8())
+    return XMSSPubkey(pubkey[:40])
 ```
 
 #### New `compute_legacy_vrf_root`
