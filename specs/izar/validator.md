@@ -91,8 +91,10 @@ class XMSSLeafCounter:
 must make sure a leaf is never used twice, even across restarts, crashes,
 concurrent signing requests, and migrations between clients.
 
-*Note*: Once all `XMSS_KEY_LEAVES` leaves are used, the validator must rotate
-its key.
+*Note*: Once all `XMSS_KEY_LEAVES` leaves are used, the validator needs a new
+key. An execution request for key rotation may be added in the future. Until
+then, the validator can exit and create a new validator with a new key, or
+consolidate into a new validator with a different key.
 
 ```python
 def get_next_xmss_leaf_index(counter: XMSSLeafCounter) -> Uint64:
@@ -366,11 +368,11 @@ attestations get the signatures left, see `compute_block_attestations`.
 
 Attestations are not aggregated on the network. The proposer builds the block's
 attestations with `compute_block_attestations`, from the `SingleAttestation`s it
-received that are valid for inclusion in the block, in order of priority, within
-the signatures the block's attester slashings leave. A node that already
-verified the same signature bytes for the same public key and signing root need
-not verify them again. XMSS signatures are not unique, so the bytes must match,
-not only the key and the message.
+received that are valid for inclusion in the block, within the signatures the
+block's attester slashings leave. A node that already verified the same
+signature bytes for the same public key and signing root need not verify them
+again. XMSS signatures are not unique, so the bytes must match, not only the key
+and the message.
 
 *Note*: A `SingleAttestation` that passed gossip validation is not necessarily
 valid for inclusion in the block. The `beacon_attestation_{subnet_id}` topic
@@ -527,15 +529,7 @@ A block holds at most `MAX_ATTESTATIONS_IZAR` attestations, one per data, and
 `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures, counting those of its
 attester slashings, of which at most
 `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` are attestation signatures of the
-orbit. After missed slots, the single attestations of several slots wait for one
-block and can exceed these limits, so the proposer orders the single
-attestations by the reward they bring:
-
-1. Only those that would earn their attester a flag it does not yet have for the
-   data's target epoch are included.
-2. Among those, the previous slot's come first, then those still timely for the
-   source flag, then the rest, those with a target in the previous epoch first.
-3. Within a slot, data with more attesters comes first.
+orbit.
 
 ##### Voluntary exits
 
@@ -813,4 +807,6 @@ exposes the leaf and lets others forge signatures at it. A validator client
 SHOULD therefore sign each message at a new leaf, for example one from
 `get_next_xmss_leaf_index`, and record that the leaf is used before releasing
 the signature. Like the slashing protection database, this record must survive
-restarts and move with the key. It covers every message the key signs.
+restarts and move with the key. It covers every message the key signs. Notably,
+this includes the proof of possession that was submitted to the PQ registration
+contract.
