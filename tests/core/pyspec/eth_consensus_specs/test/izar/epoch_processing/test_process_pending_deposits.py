@@ -83,25 +83,110 @@ def test_new_validator_bls_named_deposits_other_credentials(spec, state):
 
 @with_izar_and_later
 @spec_state_test
-def test_new_validator_deposit_consumes_churn(spec, state):
+def test_new_validator_deposit_consumes_no_churn(spec, state):
     """
-    A deposit for a new validator is still charged to the deposit churn, so one
-    above it waits.
+    A deposit above the churn creates its validator at once. A top-up of the
+    whole churn behind it is applied in the same epoch.
     """
-    pre_validator_count = len(state.validators)
+    index = len(state.validators)
     churn = spec.get_activation_churn_limit(state)
-    deposit = prepare_pending_deposit(
-        spec, pre_validator_count, churn + spec.EFFECTIVE_BALANCE_INCREMENT, signed=True
-    )
-    state.pending_deposits.append(deposit)
-    state.deposit_balance_to_consume = 0
+    churn_eth = churn // spec.EFFECTIVE_BALANCE_INCREMENT
+    pre_balance = state.balances[0]
+    state.pending_deposits.append(prepare_xmss_deposit(spec, index, churn_eth + 1))
+    state.pending_deposits.append(prepare_pending_deposit(spec, 0, churn))
 
     yield from run_process_pending_deposits(spec, state)
 
-    assert len(state.validators) == pre_validator_count
-    assert len(state.pending_deposits) == 1
-    assert state.pending_deposits[0] == deposit
+    assert len(state.validators) == index + 1
+    assert state.balances[index] == churn + spec.EFFECTIVE_BALANCE_INCREMENT
+    assert state.balances[0] == pre_balance + churn
+    assert len(state.pending_deposits) == 0
+    assert state.deposit_balance_to_consume == 0
+
+
+@with_izar_and_later
+@spec_state_test
+def test_top_up_of_new_validator_consumes_churn(spec, state):
+    """
+    A second deposit for a new validator is a top-up, so it consumes churn also
+    in the epoch that creates the validator.
+    """
+    index = len(state.validators)
+    churn = spec.get_activation_churn_limit(state)
+    churn_eth = churn // spec.EFFECTIVE_BALANCE_INCREMENT
+    top_up = prepare_xmss_deposit(spec, index, churn_eth + 1)
+    state.pending_deposits.append(prepare_xmss_deposit(spec, index, 1))
+    state.pending_deposits.append(top_up)
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert len(state.validators) == index + 1
+    assert state.balances[index] == spec.EFFECTIVE_BALANCE_INCREMENT
+    assert list(state.pending_deposits) == [top_up]
     assert state.deposit_balance_to_consume == churn
+
+
+@with_izar_and_later
+@spec_state_test
+def test_new_validator_deposits_pass_waiting_top_ups(spec, state):
+    """
+    From the first top-up that does not fit in the churn, all top-ups wait in
+    order at the front of the queue. Deposits for new validators pass them, and
+    a top-up of an exiting validator goes to the back.
+    """
+    index = len(state.validators)
+    increment = spec.EFFECTIVE_BALANCE_INCREMENT
+    churn = spec.get_activation_churn_limit(state)
+    state.validators[3].exit_epoch = spec.get_current_epoch(state) + 1
+    state.validators[3].withdrawable_epoch = spec.get_current_epoch(state) + 10
+    pre_balances = state.balances.copy()
+    applied = prepare_pending_deposit(spec, 0, increment)
+    too_large = prepare_pending_deposit(spec, 1, churn)
+    # This one alone would still fit
+    small = prepare_pending_deposit(spec, 2, increment)
+    exiting = prepare_pending_deposit(spec, 3, increment)
+    not_finalized = prepare_pending_deposit(spec, 4, increment, slot=state.slot + 1)
+    state.pending_deposits = spec.PendingDeposits.of(
+        applied,
+        too_large,
+        exiting,
+        prepare_xmss_deposit(spec, index, 32),
+        small,
+        prepare_xmss_deposit(spec, index + 1, 32),
+        not_finalized,
+    )
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert len(state.validators) == index + 2
+    assert state.validators[index].pubkey == xmss_pubkeys[index]
+    assert state.validators[index + 1].pubkey == xmss_pubkeys[index + 1]
+    assert state.balances[0] == pre_balances[0] + increment
+    for top_up_index in (1, 2, 3):
+        assert state.balances[top_up_index] == pre_balances[top_up_index]
+    assert list(state.pending_deposits) == [too_large, small, not_finalized, exiting]
+    # The rest of the churn is kept for the top-ups
+    assert state.deposit_balance_to_consume == churn - increment
+
+
+@with_izar_and_later
+@spec_state_test
+def test_pending_deposits_per_epoch_limit(spec, state):
+    """
+    An epoch applies at most `MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR` deposits.
+    Waiting top-ups do not count, so they cannot fill the limit.
+    """
+    index = len(state.validators)
+    limit = spec.MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR
+    churn = spec.get_activation_churn_limit(state)
+    top_ups = [prepare_pending_deposit(spec, 0, churn + 1) for _ in range(limit + 1)]
+    deposits = [prepare_xmss_deposit(spec, index + i, 32) for i in range(limit + 1)]
+    state.pending_deposits = spec.PendingDeposits.of(*top_ups, *deposits)
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert len(state.validators) == index + limit
+    assert list(state.pending_deposits) == top_ups + deposits[limit:]
 
 
 @with_izar_and_later

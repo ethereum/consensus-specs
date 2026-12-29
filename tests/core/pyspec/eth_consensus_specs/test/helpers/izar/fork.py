@@ -37,8 +37,9 @@ def run_fork_test(post_spec, pre_state):
     post_state = post_spec.upgrade_to_izar(pre_state.copy())
 
     # Every field but the fork, the validators, their balances, the queues
-    # that the upgrade consolidates from or filters, the proposer lookahead and
-    # the PTC window is kept, and the sync committees are removed
+    # that the upgrade consolidates from or filters, the unused deposit churn, the
+    # proposer lookahead and the PTC window is kept, and the sync committees are
+    # removed
     stable_fields = [
         "genesis_time",
         "genesis_validators_root",
@@ -60,7 +61,6 @@ def run_fork_test(post_spec, pre_state):
         "next_withdrawal_index",
         "next_withdrawal_validator_index",
         "historical_summaries",
-        "deposit_balance_to_consume",
         "next_withdrawal_builder_index",
         "execution_payload_availability",
         "latest_execution_payload_bid",
@@ -118,7 +118,8 @@ def run_fork_test(post_spec, pre_state):
         list(pre_state.builder_pending_withdrawals) + paid
     )
 
-    # The exit and consolidation queues are carried
+    # Unused deposit churn is dropped, the exit and consolidation queues are carried
+    assert post_state.deposit_balance_to_consume == 0
     assert post_state.earliest_exit_epoch == pre_state.earliest_exit_epoch
     assert post_state.exit_balance_to_consume == pre_state.exit_balance_to_consume
     assert post_state.earliest_consolidation_epoch == pre_state.earliest_consolidation_epoch

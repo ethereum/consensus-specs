@@ -384,6 +384,8 @@ def test_fork_pending_new_validator_deposit(spec, phases, state):
     state.pending_deposits.append(
         prepare_pending_deposit(spec, new_index, spec.MIN_ACTIVATION_BALANCE, signed=True)
     )
+    # Churn saved up for the deposit
+    state.deposit_balance_to_consume = spec.EFFECTIVE_BALANCE_INCREMENT
     yield from run_fork_test(phases[IZAR], state)
 
 

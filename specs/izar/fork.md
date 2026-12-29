@@ -557,6 +557,9 @@ sign. Each committee of the epoch before the upgrade keeps its first
 `PTC_SIZE_IZAR` members, which are the members that the Heze `compute_ptc`
 selects for the smaller committee, assuming `PTC_SIZE_IZAR <= PTC_SIZE`.
 
+*Note*: Unused deposit churn is dropped, as it can be saved up for the deposit
+of a new validator, which no longer consumes churn.
+
 ```python
 def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
     epoch = heze.get_current_epoch(pre)
@@ -597,7 +600,8 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
         next_withdrawal_index=pre.next_withdrawal_index,
         next_withdrawal_validator_index=pre.next_withdrawal_validator_index,
         historical_summaries=pre.historical_summaries,
-        deposit_balance_to_consume=pre.deposit_balance_to_consume,
+        # [Modified in Izar:EIP8558]
+        deposit_balance_to_consume=Gwei(0),
         exit_balance_to_consume=pre.exit_balance_to_consume,
         earliest_exit_epoch=pre.earliest_exit_epoch,
         consolidation_balance_to_consume=pre.consolidation_balance_to_consume,
