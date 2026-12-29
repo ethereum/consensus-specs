@@ -12,6 +12,7 @@ from eth_consensus_specs.test.helpers.deposits import (
     run_pending_deposit_applying,
 )
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
+from eth_consensus_specs.test.helpers.forks import is_post_izar
 from eth_consensus_specs.test.helpers.keys import pubkeys
 from eth_consensus_specs.test.helpers.state import next_epoch
 
@@ -156,7 +157,12 @@ def test_new_bls_withdrawal_credentials_count_toward_deposit_limit(spec, state):
     """
     pre_validator_count = len(state.validators)
     amount = spec.EFFECTIVE_BALANCE_INCREMENT
-    for i in range(spec.MAX_PENDING_DEPOSITS_PER_EPOCH):
+    limit = (
+        spec.MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR
+        if is_post_izar(spec)
+        else spec.MAX_PENDING_DEPOSITS_PER_EPOCH
+    )
+    for i in range(limit):
         validator_index = pre_validator_count + i
         withdrawal_credentials = (
             spec.BLS_WITHDRAWAL_PREFIX + spec.sha256(pubkeys[validator_index])[1:]

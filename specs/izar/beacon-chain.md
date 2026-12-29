@@ -28,8 +28,10 @@
   - [Misc](#misc-1)
   - [Gwei values](#gwei-values)
   - [Max operations per block](#max-operations-per-block)
+  - [Pending deposits processing](#pending-deposits-processing)
 - [Configs](#configs)
   - [Time parameters](#time-parameters)
+  - [Validator cycle](#validator-cycle)
   - [Attesting set](#attesting-set)
 - [Containers](#containers)
   - [Modified containers](#modified-containers)
@@ -80,6 +82,7 @@
     - [Modified `get_beacon_proposer_indices`](#modified-get_beacon_proposer_indices)
     - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
     - [Modified `get_flag_index_deltas`](#modified-get_flag_index_deltas)
+    - [Modified `get_activation_churn_limit`](#modified-get_activation_churn_limit)
     - [New `get_attesting_set`](#new-get_attesting_set)
     - [New `get_attesting_candidates`](#new-get_attesting_candidates)
     - [New `get_total_active_stake`](#new-get_total_active_stake)
@@ -456,6 +459,14 @@ as `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` is of all signatures in a slot.
 `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` with attester slashings of one
 validator each, which carry two signatures.
 
+### Pending deposits processing
+
+*[New in Izar:EIP8558]*
+
+| Name                                  | Value                  |
+| ------------------------------------- | ---------------------- |
+| `MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR` | `Uint64(2**7)` (= 128) |
+
 ## Configs
 
 ### Time parameters
@@ -465,6 +476,14 @@ validator each, which carry two signatures.
 | Name                                           | Value                     |
 | ---------------------------------------------- | ------------------------- |
 | `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` | `Epoch(2**14)` (= 16,384) |
+
+### Validator cycle
+
+*[New in Izar:EIP8558]*
+
+| Name                                   | Value                     |
+| -------------------------------------- | ------------------------- |
+| `ACTIVATION_CHURN_LIMIT_QUOTIENT_IZAR` | `Uint64(2**11)` (= 2,048) |
 
 ### Attesting set
 
@@ -1868,6 +1887,48 @@ def get_flag_index_deltas(
 
 </details>
 
+#### Modified `get_activation_churn_limit`
+
+*[Modified in Izar:EIP8558]*
+
+*Note*: The limit is a share of the stake of the core, on which the weak
+subjectivity period depends, and has no fixed maximum.
+
+```python
+def get_activation_churn_limit(state: BeaconState) -> Gwei:
+    """
+    Per-epoch churn limit for activations, rounded to
+    ``EFFECTIVE_BALANCE_INCREMENT``.
+    """
+    # [Modified in Izar:EIP8558]
+    churn = max(
+        MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA,
+        get_total_core_balance(state) // ACTIVATION_CHURN_LIMIT_QUOTIENT_IZAR,
+    )
+    return churn - churn % EFFECTIVE_BALANCE_INCREMENT
+```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def get_activation_churn_limit(state: BeaconState) -> Gwei:
+     """
+     Per-epoch churn limit for activations, rounded to
+     ``EFFECTIVE_BALANCE_INCREMENT``.
+     """
+     churn = max(
+         MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA,
+-        get_total_active_balance(state) // CHURN_LIMIT_QUOTIENT_GLOAS,
++        get_total_core_balance(state) // ACTIVATION_CHURN_LIMIT_QUOTIENT_IZAR,
+     )
+-    churn = churn - churn % EFFECTIVE_BALANCE_INCREMENT
+-    return min(MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS, churn)
++    return churn - churn % EFFECTIVE_BALANCE_INCREMENT
+```
+
+</details>
+
 #### New `get_attesting_set`
 
 *[New in Izar:EIP8558]*
@@ -2410,7 +2471,7 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 
 #### Modified `process_pending_deposits`
 
-*[Modified in Izar:EIP8530]*
+*[Modified in Izar:EIP8530:EIP8558]*
 
 ```python
 def process_pending_deposits(state: BeaconState) -> None:
@@ -2428,7 +2489,8 @@ def process_pending_deposits(state: BeaconState) -> None:
             break
 
         # Check if number of processed deposits has not reached the limit, otherwise, stop processing.
-        if next_deposit_index >= MAX_PENDING_DEPOSITS_PER_EPOCH:
+        # [Modified in Izar:EIP8558]
+        if next_deposit_index >= MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR:
             break
 
         # Read validator state
@@ -2489,7 +2551,8 @@ def process_pending_deposits(state: BeaconState) -> None:
          if deposit.slot > finalized_slot:
              break
 
-         if next_deposit_index >= MAX_PENDING_DEPOSITS_PER_EPOCH:
+-        if next_deposit_index >= MAX_PENDING_DEPOSITS_PER_EPOCH:
++        if next_deposit_index >= MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR:
              break
 
          is_validator_exited = False

@@ -4,11 +4,12 @@ from eth_consensus_specs.test.context import (
     single_phase,
     spec_state_test,
     spec_test,
+    with_all_phases_from_to,
     with_custom_state,
     with_gloas_and_later,
     with_presets,
 )
-from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.constants import GLOAS, IZAR, MINIMAL
 from eth_consensus_specs.test.helpers.forks import is_post_izar
 
 
@@ -93,7 +94,7 @@ def test_compute_weak_subjectivity_period_weighted_delta(spec, state):
     assert actual_wsp == expected_wsp
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @with_presets(
     [MINIMAL],
     reason="mainnet config leads to larger validator set than limit of public/private keys pre-generated",
