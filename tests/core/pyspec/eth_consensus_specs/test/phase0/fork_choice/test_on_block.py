@@ -1584,12 +1584,11 @@ def test_pull_up_on_tick(spec, state):
     yield "steps", test_steps
 
 
-@with_altair_and_later
-@spec_state_test
-def test_on_block_with_attester_slashing(spec, state):
+def run_on_block_with_attester_slashing(spec, state, epochs_old=0):
     """
-    Test that a block with an attester slashing discards the votes of the
-    validators it slashes.
+    Run a test where a block's attester slashing discards the votes of the
+    validators it slashes, with the block imported ``epochs_old`` epochs after
+    its epoch.
     """
     test_steps = []
     genesis_state = state.copy()
@@ -1650,6 +1649,14 @@ def test_on_block_with_attester_slashing(spec, state):
     check_head_against_root(spec, store, spec.hash_tree_root(block_1))
     output_head_check(spec, store, test_steps)
 
+    if epochs_old > 0:
+        # Import block_3 late, as a syncing node would
+        epoch = spec.compute_epoch_at_slot(block_3.slot) + epochs_old
+        slot = spec.compute_start_slot_at_epoch(epoch)
+        time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, slot)
+        on_tick_and_append_step(spec, store, time_ms, test_steps)
+        check_head_against_root(spec, store, spec.hash_tree_root(block_1))
+
     # Without the discarded votes, block_2 wins the tie and block_3 is the head
     yield from add_block(spec, store, signed_block_3, test_steps)
     assert len(store.equivocating_indices) > 0
@@ -1657,3 +1664,26 @@ def test_on_block_with_attester_slashing(spec, state):
     output_head_check(spec, store, test_steps)
 
     yield "steps", test_steps
+
+
+@with_altair_and_later
+@spec_state_test
+def test_on_block_with_attester_slashing(spec, state):
+    """
+    Test that a block with an attester slashing discards the votes of the
+    validators it slashes.
+    """
+    yield from run_on_block_with_attester_slashing(spec, state)
+
+
+@with_altair_and_later
+@spec_state_test
+def test_on_block_with_old_attester_slashing(spec, state):
+    """
+    Test that a block with an attester slashing discards the votes of the
+    validators it slashes when the block is imported during sync, older than
+    the window within which some implementations import block slashings.
+    """
+    # One epoch older than the window of 2 + MAX_SEED_LOOKAHEAD epochs
+    epochs_old = 3 + spec.MAX_SEED_LOOKAHEAD
+    yield from run_on_block_with_attester_slashing(spec, state, epochs_old=epochs_old)
