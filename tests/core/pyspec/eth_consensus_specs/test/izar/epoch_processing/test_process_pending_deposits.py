@@ -168,6 +168,32 @@ def test_top_up_exited_validator_postponed(spec, state):
 
 @with_izar_and_later
 @spec_state_test
+def test_saved_churn_dropped_when_top_up_postponed(spec, state):
+    """
+    Churn saved up for a large top-up is dropped once its validator exits, so
+    the deposits behind it use at most the churn of one epoch.
+    """
+    churn = spec.get_activation_churn_limit(state)
+    large = prepare_pending_deposit(spec, 0, 4 * churn)
+    state.pending_deposits.append(large)
+    for index in (1, 2, 3):
+        state.pending_deposits.append(prepare_pending_deposit(spec, index, churn))
+    waiting = list(state.pending_deposits)[2:]
+    state.deposit_balance_to_consume = 2 * churn
+    state.validators[0].exit_epoch = spec.get_current_epoch(state) + 5
+    pre_balances = list(state.balances)[:4]
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert state.balances[0] == pre_balances[0]
+    assert state.balances[1] == pre_balances[1] + churn
+    assert list(state.balances)[2:4] == pre_balances[2:4]
+    assert list(state.pending_deposits) == [*waiting, large]
+    assert state.deposit_balance_to_consume == 0
+
+
+@with_izar_and_later
+@spec_state_test
 def test_top_up_withdrawable_validator_applied_without_churn(spec, state):
     """
     Once the exited validator is withdrawable, its top-up is applied without

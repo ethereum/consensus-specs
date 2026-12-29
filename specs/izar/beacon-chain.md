@@ -2473,6 +2473,9 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 
 *[Modified in Izar:EIP8530:EIP8558]*
 
+*Note*: Churn saved up for a large deposit is not passed on when that deposit is
+postponed. The deposits behind it use at most the churn of one epoch.
+
 ```python
 def process_pending_deposits(state: BeaconState) -> None:
     next_epoch = get_current_epoch(state) + 1
@@ -2512,6 +2515,10 @@ def process_pending_deposits(state: BeaconState) -> None:
         elif is_validator_exited:
             # Validator is exiting, postpone the deposit until after withdrawable epoch
             deposits_to_postpone.append(deposit)
+            # [New in Izar:EIP8558]
+            available_for_processing = min(
+                available_for_processing, processed_amount + get_activation_churn_limit(state)
+            )
         else:
             # Check if deposit fits in the churn, otherwise, do no more deposit processing in this epoch.
             is_churn_limit_reached = processed_amount + deposit.amount > available_for_processing
@@ -2570,6 +2577,9 @@ def process_pending_deposits(state: BeaconState) -> None:
              apply_pending_deposit(state, deposit)
          elif is_validator_exited:
              deposits_to_postpone.append(deposit)
++            available_for_processing = min(
++                available_for_processing, processed_amount + get_activation_churn_limit(state)
++            )
          else:
              is_churn_limit_reached = processed_amount + deposit.amount > available_for_processing
              if is_churn_limit_reached:
