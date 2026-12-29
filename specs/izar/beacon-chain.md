@@ -3663,7 +3663,11 @@ def process_validator_deposit_request(state: BeaconState, request: ValidatorDepo
 *[Modified in Izar:EIP8148:EIP8394:EIP8530:EIP8561]*
 
 ```python
-def get_validator_from_deposit(deposit: PendingValidatorDeposit) -> Validator:
+def get_validator_from_deposit(
+    # [Modified in Izar:EIP8394]
+    deposit: PendingValidatorDeposit,
+) -> Validator:
+    # [New in Izar:EIP8148:EIP8561]
     maximum = deposit.max_effective_balance
     if maximum < MIN_ACTIVATION_BALANCE or maximum > MAX_EFFECTIVE_BALANCE_IZAR:
         maximum = MAX_EFFECTIVE_BALANCE_IZAR
@@ -3701,10 +3705,10 @@ def get_validator_from_deposit(deposit: PendingValidatorDeposit) -> Validator:
 <summary>Diff from Electra</summary>
 
 ```diff
--def get_validator_from_deposit(
+ def get_validator_from_deposit(
 -    pubkey: BLSPubkey, withdrawal_credentials: Bytes32, amount: Gwei
--) -> Validator:
-+def get_validator_from_deposit(deposit: PendingValidatorDeposit) -> Validator:
++    deposit: PendingValidatorDeposit,
+ ) -> Validator:
 +    maximum = deposit.max_effective_balance
 +    if maximum < MIN_ACTIVATION_BALANCE or maximum > MAX_EFFECTIVE_BALANCE_IZAR:
 +        maximum = MAX_EFFECTIVE_BALANCE_IZAR
