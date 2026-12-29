@@ -2425,6 +2425,9 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 by entering the core, which has its own churn. Top-ups that do not fit in the
 churn wait in order, and deposits for new validators pass them.
 
+*Note*: Churn saved up for a large top-up is not passed on when that top-up is
+postponed. The top-ups behind it use at most the churn of one epoch.
+
 ```python
 def process_pending_deposits(state: BeaconState) -> None:
     next_epoch = get_current_epoch(state) + 1
@@ -2470,6 +2473,11 @@ def process_pending_deposits(state: BeaconState) -> None:
         elif is_validator_exited:
             # Validator is exiting, postpone the deposit until after withdrawable epoch
             deposits_to_postpone.append(deposit)
+            # [New in Izar:EIP8558]
+            if not is_churn_limit_reached:
+                available_for_processing = min(
+                    available_for_processing, processed_amount + get_activation_churn_limit(state)
+                )
         else:
             # [Modified in Izar:EIP8558]
             # Check if top-up fits in the churn, otherwise, do no more top-ups in this epoch.
@@ -2535,6 +2543,10 @@ def process_pending_deposits(state: BeaconState) -> None:
 +            apply_pending_deposit(state, deposit)
          elif is_validator_exited:
              deposits_to_postpone.append(deposit)
++            if not is_churn_limit_reached:
++                available_for_processing = min(
++                    available_for_processing, processed_amount + get_activation_churn_limit(state)
++                )
          else:
 -            is_churn_limit_reached = processed_amount + deposit.amount > available_for_processing
 +            if processed_amount + deposit.amount > available_for_processing:
