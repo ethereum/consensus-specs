@@ -192,28 +192,37 @@ def test_native_deposits_start_epoch_after_legacy_queue_drains(spec, state):
 
 @with_izar_and_later
 @spec_state_test
-def test_postponed_legacy_top_ups_leave_native_queue_untouched(spec, state):
-    # Migrated top-ups identify the existing validator by its prefixed Izar key.
+def test_postponed_legacy_top_up_does_not_block_native_queue(spec, state):
+    """
+    A legacy top-up for an exited validator moves to the native queue. Native
+    deposits are processed while it waits, and it is applied once the validator
+    is withdrawable.
+    """
+    index = len(state.validators)
     validator = state.validators[0]
     validator.exit_epoch = spec.get_current_epoch(state)
-    validator.withdrawable_epoch = (
-        validator.exit_epoch + spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    validator.withdrawable_epoch = validator.exit_epoch + 2
+    legacy = spec.PendingDeposit(
+        pubkey=spec.XMSS_DEPOSIT_PREFIX + validator.pubkey,
+        amount=spec.EFFECTIVE_BALANCE_INCREMENT,
     )
-    count = spec.MAX_PENDING_DEPOSITS_PER_EPOCH - 1
-    deferred = [
-        spec.PendingDeposit(pubkey=spec.XMSS_DEPOSIT_PREFIX + validator.pubkey, amount=i + 1)
-        for i in range(count)
-    ]
-    state.pending_deposits = spec.PendingDeposits(data=deferred)
-    first = prepare_xmss_deposit(spec, 1, 1)
-    second = prepare_xmss_deposit(spec, 2, 1)
-    state.pending_validator_deposits = spec.PendingValidatorDeposits.of(first, second)
+    native = prepare_xmss_deposit(spec, index, 1)
+    state.pending_deposits.append(legacy)
+    state.pending_validator_deposits.append(native)
+    postponed = spec.PendingValidatorDeposit(pubkey=validator.pubkey, amount=legacy.amount)
 
     yield "pre", state
-    yield "slots", int(spec.SLOTS_PER_EPOCH)
+    yield "slots", 3 * int(spec.SLOTS_PER_EPOCH)
     next_epoch(spec, state)
-    yield "post", state
+    assert len(state.pending_deposits) == 0
+    assert list(state.pending_validator_deposits) == [native, postponed]
 
-    assert list(state.pending_deposits) == deferred
-    assert list(state.pending_validator_deposits) == [first, second]
-    assert state.deposit_balance_to_consume == 0
+    next_epoch(spec, state)
+    assert list(state.pending_validator_deposits) == [postponed]
+    assert state.balances[index] == native.amount
+    pre_balance = state.balances[0]
+
+    next_epoch(spec, state)
+    assert len(state.pending_validator_deposits) == 0
+    assert state.balances[0] > pre_balance
+    yield "post", state

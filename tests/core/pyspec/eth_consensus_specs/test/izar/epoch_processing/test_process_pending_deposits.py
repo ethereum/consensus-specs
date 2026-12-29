@@ -253,8 +253,9 @@ def test_top_up_withdrawable_validator_applied_without_churn(spec, state):
 def test_repeat_deposit_to_new_legacy_validator_is_postponed(spec, state):
     """
     A new validator named by a BLS public key is exited at once, so a second
-    deposit for it in the same epoch is a top-up to an exited validator,
-    postponed until it is withdrawable.
+    deposit for it in the same epoch is a top-up to an exited validator. It
+    moves to the other queue, where it waits until the validator is
+    withdrawable.
     """
     index = len(state.validators)
     amount = spec.MIN_ACTIVATION_BALANCE
@@ -267,7 +268,14 @@ def test_repeat_deposit_to_new_legacy_validator_is_postponed(spec, state):
     assert len(state.validators) == index + 1
     assert state.balances[index] == amount
     assert state.validators[index].exit_epoch == spec.get_current_epoch(state)
-    assert len(state.pending_deposits) == 1
+    assert len(state.pending_deposits) == 0
+    assert list(state.pending_validator_deposits) == [
+        spec.PendingValidatorDeposit(
+            pubkey=state.validators[index].pubkey,
+            amount=deposit.amount,
+            slot=deposit.slot,
+        )
+    ]
 
 
 # New validators named by an XMSS public key

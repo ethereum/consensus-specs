@@ -2533,7 +2533,7 @@ def apply_pending_validator_deposit(state: BeaconState, deposit: PendingValidato
 
 #### Modified `process_pending_deposits`
 
-*[Modified in Izar:EIP8530]*
+*[Modified in Izar:EIP8394:EIP8530]*
 
 ```python
 def process_pending_deposits(state: BeaconState) -> None:
@@ -2572,7 +2572,17 @@ def process_pending_deposits(state: BeaconState) -> None:
             apply_pending_deposit(state, deposit)
         elif is_validator_exited:
             # Validator is exiting, postpone the deposit until after withdrawable epoch
-            deposits_to_postpone.append(deposit)
+            # [Modified in Izar:EIP8394]
+            deposits_to_postpone.append(
+                PendingValidatorDeposit(
+                    pubkey=pubkey,
+                    vrf_root=VRFRoot(),
+                    execution_address=ExecutionAddress(),
+                    max_effective_balance=Gwei(0),
+                    amount=deposit.amount,
+                    slot=deposit.slot,
+                )
+            )
         else:
             # Check if deposit fits in the churn, otherwise, do no more deposit processing in this epoch.
             is_churn_limit_reached = processed_amount + deposit.amount > available_for_processing
@@ -2586,7 +2596,10 @@ def process_pending_deposits(state: BeaconState) -> None:
         # Regardless of how the deposit was handled, we move on in the queue.
         next_deposit_index += 1
 
-    state.pending_deposits = state.pending_deposits[next_deposit_index:] + deposits_to_postpone
+    # [Modified in Izar:EIP8394]
+    state.pending_deposits = state.pending_deposits[next_deposit_index:]
+    # [New in Izar:EIP8394]
+    state.pending_validator_deposits = state.pending_validator_deposits + deposits_to_postpone
 
     # Accumulate churn only if the churn limit has been hit.
     if is_churn_limit_reached:
@@ -2629,7 +2642,17 @@ def process_pending_deposits(state: BeaconState) -> None:
          if is_validator_withdrawn:
              apply_pending_deposit(state, deposit)
          elif is_validator_exited:
-             deposits_to_postpone.append(deposit)
+-            deposits_to_postpone.append(deposit)
++            deposits_to_postpone.append(
++                PendingValidatorDeposit(
++                    pubkey=pubkey,
++                    vrf_root=VRFRoot(),
++                    execution_address=ExecutionAddress(),
++                    max_effective_balance=Gwei(0),
++                    amount=deposit.amount,
++                    slot=deposit.slot,
++                )
++            )
          else:
              is_churn_limit_reached = processed_amount + deposit.amount > available_for_processing
              if is_churn_limit_reached:
@@ -2640,7 +2663,9 @@ def process_pending_deposits(state: BeaconState) -> None:
 
          next_deposit_index += 1
 
-     state.pending_deposits = state.pending_deposits[next_deposit_index:] + deposits_to_postpone
+-    state.pending_deposits = state.pending_deposits[next_deposit_index:] + deposits_to_postpone
++    state.pending_deposits = state.pending_deposits[next_deposit_index:]
++    state.pending_validator_deposits = state.pending_validator_deposits + deposits_to_postpone
 
      if is_churn_limit_reached:
          state.deposit_balance_to_consume = available_for_processing - processed_amount
