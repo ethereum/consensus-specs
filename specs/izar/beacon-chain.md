@@ -2441,7 +2441,8 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     pubkey = compute_deposit_pubkey(deposit.pubkey, deposit.withdrawal_credentials)
     validator_pubkeys = [validator.pubkey for validator in state.validators]
     if pubkey in validator_pubkeys:
-        increase_balance(state, ValidatorIndex(validator_pubkeys.index(pubkey)), deposit.amount)
+        validator_index = ValidatorIndex(validator_pubkeys.index(pubkey))
+        increase_balance(state, validator_index, deposit.amount)
         return
 
     if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
@@ -2492,7 +2493,8 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 -                state, deposit.pubkey, deposit.withdrawal_credentials, deposit.amount
 -            )
 +    if pubkey in validator_pubkeys:
-+        increase_balance(state, ValidatorIndex(validator_pubkeys.index(pubkey)), deposit.amount)
++        validator_index = ValidatorIndex(validator_pubkeys.index(pubkey))
++        increase_balance(state, validator_index, deposit.amount)
 +        return
 +
 +    if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
