@@ -173,8 +173,9 @@ def test_new_validator_deposits_pass_waiting_top_ups(spec, state):
 @spec_state_test
 def test_pending_deposits_per_epoch_limit(spec, state):
     """
-    An epoch creates at most `MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR` validators.
-    Waiting top-ups do not count, so they cannot fill the limit.
+    An epoch processes at most `MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR` deposits,
+    all of which can be for new validators. Top-ups that wait for churn do not
+    count, so they cannot fill the limit.
     """
     index = len(state.validators)
     limit = spec.MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR
@@ -189,26 +190,56 @@ def test_pending_deposits_per_epoch_limit(spec, state):
     assert list(state.pending_deposits) == top_ups + deposits[limit:]
 
 
-@with_izar_and_later
-@spec_state_test
-def test_pending_deposits_per_epoch_limit_applied_top_ups(spec, state):
+def run_test_pending_top_ups_per_epoch_limit(spec, state, applied):
     """
-    Top-ups that consume churn do not count toward the limit, so small ones
-    cannot hold up deposits for new validators.
+    An epoch processes at most `MAX_PENDING_TOP_UPS_PER_EPOCH` top-ups, here of
+    validator 0. The other ones wait at the front of the queue without counting
+    toward the limit of all deposits, and no churn is saved up for them.
     """
     index = len(state.validators)
     limit = spec.MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR
-    amount = spec.get_activation_churn_limit(state) // limit
+    top_up_limit = spec.MAX_PENDING_TOP_UPS_PER_EPOCH
     pre_balance = state.balances[0]
-    top_ups = [prepare_pending_deposit(spec, 0, amount) for _ in range(limit)]
+    # They have different amounts, and all of them fit in the churn
+    top_ups = [prepare_pending_deposit(spec, 0, i + 1) for i in range(limit + 1)]
     deposits = [prepare_xmss_deposit(spec, index + i, 32) for i in range(limit + 1)]
     state.pending_deposits = spec.PendingDeposits.of(*top_ups, *deposits)
 
     yield from run_process_pending_deposits(spec, state)
 
-    assert state.balances[0] == pre_balance + limit * amount
-    assert len(state.validators) == index + limit
-    assert list(state.pending_deposits) == deposits[limit:]
+    processed, waiting = top_ups[:top_up_limit], top_ups[top_up_limit:]
+    new_validator_count = limit - top_up_limit
+    assert len(state.validators) == index + new_validator_count
+    remaining = waiting + deposits[new_validator_count:]
+    if applied:
+        assert state.balances[0] == pre_balance + sum(d.amount for d in processed)
+        assert list(state.pending_deposits) == remaining
+    else:
+        assert state.balances[0] == pre_balance
+        assert list(state.pending_deposits) == remaining + processed
+    assert state.deposit_balance_to_consume == 0
+
+
+@with_izar_and_later
+@spec_state_test
+def test_pending_top_ups_per_epoch_limit(spec, state):
+    yield from run_test_pending_top_ups_per_epoch_limit(spec, state, applied=True)
+
+
+@with_izar_and_later
+@spec_state_test
+def test_pending_top_ups_per_epoch_limit__exiting(spec, state):
+    state.validators[0].exit_epoch = spec.get_current_epoch(state)
+    state.validators[0].withdrawable_epoch = spec.get_current_epoch(state) + 10
+    yield from run_test_pending_top_ups_per_epoch_limit(spec, state, applied=False)
+
+
+@with_izar_and_later
+@spec_state_test
+def test_pending_top_ups_per_epoch_limit__withdrawable(spec, state):
+    state.validators[0].exit_epoch = spec.get_current_epoch(state)
+    state.validators[0].withdrawable_epoch = spec.get_current_epoch(state)
+    yield from run_test_pending_top_ups_per_epoch_limit(spec, state, applied=True)
 
 
 @with_izar_and_later

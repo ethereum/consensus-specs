@@ -463,7 +463,8 @@ validator each, which carry two signatures.
 
 | Name                                  | Value                  |
 | ------------------------------------- | ---------------------- |
-| `MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR` | `Uint64(2**7)` (= 128) |
+| `MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR` | `Uint64(2**8)` (= 256) |
+| `MAX_PENDING_TOP_UPS_PER_EPOCH`       | `Uint64(2**7)` (= 128) |
 
 ## Configs
 
@@ -2425,6 +2426,10 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 by entering the core, which has its own churn. Top-ups that do not fit in the
 churn wait in order, and deposits for new validators pass them.
 
+*Note*: At most `MAX_PENDING_TOP_UPS_PER_EPOCH` of the deposits processed in an
+epoch are top-ups, so that top-ups cannot hold back new validators. The other
+top-ups wait, and churn is not saved up for them.
+
 *Note*: Churn saved up for a large top-up is not passed on when that top-up is
 postponed. The top-ups behind it use at most the churn of one epoch.
 
@@ -2448,7 +2453,7 @@ def process_pending_deposits(state: BeaconState) -> None:
 
         # Check if number of processed deposits has not reached the limit, otherwise, stop processing.
         # [Modified in Izar:EIP8558]
-        if next_deposit_index - top_up_count >= MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR:
+        if next_deposit_index - len(waiting_top_ups) >= MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR:
             break
 
         # Read validator state
@@ -2464,24 +2469,30 @@ def process_pending_deposits(state: BeaconState) -> None:
             is_validator_exited = validator.exit_epoch < FAR_FUTURE_EPOCH
             is_validator_withdrawn = validator.withdrawable_epoch < next_epoch
 
-        if is_validator_withdrawn:
+        # [New in Izar:EIP8558]
+        is_top_up = pubkey in validator_pubkeys
+        if is_top_up and top_up_count >= MAX_PENDING_TOP_UPS_PER_EPOCH:
+            # Top-up limit reached, do no more top-ups in this epoch
+            waiting_top_ups.append(deposit)
+        elif is_validator_withdrawn:
             # Deposited balance will never become active. Increase balance but do not consume churn
             apply_pending_deposit(state, deposit)
+            # [New in Izar:EIP8558]
+            top_up_count += 1
         # [New in Izar:EIP8558]
-        elif pubkey not in validator_pubkeys:
+        elif not is_top_up:
             # New validators consume churn when they enter the core
             apply_pending_deposit(state, deposit)
         elif is_validator_exited:
             # Validator is exiting, postpone the deposit until after withdrawable epoch
             deposits_to_postpone.append(deposit)
             # [New in Izar:EIP8558]
+            top_up_count += 1
             if not is_churn_limit_reached:
                 available_for_processing = min(
                     available_for_processing, processed_amount + get_activation_churn_limit(state)
                 )
         else:
-            # [New in Izar:EIP8558]
-            top_up_count += 1
             # [Modified in Izar:EIP8558]
             # Check if top-up fits in the churn, otherwise, do no more top-ups in this epoch.
             if processed_amount + deposit.amount > available_for_processing:
@@ -2492,6 +2503,7 @@ def process_pending_deposits(state: BeaconState) -> None:
                 # Consume churn and apply top-up.
                 processed_amount += deposit.amount
                 apply_pending_deposit(state, deposit)
+                top_up_count += 1
 
         # Regardless of how the deposit was handled, we move on in the queue.
         next_deposit_index += 1
@@ -2527,7 +2539,7 @@ def process_pending_deposits(state: BeaconState) -> None:
              break
 
 -        if next_deposit_index >= MAX_PENDING_DEPOSITS_PER_EPOCH:
-+        if next_deposit_index - top_up_count >= MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR:
++        if next_deposit_index - len(waiting_top_ups) >= MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR:
              break
 
          is_validator_exited = False
@@ -2541,19 +2553,24 @@ def process_pending_deposits(state: BeaconState) -> None:
              is_validator_exited = validator.exit_epoch < FAR_FUTURE_EPOCH
              is_validator_withdrawn = validator.withdrawable_epoch < next_epoch
 
-         if is_validator_withdrawn:
-             apply_pending_deposit(state, deposit)
-+        elif pubkey not in validator_pubkeys:
+-        if is_validator_withdrawn:
++        is_top_up = pubkey in validator_pubkeys
++        if is_top_up and top_up_count >= MAX_PENDING_TOP_UPS_PER_EPOCH:
++            waiting_top_ups.append(deposit)
++        elif is_validator_withdrawn:
 +            apply_pending_deposit(state, deposit)
++            top_up_count += 1
++        elif not is_top_up:
+             apply_pending_deposit(state, deposit)
          elif is_validator_exited:
              deposits_to_postpone.append(deposit)
++            top_up_count += 1
 +            if not is_churn_limit_reached:
 +                available_for_processing = min(
 +                    available_for_processing, processed_amount + get_activation_churn_limit(state)
 +                )
          else:
 -            is_churn_limit_reached = processed_amount + deposit.amount > available_for_processing
-+            top_up_count += 1
 +            if processed_amount + deposit.amount > available_for_processing:
 +                is_churn_limit_reached = True
              if is_churn_limit_reached:
@@ -2565,6 +2582,7 @@ def process_pending_deposits(state: BeaconState) -> None:
 +            else:
 +                processed_amount += deposit.amount
 +                apply_pending_deposit(state, deposit)
++                top_up_count += 1
 
          next_deposit_index += 1
 

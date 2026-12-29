@@ -29,5 +29,7 @@ MAX_ATTESTER_SLASHINGS_IZAR: 32
 
 # Pending deposits processing
 # ---------------------------------------------------------------
-# 2**7 (= 128) pending deposits
-MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR: 128
+# 2**8 (= 256) pending deposits
+MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR: 256
+# 2**7 (= 128) pending top-ups
+MAX_PENDING_TOP_UPS_PER_EPOCH: 128
