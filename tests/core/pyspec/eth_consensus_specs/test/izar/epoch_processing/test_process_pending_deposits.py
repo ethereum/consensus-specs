@@ -4,7 +4,7 @@ from eth_consensus_specs.test.context import (
     spec_state_test,
     with_izar_and_later,
 )
-from eth_consensus_specs.test.helpers.constants import HEZE
+from eth_consensus_specs.test.helpers.constants import GLOAS, HEZE, IZAR
 from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
 from eth_consensus_specs.test.helpers.epoch_processing import (
     get_deposit_process_name,
@@ -89,6 +89,74 @@ def test_new_validator_bls_named_deposits_other_credentials(spec, state):
         assert validator.exit_epoch == spec.get_current_epoch(state)
         assert state.balances[index + offset] == deposit.amount
     assert len(state.pending_deposits) == 0
+
+
+@with_izar_and_later
+@spec_configured_state_test(
+    {**fork_epochs_at_genesis(GLOAS), "HEZE_FORK_EPOCH": 1, "IZAR_FORK_EPOCH": 2}
+)
+def test_new_validator_bls_withdrawal_credentials_by_deposit_slot(spec, state):
+    """
+    A pending deposit for a new validator with BLS withdrawal credentials
+    creates the validator if it was processed before Heze, and is skipped if it
+    was processed at the Heze fork slot. The validator has no execution address,
+    so its balance is never withdrawn.
+    """
+    set_fork_in_past(spec, state)
+    heze_slot = spec.compute_start_slot_at_epoch(spec.config.HEZE_FORK_EPOCH)
+    index = len(state.validators)
+    amount = spec.MIN_ACTIVATION_BALANCE
+    for offset, slot in enumerate((heze_slot - 1, heze_slot)):
+        pubkey = pubkeys[index + offset]
+        credentials = spec.BLS_WITHDRAWAL_PREFIX + spec.sha256(pubkey)[1:]
+        deposit = legacy_deposit(spec, index + offset, amount, withdrawal_credentials=credentials)
+        deposit.slot = slot
+        state.pending_deposits.append(deposit)
+    pre_heze_deposit = state.pending_deposits[0].copy()
+    state.deposit_balance_to_consume = 2 * amount
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert len(state.pending_deposits) == 0
+    assert len(state.validators) == index + 1
+    validator = state.validators[index]
+    assert validator.pubkey == spec.compute_deposit_pubkey(
+        pre_heze_deposit.pubkey, pre_heze_deposit.withdrawal_credentials
+    )
+    assert validator.execution_address == spec.ExecutionAddress()
+    assert validator.exit_epoch == spec.get_current_epoch(state)
+    assert state.balances[index] == amount
+    assert not spec.is_fully_withdrawable_validator(
+        validator, state.balances[index], validator.withdrawable_epoch
+    )
+
+
+@with_izar_and_later
+@spec_configured_state_test(fork_epochs_at_genesis(IZAR))
+def test_top_up_bls_withdrawal_credentials(spec, state):
+    """
+    A pending top-up with BLS withdrawal credentials is credited even if it was
+    processed after Heze.
+    """
+    validator_index = 0
+    pre_validator_count = len(state.validators)
+    pre_balance = state.balances[validator_index]
+    amount = spec.EFFECTIVE_BALANCE_INCREMENT
+    deposit = legacy_deposit(
+        spec,
+        validator_index,
+        amount,
+        withdrawal_credentials=spec.BLS_WITHDRAWAL_PREFIX + bytes(31),
+    )
+    deposit.pubkey = spec.XMSS_DEPOSIT_PREFIX + state.validators[validator_index].pubkey
+    assert spec.compute_epoch_at_slot(deposit.slot) >= spec.config.HEZE_FORK_EPOCH
+    state.pending_deposits.append(deposit)
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert len(state.pending_deposits) == 0
+    assert len(state.validators) == pre_validator_count
+    assert state.balances[validator_index] == pre_balance + amount
 
 
 @with_izar_and_later

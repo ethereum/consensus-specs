@@ -2434,6 +2434,9 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
     if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
         if compute_epoch_at_slot(deposit.slot) >= HEZE_FORK_EPOCH:
             return
+        execution_address = ExecutionAddress()
+    else:
+        execution_address = ExecutionAddress(deposit.withdrawal_credentials[12:])
 
     index = get_index_for_new_validator(state)
     add_validator_to_registry(
@@ -2441,7 +2444,7 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
         PendingValidatorDeposit(
             pubkey=pubkey,
             vrf_root=VRFRoot(),
-            execution_address=ExecutionAddress(deposit.withdrawal_credentials[12:]),
+            execution_address=execution_address,
             max_effective_balance=MAX_EFFECTIVE_BALANCE_IZAR,
             amount=deposit.amount,
             slot=deposit.slot,
@@ -2473,9 +2476,6 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 -            add_validator_to_registry(
 -                state, deposit.pubkey, deposit.withdrawal_credentials, deposit.amount
 -            )
--    else:
--        validator_index = ValidatorIndex(validator_pubkeys.index(deposit.pubkey))
--        increase_balance(state, validator_index, deposit.amount)
 +    if pubkey in validator_pubkeys:
 +        increase_balance(state, ValidatorIndex(validator_pubkeys.index(pubkey)), deposit.amount)
 +        return
@@ -2483,6 +2483,11 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 +    if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
 +        if compute_epoch_at_slot(deposit.slot) >= HEZE_FORK_EPOCH:
 +            return
++        execution_address = ExecutionAddress()
+     else:
+-        validator_index = ValidatorIndex(validator_pubkeys.index(deposit.pubkey))
+-        increase_balance(state, validator_index, deposit.amount)
++        execution_address = ExecutionAddress(deposit.withdrawal_credentials[12:])
 +
 +    index = get_index_for_new_validator(state)
 +    add_validator_to_registry(
@@ -2490,7 +2495,7 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 +        PendingValidatorDeposit(
 +            pubkey=pubkey,
 +            vrf_root=VRFRoot(),
-+            execution_address=ExecutionAddress(deposit.withdrawal_credentials[12:]),
++            execution_address=execution_address,
 +            max_effective_balance=MAX_EFFECTIVE_BALANCE_IZAR,
 +            amount=deposit.amount,
 +            slot=deposit.slot,

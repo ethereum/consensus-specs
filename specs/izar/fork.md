@@ -295,16 +295,14 @@ def initiate_legacy_validator_exits(pre: heze.BeaconState, post: BeaconState) ->
 
 #### New `process_legacy_deposits`
 
-*Note*: Pending deposits with BLS withdrawal credentials are discarded,
-including top-ups. A remaining pending deposit for an existing validator is
-updated to its XMSS public key. A deposit for a consolidation source stays with
-the source, even if its entire balance was consolidated at the upgrade.
+*Note*: A pending deposit for an existing validator is updated to its XMSS
+public key. A deposit for a consolidation source stays with the source, even if
+its entire balance was consolidated at the upgrade.
 
 *Note*: A pending deposit for a validator that does not exist yet keeps its BLS
-public key. The validator it creates after the upgrade is exited at once, so the
-deposit is refunded to the execution address of its withdrawal credentials. A
-deposit with BLS withdrawal credentials creates no validator and is not
-refunded.
+public key. If it has execution withdrawal credentials, it is refunded after the
+upgrade by creating a validator that is exited at once. If it has BLS withdrawal
+credentials, it is not refunded.
 
 *Note*: A pending deposit naming an XMSS public key is invalid before the
 upgrade and is removed, as it could otherwise create the validator through which
@@ -318,8 +316,6 @@ def process_legacy_deposits(pre: heze.BeaconState, post: BeaconState) -> None:
 
     pending_deposits = PendingDeposits()
     for deposit in pre.pending_deposits:
-        if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
-            continue
         if deposit.pubkey in bls_pubkey_to_index:
             validator_index = bls_pubkey_to_index[deposit.pubkey]
             xmss_pubkey = post.validators[validator_index].pubkey

@@ -377,7 +377,11 @@ def test_fork_pending_top_up_deposit(spec, phases, state):
 @spec_test
 @with_state
 @with_meta_tags(IZAR_FORK_TEST_META_TAGS)
-def test_fork_discards_pending_bls_withdrawal_credentials(spec, phases, state):
+def test_fork_pending_bls_withdrawal_credentials(spec, phases, state):
+    """
+    Pending deposits with BLS withdrawal credentials are kept, both for an
+    existing validator and for a new one.
+    """
     register_xmss_pubkeys(spec, state)
     for index in (0, len(state.validators)):
         state.pending_deposits.append(
@@ -390,7 +394,7 @@ def test_fork_discards_pending_bls_withdrawal_credentials(spec, phases, state):
             )
         )
     post_state = yield from run_fork_test(phases[IZAR], state)
-    assert len(post_state.pending_deposits) == 0
+    assert len(post_state.pending_deposits) == 2
 
 
 @with_phases(phases=[HEZE], other_phases=[IZAR])

@@ -142,8 +142,7 @@ def run_fork_test(post_spec, pre_state):
     kept_deposits = [
         deposit
         for deposit in pre_state.pending_deposits
-        if deposit.withdrawal_credentials[:1] != post_spec.BLS_WITHDRAWAL_PREFIX
-        and (deposit.pubkey in pre_pubkeys or post_spec.is_legacy_pubkey(deposit.pubkey))
+        if deposit.pubkey in pre_pubkeys or post_spec.is_legacy_pubkey(deposit.pubkey)
     ]
     assert len(post_state.pending_validator_deposits) == 0
     for pre_deposit, post_deposit in zip(kept_deposits, post_state.pending_deposits, strict=True):
