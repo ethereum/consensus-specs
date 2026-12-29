@@ -3,7 +3,10 @@ from eth_consensus_specs.test.context import (
     spec_state_test,
     with_gloas_and_later,
 )
-from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
+from eth_consensus_specs.test.helpers.block import (
+    build_empty_block,
+    build_empty_block_for_next_slot,
+)
 from eth_consensus_specs.test.helpers.execution_payload import (
     build_execution_payload_envelope,
     build_signed_execution_payload_envelope,
@@ -24,8 +27,8 @@ from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
     run_validate_gossip,
-    setup_store_with_empty_finalized_slot,
     setup_store_with_failed_block,
+    setup_store_with_finalized_fork,
     wrap_genesis_block,
 )
 from eth_consensus_specs.test.helpers.signatures import (
@@ -297,16 +300,19 @@ def test_gossip_execution_payload_envelope__reject_invalid_signature(spec, state
 
 @with_gloas_and_later
 @spec_state_test
-def test_gossip_execution_payload_envelope__ignore_pre_finalized(spec, state):
-    """An envelope whose payload slot is before the latest finalized slot is ignored."""
+def test_gossip_execution_payload_envelope__ignore_not_later_than_finalized_slot(spec, state):
+    """An envelope at the latest finalized slot is ignored."""
     anchor_state = state.copy()
     yield "topic", "meta", "execution_payload"
 
-    # The envelope is for the finalized block, which is before the finalized slot
-    store, blocks, finalized_state = setup_store_with_empty_finalized_slot(spec, state)
-    finalized_block = blocks[1]
+    # The envelope is for the finalized block, which is at the finalized slot
+    finalized_slot = spec.compute_start_slot_at_epoch(spec.Epoch(2))
+    block = build_empty_block(spec, state, slot=finalized_slot)
+    commit_bid_to_execution_payload(spec, state, block)
+    store, blocks, _ = setup_store_with_finalized_fork(spec, state, finalized_block=block)
+    finalized_root = store.finalized_checkpoint.root
     signed_envelope = build_signed_execution_payload_envelope(
-        spec, finalized_state, finalized_block.message.hash_tree_root(), finalized_block
+        spec, store.block_states[finalized_root], finalized_root, blocks[1]
     )
     yield "state", anchor_state
     for signed in blocks:
@@ -322,7 +328,7 @@ def test_gossip_execution_payload_envelope__ignore_pre_finalized(spec, state):
         spec, seen=seen, store=store, signed_execution_payload_envelope=signed_envelope
     )
     assert result == "ignore"
-    assert reason == "envelope is from a slot before the latest finalized slot"
+    assert reason == "envelope is not from a slot greater than the latest finalized slot"
     messages.append(
         {
             "message": get_filename(signed_envelope),

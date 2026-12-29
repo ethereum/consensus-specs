@@ -899,10 +899,10 @@ def validate_execution_payload_envelope_gossip(
 
     state = store.block_states[block_root]
 
-    # [IGNORE] The envelope is from a slot greater than or equal to the latest finalized slot
+    # [IGNORE] The envelope is from a slot greater than the latest finalized slot
     finalized_slot = compute_start_slot_at_epoch(store.finalized_checkpoint.epoch)
-    if payload.slot_number < finalized_slot:
-        raise GossipIgnore("envelope is from a slot before the latest finalized slot")
+    if payload.slot_number <= finalized_slot:
+        raise GossipIgnore("envelope is not from a slot greater than the latest finalized slot")
 
     block = store.blocks[block_root]
     bid = block.body.signed_execution_payload_bid.message
