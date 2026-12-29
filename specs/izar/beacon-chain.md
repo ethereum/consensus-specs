@@ -3476,6 +3476,11 @@ def get_validator_from_deposit(
     if requested_threshold > MAX_EFFECTIVE_BALANCE_IZAR:
         sweep_threshold = MAX_EFFECTIVE_BALANCE_IZAR
 
+    # [New in Izar]
+    execution_address = ExecutionAddress(withdrawal_credentials[12:])
+    if withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
+        execution_address = ExecutionAddress()
+
     validator = Validator(
         # [New in Izar]
         version=Uint8(0),
@@ -3483,7 +3488,7 @@ def get_validator_from_deposit(
         # [New in Izar:EIP8530]
         vrf_root=vrf_root,
         # [New in Izar]
-        execution_address=ExecutionAddress(withdrawal_credentials[12:]),
+        execution_address=execution_address,
         # [New in Izar:EIP8148]
         max_effective_balance=sweep_threshold,
         effective_balance=Gwei(0),
@@ -3521,12 +3526,16 @@ def get_validator_from_deposit(
 +    if requested_threshold > MAX_EFFECTIVE_BALANCE_IZAR:
 +        sweep_threshold = MAX_EFFECTIVE_BALANCE_IZAR
 +
++    execution_address = ExecutionAddress(withdrawal_credentials[12:])
++    if withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
++        execution_address = ExecutionAddress()
++
      validator = Validator(
 +        version=Uint8(0),
          pubkey=pubkey,
 -        withdrawal_credentials=withdrawal_credentials,
 +        vrf_root=vrf_root,
-+        execution_address=ExecutionAddress(withdrawal_credentials[12:]),
++        execution_address=execution_address,
 +        max_effective_balance=sweep_threshold,
          effective_balance=Gwei(0),
          slashed=Boolean(False),

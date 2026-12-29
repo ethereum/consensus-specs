@@ -302,8 +302,10 @@ its entire balance was consolidated at the upgrade.
 *Note*: A pending deposit for a validator that does not exist yet keeps its BLS
 public key. The validator it creates after the upgrade is exited at once, so the
 deposit is refunded to the execution address of its withdrawal credentials. A
-deposit with BLS withdrawal credentials or an invalid signature creates no
-validator and is not refunded.
+deposit with BLS withdrawal credentials or an invalid signature is not refunded.
+It creates no validator, except that a deposit from before Heze with BLS
+withdrawal credentials and a valid signature creates one without an execution
+address, whose balance stays locked.
 
 *Note*: A pending deposit naming an XMSS public key is invalid before the
 upgrade and is removed, as it could otherwise create the validator through which
