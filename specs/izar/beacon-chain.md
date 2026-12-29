@@ -1392,9 +1392,10 @@ def compute_legacy_xmss_pubkey(pubkey: Bytes48) -> XMSSPubkey:
 
 *[New in Izar:EIP8530]*
 
-*Note*: A legacy deposit gets the key that the upgrade gives a validator with
-the same BLS public key, because Heze can have applied the deposit on another
-branch. Otherwise, the validator would have different keys on the two branches.
+*Note*: A legacy deposit gets the key that the upgrade gives an unregistered
+validator with the same BLS public key, because Heze can have applied the
+deposit on another branch. Otherwise, the validator would have different keys on
+the two branches.
 
 ```python
 def compute_validator_deposit_pubkey(pubkey: Bytes48) -> XMSSPubkey:
