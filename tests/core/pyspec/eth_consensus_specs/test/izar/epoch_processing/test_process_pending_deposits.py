@@ -273,7 +273,6 @@ def test_repeat_deposit_to_new_legacy_validator_is_postponed(spec, state):
         spec.PendingValidatorDeposit(
             pubkey=state.validators[index].pubkey,
             amount=deposit.amount,
-            is_top_up=True,
             slot=deposit.slot,
         )
     ]
@@ -363,72 +362,6 @@ def test_xmss_deposit_existing_key_tops_up(spec, state):
 
     assert len(state.validators) == count
     assert state.balances[0] == control.balances[0] + 64 * spec.EFFECTIVE_BALANCE_INCREMENT
-
-
-@with_izar_and_later
-@spec_state_test
-def test_xmss_top_up_existing_validator(spec, state):
-    """
-    A top-up for an existing validator is credited and preserves its
-    registration.
-    """
-    validator = state.validators[0].copy()
-    count = len(state.validators)
-    amount = spec.EFFECTIVE_BALANCE_INCREMENT
-    pre_balance = state.balances[0]
-    state.pending_validator_deposits.append(
-        spec.PendingValidatorDeposit(pubkey=validator.pubkey, amount=amount, is_top_up=True)
-    )
-
-    yield from run_process_pending_deposits(spec, state)
-
-    assert len(state.validators) == count
-    assert state.validators[0] == validator
-    assert state.balances[0] == pre_balance + amount
-    assert len(state.pending_validator_deposits) == 0
-
-
-@with_izar_and_later
-@spec_state_test
-def test_xmss_top_up_unknown_key_ignored(spec, state):
-    """
-    A top-up that names an unknown public key is ignored and does not create a
-    validator.
-    """
-    index = len(state.validators)
-    deposit = prepare_xmss_deposit(spec, index, 32)
-    deposit.is_top_up = True
-    state.pending_validator_deposits.append(deposit)
-    pre_balances = state.balances.copy()
-
-    yield from run_process_pending_deposits(spec, state)
-
-    assert len(state.validators) == index
-    assert state.balances == pre_balances
-    assert len(state.pending_validator_deposits) == 0
-
-
-@with_izar_and_later
-@spec_state_test
-def test_xmss_top_up_follows_deposit_in_queue(spec, state):
-    """
-    A top-up is credited to a validator that a deposit ahead of it in the queue
-    creates.
-    """
-    index = len(state.validators)
-    deposit = prepare_xmss_deposit(spec, index, 32)
-    top_up = spec.PendingValidatorDeposit(
-        pubkey=deposit.pubkey, amount=spec.EFFECTIVE_BALANCE_INCREMENT, is_top_up=True
-    )
-    state.pending_validator_deposits.append(deposit)
-    state.pending_validator_deposits.append(top_up)
-
-    yield from run_process_pending_deposits(spec, state)
-
-    assert len(state.validators) == index + 1
-    assert state.validators[index].execution_address == deposit.execution_address
-    assert state.balances[index] == deposit.amount + top_up.amount
-    assert len(state.pending_validator_deposits) == 0
 
 
 @with_izar_and_later

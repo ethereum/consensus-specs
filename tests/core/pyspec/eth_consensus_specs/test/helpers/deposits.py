@@ -348,10 +348,7 @@ def get_pending_deposit_queue(spec, state):
 def pending_validator_top_up(spec, validator, amount):
     if is_post_izar(spec):
         return spec.PendingValidatorDeposit(
-            pubkey=validator.pubkey,
-            amount=amount,
-            is_top_up=True,
-            slot=spec.GENESIS_SLOT,
+            pubkey=validator.pubkey, amount=amount, slot=spec.GENESIS_SLOT
         )
     return spec.PendingDeposit(
         pubkey=validator.pubkey,
