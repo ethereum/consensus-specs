@@ -2435,6 +2435,9 @@ def process_attesting_set_update(state: BeaconState) -> None:
 
 ```python
 def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
+    """
+    Apply ``deposit``, exiting the validator at once if it creates one.
+    """
     pubkey = compute_deposit_pubkey(deposit.pubkey, deposit.withdrawal_credentials)
     validator_pubkeys = [validator.pubkey for validator in state.validators]
     if pubkey in validator_pubkeys:
@@ -2472,9 +2475,10 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 
 ```diff
  def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
--    """
+     """
 -    Applies ``deposit`` to the ``state`` without creating validators with BLS withdrawal credentials.
--    """
++    Apply ``deposit``, exiting the validator at once if it creates one.
+     """
 +    pubkey = compute_deposit_pubkey(deposit.pubkey, deposit.withdrawal_credentials)
      validator_pubkeys = [validator.pubkey for validator in state.validators]
 -    if deposit.pubkey not in validator_pubkeys:
