@@ -3936,8 +3936,8 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
 target are equal no longer switches the validator to compounding credentials.
 
 *Note*: A consolidation request is ignored if it would leave its target more
-than `EFFECTIVE_BALANCE_INCREMENT` above its maximum effective balance, an
-excess that the sweep would withdraw at once.
+than `2 * MIN_ACTIVATION_BALANCE` above its maximum effective balance, an excess
+that the sweep would withdraw at once.
 
 ```python
 def process_consolidation_request(
@@ -3981,7 +3981,7 @@ def process_consolidation_request(
 
     # [New in Izar]
     consolidated_balance = state.balances[source_index] + state.balances[target_index]
-    if consolidated_balance > target_validator.max_effective_balance + EFFECTIVE_BALANCE_INCREMENT:
+    if consolidated_balance > target_validator.max_effective_balance + 2 * MIN_ACTIVATION_BALANCE:
         return
 
     # Verify the source and the target are active
@@ -4053,7 +4053,7 @@ def process_consolidation_request(
 
 -    if not has_compounding_withdrawal_credential(target_validator):
 +    consolidated_balance = state.balances[source_index] + state.balances[target_index]
-+    if consolidated_balance > target_validator.max_effective_balance + EFFECTIVE_BALANCE_INCREMENT:
++    if consolidated_balance > target_validator.max_effective_balance + 2 * MIN_ACTIVATION_BALANCE:
          return
 
      current_epoch = get_current_epoch(state)

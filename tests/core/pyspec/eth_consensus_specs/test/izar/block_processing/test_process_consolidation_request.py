@@ -125,16 +125,16 @@ def test_consolidation_outside_attesting_set(spec, state):
 @with_izar_and_later
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @spec_state_test
-def test_consolidation_to_target_sweep_threshold_plus_increment(spec, state):
+def test_consolidation_to_target_sweep_threshold_plus_margin(spec, state):
     """
     A consolidation is accepted when the source and target balances add up to
-    exactly one increment above the target's sweep threshold.
+    exactly ``2 * MIN_ACTIVATION_BALANCE`` above the target's sweep threshold.
     """
     request = prepare_consolidation(spec, state, target_max_effective_balance_eth=48)
     target = state.validators[TARGET_INDEX]
     state.balances[TARGET_INDEX] = (
         target.max_effective_balance
-        + spec.EFFECTIVE_BALANCE_INCREMENT
+        + 2 * spec.MIN_ACTIVATION_BALANCE
         - state.balances[SOURCE_INDEX]
     )
 
@@ -147,13 +147,13 @@ def test_consolidation_to_target_sweep_threshold_plus_increment(spec, state):
 def test_consolidation_over_target_sweep_threshold_ignored(spec, state):
     """
     A consolidation is ignored when the source and target balances add up to
-    more than one increment above the target's sweep threshold.
+    more than ``2 * MIN_ACTIVATION_BALANCE`` above the target's sweep threshold.
     """
     request = prepare_consolidation(spec, state, target_max_effective_balance_eth=48)
     target = state.validators[TARGET_INDEX]
     state.balances[TARGET_INDEX] = (
         target.max_effective_balance
-        + spec.EFFECTIVE_BALANCE_INCREMENT
+        + 2 * spec.MIN_ACTIVATION_BALANCE
         - state.balances[SOURCE_INDEX]
         + 1
     )
@@ -164,17 +164,17 @@ def test_consolidation_over_target_sweep_threshold_ignored(spec, state):
 @with_izar_and_later
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @spec_state_test
-def test_consolidation_to_target_at_min_activation_balance_ignored(spec, state):
+def test_consolidation_to_target_at_min_activation_balance(spec, state):
     """
     A consolidation into a target whose sweep threshold is
-    ``MIN_ACTIVATION_BALANCE`` is ignored when both hold that balance.
+    ``MIN_ACTIVATION_BALANCE`` is accepted when both hold that balance.
     """
     request = prepare_consolidation(spec, state)
     state.validators[TARGET_INDEX].max_effective_balance = spec.MIN_ACTIVATION_BALANCE
     assert state.balances[SOURCE_INDEX] == spec.MIN_ACTIVATION_BALANCE
     assert state.balances[TARGET_INDEX] == spec.MIN_ACTIVATION_BALANCE
 
-    yield from run_consolidation_request_processing(spec, state, request, valid=False)
+    yield from run_consolidation_request_processing(spec, state, request)
 
 
 @with_izar_and_later
