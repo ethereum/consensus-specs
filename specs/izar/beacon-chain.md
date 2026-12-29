@@ -1995,11 +1995,10 @@ def get_core_rank(
 def get_attestation_signature_count(body: BeaconBlockBody) -> Uint64:
     """
     Return the number of attestation signatures that ``body`` carries, in its
-    attestations and its attester slashings.
+    attestations.
     """
     return Uint64(
         sum(get_set_bit_count(attestation.aggregation_bits) for attestation in body.attestations)
-        + get_attester_slashing_signature_count(body)
     )
 ```
 
