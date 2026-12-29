@@ -138,6 +138,30 @@ def test_top_up_deposit_names_xmss_pubkey(spec, state):
 
 @with_izar_and_later
 @spec_state_test
+@always_bls
+def test_top_up_legacy_deposit_matches_first_40_bytes(spec, state):
+    """
+    A pending deposit from before the upgrade tops up the validator whose XMSS
+    public key is the first 40 bytes of the deposit's public key, even if that
+    is not a valid BLS public key.
+    """
+    validator_index = 0
+    pre_validator_count = len(state.validators)
+    pre_balance = state.balances[validator_index]
+    amount = spec.EFFECTIVE_BALANCE_INCREMENT
+    deposit = prepare_legacy_deposit(spec, validator_index, amount, signed=False)
+    deposit.pubkey = state.validators[validator_index].pubkey + b"\xff" * 8
+    state.pending_deposits.append(deposit)
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert len(state.validators) == pre_validator_count
+    assert state.balances[validator_index] == pre_balance + amount
+    assert len(state.pending_deposits) == 0
+
+
+@with_izar_and_later
+@spec_state_test
 def test_top_up_exited_validator_postponed(spec, state):
     """
     A top-up for a validator that the fork exited is postponed until the
