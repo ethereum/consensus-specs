@@ -173,7 +173,7 @@ def test_new_validator_deposits_pass_waiting_top_ups(spec, state):
 @spec_state_test
 def test_pending_deposits_per_epoch_limit(spec, state):
     """
-    An epoch applies at most `MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR` deposits.
+    An epoch creates at most `MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR` validators.
     Waiting top-ups do not count, so they cannot fill the limit.
     """
     index = len(state.validators)
@@ -187,6 +187,28 @@ def test_pending_deposits_per_epoch_limit(spec, state):
 
     assert len(state.validators) == index + limit
     assert list(state.pending_deposits) == top_ups + deposits[limit:]
+
+
+@with_izar_and_later
+@spec_state_test
+def test_pending_deposits_per_epoch_limit_applied_top_ups(spec, state):
+    """
+    Top-ups that consume churn do not count toward the limit, so small ones
+    cannot hold up deposits for new validators.
+    """
+    index = len(state.validators)
+    limit = spec.MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR
+    amount = spec.get_activation_churn_limit(state) // limit
+    pre_balance = state.balances[0]
+    top_ups = [prepare_pending_deposit(spec, 0, amount) for _ in range(limit)]
+    deposits = [prepare_xmss_deposit(spec, index + i, 32) for i in range(limit + 1)]
+    state.pending_deposits = spec.PendingDeposits.of(*top_ups, *deposits)
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert state.balances[0] == pre_balance + limit * amount
+    assert len(state.validators) == index + limit
+    assert list(state.pending_deposits) == deposits[limit:]
 
 
 @with_izar_and_later

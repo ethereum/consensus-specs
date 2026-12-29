@@ -2437,6 +2437,7 @@ def process_pending_deposits(state: BeaconState) -> None:
     deposits_to_postpone = []
     # [New in Izar:EIP8558]
     waiting_top_ups = PendingDeposits()
+    top_up_count = 0
     is_churn_limit_reached = False
     finalized_slot = compute_start_slot_at_epoch(state.finalized_checkpoint.epoch)
 
@@ -2447,7 +2448,7 @@ def process_pending_deposits(state: BeaconState) -> None:
 
         # Check if number of processed deposits has not reached the limit, otherwise, stop processing.
         # [Modified in Izar:EIP8558]
-        if next_deposit_index - len(waiting_top_ups) >= MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR:
+        if next_deposit_index - top_up_count >= MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR:
             break
 
         # Read validator state
@@ -2479,6 +2480,8 @@ def process_pending_deposits(state: BeaconState) -> None:
                     available_for_processing, processed_amount + get_activation_churn_limit(state)
                 )
         else:
+            # [New in Izar:EIP8558]
+            top_up_count += 1
             # [Modified in Izar:EIP8558]
             # Check if top-up fits in the churn, otherwise, do no more top-ups in this epoch.
             if processed_amount + deposit.amount > available_for_processing:
@@ -2515,6 +2518,7 @@ def process_pending_deposits(state: BeaconState) -> None:
      next_deposit_index = 0
      deposits_to_postpone = []
 +    waiting_top_ups = PendingDeposits()
++    top_up_count = 0
      is_churn_limit_reached = False
      finalized_slot = compute_start_slot_at_epoch(state.finalized_checkpoint.epoch)
 
@@ -2523,7 +2527,7 @@ def process_pending_deposits(state: BeaconState) -> None:
              break
 
 -        if next_deposit_index >= MAX_PENDING_DEPOSITS_PER_EPOCH:
-+        if next_deposit_index - len(waiting_top_ups) >= MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR:
++        if next_deposit_index - top_up_count >= MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR:
              break
 
          is_validator_exited = False
@@ -2549,6 +2553,7 @@ def process_pending_deposits(state: BeaconState) -> None:
 +                )
          else:
 -            is_churn_limit_reached = processed_amount + deposit.amount > available_for_processing
++            top_up_count += 1
 +            if processed_amount + deposit.amount > available_for_processing:
 +                is_churn_limit_reached = True
              if is_churn_limit_reached:
