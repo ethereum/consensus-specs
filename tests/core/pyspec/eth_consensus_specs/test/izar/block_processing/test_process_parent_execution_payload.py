@@ -282,6 +282,7 @@ def test_parent_payload_xmss_deposits(spec, state):
     assert pending.execution_address == validator.execution_address
     assert pending.max_effective_balance == validator.max_effective_balance
     assert pending.amount == validator.amount
+    assert not pending.is_top_up
     assert len(state.pending_deposits) == 0
     # Check the queue representation through the same path used at epoch processing.
     copy = state.copy()
@@ -306,7 +307,7 @@ def test_parent_payload_xmss_top_ups_preserve_registration(spec, state):
     amount = spec.MIN_DEPOSIT_AMOUNT
     requests = spec.ExecutionRequests(
         validator_deposits=spec.ValidatorDepositRequests.of(
-            spec.ValidatorDepositRequest(pubkey=validator.pubkey, amount=amount)
+            spec.ValidatorDepositRequest(pubkey=validator.pubkey, amount=amount, is_top_up=True)
         ),
         builder_deposits=spec.BuilderDepositRequests.of(
             spec.BuilderDepositRequest(pubkey=builder.pubkey, amount=amount)
@@ -317,7 +318,9 @@ def test_parent_payload_xmss_top_ups_preserve_registration(spec, state):
     assert state.builders[0].balance == builder.balance + amount
     assert state.builders[0].execution_address == builder.execution_address
     assert state.balances[0] == balance
+    pending = state.pending_validator_deposits[-1]
+    assert pending.is_top_up
     copy = state.copy()
-    spec.apply_pending_validator_deposit(copy, state.pending_validator_deposits[-1])
+    spec.apply_pending_validator_deposit(copy, pending)
     assert copy.balances[0] == balance + amount
     assert copy.validators[0] == validator

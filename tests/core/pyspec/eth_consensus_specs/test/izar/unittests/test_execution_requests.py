@@ -25,14 +25,16 @@ def test_xmss_deposit_request_encoding(spec):
         max_effective_balance=maximum,
         amount=amount,
     )
+    top_up = spec.ValidatorDepositRequest(pubkey=key, amount=amount, is_top_up=True)
     builder = spec.BuilderDepositRequest(pubkey=key, execution_address=address, amount=amount)
     requests = spec.ExecutionRequests(
-        validator_deposits=spec.ValidatorDepositRequests.of(validator, validator),
+        validator_deposits=spec.ValidatorDepositRequests.of(validator, top_up),
         builder_deposits=spec.BuilderDepositRequests.of(builder),
     )
     value = amount.to_bytes(8, "little")
-    record = key + root + address + maximum.to_bytes(8, "little") + value
-    encoded = [b"\x07" + record * 2, b"\x08" + key + address + value]
+    validator_record = key + root + address + maximum.to_bytes(8, "little") + value + b"\x00"
+    top_up_record = key + bytes(40 + 20 + 8) + value + b"\x01"
+    encoded = [b"\x07" + validator_record + top_up_record, b"\x08" + key + address + value]
     assert spec.get_execution_requests_list(requests) == encoded
     assert spec.get_execution_requests(encoded) == requests
     expect_assertion_error(lambda: spec.get_execution_requests(encoded[::-1]))
@@ -52,7 +54,7 @@ def test_xmss_deposit_request_encoding(spec):
 def test_deposit_request_bounds(spec):
     for prefix, size, limit in (
         (b"\x03", 184, spec.MAX_LEGACY_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD),
-        (b"\x07", 116, spec.MAX_VALIDATOR_DEPOSIT_REQUESTS_PER_PAYLOAD),
+        (b"\x07", 117, spec.MAX_VALIDATOR_DEPOSIT_REQUESTS_PER_PAYLOAD),
         (b"\x08", 68, spec.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD),
     ):
         record = bytes(size)

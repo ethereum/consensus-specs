@@ -209,7 +209,11 @@ def test_postponed_legacy_top_up_does_not_block_native_queue(spec, state):
     native = prepare_xmss_deposit(spec, index, 1)
     state.pending_deposits.append(legacy)
     state.pending_validator_deposits.append(native)
-    postponed = spec.PendingValidatorDeposit(pubkey=validator.pubkey, amount=legacy.amount)
+    postponed = spec.PendingValidatorDeposit(
+        pubkey=validator.pubkey,
+        amount=legacy.amount,
+        is_top_up=True,
+    )
 
     yield "pre", state
     yield "slots", 3 * int(spec.SLOTS_PER_EPOCH)

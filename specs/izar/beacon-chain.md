@@ -1239,6 +1239,7 @@ class PendingValidatorDeposit(Container):
     execution_address: ExecutionAddress
     max_effective_balance: Gwei
     amount: Gwei
+    is_top_up: Boolean
     slot: Slot
 ```
 
@@ -1253,6 +1254,7 @@ class ValidatorDepositRequest(Container):
     execution_address: ExecutionAddress
     max_effective_balance: Gwei
     amount: Gwei
+    is_top_up: Boolean
 ```
 
 ## Helpers
@@ -2455,6 +2457,7 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
             execution_address=execution_address,
             max_effective_balance=MAX_EFFECTIVE_BALANCE_IZAR,
             amount=deposit.amount,
+            is_top_up=Boolean(False),
             slot=deposit.slot,
         ),
     )
@@ -2506,6 +2509,7 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 +            execution_address=execution_address,
 +            max_effective_balance=MAX_EFFECTIVE_BALANCE_IZAR,
 +            amount=deposit.amount,
++            is_top_up=Boolean(False),
 +            slot=deposit.slot,
 +        ),
 +    )
@@ -2527,7 +2531,7 @@ def apply_pending_validator_deposit(state: BeaconState, deposit: PendingValidato
     if deposit.pubkey in validator_pubkeys:
         index = ValidatorIndex(validator_pubkeys.index(deposit.pubkey))
         increase_balance(state, index, deposit.amount)
-    else:
+    elif not deposit.is_top_up:
         add_validator_to_registry(state, deposit)
 ```
 
@@ -2580,6 +2584,7 @@ def process_pending_deposits(state: BeaconState) -> None:
                     execution_address=ExecutionAddress(),
                     max_effective_balance=Gwei(0),
                     amount=deposit.amount,
+                    is_top_up=Boolean(True),
                     slot=deposit.slot,
                 )
             )
@@ -2650,6 +2655,7 @@ def process_pending_deposits(state: BeaconState) -> None:
 +                    execution_address=ExecutionAddress(),
 +                    max_effective_balance=Gwei(0),
 +                    amount=deposit.amount,
++                    is_top_up=Boolean(True),
 +                    slot=deposit.slot,
 +                )
 +            )
@@ -3642,6 +3648,7 @@ def process_validator_deposit_request(state: BeaconState, request: ValidatorDepo
             execution_address=request.execution_address,
             max_effective_balance=request.max_effective_balance,
             amount=request.amount,
+            is_top_up=request.is_top_up,
             slot=state.slot,
         )
     )
