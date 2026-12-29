@@ -18,7 +18,7 @@
   - [New `AttestingSets`](#new-attestingsets)
   - [New `ValidatorDepositRequests`](#new-validatordepositrequests)
   - [New `PendingValidatorDeposits`](#new-pendingvalidatordeposits)
-  - [Modified `BuilderDepositRequests`](#modified-builderdepositrequests)
+  - [New `LegacyBuilderDepositRequests`](#new-legacybuilderdepositrequests)
 - [Constants](#constants)
   - [Incentivization weights](#incentivization-weights)
   - [Domains](#domains)
@@ -58,6 +58,7 @@
     - [`WithdrawalRequest`](#withdrawalrequest)
   - [New containers](#new-containers)
     - [`AttestingSet`](#attestingset)
+    - [`LegacyBuilderDepositRequest`](#legacybuilderdepositrequest)
     - [`PendingValidatorDeposit`](#pendingvalidatordeposit)
     - [`ValidatorDepositRequest`](#validatordepositrequest)
 - [Helpers](#helpers)
@@ -370,33 +371,18 @@ class PendingValidatorDeposits(ProgressiveList[PendingValidatorDeposit]):
     LIMIT = None
 ```
 
-### Modified `BuilderDepositRequests`
+### New `LegacyBuilderDepositRequests`
 
-*[Modified in Izar:EIP8394]*
+*[New in Izar:EIP8394]*
 
 ```python
-class BuilderDepositRequests(ProgressiveList[BuilderDepositRequest]):
+class LegacyBuilderDepositRequests(ProgressiveList[LegacyBuilderDepositRequest]):
     """
-    The builder deposit requests pertaining to a single execution payload.
+    The legacy builder deposit requests pertaining to a single execution payload.
     """
 
-    LIMIT = MAX_BUILDER_XMSS_DEPOSIT_REQUESTS_PER_PAYLOAD
+    LIMIT = MAX_LEGACY_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD
 ```
-
-<details>
-<summary>Diff from Gloas</summary>
-
-```diff
- class BuilderDepositRequests(ProgressiveList[BuilderDepositRequest]):
-     """
-     The builder deposit requests pertaining to a single execution payload.
-     """
-
--    LIMIT = MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD
-+    LIMIT = MAX_BUILDER_XMSS_DEPOSIT_REQUESTS_PER_PAYLOAD
-```
-
-</details>
 
 ## Constants
 
@@ -448,12 +434,16 @@ still sum to `WEIGHT_DENOMINATOR`.
 
 ### Execution-layer triggered requests
 
-*[New in Izar:EIP8394]*
+*[Modified in Izar:EIP8394]*
 
-| Name                                | Value            |
-| ----------------------------------- | ---------------- |
-| `VALIDATOR_DEPOSIT_REQUEST_TYPE`    | `Bytes1("0x07")` |
-| `BUILDER_XMSS_DEPOSIT_REQUEST_TYPE` | `Bytes1("0x08")` |
+*Note*: `LEGACY_BUILDER_DEPOSIT_REQUEST_TYPE` is the value that
+`BUILDER_DEPOSIT_REQUEST_TYPE` has before Izar.
+
+| Name                                  | Value            |
+| ------------------------------------- | ---------------- |
+| `LEGACY_BUILDER_DEPOSIT_REQUEST_TYPE` | `Bytes1("0x03")` |
+| `VALIDATOR_DEPOSIT_REQUEST_TYPE`      | `Bytes1("0x07")` |
+| `BUILDER_DEPOSIT_REQUEST_TYPE`        | `Bytes1("0x08")` |
 
 ### Legacy domains
 
@@ -530,10 +520,10 @@ validator each, which carry two signatures.
 
 *[New in Izar:EIP8394]*
 
-| Name                                            | Value                 |
-| ----------------------------------------------- | --------------------- |
-| `MAX_VALIDATOR_DEPOSIT_REQUESTS_PER_PAYLOAD`    | `Uint64(2**6)` (= 64) |
-| `MAX_BUILDER_XMSS_DEPOSIT_REQUESTS_PER_PAYLOAD` | `Uint64(2**6)` (= 64) |
+| Name                                              | Value                 |
+| ------------------------------------------------- | --------------------- |
+| `MAX_LEGACY_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD` | `Uint64(2**6)` (= 64) |
+| `MAX_VALIDATOR_DEPOSIT_REQUESTS_PER_PAYLOAD`      | `Uint64(2**6)` (= 64) |
 
 ## Configs
 
@@ -803,9 +793,15 @@ class Builder(Container):
 
 ```python
 class BuilderDepositRequest(Container):
+    # [Modified in Izar:EIP8394]
     pubkey: XMSSPubkey
+    # [New in Izar:EIP8394]
     execution_address: ExecutionAddress
+    # [Modified in Izar:EIP8394]
+    # Removed `withdrawal_credentials`
     amount: Gwei
+    # [Modified in Izar:EIP8394]
+    # Removed `signature`
 ```
 
 <details>
@@ -885,7 +881,7 @@ class ExecutionRequests(ProgressiveContainer):
     withdrawals: WithdrawalRequests
     consolidations: ConsolidationRequests
     # [Modified in Izar:EIP8394]
-    legacy_builder_deposits: heze.BuilderDepositRequests
+    legacy_builder_deposits: LegacyBuilderDepositRequests
     builder_exits: BuilderExitRequests
     validator_pq_registrations: ValidatorPQRegistrationRequests
     builder_pq_registrations: BuilderPQRegistrationRequests
@@ -907,7 +903,7 @@ class ExecutionRequests(ProgressiveContainer):
      withdrawals: WithdrawalRequests
      consolidations: ConsolidationRequests
 -    builder_deposits: BuilderDepositRequests
-+    legacy_builder_deposits: heze.BuilderDepositRequests
++    legacy_builder_deposits: LegacyBuilderDepositRequests
      builder_exits: BuilderExitRequests
      validator_pq_registrations: ValidatorPQRegistrationRequests
      builder_pq_registrations: BuilderPQRegistrationRequests
@@ -1218,6 +1214,18 @@ class AttestingSet(Container):
     core: AttestingSetIndices
     orbit: AttestingSetIndices
     orbit_candidate_count: Uint64
+```
+
+#### `LegacyBuilderDepositRequest`
+
+*[New in Izar:EIP8394]*
+
+```python
+class LegacyBuilderDepositRequest(Container):
+    pubkey: Bytes48
+    withdrawal_credentials: Bytes32
+    amount: Gwei
+    signature: Bytes96
 ```
 
 #### `PendingValidatorDeposit`
@@ -3064,14 +3072,15 @@ def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequen
         (DEPOSIT_REQUEST_TYPE, execution_requests.deposits),
         (WITHDRAWAL_REQUEST_TYPE, execution_requests.withdrawals),
         (CONSOLIDATION_REQUEST_TYPE, execution_requests.consolidations),
-        (BUILDER_DEPOSIT_REQUEST_TYPE, execution_requests.legacy_builder_deposits),
+        # [Modified in Izar:EIP8394]
+        (LEGACY_BUILDER_DEPOSIT_REQUEST_TYPE, execution_requests.legacy_builder_deposits),
         (BUILDER_EXIT_REQUEST_TYPE, execution_requests.builder_exits),
         (VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.validator_pq_registrations),
         (BUILDER_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.builder_pq_registrations),
         # [New in Izar:EIP8394]
         (VALIDATOR_DEPOSIT_REQUEST_TYPE, execution_requests.validator_deposits),
         # [New in Izar:EIP8394]
-        (BUILDER_XMSS_DEPOSIT_REQUEST_TYPE, execution_requests.builder_deposits),
+        (BUILDER_DEPOSIT_REQUEST_TYPE, execution_requests.builder_deposits),
     ]
 
     return [
@@ -3091,12 +3100,12 @@ def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequen
          (WITHDRAWAL_REQUEST_TYPE, execution_requests.withdrawals),
          (CONSOLIDATION_REQUEST_TYPE, execution_requests.consolidations),
 -        (BUILDER_DEPOSIT_REQUEST_TYPE, execution_requests.builder_deposits),
-+        (BUILDER_DEPOSIT_REQUEST_TYPE, execution_requests.legacy_builder_deposits),
++        (LEGACY_BUILDER_DEPOSIT_REQUEST_TYPE, execution_requests.legacy_builder_deposits),
          (BUILDER_EXIT_REQUEST_TYPE, execution_requests.builder_exits),
          (VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.validator_pq_registrations),
          (BUILDER_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.builder_pq_registrations),
 +        (VALIDATOR_DEPOSIT_REQUEST_TYPE, execution_requests.validator_deposits),
-+        (BUILDER_XMSS_DEPOSIT_REQUEST_TYPE, execution_requests.builder_deposits),
++        (BUILDER_DEPOSIT_REQUEST_TYPE, execution_requests.builder_deposits),
      ]
 
      return [

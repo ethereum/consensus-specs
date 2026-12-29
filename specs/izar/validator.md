@@ -576,7 +576,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
     deposits = DepositRequests()
     withdrawals = WithdrawalRequests()
     consolidations = ConsolidationRequests()
-    legacy_builder_deposits = heze.BuilderDepositRequests()
+    # [Modified in Izar:EIP8394]
+    legacy_builder_deposits = LegacyBuilderDepositRequests()
     builder_exits = BuilderExitRequests()
     validator_pq_registrations = ValidatorPQRegistrationRequests()
     builder_pq_registrations = BuilderPQRegistrationRequests()
@@ -589,14 +590,15 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         DEPOSIT_REQUEST_TYPE,
         WITHDRAWAL_REQUEST_TYPE,
         CONSOLIDATION_REQUEST_TYPE,
-        BUILDER_DEPOSIT_REQUEST_TYPE,
+        # [Modified in Izar:EIP8394]
+        LEGACY_BUILDER_DEPOSIT_REQUEST_TYPE,
         BUILDER_EXIT_REQUEST_TYPE,
         VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
         BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
         # [New in Izar:EIP8394]
         VALIDATOR_DEPOSIT_REQUEST_TYPE,
         # [New in Izar:EIP8394]
-        BUILDER_XMSS_DEPOSIT_REQUEST_TYPE,
+        BUILDER_DEPOSIT_REQUEST_TYPE,
     ]
 
     prev_request_type = None
@@ -618,8 +620,9 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
             withdrawals = ssz_deserialize(WithdrawalRequests, request_data)
         elif request_type == CONSOLIDATION_REQUEST_TYPE:
             consolidations = ssz_deserialize(ConsolidationRequests, request_data)
-        elif request_type == BUILDER_DEPOSIT_REQUEST_TYPE:
-            legacy_builder_deposits = ssz_deserialize(heze.BuilderDepositRequests, request_data)
+        # [Modified in Izar:EIP8394]
+        elif request_type == LEGACY_BUILDER_DEPOSIT_REQUEST_TYPE:
+            legacy_builder_deposits = ssz_deserialize(LegacyBuilderDepositRequests, request_data)
         elif request_type == BUILDER_EXIT_REQUEST_TYPE:
             builder_exits = ssz_deserialize(BuilderExitRequests, request_data)
         elif request_type == VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE:
@@ -632,13 +635,14 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         elif request_type == VALIDATOR_DEPOSIT_REQUEST_TYPE:
             validator_deposits = ssz_deserialize(ValidatorDepositRequests, request_data)
         # [New in Izar:EIP8394]
-        elif request_type == BUILDER_XMSS_DEPOSIT_REQUEST_TYPE:
+        elif request_type == BUILDER_DEPOSIT_REQUEST_TYPE:
             builder_deposits = ssz_deserialize(BuilderDepositRequests, request_data)
 
     return ExecutionRequests(
         deposits=deposits,
         withdrawals=withdrawals,
         consolidations=consolidations,
+        # [Modified in Izar:EIP8394]
         legacy_builder_deposits=legacy_builder_deposits,
         builder_exits=builder_exits,
         validator_pq_registrations=validator_pq_registrations,
@@ -659,7 +663,7 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
      withdrawals = WithdrawalRequests()
      consolidations = ConsolidationRequests()
 -    builder_deposits = BuilderDepositRequests()
-+    legacy_builder_deposits = heze.BuilderDepositRequests()
++    legacy_builder_deposits = LegacyBuilderDepositRequests()
      builder_exits = BuilderExitRequests()
      validator_pq_registrations = ValidatorPQRegistrationRequests()
      builder_pq_registrations = BuilderPQRegistrationRequests()
@@ -670,12 +674,13 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
          DEPOSIT_REQUEST_TYPE,
          WITHDRAWAL_REQUEST_TYPE,
          CONSOLIDATION_REQUEST_TYPE,
-         BUILDER_DEPOSIT_REQUEST_TYPE,
+-        BUILDER_DEPOSIT_REQUEST_TYPE,
++        LEGACY_BUILDER_DEPOSIT_REQUEST_TYPE,
          BUILDER_EXIT_REQUEST_TYPE,
          VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
          BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
 +        VALIDATOR_DEPOSIT_REQUEST_TYPE,
-+        BUILDER_XMSS_DEPOSIT_REQUEST_TYPE,
++        BUILDER_DEPOSIT_REQUEST_TYPE,
      ]
 
      prev_request_type = None
@@ -693,9 +698,10 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
              withdrawals = ssz_deserialize(WithdrawalRequests, request_data)
          elif request_type == CONSOLIDATION_REQUEST_TYPE:
              consolidations = ssz_deserialize(ConsolidationRequests, request_data)
-         elif request_type == BUILDER_DEPOSIT_REQUEST_TYPE:
+-        elif request_type == BUILDER_DEPOSIT_REQUEST_TYPE:
 -            builder_deposits = ssz_deserialize(BuilderDepositRequests, request_data)
-+            legacy_builder_deposits = ssz_deserialize(heze.BuilderDepositRequests, request_data)
++        elif request_type == LEGACY_BUILDER_DEPOSIT_REQUEST_TYPE:
++            legacy_builder_deposits = ssz_deserialize(LegacyBuilderDepositRequests, request_data)
          elif request_type == BUILDER_EXIT_REQUEST_TYPE:
              builder_exits = ssz_deserialize(BuilderExitRequests, request_data)
          elif request_type == VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE:
@@ -706,7 +712,7 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
              builder_pq_registrations = ssz_deserialize(BuilderPQRegistrationRequests, request_data)
 +        elif request_type == VALIDATOR_DEPOSIT_REQUEST_TYPE:
 +            validator_deposits = ssz_deserialize(ValidatorDepositRequests, request_data)
-+        elif request_type == BUILDER_XMSS_DEPOSIT_REQUEST_TYPE:
++        elif request_type == BUILDER_DEPOSIT_REQUEST_TYPE:
 +            builder_deposits = ssz_deserialize(BuilderDepositRequests, request_data)
 
      return ExecutionRequests(

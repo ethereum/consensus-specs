@@ -96,14 +96,14 @@ def test_parent_payload_legacy_deposits_ignored(spec, state):
     """
     deposits = prepare_new_validator_deposit_requests(spec, state)
     builder = state.builders[0].copy()
-    legacy_builder = spec.heze.BuilderDepositRequest(
+    legacy_builder = spec.LegacyBuilderDepositRequest(
         pubkey=spec.XMSS_DEPOSIT_PREFIX + builder.pubkey,
         withdrawal_credentials=spec.BUILDER_WITHDRAWAL_PREFIX + bytes(11) + ADDRESS,
         amount=spec.MIN_DEPOSIT_AMOUNT,
     )
     requests = spec.ExecutionRequests(
         deposits=deposits,
-        legacy_builder_deposits=spec.heze.BuilderDepositRequests.of(legacy_builder),
+        legacy_builder_deposits=spec.LegacyBuilderDepositRequests.of(legacy_builder),
     )
     pre_pending_deposits = state.pending_deposits.copy()
     pre_pending_validator_deposits = state.pending_validator_deposits.copy()
@@ -197,8 +197,8 @@ def test_pre_fork_parent_requests(spec, state):
     """
     advance_to_last_pre_fork_slot(spec, state)
     validator_index = 0
-    legacy_builders = spec.heze.BuilderDepositRequests.of(
-        spec.heze.BuilderDepositRequest(
+    legacy_builders = spec.LegacyBuilderDepositRequests.of(
+        spec.LegacyBuilderDepositRequest(
             pubkey=builder_pubkeys[0],
             withdrawal_credentials=spec.BUILDER_WITHDRAWAL_PREFIX + bytes(11) + ADDRESS,
             amount=spec.MIN_DEPOSIT_AMOUNT,
@@ -216,7 +216,9 @@ def test_pre_fork_parent_requests(spec, state):
     pre_pending_validator_deposits = state.pending_validator_deposits.copy()
 
     committed_requests = spec.heze.ExecutionRequests(
-        builder_deposits=legacy_builders,
+        builder_deposits=spec.ssz_deserialize(
+            spec.heze.BuilderDepositRequests, spec.ssz_serialize(legacy_builders)
+        ),
         deposits=spec.ssz_deserialize(
             spec.heze.DepositRequests, spec.ssz_serialize(requests.deposits)
         ),

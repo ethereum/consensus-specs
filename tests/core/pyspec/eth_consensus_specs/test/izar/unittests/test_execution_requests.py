@@ -38,9 +38,9 @@ def test_xmss_deposit_request_encoding(spec):
     expect_assertion_error(lambda: spec.get_execution_requests(encoded[::-1]))
     expect_assertion_error(lambda: spec.get_execution_requests(encoded[:1] * 2))
 
-    # The legacy and XMSS builder records occupy distinct fields and request types.
-    legacy = spec.heze.BuilderDepositRequest(amount=amount)
-    requests.legacy_builder_deposits = spec.heze.BuilderDepositRequests.of(legacy)
+    # The two builder requests have their own fields and request types.
+    legacy = spec.LegacyBuilderDepositRequest(amount=amount)
+    requests.legacy_builder_deposits = spec.LegacyBuilderDepositRequests.of(legacy)
     mixed = [b"\x03" + spec.ssz_serialize(legacy), *encoded]
     assert spec.get_execution_requests_list(requests) == mixed
     assert spec.get_execution_requests(mixed) == requests
@@ -49,10 +49,11 @@ def test_xmss_deposit_request_encoding(spec):
 @with_izar_and_later
 @spec_test
 @single_phase
-def test_xmss_deposit_request_bounds(spec):
+def test_deposit_request_bounds(spec):
     for prefix, size, limit in (
+        (b"\x03", 184, spec.MAX_LEGACY_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD),
         (b"\x07", 116, spec.MAX_VALIDATOR_DEPOSIT_REQUESTS_PER_PAYLOAD),
-        (b"\x08", 68, spec.MAX_BUILDER_XMSS_DEPOSIT_REQUESTS_PER_PAYLOAD),
+        (b"\x08", 68, spec.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD),
     ):
         record = bytes(size)
         encoded = [prefix + record * limit]
