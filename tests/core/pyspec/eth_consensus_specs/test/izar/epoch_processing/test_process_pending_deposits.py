@@ -741,3 +741,34 @@ def test_legacy_queue_keeps_deposit_limit(spec, state):
     assert len(state.validators) == index + limit
     assert list(state.pending_deposits) == deposits[limit:]
     assert list(state.pending_validator_deposits) == [native]
+
+
+@with_izar_and_later
+@spec_state_test
+def test_legacy_queue_drops_churn_saved_for_postponed_top_up(spec, state):
+    """
+    Churn saved up for a large legacy top-up is dropped once its validator
+    exits. The deposits behind it use at most the churn of one epoch on top of
+    what was applied before it.
+    """
+    index = len(state.validators)
+    churn = spec.get_activation_churn_limit(state)
+    unit = spec.EFFECTIVE_BALANCE_INCREMENT
+    state.deposit_balance_to_consume = 5 * churn
+    top_up = legacy_deposit(spec, 0, 6 * churn)
+    top_up.pubkey = spec.XMSS_DEPOSIT_PREFIX + state.validators[0].pubkey
+    state.validators[0].exit_epoch = spec.get_current_epoch(state) + 5
+    blocked = legacy_deposit(spec, index + 2, unit)
+    state.pending_deposits = spec.PendingDeposits.of(
+        legacy_deposit(spec, index, unit),
+        top_up,
+        legacy_deposit(spec, index + 1, churn),
+        blocked,
+    )
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert len(state.validators) == index + 2
+    assert list(state.pending_deposits) == [blocked]
+    assert [deposit.amount for deposit in state.pending_validator_deposits] == [6 * churn]
+    assert state.deposit_balance_to_consume == 0

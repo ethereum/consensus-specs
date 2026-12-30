@@ -2549,7 +2549,10 @@ def apply_pending_validator_deposit(state: BeaconState, deposit: PendingValidato
 
 #### Modified `process_pending_deposits`
 
-*[Modified in Izar:EIP8394:EIP8530]*
+*[Modified in Izar:EIP8394:EIP8530:EIP8558]*
+
+*Note*: Churn saved up for a large top-up is not passed on when that top-up is
+postponed. The deposits behind it use at most the churn of one epoch.
 
 ```python
 def process_pending_deposits(state: BeaconState) -> None:
@@ -2598,6 +2601,10 @@ def process_pending_deposits(state: BeaconState) -> None:
                     amount=deposit.amount,
                     slot=deposit.slot,
                 )
+            )
+            # [New in Izar:EIP8558]
+            available_for_processing = min(
+                available_for_processing, processed_amount + get_activation_churn_limit(state)
             )
         else:
             # Check if deposit fits in the churn, otherwise, do no more deposit processing in this epoch.
@@ -2668,6 +2675,9 @@ def process_pending_deposits(state: BeaconState) -> None:
 +                    amount=deposit.amount,
 +                    slot=deposit.slot,
 +                )
++            )
++            available_for_processing = min(
++                available_for_processing, processed_amount + get_activation_churn_limit(state)
 +            )
          else:
              is_churn_limit_reached = processed_amount + deposit.amount > available_for_processing
