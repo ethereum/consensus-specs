@@ -445,8 +445,8 @@ still sum to `WEIGHT_DENOMINATOR`.
 
 ### Protocol refund builder
 
-| Name                           | Value                          |
-| ------------------------------ | ------------------------------ |
+| Name                           | Value                             |
+| ------------------------------ | --------------------------------- |
 | `BUILDER_INDEX_DEPOSIT_REFUND` | `BuilderIndex(Uint64(2**40) - 1)` |
 
 This index is reserved for withdrawals funded by legacy deposits. The protocol
