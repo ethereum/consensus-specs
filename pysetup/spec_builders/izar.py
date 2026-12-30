@@ -208,7 +208,6 @@ get_attesting_indices = cache_this(
             "notify_ptc_messages",
             "process_bls_to_execution_change",
             "process_builder_pq_registration_request",
-            "process_deposit_request",
             "process_light_client_finality_update",
             "process_light_client_optimistic_update",
             "process_light_client_store_force_update",

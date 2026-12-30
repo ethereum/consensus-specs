@@ -75,6 +75,18 @@ def prepare_new_validator_deposit_requests(spec, state):
     )
 
 
+def prepare_bls_named_deposit_requests(spec, state):
+    return spec.DepositRequests(
+        data=[
+            spec.DepositRequest(
+                pubkey=pubkeys[len(state.validators)],
+                withdrawal_credentials=spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + bytes(11) + ADDRESS,
+                amount=spec.MIN_ACTIVATION_BALANCE,
+            )
+        ]
+    )
+
+
 def prepare_validator_pq_registration_requests(spec, state, validator_index):
     state.validators[validator_index].execution_address = ADDRESS
     return spec.ValidatorPQRegistrationRequests(
@@ -193,21 +205,21 @@ def test_parent_payload_builder_pq_registration_ignored(spec, state):
 @spec_configured_state_test({"IZAR_FORK_EPOCH": 1}, activate_at_genesis=True)
 def test_pre_fork_parent_requests(spec, state):
     """
-    Legacy deposit and registration requests of a full Heze parent are ignored.
+    Legacy deposit requests of a full Heze parent are refunded, since they were
+    sent before the fork. Its registration requests are ignored.
     """
     advance_to_last_pre_fork_slot(spec, state)
     validator_index = 0
-    legacy_builders = spec.LegacyBuilderDepositRequests.of(
-        spec.LegacyBuilderDepositRequest(
-            pubkey=builder_pubkeys[0],
-            withdrawal_credentials=spec.BUILDER_WITHDRAWAL_PREFIX + bytes(11) + ADDRESS,
-            amount=spec.MIN_DEPOSIT_AMOUNT,
-        )
+    legacy_builder = spec.LegacyBuilderDepositRequest(
+        pubkey=builder_pubkeys[0],
+        withdrawal_credentials=spec.BUILDER_WITHDRAWAL_PREFIX + bytes(11) + ADDRESS,
+        amount=spec.MIN_DEPOSIT_AMOUNT,
     )
+    legacy_builders = spec.LegacyBuilderDepositRequests.of(legacy_builder)
     builders = state.builders.copy()
     requests = spec.ExecutionRequests(
         legacy_builder_deposits=legacy_builders,
-        deposits=prepare_new_validator_deposit_requests(spec, state),
+        deposits=prepare_bls_named_deposit_requests(spec, state),
         validator_pq_registrations=prepare_validator_pq_registration_requests(
             spec, state, validator_index
         ),
@@ -231,10 +243,78 @@ def test_pre_fork_parent_requests(spec, state):
         spec, state, requests, committed_requests=committed_requests
     )
 
-    assert state.builders == builders
-    assert state.pending_deposits == pre_pending_deposits
     assert state.pending_validator_deposits == pre_pending_validator_deposits
     assert state.validators[validator_index].pubkey != b"\x33" * 40
+
+    # The builder deposit does not top up the builder that had its BLS public
+    # key. It creates a builder that is exited at once.
+    epoch = spec.get_current_epoch(state)
+    assert len(state.builders) == len(builders) + 1
+    assert list(state.builders)[: len(builders)] == list(builders)
+    refund_builder = state.builders[len(builders)]
+    assert refund_builder.pubkey == spec.compute_deposit_pubkey(
+        legacy_builder.pubkey, legacy_builder.withdrawal_credentials
+    )
+    assert refund_builder.execution_address == ADDRESS
+    assert refund_builder.balance == legacy_builder.amount
+    assert (
+        refund_builder.withdrawable_epoch == epoch + spec.config.MIN_BUILDER_WITHDRAWABILITY_DELAY
+    )
+
+    # The validator deposit joins the legacy queue with its BLS public key
+    deposit = requests.deposits[0]
+    assert len(state.pending_deposits) == len(pre_pending_deposits) + 1
+    pending = state.pending_deposits[-1]
+    assert pending.pubkey == deposit.pubkey
+    assert pending.withdrawal_credentials == deposit.withdrawal_credentials
+    assert pending.amount == deposit.amount
+    assert pending.slot == state.slot
+    # Check the refund through the same path used at epoch processing.
+    copy = state.copy()
+    spec.apply_pending_deposit(copy, pending)
+    assert len(copy.validators) == len(state.validators) + 1
+    refund_validator = copy.validators[len(state.validators)]
+    assert refund_validator.pubkey == spec.compute_deposit_pubkey(
+        deposit.pubkey, deposit.withdrawal_credentials
+    )
+    assert refund_validator.execution_address == deposit.withdrawal_credentials[12:]
+    assert refund_validator.exit_epoch == epoch
+    assert copy.balances[len(state.validators)] == deposit.amount
+
+
+@with_izar_and_later
+@spec_configured_state_test({"IZAR_FORK_EPOCH": 1}, activate_at_genesis=True)
+def test_pre_fork_parent_xmss_named_legacy_deposits_ignored(spec, state):
+    """
+    Legacy deposit requests of a full Heze parent that name an XMSS public key
+    are invalid before the fork and are ignored.
+    """
+    advance_to_last_pre_fork_slot(spec, state)
+    deposits = prepare_new_validator_deposit_requests(spec, state)
+    assert not spec.is_legacy_pubkey(deposits[0].pubkey)
+    legacy_builders = spec.LegacyBuilderDepositRequests.of(
+        spec.LegacyBuilderDepositRequest(
+            pubkey=spec.XMSS_DEPOSIT_PREFIX + xmss_pubkeys[len(state.validators) + 1],
+            withdrawal_credentials=spec.BUILDER_WITHDRAWAL_PREFIX + bytes(11) + ADDRESS,
+            amount=spec.MIN_DEPOSIT_AMOUNT,
+        )
+    )
+    requests = spec.ExecutionRequests(deposits=deposits, legacy_builder_deposits=legacy_builders)
+    builders = state.builders.copy()
+    pre_pending_deposits = state.pending_deposits.copy()
+
+    committed_requests = spec.heze.ExecutionRequests(
+        builder_deposits=spec.ssz_deserialize(
+            spec.heze.BuilderDepositRequests, spec.ssz_serialize(legacy_builders)
+        ),
+        deposits=spec.ssz_deserialize(spec.heze.DepositRequests, spec.ssz_serialize(deposits)),
+    )
+    yield from run_parent_execution_payload_processing(
+        spec, state, requests, committed_requests=committed_requests
+    )
+
+    assert state.builders == builders
+    assert state.pending_deposits == pre_pending_deposits
 
 
 @with_izar_and_later

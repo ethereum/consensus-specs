@@ -68,6 +68,20 @@ def _to_post_fork_deposit_requests(post_spec, deposits):
     return post_spec.ssz_deserialize(post_spec.DepositRequests, post_spec.ssz_serialize(deposits))
 
 
+def _assert_pre_fork_deposit_queued(state, pre_pending_deposits, deposits):
+    """
+    A deposit request of the last payload before the fork names a BLS public
+    key. It was sent before the fork, so it joins the legacy queue to be
+    refunded.
+    """
+    assert len(state.pending_deposits) == len(pre_pending_deposits) + 1
+    pending = state.pending_deposits[-1]
+    assert pending.pubkey == deposits[0].pubkey
+    assert pending.withdrawal_credentials == deposits[0].withdrawal_credentials
+    assert pending.amount == deposits[0].amount
+    assert pending.slot == state.slot
+
+
 def _build_block_on_full_parent(post_spec, state, requests):
     block = build_empty_block(post_spec, state, slot=state.slot)
     block.body.signed_execution_payload_bid.message.parent_block_hash = (
@@ -84,7 +98,7 @@ def test_transition_full_last_pre_fork_payload(
     """
     Test that the first Izar block can build on the full payload of the last
     Heze block, whose bid commits to the Heze ``ExecutionRequests`` root, and
-    ignores its deposit requests, which name BLS public keys.
+    queues its deposit requests, which name BLS public keys, to be refunded.
     """
     post_spec, _ = spec_with_config_overrides(
         get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch}
@@ -112,8 +126,7 @@ def test_transition_full_last_pre_fork_payload(
     blocks.append(post_tag(sign_block(post_spec, state, block)))
 
     assert state.latest_block_hash == post_spec.Hash32(b"\x42" * 32)
-    # Its deposit request names a BLS public key, so it is ignored
-    assert state.pending_deposits == pre_pending_deposits
+    _assert_pre_fork_deposit_queued(state, pre_pending_deposits, deposits)
     assert state.pending_validator_deposits == pre_pending_validator_deposits
 
     yield "blocks", blocks
@@ -171,8 +184,7 @@ def test_transition_full_last_pre_fork_payload_with_pq_key_change(
     blocks.append(post_tag(sign_block(post_spec, state, block)))
 
     assert state.latest_block_hash == post_spec.Hash32(b"\x42" * 32)
-    # Its deposit request names a BLS public key, so it is ignored
-    assert state.pending_deposits == pre_pending_deposits
+    _assert_pre_fork_deposit_queued(state, pre_pending_deposits, deposits)
     assert state.pending_validator_deposits == pre_pending_validator_deposits
     assert state.validators[validator_index].pubkey == (xmss_pubkeys[validator_index])
     assert state.validators[validator_index].vrf_root != b"\x33" * 40

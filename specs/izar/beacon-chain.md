@@ -129,12 +129,14 @@
       - [Attestations](#attestations)
         - [Modified `process_attestation`](#modified-process_attestation)
       - [Deposit requests](#deposit-requests)
+        - [Modified `process_deposit_request`](#modified-process_deposit_request)
         - [New `process_validator_deposit_request`](#new-process_validator_deposit_request)
         - [Modified `get_validator_from_deposit`](#modified-get_validator_from_deposit)
         - [Modified `add_validator_to_registry`](#modified-add_validator_to_registry)
       - [Builder deposit requests](#builder-deposit-requests)
         - [Modified `add_builder_to_registry`](#modified-add_builder_to_registry)
         - [Modified `process_builder_deposit_request`](#modified-process_builder_deposit_request)
+        - [New `process_legacy_builder_deposit_request`](#new-process_legacy_builder_deposit_request)
       - [Builder exit requests](#builder-exit-requests)
         - [Modified `process_builder_exit_request`](#modified-process_builder_exit_request)
       - [Execution-layer withdrawal requests](#execution-layer-withdrawal-requests)
@@ -3635,6 +3637,56 @@ def process_attestation(
 
 ##### Deposit requests
 
+###### Modified `process_deposit_request`
+
+*[Modified in Izar:EIP8394]*
+
+*Note*: This function only runs for the last payload before the upgrade, whose
+requests are applied after it. The deposit keeps its BLS public key, like a
+deposit for a new validator that was pending at the upgrade, so it is refunded
+if it has execution withdrawal credentials. It does not top up an existing
+validator, since the BLS public keys of validators are not in the state after
+the upgrade.
+
+```python
+def process_deposit_request(state: BeaconState, deposit_request: DepositRequest) -> None:
+    # [New in Izar:EIP8394]
+    # A deposit naming an XMSS public key is invalid before the upgrade
+    if not is_legacy_pubkey(deposit_request.pubkey):
+        return
+
+    state.pending_deposits.append(
+        PendingDeposit(
+            pubkey=deposit_request.pubkey,
+            withdrawal_credentials=deposit_request.withdrawal_credentials,
+            amount=deposit_request.amount,
+            signature=deposit_request.signature,
+            slot=state.slot,
+        )
+    )
+```
+
+<details>
+<summary>Diff from Fulu</summary>
+
+```diff
+ def process_deposit_request(state: BeaconState, deposit_request: DepositRequest) -> None:
++    if not is_legacy_pubkey(deposit_request.pubkey):
++        return
++
+     state.pending_deposits.append(
+         PendingDeposit(
+             pubkey=deposit_request.pubkey,
+             withdrawal_credentials=deposit_request.withdrawal_credentials,
+             amount=deposit_request.amount,
+             signature=deposit_request.signature,
+             slot=state.slot,
+         )
+     )
+```
+
+</details>
+
 ###### New `process_validator_deposit_request`
 
 *[New in Izar:EIP8394]*
@@ -3898,6 +3950,54 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
 ```
 
 </details>
+
+###### New `process_legacy_builder_deposit_request`
+
+*[New in Izar:EIP8394]*
+
+*Note*: This function only runs for the last payload before the upgrade, whose
+requests are applied after it. The deposit is refunded by creating a builder
+that is exited at once. It does not top up an existing builder, since the BLS
+public keys of builders are not in the state after the upgrade.
+
+```python
+def process_legacy_builder_deposit_request(
+    state: BeaconState, request: LegacyBuilderDepositRequest
+) -> None:
+    # Ignore deposits with unexpected withdrawal credential prefixes
+    if not is_builder_withdrawal_credential(request.withdrawal_credentials):
+        return
+
+    # A deposit naming an XMSS public key is invalid before the upgrade
+    if not is_legacy_pubkey(request.pubkey):
+        return
+
+    pubkey = compute_deposit_pubkey(request.pubkey, request.withdrawal_credentials)
+    address = ExecutionAddress(request.withdrawal_credentials[12:])
+    builder_pubkeys = [builder.pubkey for builder in state.builders]
+    if pubkey not in builder_pubkeys:
+        builder_index = get_index_for_new_builder(state)
+        add_builder_to_registry(
+            state,
+            pubkey,
+            PAYLOAD_BUILDER_VERSION,
+            address,
+            request.amount,
+            state.slot,
+        )
+        initiate_builder_exit(state, builder_index)
+    else:
+        builder = state.builders[builder_pubkeys.index(pubkey)]
+
+        # A registered public key could equal the key of this deposit
+        if builder.execution_address != address:
+            return
+
+        if builder.withdrawable_epoch != FAR_FUTURE_EPOCH and builder.balance == 0:
+            epoch = get_current_epoch(state)
+            builder.withdrawable_epoch = epoch + MIN_BUILDER_WITHDRAWABILITY_DELAY
+        builder.balance += request.amount
+```
 
 ##### Builder exit requests
 
@@ -4305,11 +4405,14 @@ def apply_parent_execution_payload(
             fn(state, operation)
 
     # [Modified in Izar:EIP8394]
-    # Removed `process_deposit_request`
+    # Legacy deposits are processed only if the parent is from before the upgrade
+    if parent_epoch < IZAR_FORK_EPOCH:
+        for_ops(requests.deposits, process_deposit_request)
     for_ops(requests.withdrawals, process_withdrawal_request)
     for_ops(requests.consolidations, process_consolidation_request)
     # [Modified in Izar:EIP8394]
-    # Removed processing of legacy builder deposits
+    if parent_epoch < IZAR_FORK_EPOCH:
+        for_ops(requests.legacy_builder_deposits, process_legacy_builder_deposit_request)
     for_ops(requests.builder_exits, process_builder_exit_request)
     # [Modified in Izar:EIP8530]
     # Removed `process_validator_pq_registration_request`
@@ -4357,8 +4460,12 @@ def apply_parent_execution_payload(
              fn(state, operation)
 
 -    for_ops(requests.deposits, process_deposit_request)
++    if parent_epoch < IZAR_FORK_EPOCH:
++        for_ops(requests.deposits, process_deposit_request)
      for_ops(requests.withdrawals, process_withdrawal_request)
      for_ops(requests.consolidations, process_consolidation_request)
++    if parent_epoch < IZAR_FORK_EPOCH:
++        for_ops(requests.legacy_builder_deposits, process_legacy_builder_deposit_request)
 +    for_ops(requests.builder_exits, process_builder_exit_request)
 +    for_ops(requests.validator_deposits, process_validator_deposit_request)
      for_ops(requests.builder_deposits, process_builder_deposit_request)
