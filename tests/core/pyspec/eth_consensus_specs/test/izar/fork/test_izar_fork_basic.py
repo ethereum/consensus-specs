@@ -380,6 +380,38 @@ def test_fork_pending_top_up_deposit(spec, phases, state):
 @spec_test
 @with_state
 @with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_pending_top_up_refunded_to_validator(spec, phases, state):
+    """
+    A top-up is refunded to the execution address of its validator, whatever
+    its own withdrawal credentials are. They are only used if the validator has
+    no execution address.
+    """
+    register_xmss_pubkeys(spec, state)
+    own, other = b"\x0a" * 20, b"\x0b" * 20
+    prefix = spec.COMPOUNDING_WITHDRAWAL_PREFIX + bytes(11)
+    state.validators[0].withdrawal_credentials = prefix + own
+    state.validators[1].withdrawal_credentials = spec.BLS_WITHDRAWAL_PREFIX + bytes(31)
+    amounts = [i * spec.EFFECTIVE_BALANCE_INCREMENT for i in range(1, 5)]
+    for index, credentials, amount in zip(
+        (0, 0, 1, 1), (bytes(32), prefix + other) * 2, amounts, strict=True
+    ):
+        state.pending_deposits.append(
+            prepare_pending_deposit(spec, index, amount, withdrawal_credentials=credentials)
+        )
+
+    post_state = yield from run_fork_test(phases[IZAR], state)
+
+    assert [(w.fee_recipient, w.amount) for w in post_state.builder_pending_withdrawals] == [
+        (own, amounts[0]),
+        (own, amounts[1]),
+        (other, amounts[3]),
+    ]
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_state
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
 def test_fork_pending_bls_withdrawal_credentials(spec, phases, state):
     """
     No refund is emitted for BLS withdrawal credentials, both for an

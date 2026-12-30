@@ -3378,11 +3378,11 @@ def process_attestation(
 
 ###### New `queue_legacy_deposit_refund`
 
-Queue the full amount to the destination in the deposit, including for a key
-that already exists. Only `0x01`, `0x02` and `0xB0` credentials specify an
-execution address, in the last 20 bytes. Deposits with other credentials receive
-no refund. Refunds use the ordinary builder withdrawal ordering and payload
-limit. They consume no validator deposit churn.
+Queue the full amount to the destination in the withdrawal credentials. Only
+`0x01`, `0x02` and `0xB0` credentials specify an execution address, in the last
+20 bytes. Deposits with other credentials receive no refund. Refunds use the
+ordinary builder withdrawal ordering and payload limit. They consume no
+validator deposit churn.
 
 ```python
 def queue_legacy_deposit_refund(state: BeaconState, credentials: Bytes32, amount: Gwei) -> None:
@@ -4035,6 +4035,11 @@ def process_consolidation_request(
 longer processed. They let the first block after the upgrade carry the requests
 of a full parent from before it, and are empty for every later parent, since the
 execution layer no longer produces them.
+
+*Note*: A legacy top-up in the last payload before the upgrade, or in a later
+one, is refunded to the address in its own withdrawal credentials, since the
+state no longer has the BLS public keys of the validators. If its credentials do
+not specify an execution address, it is not refunded.
 
 ```python
 def apply_parent_execution_payload(

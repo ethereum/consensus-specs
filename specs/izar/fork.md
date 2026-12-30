@@ -483,10 +483,22 @@ def process_builder_payments(pre: heze.BeaconState, post: BeaconState) -> None:
 
 #### New `process_legacy_deposits`
 
+*Note*: Heze ignores the withdrawal credentials of a top-up, so its refund goes
+to the execution address of the validator, if it has one.
+
 ```python
 def process_legacy_deposits(pre: heze.BeaconState, post: BeaconState) -> None:
+    bls_pubkey_to_validator: dict[BLSPubkey, heze.Validator] = {}
+    for validator in pre.validators:
+        bls_pubkey_to_validator[validator.pubkey] = validator
+
     for deposit in pre.pending_deposits:
-        queue_legacy_deposit_refund(post, deposit.withdrawal_credentials, deposit.amount)
+        credentials = deposit.withdrawal_credentials
+        if deposit.pubkey in bls_pubkey_to_validator:
+            validator = bls_pubkey_to_validator[deposit.pubkey]
+            if heze.has_execution_withdrawal_credential(validator):
+                credentials = validator.withdrawal_credentials
+        queue_legacy_deposit_refund(post, credentials, deposit.amount)
 ```
 
 ## Fork to Izar

@@ -212,7 +212,10 @@ sign data throughout the lifetime of the validator.
 *[Modified in Izar:EIP8394:EIP8530]*
 
 Submit deposits through the new deposit contract once it is enabled. Deposits
-sent through the legacy contract receive no credit or refund in Izar.
+sent through the legacy contract, including top-ups, are refunded to the
+execution address in the last 20 bytes of their withdrawal credentials. Only
+credentials with a `0x01`, `0x02` or `0xB0` prefix have an execution address.
+Deposits with any other prefix are not refunded.
 
 ## Validator assignments
 
