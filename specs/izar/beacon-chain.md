@@ -447,9 +447,9 @@ still sum to `WEIGHT_DENOMINATOR`.
 
 ### Protocol refund builder
 
-| Name                           | Value                             |
-| ------------------------------ | --------------------------------- |
-| `BUILDER_INDEX_DEPOSIT_REFUND` | `BuilderIndex(Uint64(2**40) - 1)` |
+| Name                           | Value                                  |
+| ------------------------------ | -------------------------------------- |
+| `BUILDER_INDEX_DEPOSIT_REFUND` | `BuilderIndex(BUILDER_INDEX_FLAG - 1)` |
 
 This index is reserved for withdrawals funded by legacy deposits. The protocol
 builder has no registry entry or balance. Its encoded index is carried in
@@ -2590,13 +2590,10 @@ def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:
 ```python
 def apply_withdrawals(state: BeaconState, withdrawals: Sequence[Withdrawal]) -> None:
     for withdrawal in withdrawals:
-        if withdrawal.validator_index == convert_builder_index_to_validator_index(
-            BUILDER_INDEX_DEPOSIT_REFUND
-        ):
-            # The deposit funded this withdrawal without crediting a CL balance.
-            continue
         if is_builder_index(withdrawal.validator_index):
             builder_index = convert_validator_index_to_builder_index(withdrawal.validator_index)
+            if builder_index == BUILDER_INDEX_DEPOSIT_REFUND:
+                continue
             state.builders[builder_index].balance = saturating_sub(
                 state.builders[builder_index].balance, withdrawal.amount
             )
@@ -2610,12 +2607,10 @@ def apply_withdrawals(state: BeaconState, withdrawals: Sequence[Withdrawal]) -> 
 ```diff
  def apply_withdrawals(state: BeaconState, withdrawals: Sequence[Withdrawal]) -> None:
      for withdrawal in withdrawals:
-+        if withdrawal.validator_index == convert_builder_index_to_validator_index(
-+            BUILDER_INDEX_DEPOSIT_REFUND
-+        ):
-+            continue
          if is_builder_index(withdrawal.validator_index):
              builder_index = convert_validator_index_to_builder_index(withdrawal.validator_index)
++            if builder_index == BUILDER_INDEX_DEPOSIT_REFUND:
++                continue
              state.builders[builder_index].balance = saturating_sub(
                  state.builders[builder_index].balance, withdrawal.amount
              )
