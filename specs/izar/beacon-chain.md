@@ -3633,7 +3633,7 @@ def get_validator_from_deposit(
 
     validator = Validator(
         # [New in Izar]
-        version=Uint8(0),
+        version=Uint8(3),
         pubkey=deposit.pubkey,
         # [New in Izar:EIP8530]
         vrf_root=deposit.vrf_root,
@@ -3675,7 +3675,7 @@ def get_validator_from_deposit(
      validator = Validator(
 -        pubkey=pubkey,
 -        withdrawal_credentials=withdrawal_credentials,
-+        version=Uint8(0),
++        version=Uint8(3),
 +        pubkey=deposit.pubkey,
 +        vrf_root=deposit.vrf_root,
 +        execution_address=deposit.execution_address,
