@@ -160,7 +160,7 @@ Izar is a consensus-layer upgrade containing a number of features. Including:
   Custom sweep threshold for validators
 - [EIP-8390](https://github.com/ethereum/EIPs/blob/432053151fc6498519e0f118b38bac4f07b6b5ae/EIPS/eip-8390.md):
   Remove the Sync Committee
-- [EIP-8394](https://github.com/frisitano/EIPs/blob/67ac662511ae61ebe0c599ffe25c9397b8127e30/EIPS/eip-8394.md):
+- [EIP-8394](https://github.com/frisitano/EIPs/blob/1917feaba6db383fc48e36186f68c8935ff2cca4/EIPS/eip-8394.md):
   Post-quantum-ready deposit contract
 - [EIP-8530](https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md):
   Post-Quantum Consensus Signatures
@@ -3681,7 +3681,14 @@ def process_validator_deposit_request(state: BeaconState, request: ValidatorDepo
 ```python
 def process_validator_top_up_request(state: BeaconState, request: ValidatorTopUpRequest) -> None:
     state.pending_validator_deposits.append(
-        PendingValidatorDeposit(pubkey=request.pubkey, amount=request.amount, slot=state.slot)
+        PendingValidatorDeposit(
+            pubkey=request.pubkey,
+            vrf_root=VRFRoot(),
+            execution_address=ExecutionAddress(),
+            max_effective_balance=Gwei(0),
+            amount=request.amount,
+            slot=state.slot,
+        )
     )
 ```
 
