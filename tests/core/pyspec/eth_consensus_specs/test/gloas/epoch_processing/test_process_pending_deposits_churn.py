@@ -21,7 +21,7 @@ from eth_consensus_specs.test.helpers.epoch_processing import (
 
 
 def run_process_pending_deposits(spec, state):
-    yield from run_epoch_processing_with(spec, state, get_deposit_process_name(spec, state))
+    yield from run_epoch_processing_with(spec, state, get_deposit_process_name(spec))
 
 
 def run_test_pending_deposits_activation_churn(spec, state):

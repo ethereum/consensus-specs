@@ -13,7 +13,6 @@ from eth_consensus_specs.test.helpers.deposits import (
 )
 from eth_consensus_specs.test.helpers.forks import is_post_izar
 from eth_consensus_specs.test.helpers.gloas.state import get_ptc_size
-from eth_consensus_specs.test.helpers.keys import get_deposit_pubkey
 from eth_consensus_specs.test.helpers.signatures import get_placeholder_signature
 from eth_consensus_specs.test.helpers.state import (
     state_transition_and_sign_block,
@@ -279,10 +278,7 @@ def _run_epoch_boundary_full_parent(spec, state, gap_epochs):
     # excess was drained by block_1's partial-withdrawal sweep, so
     # queue_excess_active_balance is a no-op and no consolidation entry is
     # appended.
-    pending_pubkeys = [
-        get_deposit_pubkey(spec, pd.pubkey, pd.withdrawal_credentials)
-        for pd in state.pending_deposits
-    ]
+    pending_pubkeys = [pd.pubkey for pd in state.pending_deposits]
     assert deposit_target_pubkey in pending_pubkeys
     assert consolidation_pubkey not in pending_pubkeys
     assert len(state.pending_deposits) >= pre_pending_deposits + 1
@@ -364,10 +360,7 @@ def _run_epoch_boundary_empty_parent(spec, state, gap_epochs):
     )
     assert state.validators[deposit_validator_index].exit_epoch == pre_deposit_target_exit_epoch
 
-    pending_pubkeys = [
-        get_deposit_pubkey(spec, pd.pubkey, pd.withdrawal_credentials)
-        for pd in state.pending_deposits
-    ]
+    pending_pubkeys = [pd.pubkey for pd in state.pending_deposits]
     assert consolidation_pubkey not in pending_pubkeys
     assert deposit_target_pubkey not in pending_pubkeys
     # Queues can only shrink (drained by epoch processing in the gap),
@@ -691,10 +684,7 @@ def test_epoch_boundary_full_parent_all_requests_gap_5_epochs(spec, state):
     # excess was drained by block_1's partial-withdrawal sweep, so
     # queue_excess_active_balance is a no-op and no consolidation entry is
     # appended.
-    pending_pubkeys = [
-        get_deposit_pubkey(spec, pd.pubkey, pd.withdrawal_credentials)
-        for pd in state.pending_deposits
-    ]
+    pending_pubkeys = [pd.pubkey for pd in state.pending_deposits]
     assert deposit_target_pubkey in pending_pubkeys
     assert consolidation_pubkey not in pending_pubkeys
     assert len(state.pending_deposits) >= pre_pending_deposits + 1

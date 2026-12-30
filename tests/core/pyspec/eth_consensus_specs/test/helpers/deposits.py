@@ -608,7 +608,7 @@ def run_pending_deposit_applying(spec, state, pending_deposit, validator_index, 
         pre_balance = get_balance(spec, state, validator_index)
         pre_effective_balance = state.validators[validator_index].effective_balance
 
-    yield from run_epoch_processing_with(spec, state, get_deposit_process_name(spec, state))
+    yield from run_epoch_processing_with(spec, state, get_deposit_process_name(spec))
 
     if effective:
         if is_top_up:

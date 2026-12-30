@@ -5,20 +5,13 @@ from eth_consensus_specs.test.helpers.forks import (
 )
 
 
-def get_deposit_process_name(spec, state):
-    if is_post_izar(spec) and not state.pending_deposits:
+def get_deposit_process_name(spec):
+    if is_post_izar(spec):
         return "process_pending_validator_deposits"
     return "process_pending_deposits"
 
 
-def get_process_calls(spec, state, process_name):
-    # Both deposit processors occupy the same position. Preserve the selected
-    # step when resuming after it, even if it emptied the legacy queue.
-    deposit_step = (
-        process_name
-        if process_name in ("process_pending_deposits", "process_pending_validator_deposits")
-        else get_deposit_process_name(spec, state)
-    )
+def get_process_calls(spec):
     # unrecognized processing functions will be ignored.
     # This sums up the aggregate of processing functions of all phases.
     # Note: make sure to explicitly remove/override a processing function in later phases,
@@ -30,7 +23,7 @@ def get_process_calls(spec, state, process_name):
         "process_registry_updates",
         "process_slashings",
         "process_eth1_data_reset",
-        deposit_step,
+        get_deposit_process_name(spec),
         "process_pending_consolidations",  # electra
         "process_builder_pending_payments",  # gloas
         "process_effective_balance_updates",
@@ -64,7 +57,7 @@ def run_epoch_processing_to(spec, state, process_name: str, enable_slots_process
         run_process_slots_up_to_epoch_boundary(spec, state)
 
     # process components of epoch transition before final-updates
-    for name in get_process_calls(spec, state, process_name):
+    for name in get_process_calls(spec):
         if name == process_name:
             break
         # only run when present. Later phases introduce more to the epoch-processing.
@@ -93,7 +86,7 @@ def run_epoch_processing_from(spec, state, process_name: str):
     assert (state.slot + 1) % spec.SLOTS_PER_EPOCH == 0
 
     processing = False
-    for name in get_process_calls(spec, state, process_name):
+    for name in get_process_calls(spec):
         if name == process_name:
             processing = True
             continue

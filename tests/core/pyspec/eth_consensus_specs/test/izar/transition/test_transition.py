@@ -84,7 +84,7 @@ def test_transition_full_last_pre_fork_payload(
     """
     Test that the first Izar block can build on the full payload of the last
     Heze block, whose bid commits to the Heze ``ExecutionRequests`` root, and
-    ignores its deposit requests, which name BLS public keys.
+    refunds its deposits to their execution withdrawal addresses.
     """
     post_spec, _ = spec_with_config_overrides(
         get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch}
@@ -105,15 +105,22 @@ def test_transition_full_last_pre_fork_payload(
     )
 
     block = _build_block_on_full_parent(post_spec, state, requests)
-    pre_pending_deposits = state.pending_deposits.copy()
     pre_pending_validator_deposits = state.pending_validator_deposits.copy()
     post_spec.process_block(state, block)
     block.state_root = state.hash_tree_root()
     blocks.append(post_tag(sign_block(post_spec, state, block)))
 
     assert state.latest_block_hash == post_spec.Hash32(b"\x42" * 32)
-    # Its deposit request names a BLS public key, so it is ignored
-    assert state.pending_deposits == pre_pending_deposits
+    # The withdrawal is included in the payload expected by this child.
+    assert any(
+        w.validator_index
+        == post_spec.convert_builder_index_to_validator_index(
+            post_spec.BUILDER_INDEX_DEPOSIT_REFUND
+        )
+        and w.address == deposits[0].withdrawal_credentials[12:]
+        and w.amount == deposits[0].amount
+        for w in state.payload_expected_withdrawals
+    )
     assert state.pending_validator_deposits == pre_pending_validator_deposits
 
     yield "blocks", blocks
@@ -164,15 +171,22 @@ def test_transition_full_last_pre_fork_payload_with_pq_key_change(
     )
 
     block = _build_block_on_full_parent(post_spec, state, requests)
-    pre_pending_deposits = state.pending_deposits.copy()
     pre_pending_validator_deposits = state.pending_validator_deposits.copy()
     post_spec.process_block(state, block)
     block.state_root = state.hash_tree_root()
     blocks.append(post_tag(sign_block(post_spec, state, block)))
 
     assert state.latest_block_hash == post_spec.Hash32(b"\x42" * 32)
-    # Its deposit request names a BLS public key, so it is ignored
-    assert state.pending_deposits == pre_pending_deposits
+    # The withdrawal is included in the payload expected by this child.
+    assert any(
+        w.validator_index
+        == post_spec.convert_builder_index_to_validator_index(
+            post_spec.BUILDER_INDEX_DEPOSIT_REFUND
+        )
+        and w.address == deposits[0].withdrawal_credentials[12:]
+        and w.amount == deposits[0].amount
+        for w in state.payload_expected_withdrawals
+    )
     assert state.pending_validator_deposits == pre_pending_validator_deposits
     assert state.validators[validator_index].pubkey == (xmss_pubkeys[validator_index])
     assert state.validators[validator_index].vrf_root != b"\x33" * 40

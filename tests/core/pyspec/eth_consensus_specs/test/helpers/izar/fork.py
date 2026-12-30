@@ -60,7 +60,6 @@ def run_fork_test(post_spec, pre_state):
         "next_withdrawal_index",
         "next_withdrawal_validator_index",
         "historical_summaries",
-        "deposit_balance_to_consume",
         "next_withdrawal_builder_index",
         "execution_payload_availability",
         "latest_execution_payload_bid",
@@ -114,8 +113,17 @@ def run_fork_test(post_spec, pre_state):
             assert post_payment == post_spec.BuilderPendingPayment()
             if pre_payment.weight >= quorum_of(post_spec, pre_state):
                 paid.append(pre_payment.withdrawal)
+    refunds = [
+        post_spec.BuilderPendingWithdrawal(
+            fee_recipient=deposit.withdrawal_credentials[12:],
+            amount=deposit.amount,
+            builder_index=post_spec.BUILDER_INDEX_DEPOSIT_REFUND,
+        )
+        for deposit in pre_state.pending_deposits
+        if deposit.withdrawal_credentials[:1] != post_spec.BLS_WITHDRAWAL_PREFIX
+    ]
     assert list(post_state.builder_pending_withdrawals) == (
-        list(pre_state.builder_pending_withdrawals) + paid
+        list(pre_state.builder_pending_withdrawals) + paid + refunds
     )
 
     # The exit and consolidation queues are carried
@@ -136,24 +144,9 @@ def run_fork_test(post_spec, pre_state):
         and registration.target_index == registration.validator_index
     }
 
-    # Pending deposits for existing validators are renamed to their XMSS keys,
-    # and the others that name an XMSS key are removed
-    pre_pubkeys = [validator.pubkey for validator in pre_state.validators]
-    kept_deposits = [
-        deposit
-        for deposit in pre_state.pending_deposits
-        if deposit.pubkey in pre_pubkeys or post_spec.is_legacy_pubkey(deposit.pubkey)
-    ]
+    assert not hasattr(post_state, "pending_deposits")
     assert len(post_state.pending_validator_deposits) == 0
-    for pre_deposit, post_deposit in zip(kept_deposits, post_state.pending_deposits, strict=True):
-        if pre_deposit.pubkey in pre_pubkeys:
-            index = pre_pubkeys.index(pre_deposit.pubkey)
-            assert post_deposit.pubkey == (
-                post_spec.XMSS_DEPOSIT_PREFIX + post_state.validators[index].pubkey
-            )
-        else:
-            assert post_deposit.pubkey == pre_deposit.pubkey
-        assert post_deposit.amount == pre_deposit.amount
+    assert post_state.deposit_balance_to_consume == 0
 
     # Pending partial withdrawals of legacy validators are discarded
     assert list(post_state.pending_partial_withdrawals) == [

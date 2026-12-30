@@ -356,21 +356,24 @@ def test_fork_exiting_validator_not_registered(spec, phases, state):
 @with_meta_tags(IZAR_FORK_TEST_META_TAGS)
 def test_fork_pending_top_up_deposit(spec, phases, state):
     register_xmss_pubkeys(spec, state)
+    state.deposit_balance_to_consume = spec.EFFECTIVE_BALANCE_INCREMENT
+    state.builder_pending_withdrawals.append(
+        spec.BuilderPendingWithdrawal(
+            builder_index=0,
+            fee_recipient=spec.ExecutionAddress(b"\x42" * 20),
+            amount=spec.MIN_DEPOSIT_AMOUNT,
+        )
+    )
     state.pending_deposits.append(
         prepare_pending_deposit(spec, 0, spec.EFFECTIVE_BALANCE_INCREMENT, signed=True)
     )
     post_spec = phases[IZAR]
     post_state = yield from run_fork_test(post_spec, state)
-    validator = post_state.validators[0].copy()
-    balance = post_state.balances[0]
-    count = len(post_state.validators)
-    assert post_state.pending_deposits[0].pubkey == post_spec.XMSS_DEPOSIT_PREFIX + validator.pubkey
-
-    post_spec.process_pending_deposits(post_state)
-    assert len(post_state.pending_deposits) == 0
-    assert len(post_state.validators) == count
-    assert post_state.validators[0] == validator
-    assert post_state.balances[0] == balance + spec.EFFECTIVE_BALANCE_INCREMENT
+    assert len(post_state.validators) == len(state.validators)
+    assert post_state.balances[0] == state.balances[0]
+    refund = post_state.builder_pending_withdrawals[-1]
+    assert refund.fee_recipient == state.pending_deposits[0].withdrawal_credentials[12:]
+    assert refund.amount == spec.EFFECTIVE_BALANCE_INCREMENT
 
 
 @with_phases(phases=[HEZE], other_phases=[IZAR])
@@ -379,7 +382,7 @@ def test_fork_pending_top_up_deposit(spec, phases, state):
 @with_meta_tags(IZAR_FORK_TEST_META_TAGS)
 def test_fork_pending_bls_withdrawal_credentials(spec, phases, state):
     """
-    Pending deposits with BLS withdrawal credentials are kept, both for an
+    No refund is emitted for BLS withdrawal credentials, both for an
     existing validator and for a new one.
     """
     register_xmss_pubkeys(spec, state)
@@ -394,7 +397,10 @@ def test_fork_pending_bls_withdrawal_credentials(spec, phases, state):
             )
         )
     post_state = yield from run_fork_test(phases[IZAR], state)
-    assert len(post_state.pending_deposits) == 2
+    assert all(
+        w.builder_index != phases[IZAR].BUILDER_INDEX_DEPOSIT_REFUND
+        for w in post_state.builder_pending_withdrawals
+    )
 
 
 @with_phases(phases=[HEZE], other_phases=[IZAR])
@@ -430,7 +436,7 @@ def test_fork_pending_new_validator_deposit_xmss_pubkey(spec, phases, state):
     register_xmss_pubkeys(spec, state)
     post_spec = phases[IZAR]
     new_index = len(state.validators)
-    # Heze treats these as padding. The old Izar decoder would read 64 ETH.
+    # Nonzero credential padding does not affect the refund address or amount.
     credentials = spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + bytes([64, 0]) + bytes(9) + b"\x05" * 20
     legacy_deposit = prepare_pending_deposit(
         spec,
@@ -439,29 +445,18 @@ def test_fork_pending_new_validator_deposit_xmss_pubkey(spec, phases, state):
         withdrawal_credentials=credentials,
         signed=True,
     )
-    # A deposit ahead of it names the key that the legacy deposit is refunded
-    # through, with other withdrawal credentials
+    # Both recipient addresses are honored, regardless of the pubkey encoding.
     deposit = prepare_pending_deposit(spec, new_index, spec.EFFECTIVE_BALANCE_INCREMENT)
-    deposit.pubkey = post_spec.XMSS_DEPOSIT_PREFIX + post_spec.compute_deposit_pubkey(
-        legacy_deposit.pubkey, legacy_deposit.withdrawal_credentials
-    )
-    deposit.withdrawal_credentials = (
-        spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x66" * 20
-    )
+    deposit.pubkey = post_spec.XMSS_DEPOSIT_PREFIX + bytes(40)
+    deposit.withdrawal_credentials = spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + bytes(11) + b"\x66" * 20
     state.pending_deposits.append(deposit)
     state.pending_deposits.append(legacy_deposit)
     post_state = yield from run_fork_test(post_spec, state)
-
-    # Only the legacy deposit is left, and creates its validator
     assert len(post_state.validators) == new_index
-    assert len(post_state.pending_deposits) == 1
-    post_spec.process_pending_deposits(post_state)
-    assert len(post_state.validators) == new_index + 1
-    validator = post_state.validators[new_index]
-    assert validator.max_effective_balance == post_spec.MAX_EFFECTIVE_BALANCE_IZAR
-    assert validator.execution_address == legacy_deposit.withdrawal_credentials[12:]
-    assert validator.exit_epoch == post_spec.get_current_epoch(post_state)
-    assert post_state.balances[new_index] == spec.MIN_ACTIVATION_BALANCE
+    assert [w.fee_recipient for w in post_state.builder_pending_withdrawals[-2:]] == [
+        deposit.withdrawal_credentials[12:],
+        legacy_deposit.withdrawal_credentials[12:],
+    ]
 
 
 @with_phases(phases=[HEZE], other_phases=[IZAR])
@@ -469,24 +464,11 @@ def test_fork_pending_new_validator_deposit_xmss_pubkey(spec, phases, state):
 @with_state
 @with_meta_tags(IZAR_FORK_TEST_META_TAGS)
 def test_fork_legacy_vrf_root_zero(spec, phases, state):
-    """
-    A validator that did not register gets a zero VRF root, and so does the
-    validator that a pending deposit naming a BLS public key creates after the
-    upgrade.
-    """
     unregistered_index = 0
     register_xmss_pubkeys(spec, state, range(1, len(state.validators)))
-    new_index = len(state.validators)
-    state.pending_deposits.append(
-        prepare_pending_deposit(spec, new_index, spec.MIN_ACTIVATION_BALANCE, signed=True)
-    )
     post_spec = phases[IZAR]
     post_state = yield from run_fork_test(post_spec, state)
-
     assert post_state.validators[unregistered_index].vrf_root == post_spec.VRFRoot()
-    post_spec.process_pending_deposits(post_state)
-    assert len(post_state.validators) == new_index + 1
-    assert post_state.validators[new_index].vrf_root == post_spec.VRFRoot()
 
 
 @with_phases(phases=[HEZE], other_phases=[IZAR])
