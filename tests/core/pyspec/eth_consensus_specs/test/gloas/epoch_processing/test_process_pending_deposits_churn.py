@@ -10,13 +10,20 @@ from eth_consensus_specs.test.context import (
     with_gloas_and_later,
     with_presets,
 )
+from eth_consensus_specs.test.helpers.churn import get_activation_churn_limit
 from eth_consensus_specs.test.helpers.constants import GLOAS, IZAR, MINIMAL
-from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
-from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
+from eth_consensus_specs.test.helpers.deposits import (
+    get_pending_deposit_queue,
+    prepare_pending_deposit,
+)
+from eth_consensus_specs.test.helpers.epoch_processing import (
+    get_deposit_process_name,
+    run_epoch_processing_with,
+)
 
 
 def run_process_pending_deposits(spec, state):
-    yield from run_epoch_processing_with(spec, state, "process_pending_deposits")
+    yield from run_epoch_processing_with(spec, state, get_deposit_process_name(spec, state))
 
 
 def run_test_pending_deposits_activation_churn(spec, state):
@@ -31,14 +38,14 @@ def run_test_pending_deposits_activation_churn(spec, state):
     assert activation_churn <= exit_churn
 
     amount = activation_churn
-    state.pending_deposits.append(prepare_pending_deposit(spec, index, amount))
+    get_pending_deposit_queue(spec, state).append(prepare_pending_deposit(spec, index, amount))
     pre_balance = state.balances[index]
 
     yield from run_process_pending_deposits(spec, state)
 
     assert state.balances[index] == pre_balance + amount
     assert state.deposit_balance_to_consume == 0
-    assert state.pending_deposits == spec.PendingDeposits()
+    assert len(get_pending_deposit_queue(spec, state)) == 0
 
 
 @with_all_phases_from_to(GLOAS, IZAR)
@@ -102,13 +109,15 @@ def test_activation_churn__greater_than_cap(spec, state):
 def test_deposit_above_activation_churn_not_processed(spec, state):
     """A deposit larger than the activation churn limit should NOT be processed."""
     index = 0
-    activation_churn = spec.get_activation_churn_limit(state)
+    activation_churn = get_activation_churn_limit(spec, state)
     amount = activation_churn + 1
-    state.pending_deposits.append(prepare_pending_deposit(spec, index, amount))
+    get_pending_deposit_queue(spec, state).append(prepare_pending_deposit(spec, index, amount))
     pre_balance = state.balances[index]
 
     yield from run_process_pending_deposits(spec, state)
 
     assert state.balances[index] == pre_balance
     assert state.deposit_balance_to_consume == activation_churn
-    assert list(state.pending_deposits) == [prepare_pending_deposit(spec, index, amount)]
+    assert list(get_pending_deposit_queue(spec, state)) == [
+        prepare_pending_deposit(spec, index, amount)
+    ]

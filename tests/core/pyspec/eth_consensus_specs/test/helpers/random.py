@@ -2,17 +2,16 @@ from random import Random
 
 from eth_consensus_specs.test.helpers.attestations import cached_prepare_state_with_attestations
 from eth_consensus_specs.test.helpers.deposits import (
-    get_placeholder_deposit_signature,
+    get_pending_deposit_queue,
     mock_deposit,
+    pending_validator_top_up,
 )
 from eth_consensus_specs.test.helpers.forks import (
     is_post_altair,
     is_post_electra,
 )
-from eth_consensus_specs.test.helpers.keys import get_request_pubkey
 from eth_consensus_specs.test.helpers.state import next_epoch
 from eth_consensus_specs.test.helpers.withdrawals import (
-    get_withdrawal_credentials,
     set_compounding_withdrawal_credential_with_balance,
 )
 
@@ -204,14 +203,8 @@ def set_some_pending_deposits(spec, state, rng):
             validator = state.validators[index]
             amount = spec.EFFECTIVE_BALANCE_INCREMENT * rng.randint(1, 4)
 
-            pending_deposit = spec.PendingDeposit(
-                pubkey=get_request_pubkey(spec, state.validators[index].pubkey),
-                withdrawal_credentials=get_withdrawal_credentials(spec, validator),
-                amount=amount,
-                signature=get_placeholder_deposit_signature(spec),
-                slot=spec.GENESIS_SLOT,
-            )
-            state.pending_deposits.append(pending_deposit)
+            pending_deposit = pending_validator_top_up(spec, validator, amount)
+            get_pending_deposit_queue(spec, state).append(pending_deposit)
             deposited_indices.append(index)
 
     return deposited_indices

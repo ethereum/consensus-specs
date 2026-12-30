@@ -9,6 +9,7 @@ from eth_consensus_specs.test.context import (
     with_gloas_and_later,
     with_presets,
 )
+from eth_consensus_specs.test.helpers.churn import get_activation_churn_limit
 from eth_consensus_specs.test.helpers.constants import GLOAS, IZAR, MINIMAL
 from eth_consensus_specs.test.helpers.forks import is_post_izar
 
@@ -72,7 +73,7 @@ def test_compute_weak_subjectivity_period_weighted_delta(spec, state):
     """WSP uses the EIP-8061 weighted formula: delta = 2*E//3 + A//3 + C.
     From Izar the total is the core's stake, and core entry churn adds at weight 1/3."""
     exit_churn = spec.get_exit_churn_limit(state)
-    activation_churn = spec.get_activation_churn_limit(state)
+    activation_churn = get_activation_churn_limit(spec, state)
     consolidation_churn = spec.get_consolidation_churn_limit(state)
 
     if is_post_izar(spec):

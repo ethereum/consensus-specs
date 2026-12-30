@@ -557,3 +557,54 @@ def test_gossip_sync_committee_message__reject_invalid_signature(spec, state):
             }
         ],
     )
+
+
+@with_all_phases_from_to(ALTAIR, IZAR)
+@spec_state_test
+@always_bls
+def test_gossip_sync_committee_message__valid_pre_fork_head_state(spec, state):
+    """
+    Test that a message signed with the fork version of its slot is valid while the head
+    state still has the previous fork version, as after a missed first slot of a fork.
+    """
+    # The head state has not gone through the fork of the message's slot
+    head_state = state.copy()
+    head_state.fork.current_version = head_state.fork.previous_version
+
+    yield "topic", "meta", "sync_committee"
+    yield "state", head_state
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, head_state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    validator_index, subnet_id = get_sync_committee_member(spec, state)
+    message = create_valid_sync_committee_message(
+        spec, state, validator_index, block_root=anchor_block.hash_tree_root()
+    )
+    yield get_filename(message), message
+
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot) + 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=get_seen(spec),
+        store=store,
+        sync_committee_message=message,
+        current_time_ms=current_time_ms,
+        subnet_id=subnet_id,
+    )
+    assert result == "valid"
+    assert reason is None
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "subnet_id": int(subnet_id),
+                "message": get_filename(message),
+                "expected": "valid",
+            }
+        ],
+    )

@@ -144,6 +144,7 @@ def run_fork_test(post_spec, pre_state):
         for deposit in pre_state.pending_deposits
         if deposit.pubkey in pre_pubkeys or post_spec.is_legacy_pubkey(deposit.pubkey)
     ]
+    assert len(post_state.pending_validator_deposits) == 0
     for pre_deposit, post_deposit in zip(kept_deposits, post_state.pending_deposits, strict=True):
         if pre_deposit.pubkey in pre_pubkeys:
             index = pre_pubkeys.index(pre_deposit.pubkey)

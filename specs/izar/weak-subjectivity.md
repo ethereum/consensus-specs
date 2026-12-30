@@ -37,7 +37,8 @@ def compute_weak_subjectivity_period(state: BeaconState) -> Epoch:
     t = get_total_core_balance(state)
     delta = (
         2 * get_exit_churn_limit(state) // 3
-        + get_activation_churn_limit(state) // 3
+        # [Modified in Izar:EIP8558]
+        + get_validator_deposit_churn_limit(state) // 3
         + get_consolidation_churn_limit(state)
         # [New in Izar:EIP8558]
         + get_core_entry_churn_limit(state) // 3
@@ -63,7 +64,8 @@ def compute_weak_subjectivity_period(state: BeaconState) -> Epoch:
 +    t = get_total_core_balance(state)
      delta = (
          2 * get_exit_churn_limit(state) // 3
-         + get_activation_churn_limit(state) // 3
+-        + get_activation_churn_limit(state) // 3
++        + get_validator_deposit_churn_limit(state) // 3
          + get_consolidation_churn_limit(state)
 +        + get_core_entry_churn_limit(state) // 3
      )

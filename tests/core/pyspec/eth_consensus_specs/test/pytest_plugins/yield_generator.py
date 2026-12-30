@@ -348,16 +348,6 @@ class YieldGeneratorPlugin:
             f"Manifest must be complete to generate test vector for {manifest}"
         )
 
-        output_dir = (
-            Path(self.output_dir)
-            / manifest.preset_name
-            / manifest.fork_name
-            / manifest.runner_name
-            / manifest.handler_name
-            / manifest.suite_name
-            / manifest.case_name
-        )
-
         outputs: list[tuple[str, Any, Any]] = []
         meta: dict[str, Any] = {}
 
@@ -369,6 +359,18 @@ class YieldGeneratorPlugin:
                 if method is None:
                     raise ValueError(f"Unknown kind {kind!r}")
                 outputs.append((name, method, data))
+
+        if "handler_name" in meta:
+            manifest = Manifest(handler_name=meta.pop("handler_name")).with_defaults(manifest)
+        output_dir = (
+            Path(self.output_dir)
+            / manifest.preset_name
+            / manifest.fork_name
+            / manifest.runner_name
+            / manifest.handler_name
+            / manifest.suite_name
+            / manifest.case_name
+        )
 
         if output_dir.exists():
             shutil.rmtree(output_dir)

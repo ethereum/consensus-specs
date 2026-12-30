@@ -4,7 +4,6 @@ from eth_consensus_specs.test.context import (
     spec_configured_state_test,
     spec_state_test,
     with_all_phases_from_to,
-    with_heze_and_later,
 )
 from eth_consensus_specs.test.helpers.constants import GLOAS, HEZE, IZAR
 from eth_consensus_specs.test.helpers.deposits import (
@@ -12,12 +11,11 @@ from eth_consensus_specs.test.helpers.deposits import (
     run_pending_deposit_applying,
 )
 from eth_consensus_specs.test.helpers.epoch_processing import run_epoch_processing_with
-from eth_consensus_specs.test.helpers.forks import is_post_izar
 from eth_consensus_specs.test.helpers.keys import pubkeys
 from eth_consensus_specs.test.helpers.state import next_epoch
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 @always_bls
 def test_new_bls_withdrawal_credentials_valid_signature(spec, state):
@@ -34,7 +32,7 @@ def test_new_bls_withdrawal_credentials_valid_signature(spec, state):
     yield from run_pending_deposit_applying(spec, state, deposit, validator_index, effective=False)
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 @always_bls
 def test_new_bls_withdrawal_credentials_invalid_signature(spec, state):
@@ -115,7 +113,7 @@ def test_bls_withdrawal_credentials_followed_by_eth1_deposit(spec, state):
     assert state.pending_deposits == spec.PendingDeposits()
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 @always_bls
 def test_new_bls_withdrawal_credentials_consumes_churn(spec, state):
@@ -147,7 +145,7 @@ def test_new_bls_withdrawal_credentials_consumes_churn(spec, state):
     assert list(state.pending_deposits) == [top_up]
 
 
-@with_heze_and_later
+@with_all_phases_from_to(HEZE, IZAR)
 @spec_state_test
 @always_bls
 def test_new_bls_withdrawal_credentials_count_toward_deposit_limit(spec, state):
@@ -157,12 +155,7 @@ def test_new_bls_withdrawal_credentials_count_toward_deposit_limit(spec, state):
     """
     pre_validator_count = len(state.validators)
     amount = spec.EFFECTIVE_BALANCE_INCREMENT
-    limit = (
-        spec.MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR
-        if is_post_izar(spec)
-        else spec.MAX_PENDING_DEPOSITS_PER_EPOCH
-    )
-    for i in range(limit):
+    for i in range(spec.MAX_PENDING_DEPOSITS_PER_EPOCH):
         validator_index = pre_validator_count + i
         withdrawal_credentials = (
             spec.BLS_WITHDRAWAL_PREFIX + spec.sha256(pubkeys[validator_index])[1:]

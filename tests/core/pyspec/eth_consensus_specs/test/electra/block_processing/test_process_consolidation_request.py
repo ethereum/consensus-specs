@@ -954,7 +954,7 @@ def test_incorrect_source_with_bls_credential(spec, state):
     yield from run_consolidation_processing(spec, state, consolidation, success=False)
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
