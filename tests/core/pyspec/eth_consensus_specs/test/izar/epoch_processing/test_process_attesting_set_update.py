@@ -181,11 +181,11 @@ def test_entry_budget_accumulates_while_entrant_waits(spec, state):
     next_epoch(spec, state)
     outside = list(range(CAP, len(state.validators)))
     outside_core(spec, state, outside)
-    # The exit churn of the attesting set's stake, computed here rather than
-    # read from the function under test
+    # The exit churn of the core's stake, computed here rather than read from
+    # the function under test
     total = sum(
         int(state.validators[index].effective_balance)
-        for index in spec.get_active_validator_indices(state, spec.get_current_epoch(state))
+        for index in get_core(spec, state, spec.get_current_epoch(state))
     )
     churn = max(
         int(spec.config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA),

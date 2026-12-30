@@ -1,7 +1,12 @@
-from eth_consensus_specs.test.context import spec_state_test, with_izar_and_later
+from eth_consensus_specs.test.context import (
+    spec_configured_state_test,
+    spec_state_test,
+    with_izar_and_later,
+)
 from eth_consensus_specs.test.helpers.izar.attesting_set import (
     ADDRESS,
     advance_past_shard_committee_period,
+    move_half_of_core_to_orbit,
     move_outside_attesting_set,
 )
 from eth_consensus_specs.test.helpers.keys import pubkeys, xmss_pubkeys
@@ -186,3 +191,26 @@ def test_outside_attesting_set_full_exit_from_other_address_ignored(spec, state)
     yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
 
     assert state.validators[validator_index] == pre_validator
+
+
+@with_izar_and_later
+@spec_configured_state_test(
+    {"CHURN_LIMIT_QUOTIENT_GLOAS": 16, "MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA": 10**9}
+)
+def test_exit_churn_is_share_of_core_stake(spec, state):
+    """
+    An exit uses churn that is a share of the stake of the core alone.
+    """
+    advance_past_shard_committee_period(spec, state)
+    churn = move_half_of_core_to_orbit(spec, state) // 16
+    set_eth1_withdrawal_credential_with_balance(spec, state, 0, address=ADDRESS)
+    exit_balance = state.validators[0].effective_balance
+    assert churn > exit_balance
+    withdrawal_request = prepare_withdrawal_request(
+        spec, state, 0, ADDRESS, spec.FULL_EXIT_REQUEST_AMOUNT
+    )
+
+    yield from run_withdrawal_request_processing(spec, state, withdrawal_request)
+
+    assert state.validators[0].exit_epoch < spec.FAR_FUTURE_EPOCH
+    assert state.exit_balance_to_consume == churn - exit_balance
