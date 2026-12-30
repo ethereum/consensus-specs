@@ -16,7 +16,6 @@ from eth_consensus_specs.test.helpers.deposits import (
 from eth_consensus_specs.test.helpers.execution_requests import get_non_empty_execution_requests
 from eth_consensus_specs.test.helpers.forks import is_post_izar
 from eth_consensus_specs.test.helpers.keys import (
-    get_deposit_pubkey,
     get_request_pubkey,
     pubkeys,
 )
@@ -314,7 +313,7 @@ def test_process_parent_execution_payload__full_parent_with_execution_requests(s
         assert post_v.withdrawal_credentials == pre_v.withdrawal_credentials
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_parent_execution_payload__builder_credential_deposits_queued(spec, state):
     """
@@ -607,9 +606,7 @@ def test_process_parent_execution_payload__new_builder_does_not_reuse_topped_up_
 
     new_builder_index = None
     for i, builder in enumerate(state.builders):
-        if builder.pubkey == get_deposit_pubkey(
-            spec, builder_deposit_request_2.pubkey, builder_deposit_request_2.withdrawal_credentials
-        ):
+        if builder.pubkey == builder_deposit_request_2.pubkey:
             new_builder_index = i
             break
 
@@ -646,9 +643,7 @@ def test_process_parent_execution_payload__duplicate_new_builder_after_slot_reus
         amount=amount,
         signed=True,
     )
-    new_pubkey = get_deposit_pubkey(
-        spec, builder_deposit_request_1.pubkey, builder_deposit_request_1.withdrawal_credentials
-    )
+    new_pubkey = builder_deposit_request_1.pubkey
     assert new_pubkey != reused_pubkey
     builder_deposit_request_2 = prepare_process_builder_deposit_request(
         spec,

@@ -4,6 +4,7 @@ from eth_consensus_specs.test.context import (
     with_gloas_and_later,
 )
 from eth_consensus_specs.test.helpers.blob import (
+    build_block_with_blobs,
     build_block_with_blobs_for_next_slot,
     get_data_column_sidecars,
 )
@@ -15,6 +16,7 @@ from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
     run_validate_gossip,
+    setup_store_with_finalized_fork,
     wrap_genesis_block,
 )
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
@@ -162,6 +164,54 @@ def test_gossip_data_column_sidecar__reject_block_failed_validation(spec, state)
     )
     assert result == "reject"
     assert reason == "block for sidecar's beacon block root failed validation"
+    messages.append(
+        {
+            "subnet_id": int(correct_subnet),
+            "current_time_ms": int(current_time_ms),
+            "message": get_filename(sidecar),
+            "expected": result,
+            "reason": reason,
+        }
+    )
+
+    yield "messages", "meta", messages
+
+
+@with_gloas_and_later
+@spec_state_test
+def test_gossip_data_column_sidecar__ignore_not_later_than_finalized_slot(spec, state):
+    """A sidecar at the latest finalized slot is ignored."""
+    anchor_state = state.copy()
+    yield "topic", "meta", "data_column_sidecar"
+
+    # The sidecar is for the finalized block, which is at the finalized slot
+    finalized_slot = spec.compute_start_slot_at_epoch(spec.Epoch(2))
+    block, blobs, _, _ = build_block_with_blobs(spec, state, slot=finalized_slot)
+    store, blocks, _ = setup_store_with_finalized_fork(spec, state, finalized_block=block)
+    sidecar = get_data_column_sidecars(spec, blocks[1], blobs)[0]
+    yield "state", anchor_state
+    for signed_block in blocks:
+        yield get_filename(signed_block), signed_block
+    yield "blocks", "meta", [{"block": get_filename(b)} for b in blocks]
+    yield get_filename(sidecar), sidecar
+
+    seen = get_seen(spec)
+    correct_subnet = spec.compute_subnet_for_data_column_sidecar(sidecar.index)
+
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+    messages = []
+
+    current_time_ms += 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        sidecar=sidecar,
+        current_time_ms=current_time_ms,
+        subnet_id=correct_subnet,
+    )
+    assert result == "ignore"
+    assert reason == "sidecar is not from a slot greater than the latest finalized slot"
     messages.append(
         {
             "subnet_id": int(correct_subnet),

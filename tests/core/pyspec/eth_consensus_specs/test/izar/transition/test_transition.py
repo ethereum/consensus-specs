@@ -83,9 +83,8 @@ def test_transition_full_last_pre_fork_payload(
 ):
     """
     Test that the first Izar block can build on the full payload of the last
-    Heze block, whose bid commits to the Heze ``ExecutionRequests`` type with
-    the same root, and ignores its deposit requests, which name BLS public
-    keys.
+    Heze block, whose bid commits to the Heze ``ExecutionRequests`` root, and
+    ignores its deposit requests, which name BLS public keys.
     """
     post_spec, _ = spec_with_config_overrides(
         get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch}
@@ -102,18 +101,20 @@ def test_transition_full_last_pre_fork_payload(
     )
     assert (
         post_spec.hash_tree_root(requests)
-        == state.latest_execution_payload_bid.execution_requests_root
+        != state.latest_execution_payload_bid.execution_requests_root
     )
 
     block = _build_block_on_full_parent(post_spec, state, requests)
-    pre_pending_deposits_len = len(state.pending_deposits)
+    pre_pending_deposits = state.pending_deposits.copy()
+    pre_pending_validator_deposits = state.pending_validator_deposits.copy()
     post_spec.process_block(state, block)
     block.state_root = state.hash_tree_root()
     blocks.append(post_tag(sign_block(post_spec, state, block)))
 
     assert state.latest_block_hash == post_spec.Hash32(b"\x42" * 32)
     # Its deposit request names a BLS public key, so it is ignored
-    assert len(state.pending_deposits) == pre_pending_deposits_len
+    assert state.pending_deposits == pre_pending_deposits
+    assert state.pending_validator_deposits == pre_pending_validator_deposits
 
     yield "blocks", blocks
     yield "post", state
@@ -163,14 +164,16 @@ def test_transition_full_last_pre_fork_payload_with_pq_key_change(
     )
 
     block = _build_block_on_full_parent(post_spec, state, requests)
-    pre_pending_deposits_len = len(state.pending_deposits)
+    pre_pending_deposits = state.pending_deposits.copy()
+    pre_pending_validator_deposits = state.pending_validator_deposits.copy()
     post_spec.process_block(state, block)
     block.state_root = state.hash_tree_root()
     blocks.append(post_tag(sign_block(post_spec, state, block)))
 
     assert state.latest_block_hash == post_spec.Hash32(b"\x42" * 32)
     # Its deposit request names a BLS public key, so it is ignored
-    assert len(state.pending_deposits) == pre_pending_deposits_len
+    assert state.pending_deposits == pre_pending_deposits
+    assert state.pending_validator_deposits == pre_pending_validator_deposits
     assert state.validators[validator_index].pubkey == (xmss_pubkeys[validator_index])
     assert state.validators[validator_index].vrf_root != b"\x33" * 40
 

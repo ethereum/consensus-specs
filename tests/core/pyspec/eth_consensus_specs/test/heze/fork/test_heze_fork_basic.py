@@ -147,7 +147,7 @@ def test_fork_with_builder_payment_state(spec, phases, state):
     bid.execution_requests_root = spec.Root(b"\x55" * 32)
     spec.initiate_builder_exit(state, spec.BuilderIndex(1))
 
-    # Deposits for new pubkeys: Heze skips the BLS one when it is applied, and
+    # Deposits for new pubkeys: Heze skips the BLS ones that it processes, and
     # the upgrade to Gloas would onboard the builder one
     for index, prefix in (
         (len(state.validators), spec.BLS_WITHDRAWAL_PREFIX),

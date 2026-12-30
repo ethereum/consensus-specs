@@ -2,18 +2,19 @@ from eth_consensus_specs.test.context import (
     spec_state_test,
     with_electra_and_later,
 )
-from eth_consensus_specs.test.helpers.deposits import get_placeholder_deposit_signature
+from eth_consensus_specs.test.helpers.deposits import (
+    get_pending_deposit_queue,
+    pending_validator_top_up,
+)
 from eth_consensus_specs.test.helpers.epoch_processing import (
     run_epoch_processing_to,
     run_epoch_processing_with,
 )
-from eth_consensus_specs.test.helpers.keys import get_request_pubkey
 from eth_consensus_specs.test.helpers.state import (
     next_epoch_with_full_participation,
 )
 from eth_consensus_specs.test.helpers.withdrawals import (
     get_max_effective_balance,
-    get_withdrawal_credentials,
     set_compounding_withdrawal_credential,
     set_compounding_withdrawal_credential_with_balance,
     set_eth1_withdrawal_credential_with_balance,
@@ -256,14 +257,8 @@ def test_pending_consolidation_with_pending_deposit(spec, state):
         spec.PendingConsolidation(source_index=source_index, target_index=target_index)
     )
     # append pending deposit
-    pending_deposit = spec.PendingDeposit(
-        pubkey=get_request_pubkey(spec, state.validators[source_index].pubkey),
-        withdrawal_credentials=get_withdrawal_credentials(spec, source),
-        amount=spec.MIN_ACTIVATION_BALANCE,
-        signature=get_placeholder_deposit_signature(spec),
-        slot=spec.GENESIS_SLOT,
-    )
-    state.pending_deposits.append(pending_deposit)
+    pending_deposit = pending_validator_top_up(spec, source, spec.MIN_ACTIVATION_BALANCE)
+    get_pending_deposit_queue(spec, state).append(pending_deposit)
     # Set the source and the target withdrawal credential to compounding
     set_compounding_withdrawal_credential(spec, state, source_index, address=b"\x11" * 20)
     set_compounding_withdrawal_credential(spec, state, target_index, address=b"\x12" * 20)
@@ -291,7 +286,7 @@ def test_pending_consolidation_with_pending_deposit(spec, state):
 
     # Pending deposit to the source was not processed.
     # It should only be processed in the next epoch transition
-    assert list(state.pending_deposits) == [pending_deposit]
+    assert list(get_pending_deposit_queue(spec, state)) == [pending_deposit]
 
 
 @with_electra_and_later

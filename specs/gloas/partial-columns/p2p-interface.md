@@ -150,6 +150,12 @@ def validate_partial_data_column_sidecar_gossip(
     if len(sidecar.kzg_proofs) != num_cells_present:
         raise GossipReject("number of proofs does not match number of set bits")
 
+    # [Modified in Gloas:EIP7732]
+    # [IGNORE] The group ID is from a slot greater than the latest finalized slot
+    finalized_slot = compute_start_slot_at_epoch(store.finalized_checkpoint.epoch)
+    if group_id.slot <= finalized_slot:
+        raise GossipIgnore("group id is not from a slot greater than the latest finalized slot")
+
     # [New in Gloas:EIP7732]
     # [IGNORE] The group ID's block has been seen (via gossip or non-gossip sources)
     # (MAY be queued until block is retrieved)

@@ -58,8 +58,10 @@ def run_builder_deposit_processing(
             pre_state,
             builder_deposit_request=builder_deposit_request,
             expected_builder_balance=builder_deposit_request.amount,
-            expected_execution_address=spec.ExecutionAddress(
-                builder_deposit_request.withdrawal_credentials[12:]
+            expected_execution_address=(
+                builder_deposit_request.execution_address
+                if is_post_izar(spec)
+                else spec.ExecutionAddress(builder_deposit_request.withdrawal_credentials[12:])
             ),
             expected_builder_withdrawable_epoch=spec.FAR_FUTURE_EPOCH,
         )
@@ -90,7 +92,7 @@ def test_process_builder_deposit_request__new_builder(spec, state):
     yield from run_builder_deposit_processing(spec, state, builder_deposit_request)
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_builder_deposit_request__new_builder_non_builder_withdrawal_prefix(spec, state):
     """
@@ -443,7 +445,7 @@ def test_process_builder_deposit_request__top_up_ignores_request_fields(spec, st
     assert state.builders[0].execution_address == pre_state.builders[0].execution_address
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_process_builder_deposit_request__top_up_non_builder_withdrawal_prefix(spec, state):
     """Test that top-ups with a non-builder withdrawal prefix are ignored."""
@@ -625,7 +627,7 @@ def test_process_builder_deposit_request__new_builder_replayed_validator_sig(spe
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 @always_bls
 def test_process_builder_deposit_request__top_up_invalid_sig(spec, state):
