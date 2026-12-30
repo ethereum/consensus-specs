@@ -1,12 +1,11 @@
 from eth_consensus_specs.test.context import (
     always_bls,
     spec_state_test,
-    with_all_phases_from_to,
+    with_all_phases,
 )
 from eth_consensus_specs.test.helpers.attester_slashings import (
     get_valid_attester_slashing,
 )
-from eth_consensus_specs.test.helpers.constants import IZAR, PHASE0
 from eth_consensus_specs.test.helpers.forks import is_post_fulu
 from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
@@ -35,7 +34,7 @@ def _validate_gossip(spec, seen, store, attester_slashing):
     )
 
 
-@with_all_phases_from_to(PHASE0, IZAR)
+@with_all_phases
 @spec_state_test
 def test_gossip_attester_slashing__valid(spec, state):
     """
@@ -72,7 +71,7 @@ def test_gossip_attester_slashing__valid(spec, state):
     )
 
 
-@with_all_phases_from_to(PHASE0, IZAR)
+@with_all_phases
 @spec_state_test
 def test_gossip_attester_slashing__ignore_already_seen(spec, state):
     """
@@ -121,7 +120,7 @@ def test_gossip_attester_slashing__ignore_already_seen(spec, state):
     yield "messages", "meta", messages
 
 
-@with_all_phases_from_to(PHASE0, IZAR)
+@with_all_phases
 @spec_state_test
 def test_gossip_attester_slashing__reject_not_slashable_data(spec, state):
     """
@@ -162,7 +161,7 @@ def test_gossip_attester_slashing__reject_not_slashable_data(spec, state):
     )
 
 
-@with_all_phases_from_to(PHASE0, IZAR)
+@with_all_phases
 @spec_state_test
 @always_bls
 def test_gossip_attester_slashing__reject_invalid_attestation_1(spec, state):
@@ -201,7 +200,7 @@ def test_gossip_attester_slashing__reject_invalid_attestation_1(spec, state):
     )
 
 
-@with_all_phases_from_to(PHASE0, IZAR)
+@with_all_phases
 @spec_state_test
 @always_bls
 def test_gossip_attester_slashing__reject_invalid_attestation_2(spec, state):
@@ -240,7 +239,7 @@ def test_gossip_attester_slashing__reject_invalid_attestation_2(spec, state):
     )
 
 
-@with_all_phases_from_to(PHASE0, IZAR)
+@with_all_phases
 @spec_state_test
 def test_gossip_attester_slashing__reject_attesting_index_out_of_range_1(spec, state):
     """
@@ -281,7 +280,7 @@ def test_gossip_attester_slashing__reject_attesting_index_out_of_range_1(spec, s
     )
 
 
-@with_all_phases_from_to(PHASE0, IZAR)
+@with_all_phases
 @spec_state_test
 def test_gossip_attester_slashing__reject_attesting_index_out_of_range_2(spec, state):
     """
@@ -324,7 +323,7 @@ def test_gossip_attester_slashing__reject_attesting_index_out_of_range_2(spec, s
     )
 
 
-@with_all_phases_from_to(PHASE0, IZAR)
+@with_all_phases
 @spec_state_test
 def test_gossip_attester_slashing__ignore_empty_attesting_indices_1(spec, state):
     """
@@ -362,7 +361,7 @@ def test_gossip_attester_slashing__ignore_empty_attesting_indices_1(spec, state)
     )
 
 
-@with_all_phases_from_to(PHASE0, IZAR)
+@with_all_phases
 @spec_state_test
 def test_gossip_attester_slashing__ignore_empty_attesting_indices_2(spec, state):
     """
@@ -400,7 +399,7 @@ def test_gossip_attester_slashing__ignore_empty_attesting_indices_2(spec, state)
     )
 
 
-@with_all_phases_from_to(PHASE0, IZAR)
+@with_all_phases
 @spec_state_test
 def test_gossip_attester_slashing__reject_unsorted_indices_1(spec, state):
     """
@@ -448,7 +447,7 @@ def test_gossip_attester_slashing__reject_unsorted_indices_1(spec, state):
     )
 
 
-@with_all_phases_from_to(PHASE0, IZAR)
+@with_all_phases
 @spec_state_test
 def test_gossip_attester_slashing__reject_unsorted_indices_2(spec, state):
     """
@@ -491,7 +490,7 @@ def test_gossip_attester_slashing__reject_unsorted_indices_2(spec, state):
     )
 
 
-@with_all_phases_from_to(PHASE0, IZAR)
+@with_all_phases
 @spec_state_test
 def test_gossip_attester_slashing__reject_no_slashable_validators(spec, state):
     """
