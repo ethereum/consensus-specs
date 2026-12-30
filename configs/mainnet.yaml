@@ -160,6 +160,8 @@ MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS: 256000000000
 CORE_SIZE: 7168
 # 1 * 2**10 (= 1,024) validators
 ORBIT_SIZE: 1024
+# 2**14 (= 16,384)
+CORE_ENTRY_CHURN_LIMIT_QUOTIENT: 16384
 
 # Fork choice
 # ---------------------------------------------------------------

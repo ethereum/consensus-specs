@@ -138,7 +138,7 @@ def test_compute_weak_subjectivity_period_scaled(spec, state):
 
 
 @with_izar_and_later
-@spec_configured_state_test(WS_CHURN)
+@spec_configured_state_test({**WS_CHURN, "CORE_ENTRY_CHURN_LIMIT_QUOTIENT": 2**40})
 def test_compute_weak_subjectivity_period_ignores_orbit_stake(spec, state):
     """
     The weak subjectivity period depends on the core's stake alone: with half of
@@ -178,7 +178,7 @@ def test_compute_weak_subjectivity_period_ignores_orbit_stake(spec, state):
 
 @with_izar_and_later
 @spec_configured_state_test(
-    {"CHURN_LIMIT_QUOTIENT_GLOAS": 16, "MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA": 10**9}
+    {"CORE_ENTRY_CHURN_LIMIT_QUOTIENT": 8, "MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA": 10**9}
 )
 def test_get_core_entry_churn_limit_is_share_of_core_stake(spec, state):
     """
@@ -189,14 +189,42 @@ def test_get_core_entry_churn_limit_is_share_of_core_stake(spec, state):
     next_epoch(spec, state)
     core_stake = move_half_of_core_to_orbit(spec, state)
     assert len(spec.get_attesting_set(state, spec.get_current_epoch(state)).orbit) > 0
-    churn = core_stake // 16
+    churn = core_stake // 8
     churn -= churn % int(spec.EFFECTIVE_BALANCE_INCREMENT)
-    attesting_set_churn = 2 * core_stake // 16
+    attesting_set_churn = 2 * core_stake // 8
     attesting_set_churn -= attesting_set_churn % int(spec.EFFECTIVE_BALANCE_INCREMENT)
     assert churn > int(spec.config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
     assert churn != attesting_set_churn
 
     assert spec.get_core_entry_churn_limit(state) == churn
+    assert spec.get_core_entry_churn_limit(state) != spec.get_exit_churn_limit(state)
+
+
+@with_izar_and_later
+@spec_configured_state_test(
+    {
+        "CORE_ENTRY_CHURN_LIMIT_QUOTIENT": 2**14,
+        "CHURN_LIMIT_QUOTIENT_GLOAS": 2**15,
+        "MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA": 128 * 10**9,
+    }
+)
+def test_get_core_entry_churn_limit_with_mainnet_values(spec, state):
+    """
+    The limit is at least the minimum, and grows with the core's stake from half
+    of the stake at which the exit churn starts to grow.
+    """
+    core = get_core(spec, state, spec.get_current_epoch(state))
+    others = sum(int(state.validators[index].effective_balance) for index in core[1:])
+    for core_eth, entry_eth, exit_eth in (
+        (2_000_000, 128, 128),
+        (3_000_000, 183, 128),
+        (4_194_304, 256, 128),
+        (14_240_000, 869, 434),
+    ):
+        # One validator holds the rest, so that few of them make a large core
+        state.validators[core[0]].effective_balance = core_eth * 10**9 - others
+        assert spec.get_core_entry_churn_limit(state) == entry_eth * 10**9
+        assert spec.get_exit_churn_limit(state) == exit_eth * 10**9
 
 
 @with_gloas_and_later

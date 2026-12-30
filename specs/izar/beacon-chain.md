@@ -542,10 +542,11 @@ validator each, which carry two signatures.
 
 *[New in Izar:EIP8558]*
 
-| Name         | Value                         |
-| ------------ | ----------------------------- |
-| `CORE_SIZE`  | `Uint64(7 * 2**10)` (= 7,168) |
-| `ORBIT_SIZE` | `Uint64(1 * 2**10)` (= 1,024) |
+| Name                              | Value                         |
+| --------------------------------- | ----------------------------- |
+| `CORE_SIZE`                       | `Uint64(7 * 2**10)` (= 7,168) |
+| `ORBIT_SIZE`                      | `Uint64(1 * 2**10)` (= 1,024) |
+| `CORE_ENTRY_CHURN_LIMIT_QUOTIENT` | `Uint64(2**14)` (= 16,384)    |
 
 ## Containers
 
@@ -2168,12 +2169,20 @@ def get_core_target_balance(state: BeaconState, epoch: Epoch) -> Gwei:
 counts once and a displaced core validator's twice. See
 `compute_core_indices_and_update_churn` for the full entry budget.
 
+*Note*: The quotient is half of `CHURN_LIMIT_QUOTIENT_GLOAS`, so that a small
+core refills faster.
+
 ```python
 def get_core_entry_churn_limit(state: BeaconState) -> Gwei:
     """
-    Return the per-epoch churn limit for core entry.
+    Return the per-epoch churn limit for core entry, rounded to
+    ``EFFECTIVE_BALANCE_INCREMENT``.
     """
-    return get_exit_churn_limit(state)
+    churn = max(
+        MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA,
+        get_total_core_balance(state) // CORE_ENTRY_CHURN_LIMIT_QUOTIENT,
+    )
+    return churn - churn % EFFECTIVE_BALANCE_INCREMENT
 ```
 
 #### New `get_core_rank`
