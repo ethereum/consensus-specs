@@ -10,6 +10,7 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.attestations import (
     build_attestation_data,
     get_attestation_signature,
+    get_valid_attestations_at_slot,
 )
 from eth_consensus_specs.test.helpers.block import (
     build_empty_block,
@@ -19,11 +20,19 @@ from eth_consensus_specs.test.helpers.block import (
 from eth_consensus_specs.test.helpers.constants import HEZE, IZAR
 from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
 from eth_consensus_specs.test.helpers.fork_transition import state_transition_across_slots
+from eth_consensus_specs.test.helpers.gloas.bid import build_signed_bid
 from eth_consensus_specs.test.helpers.izar.attestations import next_epoch_with_attestations
 from eth_consensus_specs.test.helpers.izar.registrations import (
+    register_builder_xmss_pubkeys,
     register_xmss_pubkeys,
 )
-from eth_consensus_specs.test.helpers.keys import get_vrf_root, privkeys, pubkeys, xmss_pubkeys
+from eth_consensus_specs.test.helpers.keys import (
+    get_vrf_root,
+    privkeys,
+    pubkeys,
+    xmss_builder_pubkeys,
+    xmss_pubkeys,
+)
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
 
 ADDRESS = b"\x22" * 20
@@ -190,6 +199,201 @@ def test_transition_full_last_pre_fork_payload_with_pq_key_change(
     assert state.pending_validator_deposits == pre_pending_validator_deposits
     assert state.validators[validator_index].pubkey == (xmss_pubkeys[validator_index])
     assert state.validators[validator_index].vrf_root != b"\x33" * 40
+
+    yield "blocks", blocks
+    yield "post", state
+
+
+@with_fork_metas(
+    [ForkMeta(pre_fork_name=HEZE, post_fork_name=IZAR, fork_epoch=4)],
+    earlier_forks_at_genesis=True,
+)
+def test_transition_exited_builder_with_more_payments_than_a_payload_pays(
+    state, fork_epoch, spec, post_spec, pre_tag, post_tag
+):
+    """
+    A builder without a PQ registration withholds its payloads at the end of
+    Heze, though their blocks have enough votes to be paid. It is exited at the
+    upgrade with one more payment than a payload can pay, the largest one last.
+    Over the next blocks, it pays all of them and gets the rest of its balance,
+    and no more. A new builder gets an index of its own, as the balance of the
+    exited one still covers the last payment.
+    """
+    post_spec, _ = spec_with_config_overrides(
+        get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch}
+    )
+    builder_index = 0
+    unit = spec.MIN_DEPOSIT_AMOUNT
+    balance = 1000 * unit
+    state.builders[builder_index].balance = balance
+    builder_address = state.builders[builder_index].execution_address
+    register_xmss_pubkeys(spec, state)
+    register_builder_xmss_pubkeys(spec, state, range(1, len(state.builders)))
+    # Its placement in the builder list is finalized, so it is active
+    state.finalized_checkpoint.epoch = state.builders[builder_index].deposit_epoch + 1
+    state.slot = spec.compute_start_slot_at_epoch(state.finalized_checkpoint.epoch + 1)
+    yield "pre", state
+
+    limit = int(post_spec.MAX_WITHDRAWALS_PER_PAYLOAD) // 2
+    amounts = [unit] * limit + [900 * unit]
+    fee_recipients = [bytes([0x50 + i]) * 20 for i in range(len(amounts))]
+    fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
+    # Three blocks without a bid of the builder follow until the upgrade
+    first_bid_slot = fork_slot - 3 - len(amounts)
+    blocks = [
+        pre_tag(block) for block in state_transition_across_slots(spec, state, first_bid_slot - 1)
+    ]
+    for i in range(len(amounts) + 1):
+        block = build_empty_block_for_next_slot(spec, state)
+        if i < len(amounts):
+            block.body.signed_execution_payload_bid = build_signed_bid(
+                spec,
+                state,
+                builder_index,
+                block.slot,
+                state.latest_block_hash,
+                block.parent_root,
+                fee_recipient=fee_recipients[i],
+                value=amounts[i],
+                block_hash=bytes([0x60 + i]) * 32,
+            )
+        if i > 0:
+            block.body.attestations = spec.Attestations(
+                data=get_valid_attestations_at_slot(state, spec, state.slot)
+            )
+        blocks.append(pre_tag(state_transition_and_sign_block(spec, state, block)))
+    assert len(state.builder_pending_withdrawals) == 0
+
+    last_blocks, state = _transition_to_izar_after_full_payload(
+        spec, post_spec, state, fork_epoch, pre_tag, spec.ExecutionRequests()
+    )
+    blocks += last_blocks
+    assert state.builders[builder_index].withdrawable_epoch == fork_epoch
+    assert [w.amount for w in state.builder_pending_withdrawals] == amounts
+
+    new_builder = post_spec.BuilderDepositRequest(
+        pubkey=xmss_builder_pubkeys[len(state.builders)],
+        execution_address=ADDRESS,
+        amount=950 * unit,
+    )
+    new_builder_index = len(state.builders)
+    requests = post_spec.ExecutionRequests()
+    paid = []
+    for i in range(3):
+        if i > 0:
+            post_spec.process_slots(state, state.slot + 1)
+        block = _build_block_on_full_parent(post_spec, state, requests)
+        # The new builder joins with the payload of the first Izar block
+        requests = post_spec.ExecutionRequests()
+        if i == 0:
+            requests.builder_deposits = post_spec.BuilderDepositRequests.of(new_builder)
+        bid = block.body.signed_execution_payload_bid.message
+        bid.execution_requests_root = post_spec.hash_tree_root(requests)
+        bid.block_hash = post_spec.Hash32(bytes([0x43 + i]) * 32)
+        post_spec.process_block(state, block)
+        block.state_root = state.hash_tree_root()
+        blocks.append(post_tag(sign_block(post_spec, state, block)))
+        paid += [
+            (withdrawal.address, withdrawal.amount)
+            for withdrawal in state.payload_expected_withdrawals
+            if withdrawal.validator_index
+            == post_spec.convert_builder_index_to_validator_index(builder_index)
+        ]
+
+    expected = [
+        *zip(fee_recipients, amounts, strict=True),
+        (builder_address, balance - sum(amounts)),
+    ]
+    assert sorted(paid) == sorted(expected)
+    assert len(state.builder_pending_withdrawals) == 0
+    assert state.builders[builder_index].balance == 0
+    assert state.builders[new_builder_index].pubkey == new_builder.pubkey
+    assert state.builders[new_builder_index].balance == new_builder.amount
+
+    yield "blocks", blocks
+    yield "post", state
+
+
+@with_fork_metas(
+    [ForkMeta(pre_fork_name=HEZE, post_fork_name=IZAR, fork_epoch=4)],
+    earlier_forks_at_genesis=True,
+)
+def test_transition_exited_builder_with_payment_behind_refunds(
+    state, fork_epoch, spec, post_spec, pre_tag, post_tag
+):
+    """
+    The last Heze block has a full payload of a builder without a PQ
+    registration, and the first Izar epoch has no blocks. The payment is then
+    queued by the next block, behind more refunds than a payload can pay. The
+    exited builder still pays it from its own balance and gets only the rest.
+    """
+    post_spec, _ = spec_with_config_overrides(
+        get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch}
+    )
+    builder_index = 0
+    unit = spec.MIN_DEPOSIT_AMOUNT
+    balance, payment = 1000 * unit, 900 * unit
+    state.builders[builder_index].balance = balance
+    builder_address = state.builders[builder_index].execution_address
+    register_xmss_pubkeys(spec, state)
+    register_builder_xmss_pubkeys(spec, state, range(1, len(state.builders)))
+    # Its placement in the builder list is finalized, so it is active
+    state.finalized_checkpoint.epoch = state.builders[builder_index].deposit_epoch + 1
+    state.slot = spec.compute_start_slot_at_epoch(state.finalized_checkpoint.epoch + 1)
+    limit = int(post_spec.MAX_WITHDRAWALS_PER_PAYLOAD) // 2
+    # They are not finalized before the upgrade, so Heze does not process them
+    for i in range(limit):
+        state.pending_deposits.append(
+            spec.PendingDeposit(
+                pubkey=pubkeys[len(state.validators) + i],
+                withdrawal_credentials=spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + bytes(11) + ADDRESS,
+                amount=unit,
+                slot=state.slot,
+            )
+        )
+    yield "pre", state
+
+    fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
+    blocks = [pre_tag(block) for block in state_transition_across_slots(spec, state, fork_slot - 2)]
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.signed_execution_payload_bid = build_signed_bid(
+        spec,
+        state,
+        builder_index,
+        block.slot,
+        state.latest_block_hash,
+        block.parent_root,
+        fee_recipient=b"\x50" * 20,
+        value=payment,
+        block_hash=b"\x42" * 32,
+    )
+    blocks.append(pre_tag(state_transition_and_sign_block(spec, state, block)))
+
+    spec.process_slots(state, fork_slot)
+    state = post_spec.upgrade_to_izar(state)
+    assert state.builders[builder_index].withdrawable_epoch == fork_epoch
+    assert len(state.builder_pending_withdrawals) == limit
+
+    post_spec.process_slots(state, fork_slot + post_spec.SLOTS_PER_EPOCH)
+    paid = []
+    for i in range(2):
+        if i > 0:
+            post_spec.process_slots(state, state.slot + 1)
+        block = _build_block_on_full_parent(post_spec, state, post_spec.ExecutionRequests())
+        block.body.signed_execution_payload_bid.message.block_hash = bytes([0x43 + i]) * 32
+        post_spec.process_block(state, block)
+        block.state_root = state.hash_tree_root()
+        blocks.append(post_tag(sign_block(post_spec, state, block)))
+        paid += [
+            (withdrawal.address, withdrawal.amount)
+            for withdrawal in state.payload_expected_withdrawals
+            if withdrawal.validator_index
+            == post_spec.convert_builder_index_to_validator_index(builder_index)
+        ]
+
+    assert paid == [(builder_address, balance - payment), (b"\x50" * 20, payment)]
+    assert len(state.builder_pending_withdrawals) == 0
+    assert state.builders[builder_index].balance == 0
 
     yield "blocks", blocks
     yield "post", state

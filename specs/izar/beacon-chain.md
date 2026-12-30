@@ -112,7 +112,9 @@
     - [Modified `process_randao`](#modified-process_randao)
     - [Withdrawals](#withdrawals)
       - [Modified `apply_withdrawals`](#modified-apply_withdrawals)
+      - [Modified `get_builder_withdrawals`](#modified-get_builder_withdrawals)
       - [Modified `get_pending_partial_withdrawals`](#modified-get_pending_partial_withdrawals)
+      - [Modified `get_builders_sweep_withdrawals`](#modified-get_builders_sweep_withdrawals)
       - [Modified `get_validators_sweep_withdrawals`](#modified-get_validators_sweep_withdrawals)
     - [Execution payload](#execution-payload)
       - [Modified `get_execution_requests_list`](#modified-get_execution_requests_list)
@@ -2623,6 +2625,84 @@ def apply_withdrawals(state: BeaconState, withdrawals: Sequence[Withdrawal]) -> 
 
 </details>
 
+##### Modified `get_builder_withdrawals`
+
+*[Modified in Izar:EIP8394]*
+
+*Note*: The limit leaves room for other withdrawals. Otherwise, refunds of
+legacy deposits could take nearly all of a payload.
+
+```python
+def get_builder_withdrawals(
+    state: BeaconState,
+    withdrawal_index: WithdrawalIndex,
+    prior_withdrawals: Sequence[Withdrawal],
+) -> tuple[Sequence[Withdrawal], WithdrawalIndex, Uint64]:
+    # [Modified in Izar:EIP8394]
+    withdrawals_limit = MAX_WITHDRAWALS_PER_PAYLOAD // 2
+    assert len(prior_withdrawals) <= withdrawals_limit
+
+    processed_count = Uint64(0)
+    withdrawals: list[Withdrawal] = []
+    for withdrawal in state.builder_pending_withdrawals:
+        all_withdrawals = list(prior_withdrawals) + withdrawals
+        has_reached_limit = len(all_withdrawals) >= withdrawals_limit
+        if has_reached_limit:
+            break
+
+        builder_index = withdrawal.builder_index
+        withdrawals.append(
+            Withdrawal(
+                index=withdrawal_index,
+                validator_index=convert_builder_index_to_validator_index(builder_index),
+                address=withdrawal.fee_recipient,
+                amount=withdrawal.amount,
+            )
+        )
+        withdrawal_index += 1
+        processed_count += 1
+
+    return withdrawals, withdrawal_index, processed_count
+```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def get_builder_withdrawals(
+     state: BeaconState,
+     withdrawal_index: WithdrawalIndex,
+     prior_withdrawals: Sequence[Withdrawal],
+ ) -> tuple[Sequence[Withdrawal], WithdrawalIndex, Uint64]:
+-    withdrawals_limit = MAX_WITHDRAWALS_PER_PAYLOAD - 1
++    withdrawals_limit = MAX_WITHDRAWALS_PER_PAYLOAD // 2
+     assert len(prior_withdrawals) <= withdrawals_limit
+
+     processed_count = Uint64(0)
+     withdrawals: list[Withdrawal] = []
+     for withdrawal in state.builder_pending_withdrawals:
+         all_withdrawals = list(prior_withdrawals) + withdrawals
+         has_reached_limit = len(all_withdrawals) >= withdrawals_limit
+         if has_reached_limit:
+             break
+
+         builder_index = withdrawal.builder_index
+         withdrawals.append(
+             Withdrawal(
+                 index=withdrawal_index,
+                 validator_index=convert_builder_index_to_validator_index(builder_index),
+                 address=withdrawal.fee_recipient,
+                 amount=withdrawal.amount,
+             )
+         )
+         withdrawal_index += 1
+         processed_count += 1
+
+     return withdrawals, withdrawal_index, processed_count
+```
+
+</details>
+
 ##### Modified `get_pending_partial_withdrawals`
 
 *[Modified in Izar]*
@@ -2711,6 +2791,100 @@ def get_pending_partial_withdrawals(
              )
              withdrawal_index += 1
 
+         processed_count += 1
+
+     return withdrawals, withdrawal_index, processed_count
+```
+
+</details>
+
+##### Modified `get_builders_sweep_withdrawals`
+
+*[Modified in Izar:EIP8394]*
+
+*Note*: The upgrade can exit a builder that still has pending payments, and they
+do not always fit in one payload. The sweep leaves enough balance for them.
+
+```python
+def get_builders_sweep_withdrawals(
+    state: BeaconState,
+    withdrawal_index: WithdrawalIndex,
+    prior_withdrawals: Sequence[Withdrawal],
+) -> tuple[Sequence[Withdrawal], WithdrawalIndex, Uint64]:
+    epoch = get_current_epoch(state)
+    builders_limit = min(len(state.builders), MAX_BUILDERS_PER_WITHDRAWALS_SWEEP)
+    withdrawals_limit = MAX_WITHDRAWALS_PER_PAYLOAD - 1
+    assert len(prior_withdrawals) <= withdrawals_limit
+
+    processed_count = Uint64(0)
+    withdrawals: list[Withdrawal] = []
+    builder_index = state.next_withdrawal_builder_index
+    for _ in range(builders_limit):
+        all_withdrawals = list(prior_withdrawals) + withdrawals
+        has_reached_limit = len(all_withdrawals) >= withdrawals_limit
+        if has_reached_limit:
+            break
+
+        builder = state.builders[builder_index]
+        # [Modified in Izar:EIP8394]
+        pending_balance = get_pending_balance_to_withdraw_for_builder(state, builder_index)
+        balance = saturating_sub(builder.balance, pending_balance)
+        if builder.withdrawable_epoch <= epoch and balance > 0:
+            withdrawals.append(
+                Withdrawal(
+                    index=withdrawal_index,
+                    validator_index=convert_builder_index_to_validator_index(builder_index),
+                    address=builder.execution_address,
+                    amount=balance,
+                )
+            )
+            withdrawal_index += 1
+
+        builder_index = (builder_index + 1) % len(state.builders)
+        processed_count += 1
+
+    return withdrawals, withdrawal_index, processed_count
+```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def get_builders_sweep_withdrawals(
+     state: BeaconState,
+     withdrawal_index: WithdrawalIndex,
+     prior_withdrawals: Sequence[Withdrawal],
+ ) -> tuple[Sequence[Withdrawal], WithdrawalIndex, Uint64]:
+     epoch = get_current_epoch(state)
+     builders_limit = min(len(state.builders), MAX_BUILDERS_PER_WITHDRAWALS_SWEEP)
+     withdrawals_limit = MAX_WITHDRAWALS_PER_PAYLOAD - 1
+     assert len(prior_withdrawals) <= withdrawals_limit
+
+     processed_count = Uint64(0)
+     withdrawals: list[Withdrawal] = []
+     builder_index = state.next_withdrawal_builder_index
+     for _ in range(builders_limit):
+         all_withdrawals = list(prior_withdrawals) + withdrawals
+         has_reached_limit = len(all_withdrawals) >= withdrawals_limit
+         if has_reached_limit:
+             break
+
+         builder = state.builders[builder_index]
+-        balance = get_builder_balance_after_withdrawals(state, builder_index, all_withdrawals)
++        pending_balance = get_pending_balance_to_withdraw_for_builder(state, builder_index)
++        balance = saturating_sub(builder.balance, pending_balance)
+         if builder.withdrawable_epoch <= epoch and balance > 0:
+             withdrawals.append(
+                 Withdrawal(
+                     index=withdrawal_index,
+                     validator_index=convert_builder_index_to_validator_index(builder_index),
+                     address=builder.execution_address,
+                     amount=balance,
+                 )
+             )
+             withdrawal_index += 1
+
+         builder_index = (builder_index + 1) % len(state.builders)
          processed_count += 1
 
      return withdrawals, withdrawal_index, processed_count

@@ -67,7 +67,7 @@ def test_single_builder_withdrawal(spec, state):
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_multiple_builder_withdrawals(spec, state):
     """
@@ -741,7 +741,7 @@ def test_builder_uses_fee_recipient_address(spec, state):
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_builder_and_pending_leave_room_for_sweep(spec, state):
     """
@@ -907,7 +907,7 @@ def test_all_builder_withdrawals_zero_balance(spec, state):
     )
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_builder_max_minus_one_plus_one_regular(spec, state):
     """
@@ -1435,7 +1435,7 @@ def test_invalid_validator_index_sweep(spec, state):
     yield "post", None
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_duplicate_builder_index_in_pending_withdrawals(spec, state):
     """

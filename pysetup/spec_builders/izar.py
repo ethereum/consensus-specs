@@ -168,6 +168,7 @@ get_attesting_indices = cache_this(
             "get_aggregate_and_proof_signature",
             "get_aggregate_due_ms",
             "get_aggregate_signature",
+            "get_builder_balance_after_withdrawals",
             "get_contribution_and_proof",
             "get_contribution_and_proof_signature",
             "get_contribution_due_ms",
