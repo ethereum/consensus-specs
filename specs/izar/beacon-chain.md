@@ -494,9 +494,9 @@ as `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` is of all signatures in a slot.
 
 *[New in Izar:EIP8530]*
 
-| Name                                           | Value                     |
-| ---------------------------------------------- | ------------------------- |
-| `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` | `Epoch(2**14)` (= 16,384) |
+| Name                                           | Value                    |
+| ---------------------------------------------- | ------------------------ |
+| `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` | `Epoch(2**11)` (= 2,048) |
 
 ### Attesting set
 
