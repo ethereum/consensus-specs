@@ -438,7 +438,7 @@ still sum to `WEIGHT_DENOMINATOR`.
 
 | Name            | Value                 |
 | --------------- | --------------------- |
-| `PTC_SIZE_IZAR` | `Uint64(2**5)` (= 32) |
+| `PTC_SIZE_IZAR` | `Uint64(2**6)` (= 64) |
 
 *[New in Izar:EIP8558]*
 
