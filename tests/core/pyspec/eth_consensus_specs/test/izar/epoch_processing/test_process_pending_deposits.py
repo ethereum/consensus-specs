@@ -164,7 +164,8 @@ def test_xmss_deposit_creates_entrant(spec, state):
     assert entrant.activation_epoch == spec.FAR_FUTURE_EPOCH
     assert entrant.exit_epoch == spec.FAR_FUTURE_EPOCH
     assert entrant.withdrawable_epoch == spec.FAR_FUTURE_EPOCH
-    # It holds its key and VRF root
+    # It is a PQ validator, and holds its key and VRF root
+    assert entrant.version == spec.PQ_VALIDATOR_VERSION
     assert state.validators[index].pubkey == xmss_pubkeys[index]
     assert state.validators[index].vrf_root == get_vrf_root(index)
     # No churn booked, and not in the attesting set

@@ -97,6 +97,13 @@ def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
     """
     validators = Validators()
     for validator in pre.validators:
+        if heze.has_compounding_withdrawal_credential(validator):
+            version = COMPOUNDING_VALIDATOR_VERSION
+        elif heze.has_eth1_withdrawal_credential(validator):
+            version = ETH1_VALIDATOR_VERSION
+        else:
+            version = BLS_VALIDATOR_VERSION
+
         if heze.has_execution_withdrawal_credential(validator):
             execution_address = ExecutionAddress(validator.withdrawal_credentials[12:])
         else:
@@ -104,7 +111,7 @@ def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
 
         validators.append(
             Validator(
-                version=Uint8(0),
+                version=version,
                 pubkey=compute_legacy_xmss_pubkey(validator.pubkey),
                 vrf_root=VRFRoot(),
                 execution_address=execution_address,
@@ -126,6 +133,7 @@ def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
             continue
 
         validator = validators[registration.validator_index]
+        validator.version = PQ_VALIDATOR_VERSION
         validator.pubkey = XMSSPubkey(registration.pq_data[:40])
         validator.vrf_root = VRFRoot(registration.pq_data[40:])
         validator.max_effective_balance = get_upgrade_sweep_threshold(pre, registration)

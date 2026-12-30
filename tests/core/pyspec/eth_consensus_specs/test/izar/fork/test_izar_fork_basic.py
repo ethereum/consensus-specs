@@ -507,6 +507,37 @@ def test_fork_legacy_vrf_root_zero(spec, phases, state):
 @spec_test
 @with_state
 @with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_validator_versions(spec, phases, state):
+    """
+    A validator that did not register gets the version that matches its
+    withdrawal credentials, which is the BLS version if their prefix is unknown,
+    even if the prefix equals the PQ version. One that registered gets the PQ
+    version.
+    """
+    post_spec = phases[IZAR]
+    expected_versions = {
+        b"\x00": post_spec.BLS_VALIDATOR_VERSION,
+        b"\x01": post_spec.ETH1_VALIDATOR_VERSION,
+        b"\x02": post_spec.COMPOUNDING_VALIDATOR_VERSION,
+        b"\x03": post_spec.BLS_VALIDATOR_VERSION,
+    }
+    count = len(expected_versions)
+    register_xmss_pubkeys(spec, state, range(count, len(state.validators)))
+    for index, prefix in enumerate(expected_versions):
+        credentials = prefix + b"\x00" * 11 + b"\x11" * 20
+        state.validators[index].withdrawal_credentials = credentials
+
+    post_state = yield from run_fork_test(post_spec, state)
+
+    versions = [validator.version for validator in post_state.validators]
+    assert versions[:count] == list(expected_versions.values())
+    assert set(versions[count:]) == {post_spec.PQ_VALIDATOR_VERSION}
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_state
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
 def test_fork_next_epoch(spec, phases, state):
     register_xmss_pubkeys(spec, state)
     next_epoch(spec, state)

@@ -233,7 +233,6 @@ def run_fork_test(post_spec, pre_state):
         zip(pre_state.validators, post_state.validators, strict=True)
     ):
         # The execution address is that of execution withdrawal credentials
-        assert post_validator.version == 0
         credentials = pre_validator.withdrawal_credentials
         if credentials[:1] in (b"\x01", b"\x02"):
             assert post_validator.execution_address == credentials[12:]
@@ -257,12 +256,20 @@ def run_fork_test(post_spec, pre_state):
 
         # Its XMSS public key and VRF root are those it registered, if it did,
         # and otherwise its XMSS public key is derived from its BLS public key
-        # and its VRF root is zero
+        # and its VRF root is zero. Its version is that of a PQ validator if it
+        # registered, and otherwise matches its withdrawal credentials
         if index in registrations:
+            assert post_validator.version == post_spec.PQ_VALIDATOR_VERSION
             pq_data = registrations[index].pq_data
             assert post_validator.pubkey == pq_data[:40]
             assert post_validator.vrf_root == pq_data[40:]
         else:
+            if credentials[:1] == b"\x02":
+                assert post_validator.version == post_spec.COMPOUNDING_VALIDATOR_VERSION
+            elif credentials[:1] == b"\x01":
+                assert post_validator.version == post_spec.ETH1_VALIDATOR_VERSION
+            else:
+                assert post_validator.version == post_spec.BLS_VALIDATOR_VERSION
             assert post_validator.pubkey == post_spec.compute_legacy_xmss_pubkey(
                 pre_validator.pubkey
             )
