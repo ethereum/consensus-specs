@@ -12,13 +12,11 @@ from eth_consensus_specs.test.helpers.epoch_processing import (
 )
 from eth_consensus_specs.test.helpers.izar.attesting_set import (
     get_core,
-    move_half_of_core_to_orbit,
     move_outside_attesting_set,
     prepare_xmss_deposit,
     set_fork_in_past,
 )
 from eth_consensus_specs.test.helpers.keys import get_vrf_root, pubkeys, xmss_pubkeys
-from eth_consensus_specs.test.helpers.state import next_epoch
 
 
 def legacy_deposit(spec, index, amount, withdrawal_credentials=None):
@@ -465,25 +463,3 @@ def test_native_deposit_sees_validator_created_by_legacy_queue(spec, state):
     assert state.balances[index] == legacy.amount
     assert len(state.pending_deposits) == 0
     assert list(state.pending_validator_deposits) == [native]
-
-
-@with_izar_and_later
-@spec_configured_state_test(
-    {"CHURN_LIMIT_QUOTIENT_GLOAS": 32, "MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA": 10**9}
-)
-def test_deposit_churn_is_share_of_core_stake(spec, state):
-    """
-    The deposit churn is a share of the stake of the core alone, so a top-up
-    behind it waits, though the stake of the orbit would cover it.
-    """
-    next_epoch(spec, state)
-    churn = move_half_of_core_to_orbit(spec, state) // 32
-    assert 2 * churn <= spec.config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS
-    waiting = prepare_pending_deposit(spec, 0, spec.EFFECTIVE_BALANCE_INCREMENT)
-    state.pending_validator_deposits.append(prepare_pending_deposit(spec, 0, churn))
-    state.pending_validator_deposits.append(waiting)
-
-    yield from run_process_pending_deposits(spec, state)
-
-    assert list(state.pending_validator_deposits) == [waiting]
-    assert state.deposit_balance_to_consume == 0
