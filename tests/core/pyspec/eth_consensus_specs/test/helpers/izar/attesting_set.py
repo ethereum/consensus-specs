@@ -77,13 +77,14 @@ def remove_from_attesting_sets(spec, state, index):
         )
 
 
-def move_core_to_orbit(spec, state, indices):
+def move_core_to_orbit(spec, state, indices, epoch=None):
     """
-    Move ``indices`` from the core of the current epoch to its orbit, each of
-    them a candidate of its own. The committees are drawn from the whole
-    attesting set, so they stay as they are.
+    Move ``indices`` from the core of ``epoch``, by default the current one, to
+    its orbit, each of them a candidate of its own. The committees are drawn
+    from the whole attesting set, so they stay as they are.
     """
-    epoch = spec.get_current_epoch(state)
+    if epoch is None:
+        epoch = spec.get_current_epoch(state)
     attesting_set = spec.get_attesting_set(state, epoch)
     assert set(indices) <= set(attesting_set.core)
     orbit = sorted({*attesting_set.orbit, *indices})
@@ -93,6 +94,28 @@ def move_core_to_orbit(spec, state, indices):
         orbit=orbit,
         orbit_candidate_count=len(orbit),
     )
+
+
+def move_half_of_core_to_orbit(spec, state):
+    """
+    Move every other validator of the core of the current epoch to its orbit,
+    and return the stake of the core, which is then half of the stake of the
+    attesting set. Leave a quarter of the core of the previous epoch and three
+    quarters of the core of the next one, so that the three differ in stake.
+    """
+    epoch = spec.get_current_epoch(state)
+    assert epoch > spec.GENESIS_EPOCH
+    previous_core = get_core(spec, state, epoch - 1)
+    core = get_core(spec, state, epoch)
+    next_core = get_core(spec, state, epoch + 1)
+    assert len(core) % 4 == 0
+    assert previous_core == core == next_core
+    move_core_to_orbit(spec, state, set(core) - set(core[::4]), epoch - 1)
+    move_core_to_orbit(spec, state, core[1::2])
+    move_core_to_orbit(spec, state, core[3::4], epoch + 1)
+    core_stake = sum(int(state.validators[index].effective_balance) for index in core[::2])
+    assert 2 * core_stake == int(spec.get_total_active_balance(state))
+    return core_stake
 
 
 def move_outside_attesting_set(spec, state, index, registered=True):
