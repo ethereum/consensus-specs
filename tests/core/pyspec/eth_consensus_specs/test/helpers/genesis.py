@@ -237,7 +237,8 @@ def create_genesis_state(spec, validator_balances, activation_threshold, builder
         state.earliest_exit_epoch = spec.GENESIS_EPOCH
         state.consolidation_balance_to_consume = 0
         state.earliest_consolidation_epoch = 0
-        state.pending_deposits = spec.PendingDeposits()
+        if not is_post_izar(spec):
+            state.pending_deposits = spec.PendingDeposits()
         state.pending_partial_withdrawals = spec.PendingPartialWithdrawals()
         state.pending_consolidations = spec.PendingConsolidations()
 
