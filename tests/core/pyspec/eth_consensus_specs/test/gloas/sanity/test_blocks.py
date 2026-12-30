@@ -31,7 +31,6 @@ from eth_consensus_specs.test.helpers.constants import IZAR
 from eth_consensus_specs.test.helpers.execution_requests import (
     get_non_empty_execution_requests,
 )
-from eth_consensus_specs.test.helpers.forks import is_post_izar
 from eth_consensus_specs.test.helpers.keys import builder_privkeys, privkeys
 from eth_consensus_specs.test.helpers.multi_operations import (
     get_random_attestations,
@@ -500,12 +499,7 @@ def test_invalid_payload_attestation_too_old_slot(spec, state):
 @spec_state_test
 def test_max_attester_slashings(spec, state):
     num_slashings = get_max_attester_slashings(spec)
-    if is_post_izar(spec):
-        # A slashing of one validator carries two signatures, and the block's
-        # attester slashing signatures stay within its budget
-        num_slashings = min(num_slashings, spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK // 2)
-    active_indices = spec.get_active_validator_indices(state, spec.get_current_epoch(state))
-    full_indices = active_indices[: max(8, num_slashings)]
+    full_indices = spec.get_active_validator_indices(state, spec.get_current_epoch(state))[:8]
     per_slashing_length = len(full_indices) // num_slashings
     attester_slashings = [
         get_valid_attester_slashing_by_indices(

@@ -8,7 +8,6 @@
 - [Handlers](#handlers)
   - [Modified `on_block`](#modified-on_block)
   - [Modified `on_payload_attestation_message`](#modified-on_payload_attestation_message)
-  - [Modified `on_attester_slashing`](#modified-on_attester_slashing)
 - [Helpers](#helpers)
   - [Modified `get_forkchoice_store`](#modified-get_forkchoice_store)
   - [Modified `get_checkpoint_state`](#modified-get_checkpoint_state)
@@ -46,9 +45,7 @@ upgrade epoch and caches it there.
 
 ### Modified `on_block`
 
-*[Modified in Izar:EIP8530:EIP8560]*
-
-*Note*: Attester slashings are enabled again.
+*[Modified in Izar:EIP8530]*
 
 ```python
 def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
@@ -84,6 +81,10 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
         store.finalized_checkpoint.epoch,
     )
     assert store.finalized_checkpoint.root == finalized_checkpoint_block
+
+    # Attester slashings are disabled
+    if compute_epoch_at_slot(block.slot) >= ATTESTER_SLASHINGS_DISABLED_EPOCH:
+        assert len(block.body.attester_slashings) == 0
 
     # Make a copy of the state to avoid mutability issues
     state = store.block_states[block.parent_root].copy()
@@ -147,9 +148,9 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
      )
      assert store.finalized_checkpoint.root == finalized_checkpoint_block
 
--    if compute_epoch_at_slot(block.slot) >= ATTESTER_SLASHINGS_DISABLED_EPOCH:
--        assert len(block.body.attester_slashings) == 0
--
+     if compute_epoch_at_slot(block.slot) >= ATTESTER_SLASHINGS_DISABLED_EPOCH:
+         assert len(block.body.attester_slashings) == 0
+
      state = store.block_states[block.parent_root].copy()
 
      state_transition(state, signed_block, validate_result=True)
@@ -283,57 +284,6 @@ def on_payload_attestation_message(
      for ptc_index in ptc_indices:
          payload_timeliness_vote[ptc_index] = data.payload_present
          payload_data_availability_vote[ptc_index] = data.blob_data_available
-```
-
-</details>
-
-### Modified `on_attester_slashing`
-
-*[Modified in Izar:EIP8558]*
-
-*Note*: The signatures are verified against the justified checkpoint state,
-since the block state of a justified checkpoint from before the upgrade holds
-BLS public keys.
-
-```python
-def on_attester_slashing(store: Store, attester_slashing: AttesterSlashing) -> None:
-    """
-    Run ``on_attester_slashing`` immediately upon receiving a new attester slashing
-    from either within a block or directly on the wire.
-    """
-    attestation_1 = attester_slashing.attestation_1
-    attestation_2 = attester_slashing.attestation_2
-    assert is_slashable_attestation_data(attestation_1.data, attestation_2.data)
-    # [Modified in Izar:EIP8558]
-    state = get_checkpoint_state(store, store.justified_checkpoint)
-    assert is_valid_indexed_attestation(state, attestation_1)
-    assert is_valid_indexed_attestation(state, attestation_2)
-
-    indices = set(attestation_1.attesting_indices).intersection(attestation_2.attesting_indices)
-    for index in indices:
-        store.equivocating_indices.add(index)
-```
-
-<details>
-<summary>Diff from Phase0</summary>
-
-```diff
- def on_attester_slashing(store: Store, attester_slashing: AttesterSlashing) -> None:
-     """
-     Run ``on_attester_slashing`` immediately upon receiving a new attester slashing
-     from either within a block or directly on the wire.
-     """
-     attestation_1 = attester_slashing.attestation_1
-     attestation_2 = attester_slashing.attestation_2
-     assert is_slashable_attestation_data(attestation_1.data, attestation_2.data)
--    state = store.block_states[store.justified_checkpoint.root]
-+    state = get_checkpoint_state(store, store.justified_checkpoint)
-     assert is_valid_indexed_attestation(state, attestation_1)
-     assert is_valid_indexed_attestation(state, attestation_2)
-
-     indices = set(attestation_1.attesting_indices).intersection(attestation_2.attesting_indices)
-     for index in indices:
-         store.equivocating_indices.add(index)
 ```
 
 </details>

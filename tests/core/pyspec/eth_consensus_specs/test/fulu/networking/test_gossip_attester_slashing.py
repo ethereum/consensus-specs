@@ -1,11 +1,10 @@
 from eth_consensus_specs.test.context import (
     spec_configured_state_test,
-    with_all_phases_from_to,
+    with_fulu_and_later,
 )
 from eth_consensus_specs.test.helpers.attester_slashings import (
     get_valid_attester_slashing,
 )
-from eth_consensus_specs.test.helpers.constants import FULU, IZAR
 from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     get_seen,
@@ -51,7 +50,7 @@ def _run_attester_slashing_gossip(spec, state, attester_slashing, current_time_m
     return result, reason, seen
 
 
-@with_all_phases_from_to(FULU, IZAR)
+@with_fulu_and_later
 @spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 0}, activate_at_genesis=True)
 def test_gossip_attester_slashing__ignore_valid(spec, state):
     """
@@ -66,7 +65,7 @@ def test_gossip_attester_slashing__ignore_valid(spec, state):
     assert len(seen.attester_slashing_indices) == 0
 
 
-@with_all_phases_from_to(FULU, IZAR)
+@with_fulu_and_later
 @spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 0}, activate_at_genesis=True)
 def test_gossip_attester_slashing__ignore_not_slashable_data(spec, state):
     """
@@ -89,7 +88,7 @@ def _get_activation_time_ms(spec, state):
     return spec.compute_time_at_slot_ms(genesis_time_ms, slot)
 
 
-@with_all_phases_from_to(FULU, IZAR)
+@with_fulu_and_later
 @spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 1}, activate_at_genesis=True)
 def test_gossip_attester_slashing__valid_before_activation_epoch(spec, state):
     """
@@ -108,7 +107,7 @@ def test_gossip_attester_slashing__valid_before_activation_epoch(spec, state):
     assert seen.attester_slashing_indices == set(attester_slashing.attestation_1.attesting_indices)
 
 
-@with_all_phases_from_to(FULU, IZAR)
+@with_fulu_and_later
 @spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 1}, activate_at_genesis=True)
 def test_gossip_attester_slashing__ignore_at_activation_epoch(spec, state):
     """
