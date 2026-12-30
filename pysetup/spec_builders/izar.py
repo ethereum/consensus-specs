@@ -58,7 +58,6 @@ get_attesting_indices = cache_this(
     @classmethod
     def deprecate_constants(cls) -> set[str]:
         return {
-            "COMPOUNDING_WITHDRAWAL_PREFIX",
             "CURRENT_SYNC_COMMITTEE_GINDEX_GLOAS",
             "DOMAIN_AGGREGATE_AND_PROOF",
             "DOMAIN_BLS_TO_EXECUTION_CHANGE",
@@ -67,7 +66,6 @@ get_attesting_indices = cache_this(
             "DOMAIN_SYNC_COMMITTEE",
             "DOMAIN_SYNC_COMMITTEE_SELECTION_PROOF",
             "DOMAIN_VOLUNTARY_EXIT",
-            "ETH1_ADDRESS_WITHDRAWAL_PREFIX",
             "G2_POINT_AT_INFINITY",
             "MAX_REQUEST_LIGHT_CLIENT_UPDATES",
             "NEXT_SYNC_COMMITTEE_GINDEX_GLOAS",

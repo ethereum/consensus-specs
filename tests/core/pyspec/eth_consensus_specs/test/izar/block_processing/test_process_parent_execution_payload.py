@@ -92,17 +92,20 @@ def prepare_validator_pq_registration_requests(spec, state, validator_index):
 @spec_state_test
 def test_parent_payload_legacy_deposits_refunded(spec, state):
     """
-    Refund both legacy deposit types, including existing builder top-ups.
+    Refund both legacy deposit types, including existing builder top-ups, if
+    the prefix of the withdrawal credentials is for an execution address.
     """
     deposits = prepare_new_validator_deposit_requests(spec, state)
-    deposits.append(
-        prepare_deposit_request(
-            spec,
-            0,
-            spec.MIN_DEPOSIT_AMOUNT,
-            withdrawal_credentials=spec.BLS_WITHDRAWAL_PREFIX + bytes(11) + ADDRESS,
+    prefixes = (spec.COMPOUNDING_WITHDRAWAL_PREFIX, spec.BLS_WITHDRAWAL_PREFIX, b"\x03")
+    for i, prefix in enumerate(prefixes):
+        deposits.append(
+            prepare_deposit_request(
+                spec,
+                0,
+                spec.MIN_DEPOSIT_AMOUNT + i,
+                withdrawal_credentials=prefix + bytes(11) + ADDRESS,
+            )
         )
-    )
     builder = state.builders[0].copy()
     legacy_builder = spec.LegacyBuilderDepositRequest(
         pubkey=spec.XMSS_DEPOSIT_PREFIX + builder.pubkey,
@@ -124,8 +127,7 @@ def test_parent_payload_legacy_deposits_refunded(spec, state):
             fee_recipient=d.withdrawal_credentials[12:],
             amount=d.amount,
         )
-        for d in [*requests.deposits, *requests.legacy_builder_deposits]
-        if d.withdrawal_credentials[:1] != spec.BLS_WITHDRAWAL_PREFIX
+        for d in [*requests.deposits[:2], legacy_builder]
     ]
     assert state.pending_validator_deposits == pre_pending_validator_deposits
     assert state.builders[0] == builder
