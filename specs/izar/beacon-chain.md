@@ -104,8 +104,8 @@
     - [Modified `process_epoch`](#modified-process_epoch)
     - [Modified `process_justification_and_finalization`](#modified-process_justification_and_finalization)
     - [New `process_attesting_set_update`](#new-process_attesting_set_update)
-    - [New `apply_pending_validator_deposit`](#new-apply_pending_validator_deposit)
-    - [New `process_pending_validator_deposits`](#new-process_pending_validator_deposits)
+    - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
+    - [Modified `process_pending_deposits`](#modified-process_pending_deposits)
     - [Modified `process_effective_balance_updates`](#modified-process_effective_balance_updates)
   - [Block processing](#block-processing)
     - [Modified `process_block`](#modified-process_block)
@@ -2241,7 +2241,7 @@ def verify_block_signature(state: BeaconState, signed_block: SignedBeaconBlock) 
 
 #### Modified `process_epoch`
 
-*[Modified in Izar:EIP8390:EIP8394:EIP8558]*
+*[Modified in Izar:EIP8390:EIP8558]*
 
 *Note*: `process_attesting_set_update` runs after
 `process_effective_balance_updates` and before `process_ptc_window`, which reads
@@ -2254,8 +2254,7 @@ def process_epoch(state: BeaconState) -> None:
     process_rewards_and_penalties(state)
     process_registry_updates(state)
     process_slashings(state)
-    # [Modified in Izar:EIP8394]
-    process_pending_validator_deposits(state)
+    process_pending_deposits(state)
     process_pending_consolidations(state)
     process_builder_pending_payments(state)
     process_effective_balance_updates(state)
@@ -2281,8 +2280,7 @@ def process_epoch(state: BeaconState) -> None:
      process_rewards_and_penalties(state)
      process_registry_updates(state)
      process_slashings(state)
--    process_pending_deposits(state)
-+    process_pending_validator_deposits(state)
+     process_pending_deposits(state)
      process_pending_consolidations(state)
      process_builder_pending_payments(state)
      process_effective_balance_updates(state)
@@ -2370,26 +2368,62 @@ def process_attesting_set_update(state: BeaconState) -> None:
     )
 ```
 
-#### New `apply_pending_validator_deposit`
+#### Modified `apply_pending_deposit`
 
-*[New in Izar:EIP8394]*
+*[Modified in Izar:EIP8394]*
 
 ```python
-def apply_pending_validator_deposit(state: BeaconState, deposit: PendingValidatorDeposit) -> None:
+def apply_pending_deposit(
+    state: BeaconState,
+    # [Modified in Izar:EIP8394]
+    deposit: PendingValidatorDeposit,
+) -> None:
     validator_pubkeys = [validator.pubkey for validator in state.validators]
-    if deposit.pubkey in validator_pubkeys:
-        index = ValidatorIndex(validator_pubkeys.index(deposit.pubkey))
-        increase_balance(state, index, deposit.amount)
-    else:
+    if deposit.pubkey not in validator_pubkeys:
+        # [Modified in Izar:EIP8394]
         add_validator_to_registry(state, deposit)
+    else:
+        validator_index = ValidatorIndex(validator_pubkeys.index(deposit.pubkey))
+        increase_balance(state, validator_index, deposit.amount)
 ```
 
-#### New `process_pending_validator_deposits`
+<details>
+<summary>Diff from Heze</summary>
 
-*[New in Izar:EIP8394]*
+```diff
+-def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
+-    """
+-    Applies ``deposit`` to the ``state`` without creating validators with BLS withdrawal credentials.
+-    """
++def apply_pending_deposit(
++    state: BeaconState,
++    deposit: PendingValidatorDeposit,
++) -> None:
+     validator_pubkeys = [validator.pubkey for validator in state.validators]
+     if deposit.pubkey not in validator_pubkeys:
+-        if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
+-            if compute_epoch_at_slot(deposit.slot) >= HEZE_FORK_EPOCH:
+-                return
+-        if is_valid_deposit_signature(
+-            deposit.pubkey, deposit.withdrawal_credentials, deposit.amount, deposit.signature
+-        ):
+-            add_validator_to_registry(
+-                state, deposit.pubkey, deposit.withdrawal_credentials, deposit.amount
+-            )
++        add_validator_to_registry(state, deposit)
+     else:
+         validator_index = ValidatorIndex(validator_pubkeys.index(deposit.pubkey))
+         increase_balance(state, validator_index, deposit.amount)
+```
+
+</details>
+
+#### Modified `process_pending_deposits`
+
+*[Modified in Izar:EIP8394]*
 
 ```python
-def process_pending_validator_deposits(state: BeaconState) -> None:
+def process_pending_deposits(state: BeaconState) -> None:
     next_epoch = get_current_epoch(state) + 1
     available_for_processing = state.deposit_balance_to_consume + get_activation_churn_limit(state)
     processed_amount = 0
@@ -2398,6 +2432,7 @@ def process_pending_validator_deposits(state: BeaconState) -> None:
     is_churn_limit_reached = False
     finalized_slot = compute_start_slot_at_epoch(state.finalized_checkpoint.epoch)
 
+    # [Modified in Izar:EIP8394]
     for deposit in state.pending_validator_deposits:
         # Check if deposit has been finalized, otherwise, stop processing.
         if deposit.slot > finalized_slot:
@@ -2418,7 +2453,7 @@ def process_pending_validator_deposits(state: BeaconState) -> None:
 
         if is_validator_withdrawn:
             # Deposited balance will never become active. Increase balance but do not consume churn
-            apply_pending_validator_deposit(state, deposit)
+            apply_pending_deposit(state, deposit)
         elif is_validator_exited:
             # Validator is exiting, postpone the deposit until after withdrawable epoch
             deposits_to_postpone.append(deposit)
@@ -2430,11 +2465,12 @@ def process_pending_validator_deposits(state: BeaconState) -> None:
 
             # Consume churn and apply deposit.
             processed_amount += deposit.amount
-            apply_pending_validator_deposit(state, deposit)
+            apply_pending_deposit(state, deposit)
 
         # Regardless of how the deposit was handled, we move on in the queue.
         next_deposit_index += 1
 
+    # [Modified in Izar:EIP8394]
     state.pending_validator_deposits = (
         state.pending_validator_deposits[next_deposit_index:] + deposits_to_postpone
     )
@@ -2445,6 +2481,62 @@ def process_pending_validator_deposits(state: BeaconState) -> None:
     else:
         state.deposit_balance_to_consume = Gwei(0)
 ```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def process_pending_deposits(state: BeaconState) -> None:
+     next_epoch = get_current_epoch(state) + 1
+     available_for_processing = state.deposit_balance_to_consume + get_activation_churn_limit(state)
+     processed_amount = 0
+     next_deposit_index = 0
+     deposits_to_postpone = []
+     is_churn_limit_reached = False
+     finalized_slot = compute_start_slot_at_epoch(state.finalized_checkpoint.epoch)
+
+-    for deposit in state.pending_deposits:
++    for deposit in state.pending_validator_deposits:
+         if deposit.slot > finalized_slot:
+             break
+
+         if next_deposit_index >= MAX_PENDING_DEPOSITS_PER_EPOCH:
+             break
+
+         is_validator_exited = False
+         is_validator_withdrawn = False
+         validator_pubkeys = [validator.pubkey for validator in state.validators]
+         if deposit.pubkey in validator_pubkeys:
+             validator = state.validators[ValidatorIndex(validator_pubkeys.index(deposit.pubkey))]
+             is_validator_exited = validator.exit_epoch < FAR_FUTURE_EPOCH
+             is_validator_withdrawn = validator.withdrawable_epoch < next_epoch
+
+         if is_validator_withdrawn:
+             apply_pending_deposit(state, deposit)
+         elif is_validator_exited:
+             deposits_to_postpone.append(deposit)
+         else:
+             is_churn_limit_reached = processed_amount + deposit.amount > available_for_processing
+             if is_churn_limit_reached:
+                 break
+
+             processed_amount += deposit.amount
+             apply_pending_deposit(state, deposit)
+
+         next_deposit_index += 1
+
+-    state.pending_deposits = state.pending_deposits[next_deposit_index:] + deposits_to_postpone
++    state.pending_validator_deposits = (
++        state.pending_validator_deposits[next_deposit_index:] + deposits_to_postpone
++    )
+
+     if is_churn_limit_reached:
+         state.deposit_balance_to_consume = available_for_processing - processed_amount
+     else:
+         state.deposit_balance_to_consume = Gwei(0)
+```
+
+</details>
 
 #### Modified `process_effective_balance_updates`
 

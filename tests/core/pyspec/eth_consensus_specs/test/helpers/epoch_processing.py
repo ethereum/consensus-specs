@@ -1,14 +1,7 @@
 from eth_consensus_specs.test.helpers.forks import (
     is_post_altair,
     is_post_capella,
-    is_post_izar,
 )
-
-
-def get_deposit_process_name(spec):
-    if is_post_izar(spec):
-        return "process_pending_validator_deposits"
-    return "process_pending_deposits"
 
 
 def get_process_calls(spec):
@@ -23,7 +16,7 @@ def get_process_calls(spec):
         "process_registry_updates",
         "process_slashings",
         "process_eth1_data_reset",
-        get_deposit_process_name(spec),
+        "process_pending_deposits",  # electra
         "process_pending_consolidations",  # electra
         "process_builder_pending_payments",  # gloas
         "process_effective_balance_updates",
@@ -95,15 +88,6 @@ def run_epoch_processing_from(spec, state, process_name: str):
             getattr(spec, name)(state)
 
 
-def run_epoch_processing_step(spec, state, process_name: str):
-    if process_name == "process_pending_validator_deposits":
-        # Inherited cross-fork tests may exercise a different handler on Izar.
-        yield "handler_name", "meta", "pending_validator_deposits"
-    yield "pre", state
-    getattr(spec, process_name)(state)
-    yield "post", state
-
-
 def run_epoch_processing_with(spec, state, process_name: str):
     """
     Processes to the next epoch transition, up to and including the sub-transition named ``process_name``
@@ -116,7 +100,9 @@ def run_epoch_processing_with(spec, state, process_name: str):
     run_process_slots_up_to_epoch_boundary(spec, state)
     yield "pre_epoch", state
     run_epoch_processing_to(spec, state, process_name, enable_slots_processing=False)
-    yield from run_epoch_processing_step(spec, state, process_name)
+    yield "pre", state
+    getattr(spec, process_name)(state)
+    yield "post", state
     continue_state = state.copy()
     run_epoch_processing_from(spec, continue_state, process_name)
     yield "post_epoch", continue_state

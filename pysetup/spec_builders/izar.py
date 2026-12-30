@@ -149,7 +149,6 @@ get_attesting_indices = cache_this(
     def deprecate_functions(cls) -> set[str]:
         return {
             "apply_light_client_update",
-            "apply_pending_deposit",
             "block_to_light_client_header",
             "bls_aggregate_signatures",
             "compute_on_chain_aggregate",
@@ -216,7 +215,6 @@ get_attesting_indices = cache_this(
             "process_light_client_store_force_update",
             "process_light_client_update",
             "process_payload_attestation",
-            "process_pending_deposits",
             "process_sync_aggregate",
             "process_sync_committee_contributions",
             "process_sync_committee_updates",

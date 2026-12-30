@@ -23,8 +23,6 @@ from eth_consensus_specs.test.helpers.deposits import (
     prepare_pending_deposit,
 )
 from eth_consensus_specs.test.helpers.epoch_processing import (
-    get_deposit_process_name,
-    run_epoch_processing_step,
     run_epoch_processing_with,
 )
 from eth_consensus_specs.test.helpers.forks import is_post_heze
@@ -37,7 +35,7 @@ from eth_consensus_specs.test.helpers.state import (
 
 
 def run_process_pending_deposits(spec, state):
-    yield from run_epoch_processing_with(spec, state, get_deposit_process_name(spec))
+    yield from run_epoch_processing_with(spec, state, "process_pending_deposits")
 
 
 def _ensure_enough_churn_to_process_deposits(spec, state):
@@ -570,7 +568,9 @@ def test_process_pending_deposits_withdrawable_validator_not_churned(spec, state
     withdraw_epoch = state.validators[0].withdrawable_epoch
     set_slot_without_processing(spec, state, spec.compute_start_slot_at_epoch(withdraw_epoch + 1))
     # Don't use run_epoch_processing_with to avoid penalties being applied
-    yield from run_epoch_processing_step(spec, state, get_deposit_process_name(spec))
+    yield "pre", state
+    spec.process_pending_deposits(state)
+    yield "post", state
     # First deposit is processed though above churn limit
     assert state.balances[0] == pre_balances[0] + amount
     # Second deposit is not processed because above churn

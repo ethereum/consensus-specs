@@ -312,7 +312,7 @@ def test_parent_payload_xmss_deposits(spec, state):
     assert len(state.builder_pending_withdrawals) == 1
     # Check the queue representation through the same path used at epoch processing.
     copy = state.copy()
-    spec.apply_pending_validator_deposit(copy, pending)
+    spec.apply_pending_deposit(copy, pending)
     created = next(v for v in copy.validators if v.pubkey == validator.pubkey)
     assert created.vrf_root == validator.vrf_root
     assert created.execution_address == validator.execution_address
@@ -350,6 +350,6 @@ def test_parent_payload_xmss_top_ups_preserve_registration(spec, state):
     assert state.builders[0].execution_address == builder.execution_address
     assert state.balances[0] == balance
     copy = state.copy()
-    spec.apply_pending_validator_deposit(copy, state.pending_validator_deposits[-1])
+    spec.apply_pending_deposit(copy, state.pending_validator_deposits[-1])
     assert copy.balances[0] == balance + amount
     assert copy.validators[0] == validator

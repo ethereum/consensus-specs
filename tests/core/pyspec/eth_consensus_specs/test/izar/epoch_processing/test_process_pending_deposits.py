@@ -7,7 +7,6 @@ from eth_consensus_specs.test.context import (
 from eth_consensus_specs.test.helpers.constants import HEZE
 from eth_consensus_specs.test.helpers.deposits import prepare_pending_deposit
 from eth_consensus_specs.test.helpers.epoch_processing import (
-    get_deposit_process_name,
     run_epoch_processing_with,
 )
 from eth_consensus_specs.test.helpers.izar.attesting_set import (
@@ -20,7 +19,7 @@ from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
 
 
 def run_process_pending_deposits(spec, state):
-    yield from run_epoch_processing_with(spec, state, get_deposit_process_name(spec))
+    yield from run_epoch_processing_with(spec, state, "process_pending_deposits")
 
 
 @with_izar_and_later

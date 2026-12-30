@@ -2,7 +2,6 @@ from random import Random
 
 from eth_consensus_specs.test.context import expect_assertion_error
 from eth_consensus_specs.test.helpers.epoch_processing import (
-    get_deposit_process_name,
     run_epoch_processing_with,
 )
 from eth_consensus_specs.test.helpers.forks import (
@@ -608,7 +607,7 @@ def run_pending_deposit_applying(spec, state, pending_deposit, validator_index, 
         pre_balance = get_balance(spec, state, validator_index)
         pre_effective_balance = state.validators[validator_index].effective_balance
 
-    yield from run_epoch_processing_with(spec, state, get_deposit_process_name(spec))
+    yield from run_epoch_processing_with(spec, state, "process_pending_deposits")
 
     if effective:
         if is_top_up:
