@@ -635,11 +635,11 @@ class BeaconBlockBody(ProgressiveContainer):
 
 #### `BeaconState`
 
-*[Modified in Izar:EIP8390:EIP8530:EIP8558]*
+*[Modified in Izar:EIP8390:EIP8394:EIP8530:EIP8558]*
 
 ```python
 class BeaconState(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=50, gaps=(8, 9, 10, 22, 23, 28, 46, 47))
+    ACTIVE_FIELDS = active_fields(width=51, gaps=(8, 9, 10, 22, 23, 28, 34, 46, 47))
 
     genesis_time: Uint64
     genesis_validators_root: Root
@@ -674,7 +674,7 @@ class BeaconState(ProgressiveContainer):
     consolidation_balance_to_consume: Gwei
     earliest_consolidation_epoch: Epoch
     # [Modified in Izar:EIP8394]
-    pending_validator_deposits: PendingValidatorDeposits
+    # Removed `pending_deposits`
     pending_partial_withdrawals: PendingPartialWithdrawals
     pending_consolidations: PendingConsolidations
     proposer_lookahead: ProposerLookahead
@@ -694,6 +694,8 @@ class BeaconState(ProgressiveContainer):
     attesting_sets: AttestingSets
     # [New in Izar:EIP8558]
     core_entry_balance: Gwei
+    # [New in Izar:EIP8394]
+    pending_validator_deposits: PendingValidatorDeposits
 ```
 
 <details>
@@ -702,7 +704,7 @@ class BeaconState(ProgressiveContainer):
 ```diff
  class BeaconState(ProgressiveContainer):
 -    ACTIVE_FIELDS = active_fields(width=48, gaps=(8, 9, 10, 28))
-+    ACTIVE_FIELDS = active_fields(width=50, gaps=(8, 9, 10, 22, 23, 28, 46, 47))
++    ACTIVE_FIELDS = active_fields(width=51, gaps=(8, 9, 10, 22, 23, 28, 34, 46, 47))
 
      genesis_time: Uint64
      genesis_validators_root: Root
@@ -735,7 +737,6 @@ class BeaconState(ProgressiveContainer):
      consolidation_balance_to_consume: Gwei
      earliest_consolidation_epoch: Epoch
 -    pending_deposits: PendingDeposits
-+    pending_validator_deposits: PendingValidatorDeposits
      pending_partial_withdrawals: PendingPartialWithdrawals
      pending_consolidations: PendingConsolidations
      proposer_lookahead: ProposerLookahead
@@ -751,6 +752,7 @@ class BeaconState(ProgressiveContainer):
 -    builder_pq_registrations: BuilderPQRegistrations
 +    attesting_sets: AttestingSets
 +    core_entry_balance: Gwei
++    pending_validator_deposits: PendingValidatorDeposits
 ```
 
 </details>

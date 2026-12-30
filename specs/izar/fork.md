@@ -570,7 +570,7 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
         consolidation_balance_to_consume=pre.consolidation_balance_to_consume,
         earliest_consolidation_epoch=pre.earliest_consolidation_epoch,
         # [Modified in Izar:EIP8394]
-        pending_validator_deposits=PendingValidatorDeposits(),
+        # Removed `pending_deposits`
         pending_partial_withdrawals=PendingPartialWithdrawals(),
         pending_consolidations=PendingConsolidations(),
         # [Modified in Izar:EIP8530]
@@ -595,6 +595,8 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
         attesting_sets=AttestingSets(),
         # [New in Izar:EIP8558]
         core_entry_balance=Gwei(0),
+        # [New in Izar:EIP8394]
+        pending_validator_deposits=PendingValidatorDeposits(),
     )
 
     process_consolidations(pre, post)
