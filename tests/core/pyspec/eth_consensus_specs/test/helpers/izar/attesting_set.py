@@ -106,7 +106,7 @@ def move_outside_attesting_set(spec, state, index, registered=True):
     validator.execution_address = ADDRESS
     remove_from_attesting_sets(spec, state, index)
     if not registered:
-        validator.version = 1
+        validator.version = spec.ETH1_VALIDATOR_VERSION
         validator.pubkey = spec.compute_legacy_xmss_pubkey(pubkeys[index])
         validator.vrf_root = spec.VRFRoot()
     epoch = spec.get_current_epoch(state)

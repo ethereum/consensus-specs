@@ -259,17 +259,17 @@ def run_fork_test(post_spec, pre_state):
         # and its VRF root is zero. Its version is that of a PQ validator if it
         # registered, and otherwise matches its withdrawal credentials
         if index in registrations:
-            assert post_validator.version == 3
+            assert post_validator.version == post_spec.PQ_VALIDATOR_VERSION
             pq_data = registrations[index].pq_data
             assert post_validator.pubkey == pq_data[:40]
             assert post_validator.vrf_root == pq_data[40:]
         else:
             if credentials[:1] == b"\x02":
-                assert post_validator.version == 2
+                assert post_validator.version == post_spec.COMPOUNDING_VALIDATOR_VERSION
             elif credentials[:1] == b"\x01":
-                assert post_validator.version == 1
+                assert post_validator.version == post_spec.ETH1_VALIDATOR_VERSION
             else:
-                assert post_validator.version == 0
+                assert post_validator.version == post_spec.BLS_VALIDATOR_VERSION
             assert post_validator.pubkey == post_spec.compute_legacy_xmss_pubkey(
                 pre_validator.pubkey
             )

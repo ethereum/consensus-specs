@@ -516,10 +516,10 @@ def test_fork_validator_versions(spec, phases, state):
     """
     post_spec = phases[IZAR]
     expected_versions = {
-        b"\x00": 0,
-        b"\x01": 1,
-        b"\x02": 2,
-        b"\x03": 0,
+        b"\x00": post_spec.BLS_VALIDATOR_VERSION,
+        b"\x01": post_spec.ETH1_VALIDATOR_VERSION,
+        b"\x02": post_spec.COMPOUNDING_VALIDATOR_VERSION,
+        b"\x03": post_spec.BLS_VALIDATOR_VERSION,
     }
     count = len(expected_versions)
     register_xmss_pubkeys(spec, state, range(count, len(state.validators)))
@@ -531,7 +531,7 @@ def test_fork_validator_versions(spec, phases, state):
 
     versions = [validator.version for validator in post_state.validators]
     assert versions[:count] == list(expected_versions.values())
-    assert set(versions[count:]) == {3}
+    assert set(versions[count:]) == {post_spec.PQ_VALIDATOR_VERSION}
 
 
 @with_phases(phases=[HEZE], other_phases=[IZAR])
