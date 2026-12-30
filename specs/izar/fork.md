@@ -300,10 +300,9 @@ public key. A deposit for a consolidation source stays with the source, even if
 its entire balance was consolidated at the upgrade.
 
 *Note*: A pending deposit for a validator that does not exist yet keeps its BLS
-public key. The validator it creates after the upgrade is exited at once, so the
-deposit is refunded to the execution address of its withdrawal credentials. A
-deposit with BLS withdrawal credentials creates no validator and is not
-refunded.
+public key. If it has execution withdrawal credentials, it is refunded after the
+upgrade by creating a validator that is exited at once. If it has BLS withdrawal
+credentials, it is not refunded.
 
 *Note*: A pending deposit naming an XMSS public key is invalid before the
 upgrade and is removed, as it could otherwise create the validator through which
@@ -557,8 +556,8 @@ sign. Each committee of the epoch before the upgrade keeps its first
 `PTC_SIZE_IZAR` members, which are the members that the Heze `compute_ptc`
 selects for the smaller committee, assuming `PTC_SIZE_IZAR <= PTC_SIZE`.
 
-*Note*: Unused deposit churn is dropped, as it can be saved up for the deposit
-of a new validator, which no longer consumes churn.
+*Note*: Unused deposit churn is dropped, as the upgrade can remove or postpone
+the deposit that it was saved up for.
 
 ```python
 def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
@@ -632,6 +631,8 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
         attesting_sets=AttestingSets(),
         # [New in Izar:EIP8558]
         core_entry_balance=Gwei(0),
+        # [New in Izar:EIP8394]
+        pending_validator_deposits=PendingValidatorDeposits(),
     )
 
     process_consolidations(pre, post)

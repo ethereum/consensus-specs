@@ -308,14 +308,13 @@ def test_invalid_attestation_and_slashing_signatures_over_limit(spec, state):
 @spec_state_test
 def test_xmss_named_deposit_then_blocks(spec, state):
     """
-    A pending deposit names a new validator by ``XMSS_DEPOSIT_PREFIX`` and its
-    XMSS public key, which is not a BLS public key. The epoch transition in the
+    A native pending deposit names a new validator by its XMSS public key. The epoch transition in the
     first block creates and registers the validator, and the next block is
     processed with it in the state.
     """
     index = len(state.validators)
     deposit = prepare_xmss_deposit(spec, index, 64)
-    state.pending_deposits.append(deposit)
+    state.pending_validator_deposits.append(deposit)
     # Move to the last slot of the epoch, so the next block crosses into the next
     slot = state.slot + spec.SLOTS_PER_EPOCH - (state.slot % spec.SLOTS_PER_EPOCH) - 1
     next_slots(spec, state, slot - state.slot)
@@ -331,7 +330,7 @@ def test_xmss_named_deposit_then_blocks(spec, state):
     yield "post", state
 
     assert len(state.validators) == index + 1
-    assert state.validators[index].pubkey == deposit.pubkey[8:]
+    assert state.validators[index].pubkey == deposit.pubkey
     assert state.validators[index].exit_epoch == spec.FAR_FUTURE_EPOCH
     assert state.balances[index] == deposit.amount
 
