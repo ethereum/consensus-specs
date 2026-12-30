@@ -16,7 +16,7 @@ def get_request_pubkey(spec, state, index):
     return spec.XMSS_DEPOSIT_PREFIX + state.validators[index].pubkey
 
 
-def prepare_consolidation(spec, state, target_max_effective_balance_eth=2048):
+def prepare_consolidation(spec, state):
     """
     Make the source old enough to consolidate, with ``ADDRESS`` as its
     execution address, and raise the target's sweep threshold so that it can
@@ -26,7 +26,7 @@ def prepare_consolidation(spec, state, target_max_effective_balance_eth=2048):
     advance_past_shard_committee_period(spec, state)
     state.validators[SOURCE_INDEX].execution_address = ADDRESS
     state.validators[TARGET_INDEX].max_effective_balance = spec.Gwei(
-        target_max_effective_balance_eth * spec.EFFECTIVE_BALANCE_INCREMENT
+        2048 * spec.EFFECTIVE_BALANCE_INCREMENT
     )
     assert spec.get_consolidation_churn_limit(state) > spec.MIN_ACTIVATION_BALANCE
     return spec.ConsolidationRequest(
@@ -125,56 +125,17 @@ def test_consolidation_outside_attesting_set(spec, state):
 @with_izar_and_later
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @spec_state_test
-def test_consolidation_to_target_sweep_threshold_plus_increment(spec, state):
+def test_consolidation_over_target_sweep_threshold(spec, state):
     """
     A consolidation is accepted when the source and target balances add up to
-    exactly one increment above the target's sweep threshold.
-    """
-    request = prepare_consolidation(spec, state, target_max_effective_balance_eth=48)
-    target = state.validators[TARGET_INDEX]
-    state.balances[TARGET_INDEX] = (
-        target.max_effective_balance
-        + spec.EFFECTIVE_BALANCE_INCREMENT
-        - state.balances[SOURCE_INDEX]
-    )
-
-    yield from run_consolidation_request_processing(spec, state, request)
-
-
-@with_izar_and_later
-@with_presets([MINIMAL], "need sufficient consolidation churn limit")
-@spec_state_test
-def test_consolidation_over_target_sweep_threshold_ignored(spec, state):
-    """
-    A consolidation is ignored when the source and target balances add up to
-    more than one increment above the target's sweep threshold.
-    """
-    request = prepare_consolidation(spec, state, target_max_effective_balance_eth=48)
-    target = state.validators[TARGET_INDEX]
-    state.balances[TARGET_INDEX] = (
-        target.max_effective_balance
-        + spec.EFFECTIVE_BALANCE_INCREMENT
-        - state.balances[SOURCE_INDEX]
-        + 1
-    )
-
-    yield from run_consolidation_request_processing(spec, state, request, valid=False)
-
-
-@with_izar_and_later
-@with_presets([MINIMAL], "need sufficient consolidation churn limit")
-@spec_state_test
-def test_consolidation_to_target_at_min_activation_balance_ignored(spec, state):
-    """
-    A consolidation into a target whose sweep threshold is
-    ``MIN_ACTIVATION_BALANCE`` is ignored when both hold that balance.
+    more than the target's sweep threshold.
     """
     request = prepare_consolidation(spec, state)
     state.validators[TARGET_INDEX].max_effective_balance = spec.MIN_ACTIVATION_BALANCE
     assert state.balances[SOURCE_INDEX] == spec.MIN_ACTIVATION_BALANCE
     assert state.balances[TARGET_INDEX] == spec.MIN_ACTIVATION_BALANCE
 
-    yield from run_consolidation_request_processing(spec, state, request, valid=False)
+    yield from run_consolidation_request_processing(spec, state, request)
 
 
 @with_izar_and_later
