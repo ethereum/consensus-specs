@@ -437,4 +437,6 @@ def test_fork_core_root_commits_to_core_members(spec, phases, state):
         assert [member.validator_index for member in members] == list(attesting_set.core)
         assert members[0].effective_balance == 40 * spec.EFFECTIVE_BALANCE_INCREMENT
         for member in members:
-            assert member.pubkey == post_state.validators[member.validator_index].pubkey
+            validator = post_state.validators[member.validator_index]
+            assert member.pubkey == validator.pubkey
+            assert member.slashed == validator.slashed

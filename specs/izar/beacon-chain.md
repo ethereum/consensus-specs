@@ -336,8 +336,8 @@ class AttestingSets(Vector[AttestingSet]):
 ```python
 class CoreMembers(ProgressiveList[CoreMember]):
     """
-    The members of a core with their public keys and effective balances, sorted
-    by validator index.
+    The members of a core with their public keys, effective balances and slashed
+    status, sorted by validator index.
     """
 
     LIMIT = ATTESTING_SET_LIMIT
@@ -1194,15 +1194,18 @@ class WithdrawalRequest(Container):
 *[New in Izar:EIP8558]*
 
 *Note*: A core member as the attesting set commits to it: the validator's index,
-its public key and its effective balance as of the update that fixed the set. A
-verifier that holds the `CoreMembers` of a core can weigh and check the
-attestations of its members without the validator registry.
+its public key, its effective balance and whether it is slashed, as of the
+update that fixed the set. A verifier that holds the `CoreMembers` of a core can
+weigh and check the attestations of its members without the validator registry.
+A slashed validator stays in the core until its exit epoch. Its balance counts
+in the total balance of the core, but its votes do not count.
 
 ```python
 class CoreMember(Container):
     validator_index: ValidatorIndex
     pubkey: XMSSPubkey
     effective_balance: Gwei
+    slashed: Boolean
 ```
 
 #### `AttestingSet`
@@ -1212,9 +1215,11 @@ class CoreMember(Container):
 *Note*: `core` and `orbit` are sorted by validator index.
 `orbit_candidate_count` is the number of candidates the orbit was drawn from.
 `core_root` is the hash tree root of the `CoreMembers` of `core`, with public
-keys and effective balances as of the update that fixed the set; the live
-balances of the core, which justification and fork choice weigh, can differ from
-them.
+keys, effective balances and slashed status as of the update that fixed the set.
+The live values, which justification and fork choice use, can differ from them:
+justification weighs the set of an epoch at the end of that epoch and of the
+next, one and two effective balance updates after the set was fixed. A validator
+slashed in epoch `N` is marked as slashed from the set of epoch `N + 2` on.
 
 ```python
 class AttestingSet(Container):
@@ -2089,8 +2094,8 @@ def get_attesting_set(state: BeaconState, epoch: Epoch) -> AttestingSet:
 ```python
 def compute_core_members(state: BeaconState, core: Sequence[ValidatorIndex]) -> CoreMembers:
     """
-    Return the members of ``core`` with their public keys and effective
-    balances, in the order of ``core``.
+    Return the members of ``core`` with their public keys, effective balances
+    and slashed status, in the order of ``core``.
     """
     return CoreMembers(
         data=[
@@ -2098,6 +2103,7 @@ def compute_core_members(state: BeaconState, core: Sequence[ValidatorIndex]) -> 
                 validator_index=index,
                 pubkey=state.validators[index].pubkey,
                 effective_balance=state.validators[index].effective_balance,
+                slashed=state.validators[index].slashed,
             )
             for index in core
         ]
