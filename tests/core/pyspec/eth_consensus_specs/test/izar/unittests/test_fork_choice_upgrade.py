@@ -1,5 +1,4 @@
 from eth_consensus_specs.test.context import (
-    always_bls,
     expect_assertion_error,
     get_copy_of_spec,
     never_bls,
@@ -11,7 +10,6 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.attestations import (
     get_valid_attestation,
-    sign_indexed_attestation,
     state_transition_with_full_block,
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block
@@ -194,49 +192,6 @@ def test_fast_confirmation_helpers_across_the_upgrade(spec, phases, state):
     assert isinstance(curr_source, post_spec.BeaconState)
     assert post_spec.get_current_epoch(prev_source) == FORK_EPOCH
     assert post_spec.get_current_epoch(curr_source) == FORK_EPOCH
-
-
-@with_phases(phases=[HEZE], other_phases=[IZAR])
-@with_presets([MINIMAL], reason="too slow")
-@spec_test
-@with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "IZAR_FORK_EPOCH": FORK_EPOCH})
-@with_state
-@always_bls
-def test_on_attester_slashing_with_pre_upgrade_justified_checkpoint(spec, phases, state):
-    """
-    During the upgrade epoch, ``store.justified_checkpoint.root`` is still a
-    Heze block. ``on_attester_slashing`` verifies an XMSS slashing against the
-    upgraded justified checkpoint state rather than the Heze block state.
-    """
-    post_spec, store, root = setup_heze_store(spec, phases, state)
-    assert isinstance(store.block_states[root], spec.BeaconState)
-
-    fork_slot = post_spec.compute_start_slot_at_epoch(FORK_EPOCH)
-    upgraded = post_spec.get_checkpoint_state(store, store.justified_checkpoint)
-    culprit = post_spec.get_beacon_committee(upgraded, fork_slot, 0)[0]
-
-    data_1 = post_spec.AttestationData(
-        slot=fork_slot,
-        index=0,
-        beacon_block_root=root,
-        source=store.justified_checkpoint,
-        target=post_spec.Checkpoint(epoch=FORK_EPOCH, root=root),
-    )
-    data_2 = post_spec.AttestationData(
-        slot=fork_slot,
-        index=0,
-        beacon_block_root=post_spec.Root(b"\x11" * 32),
-        source=store.justified_checkpoint,
-        target=post_spec.Checkpoint(epoch=FORK_EPOCH, root=root),
-    )
-    slashing = post_spec.AttesterSlashing(
-        attestation_1=post_spec.IndexedAttestation(attesting_indices=[culprit], data=data_1),
-        attestation_2=post_spec.IndexedAttestation(attesting_indices=[culprit], data=data_2),
-    )
-    sign_indexed_attestation(post_spec, upgraded, slashing.attestation_1)
-    sign_indexed_attestation(post_spec, upgraded, slashing.attestation_2)
-    post_spec.on_attester_slashing(store, slashing)
-    assert store.equivocating_indices == {culprit}
 
 
 @with_phases(phases=[HEZE], other_phases=[IZAR])

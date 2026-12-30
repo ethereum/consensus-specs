@@ -25,7 +25,6 @@
     - [Broadcasting `SignedProposerPreferences`](#broadcasting-signedproposerpreferences)
     - [Constructing the `BeaconBlockBody`](#constructing-the-beaconblockbody)
       - [Randao reveal](#randao-reveal)
-      - [Attester slashings](#attester-slashings)
       - [Attestations](#attestations)
       - [Voluntary exits](#voluntary-exits)
       - [Sync committee](#sync-committee)
@@ -212,7 +211,10 @@ sign data throughout the lifetime of the validator.
 *[Modified in Izar:EIP8394:EIP8530]*
 
 Submit deposits through the new deposit contract once it is enabled. Deposits
-sent through the legacy contract receive no credit or refund in Izar.
+sent through the legacy contract, including top-ups, are refunded to the
+execution address in the last 20 bytes of their withdrawal credentials. Only
+credentials with a `0x01`, `0x02` or `0xB0` prefix have an execution address.
+Deposits with any other prefix are not refunded.
 
 ## Validator assignments
 
@@ -334,34 +336,16 @@ def get_signed_proposer_preferences(
 Set `block.body.randao_reveal` to `compute_vrf_proof(vrf_seed, block.slot)`, the
 proposer's VRF proof for `block.slot`.
 
-##### Attester slashings
-
-*[Modified in Izar:EIP8558:EIP8560]*
-
-Attester slashings are enabled again, so proposers MAY include them in blocks.
-
-Each attesting index of an attester slashing carries its own signature, so any
-subset of the indices that both attestations share is itself a valid attester
-slashing. A validator that builds or includes an attester slashing keeps only
-the shared indices, and splits them into attester slashings of at most
-`MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK // 2` indices each.
-
-The proposer includes attester slashings first, up to
-`MAX_ATTESTER_SLASHINGS_IZAR` of them with at most
-`MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures in all, and the
-attestations get the signatures left, see `compute_block_attestations`.
-
 ##### Attestations
 
 *[Modified in Izar:EIP8530:EIP8558]*
 
 Attestations are not aggregated on the network. The proposer builds the block's
 attestations with `compute_block_attestations`, from the `SingleAttestation`s it
-received that are valid for inclusion in the block, within the signatures the
-block's attester slashings leave. A node that already verified the same
-signature bytes for the same public key and signing root need not verify them
-again. XMSS signatures are not unique, so the bytes must match, not only the key
-and the message.
+received that are valid for inclusion in the block. A node that already verified
+the same signature bytes for the same public key and signing root need not
+verify them again. XMSS signatures are not unique, so the bytes must match, not
+only the key and the message.
 
 *Note*: A `SingleAttestation` that passed gossip validation is not necessarily
 valid for inclusion in the block. The `beacon_attestation_{subnet_id}` topic
@@ -421,21 +405,21 @@ def is_valid_single_attestation_for_block(
 def group_single_attestations(
     state: BeaconState,
     single_attestations: Sequence[SingleAttestation],
-    signature_budget: Uint64,
 ) -> Sequence[Sequence[SingleAttestation]]:
     """
     Return the valid ``single_attestations`` grouped by data, in order of the
     first single attestation with each data, keeping the first single
-    attestation of each attester for each data, within ``signature_budget``
-    signatures, ``MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK`` of them of the
-    orbit, and ``MAX_ATTESTATIONS_IZAR`` attestations.
+    attestation of each attester for each data, within
+    ``MAX_ATTESTATION_SIGNATURES_PER_BLOCK`` signatures,
+    ``MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK`` of them of the orbit, and
+    ``MAX_ATTESTATIONS_IZAR`` attestations.
     """
     data_roots: list[Root] = []
     groups: list[list[SingleAttestation]] = []
     signature_count = 0
     orbit_signature_count = 0
     for single_attestation in single_attestations:
-        if signature_count == signature_budget:
+        if signature_count == MAX_ATTESTATION_SIGNATURES_PER_BLOCK:
             break
         if not is_valid_single_attestation_for_block(state, single_attestation):
             continue
@@ -495,30 +479,20 @@ def compute_attestation_from_group(
 def compute_block_attestations(
     state: BeaconState,
     single_attestations: Sequence[SingleAttestation],
-    attester_slashings: Sequence[AttesterSlashing],
 ) -> Sequence[Attestation]:
     """
     Return the attestations that ``single_attestations`` make up, in order of
-    the first single attestation with each data, within the signatures that
-    ``attester_slashings``, the block's attester slashings, leave.
+    the first single attestation with each data.
     """
-    slashing_signature_count = sum(
-        len(attester_slashing.attestation_1.attesting_indices)
-        + len(attester_slashing.attestation_2.attesting_indices)
-        for attester_slashing in attester_slashings
-    )
-    signature_budget = MAX_ATTESTATION_SIGNATURES_PER_BLOCK - slashing_signature_count
     attestations = []
-    for group in group_single_attestations(state, single_attestations, signature_budget):
+    for group in group_single_attestations(state, single_attestations):
         attestations.append(compute_attestation_from_group(state, group))
     return attestations
 ```
 
 A block holds at most `MAX_ATTESTATIONS_IZAR` attestations, one per data, and
-`MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures, counting those of its
-attester slashings, of which at most
-`MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` are attestation signatures of the
-orbit.
+`MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures, of which at most
+`MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` are of the orbit.
 
 ##### Voluntary exits
 

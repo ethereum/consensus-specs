@@ -127,7 +127,7 @@ def _finalize_epoch_2(spec, store, blocks, state):
     assert store.finalized_checkpoint.epoch == 2
 
 
-def setup_store_with_finalized_fork(spec, state):
+def setup_store_with_finalized_fork(spec, state, finalized_block=None):
     """
     Build a genesis store in which attestations finalize the block at the first
     slot of epoch 2, and which also contains a block that does not descend from
@@ -135,6 +135,8 @@ def setup_store_with_finalized_fork(spec, state):
     prune all blocks that they imported before the finalized block. Clients that
     prune every conflicting block do not know the fork block after finalization,
     so they ignore messages for it, also where the specification rejects them.
+    ``finalized_block``, if given, is used in place of an empty block for the
+    first slot of epoch 2.
 
     Advances ``state`` along the finalized branch to the first slot of epoch 4.
     Returns (store, blocks, fork_state), where ``fork_state`` is the post-state
@@ -146,7 +148,9 @@ def setup_store_with_finalized_fork(spec, state):
     finalized_slot = spec.compute_start_slot_at_epoch(spec.Epoch(2))
     transition_to(spec, state, finalized_slot - 1)
     fork_state = state.copy()
-    _import_block(spec, store, blocks, state, build_empty_block_for_next_slot(spec, state))
+    if finalized_block is None:
+        finalized_block = build_empty_block_for_next_slot(spec, state)
+    _import_block(spec, store, blocks, state, finalized_block)
     fork_block = build_empty_block(spec, fork_state, slot=finalized_slot + 1)
     _import_block(spec, store, blocks, fork_state, fork_block)
     _finalize_epoch_2(spec, store, blocks, state)

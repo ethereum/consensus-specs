@@ -7,7 +7,6 @@
 - [Introduction](#introduction)
 - [Types](#types)
   - [Modified `Attestations`](#modified-attestations)
-  - [Modified `AttesterSlashings`](#modified-attesterslashings)
   - [Modified `PayloadTimelinessCommittee`](#modified-payloadtimelinesscommittee)
   - [New `VRFRoot`](#new-vrfroot)
   - [New `VRFProof`](#new-vrfproof)
@@ -25,16 +24,19 @@
   - [XMSS](#xmss)
   - [VRF](#vrf)
   - [Deposits](#deposits)
+  - [Validator versions](#validator-versions)
   - [Execution-layer triggered requests](#execution-layer-triggered-requests)
-  - [Legacy domains](#legacy-domains)
+  - [Protocol refund builder](#protocol-refund-builder)
   - [Misc](#misc)
 - [Presets](#presets)
   - [Misc](#misc-1)
   - [Gwei values](#gwei-values)
   - [Max operations per block](#max-operations-per-block)
   - [Execution requests](#execution-requests)
+  - [Pending deposits processing](#pending-deposits-processing)
 - [Configs](#configs)
   - [Time parameters](#time-parameters)
+  - [Validator cycle](#validator-cycle)
   - [Attesting set](#attesting-set)
 - [Containers](#containers)
   - [Modified containers](#modified-containers)
@@ -48,7 +50,6 @@
     - [`ExecutionRequests`](#executionrequests)
     - [`IndexedAttestation`](#indexedattestation)
     - [`PayloadAttestationMessage`](#payloadattestationmessage)
-    - [`PendingDeposit`](#pendingdeposit)
     - [`SignedBeaconBlock`](#signedbeaconblock)
     - [`SignedBeaconBlockHeader`](#signedbeaconblockheader)
     - [`SignedExecutionPayloadBid`](#signedexecutionpayloadbid)
@@ -71,7 +72,6 @@
     - [Modified `compute_balance_weighted_selection`](#modified-compute_balance_weighted_selection)
     - [Modified `compute_ptc`](#modified-compute_ptc)
     - [New `compute_legacy_xmss_pubkey`](#new-compute_legacy_xmss_pubkey)
-    - [New `compute_deposit_pubkey`](#new-compute_deposit_pubkey)
     - [New `compute_vrf_leaf`](#new-compute_vrf_leaf)
   - [Predicates](#predicates)
     - [Modified `is_valid_indexed_attestation`](#modified-is_valid_indexed_attestation)
@@ -96,7 +96,6 @@
     - [New `get_core_entry_churn_limit`](#new-get_core_entry_churn_limit)
     - [New `get_core_rank`](#new-get_core_rank)
     - [New `get_attestation_signature_count`](#new-get_attestation_signature_count)
-    - [New `get_attester_slashing_signature_count`](#new-get_attester_slashing_signature_count)
     - [New `get_orbit_attestation_signature_count`](#new-get_orbit_attestation_signature_count)
     - [New `has_valid_signature_counts`](#new-has_valid_signature_counts)
     - [New `get_attester_base_reward`](#new-get_attester_base_reward)
@@ -110,15 +109,16 @@
     - [Modified `process_justification_and_finalization`](#modified-process_justification_and_finalization)
     - [New `process_attesting_set_update`](#new-process_attesting_set_update)
     - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
-    - [New `apply_pending_validator_deposit`](#new-apply_pending_validator_deposit)
     - [Modified `process_pending_deposits`](#modified-process_pending_deposits)
-    - [New `process_pending_validator_deposits`](#new-process_pending_validator_deposits)
     - [Modified `process_effective_balance_updates`](#modified-process_effective_balance_updates)
   - [Block processing](#block-processing)
     - [Modified `process_block`](#modified-process_block)
     - [Modified `process_randao`](#modified-process_randao)
     - [Withdrawals](#withdrawals)
+      - [Modified `apply_withdrawals`](#modified-apply_withdrawals)
+      - [Modified `get_builder_withdrawals`](#modified-get_builder_withdrawals)
       - [Modified `get_pending_partial_withdrawals`](#modified-get_pending_partial_withdrawals)
+      - [Modified `get_builders_sweep_withdrawals`](#modified-get_builders_sweep_withdrawals)
       - [Modified `get_validators_sweep_withdrawals`](#modified-get_validators_sweep_withdrawals)
     - [Execution payload](#execution-payload)
       - [Modified `get_execution_requests_list`](#modified-get_execution_requests_list)
@@ -132,6 +132,7 @@
       - [Attestations](#attestations)
         - [Modified `process_attestation`](#modified-process_attestation)
       - [Deposit requests](#deposit-requests)
+        - [New `queue_legacy_deposit_refund`](#new-queue_legacy_deposit_refund)
         - [New `process_validator_deposit_request`](#new-process_validator_deposit_request)
         - [Modified `get_validator_from_deposit`](#modified-get_validator_from_deposit)
         - [Modified `add_validator_to_registry`](#modified-add_validator_to_registry)
@@ -198,35 +199,6 @@ class Attestations(ProgressiveList[Attestation]):
 
 -    LIMIT = MAX_ATTESTATIONS_ELECTRA
 +    LIMIT = MAX_ATTESTATIONS_IZAR
-```
-
-</details>
-
-### Modified `AttesterSlashings`
-
-*[Modified in Izar:EIP8558]*
-
-```python
-class AttesterSlashings(ProgressiveList[AttesterSlashing]):
-    """
-    The attester slashings included in a beacon block.
-    """
-
-    # [Modified in Izar:EIP8558]
-    LIMIT = MAX_ATTESTER_SLASHINGS_IZAR
-```
-
-<details>
-<summary>Diff from Gloas</summary>
-
-```diff
- class AttesterSlashings(ProgressiveList[AttesterSlashing]):
-     """
-     The attester slashings included in a beacon block.
-     """
-
--    LIMIT = MAX_ATTESTER_SLASHINGS_ELECTRA
-+    LIMIT = MAX_ATTESTER_SLASHINGS_IZAR
 ```
 
 </details>
@@ -435,6 +407,17 @@ still sum to `WEIGHT_DENOMINATOR`.
 | --------------------- | ---------- |
 | `XMSS_DEPOSIT_PREFIX` | `Bytes8()` |
 
+### Validator versions
+
+*[New in Izar]*
+
+| Name                            | Value      |
+| ------------------------------- | ---------- |
+| `BLS_VALIDATOR_VERSION`         | `Uint8(0)` |
+| `ETH1_VALIDATOR_VERSION`        | `Uint8(1)` |
+| `COMPOUNDING_VALIDATOR_VERSION` | `Uint8(2)` |
+| `PQ_VALIDATOR_VERSION`          | `Uint8(3)` |
+
 ### Execution-layer triggered requests
 
 *[Modified in Izar:EIP8394]*
@@ -448,13 +431,15 @@ still sum to `WEIGHT_DENOMINATOR`.
 | `VALIDATOR_DEPOSIT_REQUEST_TYPE`      | `Bytes1("0x07")` |
 | `BUILDER_DEPOSIT_REQUEST_TYPE`        | `Bytes1("0x08")` |
 
-### Legacy domains
+### Protocol refund builder
 
-*[New in Izar:EIP8530]*
+| Name                           | Value                                  |
+| ------------------------------ | -------------------------------------- |
+| `BUILDER_INDEX_DEPOSIT_REFUND` | `BuilderIndex(BUILDER_INDEX_FLAG - 1)` |
 
-| Name                           | Value            |
-| ------------------------------ | ---------------- |
-| `LEGACY_DEPOSIT_PUBKEY_DOMAIN` | `Bytes1("0x02")` |
+This index is reserved for withdrawals funded by legacy deposits. The protocol
+builder has no registry entry or balance. Its encoded index is carried in
+`Withdrawal.validator_index`.
 
 ### Misc
 
@@ -472,7 +457,7 @@ still sum to `WEIGHT_DENOMINATOR`.
 
 | Name            | Value                 |
 | --------------- | --------------------- |
-| `PTC_SIZE_IZAR` | `Uint64(2**5)` (= 32) |
+| `PTC_SIZE_IZAR` | `Uint64(2**6)` (= 64) |
 
 *[New in Izar:EIP8558]*
 
@@ -495,29 +480,21 @@ still sum to `WEIGHT_DENOMINATOR`.
 
 *[New in Izar:EIP8558]*
 
-| Name                                         | Value                     |
-| -------------------------------------------- | ------------------------- |
-| `MAX_ATTESTATIONS_IZAR`                      | `Uint64(2**4)` (= 16)     |
-| `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`       | `Uint64(2**10)` (= 1,024) |
-| `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` | `Uint64(2**7)` (= 128)    |
-| `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` | `Uint64(2**7)` (= 128)    |
-| `MAX_ATTESTER_SLASHINGS_IZAR`                | `Uint64(2**6)` (= 64)     |
+| Name                                         | Value                      |
+| -------------------------------------------- | -------------------------- |
+| `MAX_ATTESTATIONS_IZAR`                      | `Uint64(2**4)` (= 16)      |
+| `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`       | `Uint64(9 * 2**6)` (= 576) |
+| `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` | `Uint64(3 * 2**5)` (= 96)  |
 
-*Note*: `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` counts the signatures of
-attestations and attester slashings, and attester slashings take at most
-`MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` of them. It must be at least
-`2 * (CORE_SIZE + ORBIT_SIZE) // SLOTS_PER_EPOCH` more than that, so that a
-block can include two slots of attestations beside its attester slashings.
+*Note*: `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` must be at least
+`2 * (CORE_SIZE + ORBIT_SIZE) // SLOTS_PER_EPOCH`, so that a block can include
+two slots of attestations.
 
 *Note*: `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` bounds the signatures of
 orbit validators in the attestations of a block, so that after missed slots the
 rest is left to the core, whose votes count toward justification. It is the same
 multiple of the orbit's signatures in a slot, `ORBIT_SIZE // SLOTS_PER_EPOCH`,
 as `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` is of all signatures in a slot.
-
-*Note*: `MAX_ATTESTER_SLASHINGS_IZAR` was raised to allow a block to fill
-`MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` with attester slashings of one
-validator each, which carry two signatures.
 
 ### Execution requests
 
@@ -528,15 +505,31 @@ validator each, which carry two signatures.
 | `MAX_LEGACY_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD` | `Uint64(2**6)` (= 64) |
 | `MAX_VALIDATOR_DEPOSIT_REQUESTS_PER_PAYLOAD`      | `Uint64(2**6)` (= 64) |
 
+### Pending deposits processing
+
+*[New in Izar:EIP8558]*
+
+| Name                                  | Value                  |
+| ------------------------------------- | ---------------------- |
+| `MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR` | `Uint64(2**7)` (= 128) |
+
 ## Configs
 
 ### Time parameters
 
 *[New in Izar:EIP8530]*
 
-| Name                                           | Value                     |
-| ---------------------------------------------- | ------------------------- |
-| `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` | `Epoch(2**14)` (= 16,384) |
+| Name                                           | Value                    |
+| ---------------------------------------------- | ------------------------ |
+| `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` | `Epoch(2**11)` (= 2,048) |
+
+### Validator cycle
+
+*[New in Izar:EIP8558]*
+
+| Name                                   | Value                     |
+| -------------------------------------- | ------------------------- |
+| `ACTIVATION_CHURN_LIMIT_QUOTIENT_IZAR` | `Uint64(2**11)` (= 2,048) |
 
 ### Attesting set
 
@@ -544,7 +537,7 @@ validator each, which carry two signatures.
 
 | Name         | Value                         |
 | ------------ | ----------------------------- |
-| `CORE_SIZE`  | `Uint64(7 * 2**10)` (= 7,168) |
+| `CORE_SIZE`  | `Uint64(5 * 2**10)` (= 5,120) |
 | `ORBIT_SIZE` | `Uint64(1 * 2**10)` (= 1,024) |
 
 ## Containers
@@ -638,11 +631,11 @@ class BeaconBlockBody(ProgressiveContainer):
 
 #### `BeaconState`
 
-*[Modified in Izar:EIP8390:EIP8530:EIP8558]*
+*[Modified in Izar:EIP8390:EIP8394:EIP8530:EIP8558]*
 
 ```python
 class BeaconState(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=51, gaps=(8, 9, 10, 22, 23, 28, 46, 47))
+    ACTIVE_FIELDS = active_fields(width=51, gaps=(8, 9, 10, 22, 23, 28, 34, 46, 47))
 
     genesis_time: Uint64
     genesis_validators_root: Root
@@ -676,7 +669,8 @@ class BeaconState(ProgressiveContainer):
     earliest_exit_epoch: Epoch
     consolidation_balance_to_consume: Gwei
     earliest_consolidation_epoch: Epoch
-    pending_deposits: PendingDeposits
+    # [Modified in Izar:EIP8394]
+    # Removed `pending_deposits`
     pending_partial_withdrawals: PendingPartialWithdrawals
     pending_consolidations: PendingConsolidations
     proposer_lookahead: ProposerLookahead
@@ -706,7 +700,7 @@ class BeaconState(ProgressiveContainer):
 ```diff
  class BeaconState(ProgressiveContainer):
 -    ACTIVE_FIELDS = active_fields(width=48, gaps=(8, 9, 10, 28))
-+    ACTIVE_FIELDS = active_fields(width=51, gaps=(8, 9, 10, 22, 23, 28, 46, 47))
++    ACTIVE_FIELDS = active_fields(width=51, gaps=(8, 9, 10, 22, 23, 28, 34, 46, 47))
 
      genesis_time: Uint64
      genesis_validators_root: Root
@@ -738,7 +732,7 @@ class BeaconState(ProgressiveContainer):
      earliest_exit_epoch: Epoch
      consolidation_balance_to_consume: Gwei
      earliest_consolidation_epoch: Epoch
-     pending_deposits: PendingDeposits
+-    pending_deposits: PendingDeposits
      pending_partial_withdrawals: PendingPartialWithdrawals
      pending_consolidations: PendingConsolidations
      proposer_lookahead: ProposerLookahead
@@ -969,37 +963,6 @@ class PayloadAttestationMessage(Container):
      data: PayloadAttestationData
 -    signature: BLSSignature
 +    signature: XMSSSignature
-```
-
-</details>
-
-#### `PendingDeposit`
-
-*[Modified in Izar:EIP8530]*
-
-```python
-class PendingDeposit(Container):
-    # [Modified in Izar:EIP8530]
-    pubkey: Bytes48
-    withdrawal_credentials: Bytes32
-    amount: Gwei
-    # [Modified in Izar:EIP8530]
-    signature: Bytes96
-    slot: Slot
-```
-
-<details>
-<summary>Diff from Electra</summary>
-
-```diff
- class PendingDeposit(Container):
--    pubkey: BLSPubkey
-+    pubkey: Bytes48
-     withdrawal_credentials: Bytes32
-     amount: Gwei
--    signature: BLSSignature
-+    signature: Bytes96
-     slot: Slot
 ```
 
 </details>
@@ -1502,29 +1465,6 @@ def compute_legacy_xmss_pubkey(pubkey: Bytes48) -> XMSSPubkey:
     return XMSSPubkey(pubkey[:40])
 ```
 
-#### New `compute_deposit_pubkey`
-
-*[New in Izar:EIP8530]*
-
-*Note*: The key of a legacy deposit is bound to its withdrawal credentials. A
-key derived from the BLS public key alone could be taken by an earlier deposit
-with other withdrawal credentials, which the deposit would then top up.
-
-```python
-def compute_deposit_pubkey(
-    pubkey: Bytes48,
-    withdrawal_credentials: Bytes32,
-) -> XMSSPubkey:
-    """
-    Return the XMSS public key that a deposit naming ``pubkey`` with
-    ``withdrawal_credentials`` is for.
-    """
-    if is_legacy_pubkey(pubkey):
-        digest = keccak256(pubkey + withdrawal_credentials + LEGACY_DEPOSIT_PUBKEY_DOMAIN)
-        return XMSSPubkey(digest + Bytes8())
-    return XMSSPubkey(pubkey[8:])
-```
-
 #### New `compute_vrf_leaf`
 
 *[New in Izar:EIP8530]*
@@ -1973,8 +1913,8 @@ def get_flag_index_deltas(
 
 *[Modified in Izar:EIP8558]*
 
-*Note*: The churn limits are shares of the stake of the core, on which the weak
-subjectivity period depends. Stake outside the core does not raise them.
+*Note*: The limit is a share of the stake of the core, on which the weak
+subjectivity period depends, and has no fixed maximum.
 
 ```python
 def get_activation_churn_limit(state: BeaconState) -> Gwei:
@@ -1982,13 +1922,12 @@ def get_activation_churn_limit(state: BeaconState) -> Gwei:
     Per-epoch churn limit for activations, rounded to
     ``EFFECTIVE_BALANCE_INCREMENT``.
     """
+    # [Modified in Izar:EIP8558]
     churn = max(
         MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA,
-        # [Modified in Izar:EIP8558]
-        get_total_core_balance(state) // CHURN_LIMIT_QUOTIENT_GLOAS,
+        get_total_core_balance(state) // ACTIVATION_CHURN_LIMIT_QUOTIENT_IZAR,
     )
-    churn = churn - churn % EFFECTIVE_BALANCE_INCREMENT
-    return min(MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS, churn)
+    return churn - churn % EFFECTIVE_BALANCE_INCREMENT
 ```
 
 <details>
@@ -2003,10 +1942,11 @@ def get_activation_churn_limit(state: BeaconState) -> Gwei:
      churn = max(
          MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA,
 -        get_total_active_balance(state) // CHURN_LIMIT_QUOTIENT_GLOAS,
-+        get_total_core_balance(state) // CHURN_LIMIT_QUOTIENT_GLOAS,
++        get_total_core_balance(state) // ACTIVATION_CHURN_LIMIT_QUOTIENT_IZAR,
      )
-     churn = churn - churn % EFFECTIVE_BALANCE_INCREMENT
-     return min(MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS, churn)
+-    churn = churn - churn % EFFECTIVE_BALANCE_INCREMENT
+-    return min(MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS, churn)
++    return churn - churn % EFFECTIVE_BALANCE_INCREMENT
 ```
 
 </details>
@@ -2014,6 +1954,9 @@ def get_activation_churn_limit(state: BeaconState) -> Gwei:
 #### Modified `get_exit_churn_limit`
 
 *[Modified in Izar:EIP8558]*
+
+*Note*: The churn limits are shares of the stake of the core, on which the weak
+subjectivity period depends. Stake outside the core does not raise them.
 
 ```python
 def get_exit_churn_limit(state: BeaconState) -> Gwei:
@@ -2208,31 +2151,10 @@ def get_core_rank(
 ```python
 def get_attestation_signature_count(body: BeaconBlockBody) -> Uint64:
     """
-    Return the number of attestation signatures that ``body`` carries, in its
-    attestations and its attester slashings.
+    Return the number of signatures that the attestations of ``body`` carry.
     """
     return Uint64(
         sum(get_set_bit_count(attestation.aggregation_bits) for attestation in body.attestations)
-        + get_attester_slashing_signature_count(body)
-    )
-```
-
-#### New `get_attester_slashing_signature_count`
-
-*[New in Izar:EIP8558]*
-
-```python
-def get_attester_slashing_signature_count(body: BeaconBlockBody) -> Uint64:
-    """
-    Return the number of signatures that the attester slashings of ``body``
-    carry, in both indexed attestations of each.
-    """
-    return Uint64(
-        sum(
-            len(attester_slashing.attestation_1.attesting_indices)
-            + len(attester_slashing.attestation_2.attesting_indices)
-            for attester_slashing in body.attester_slashings
-        )
     )
 ```
 
@@ -2263,14 +2185,9 @@ with this function.
 ```python
 def has_valid_signature_counts(body: BeaconBlockBody) -> bool:
     """
-    Check that ``body`` carries no more attestation signatures, and no more
-    attester slashing signatures, than a block can.
+    Check that ``body`` carries no more attestation signatures than a block can.
     """
-    return (
-        get_attestation_signature_count(body) <= MAX_ATTESTATION_SIGNATURES_PER_BLOCK
-        and get_attester_slashing_signature_count(body)
-        <= MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK
-    )
+    return get_attestation_signature_count(body) <= MAX_ATTESTATION_SIGNATURES_PER_BLOCK
 ```
 
 #### New `get_attester_base_reward`
@@ -2408,7 +2325,7 @@ def verify_block_signature(state: BeaconState, signed_block: SignedBeaconBlock) 
 
 #### Modified `process_epoch`
 
-*[Modified in Izar:EIP8390:EIP8394:EIP8558]*
+*[Modified in Izar:EIP8390:EIP8558]*
 
 *Note*: `process_attesting_set_update` runs after
 `process_effective_balance_updates` and before `process_ptc_window`, which reads
@@ -2421,11 +2338,7 @@ def process_epoch(state: BeaconState) -> None:
     process_rewards_and_penalties(state)
     process_registry_updates(state)
     process_slashings(state)
-    # [Modified in Izar:EIP8394]
-    if state.pending_deposits:
-        process_pending_deposits(state)
-    else:
-        process_pending_validator_deposits(state)
+    process_pending_deposits(state)
     process_pending_consolidations(state)
     process_builder_pending_payments(state)
     process_effective_balance_updates(state)
@@ -2451,11 +2364,7 @@ def process_epoch(state: BeaconState) -> None:
      process_rewards_and_penalties(state)
      process_registry_updates(state)
      process_slashings(state)
--    process_pending_deposits(state)
-+    if state.pending_deposits:
-+        process_pending_deposits(state)
-+    else:
-+        process_pending_validator_deposits(state)
+     process_pending_deposits(state)
      process_pending_consolidations(state)
      process_builder_pending_payments(state)
      process_effective_balance_updates(state)
@@ -2545,57 +2454,37 @@ def process_attesting_set_update(state: BeaconState) -> None:
 
 #### Modified `apply_pending_deposit`
 
-*[Modified in Izar:EIP8394:EIP8530]*
+*[Modified in Izar:EIP8394]*
 
 ```python
-def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
-    """
-    Apply ``deposit``, exiting the validator at once if it creates one.
-    """
-    pubkey = compute_deposit_pubkey(deposit.pubkey, deposit.withdrawal_credentials)
+def apply_pending_deposit(
+    state: BeaconState,
+    # [Modified in Izar:EIP8394]
+    deposit: PendingValidatorDeposit,
+) -> None:
     validator_pubkeys = [validator.pubkey for validator in state.validators]
-    if pubkey in validator_pubkeys:
-        validator_index = ValidatorIndex(validator_pubkeys.index(pubkey))
-        increase_balance(state, validator_index, deposit.amount)
-        return
-
-    if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
-        if compute_epoch_at_slot(deposit.slot) >= HEZE_FORK_EPOCH:
-            return
-        execution_address = ExecutionAddress()
+    if deposit.pubkey not in validator_pubkeys:
+        # [Modified in Izar:EIP8394]
+        add_validator_to_registry(state, deposit)
     else:
-        execution_address = ExecutionAddress(deposit.withdrawal_credentials[12:])
-
-    index = get_index_for_new_validator(state)
-    add_validator_to_registry(
-        state,
-        PendingValidatorDeposit(
-            pubkey=pubkey,
-            vrf_root=VRFRoot(),
-            execution_address=execution_address,
-            max_effective_balance=MAX_EFFECTIVE_BALANCE_IZAR,
-            amount=deposit.amount,
-            slot=deposit.slot,
-        ),
-    )
-
-    epoch = get_current_epoch(state)
-    state.validators[index].exit_epoch = epoch
-    state.validators[index].withdrawable_epoch = epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+        validator_index = ValidatorIndex(validator_pubkeys.index(deposit.pubkey))
+        increase_balance(state, validator_index, deposit.amount)
 ```
 
 <details>
 <summary>Diff from Heze</summary>
 
 ```diff
- def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
-     """
+-def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
+-    """
 -    Applies ``deposit`` to the ``state`` without creating validators with BLS withdrawal credentials.
-+    Apply ``deposit``, exiting the validator at once if it creates one.
-     """
-+    pubkey = compute_deposit_pubkey(deposit.pubkey, deposit.withdrawal_credentials)
+-    """
++def apply_pending_deposit(
++    state: BeaconState,
++    deposit: PendingValidatorDeposit,
++) -> None:
      validator_pubkeys = [validator.pubkey for validator in state.validators]
--    if deposit.pubkey not in validator_pubkeys:
+     if deposit.pubkey not in validator_pubkeys:
 -        if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
 -            if compute_epoch_at_slot(deposit.slot) >= HEZE_FORK_EPOCH:
 -                return
@@ -2605,57 +2494,17 @@ def apply_pending_deposit(state: BeaconState, deposit: PendingDeposit) -> None:
 -            add_validator_to_registry(
 -                state, deposit.pubkey, deposit.withdrawal_credentials, deposit.amount
 -            )
-+    if pubkey in validator_pubkeys:
-+        validator_index = ValidatorIndex(validator_pubkeys.index(pubkey))
-+        increase_balance(state, validator_index, deposit.amount)
-+        return
-+
-+    if deposit.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX:
-+        if compute_epoch_at_slot(deposit.slot) >= HEZE_FORK_EPOCH:
-+            return
-+        execution_address = ExecutionAddress()
++        add_validator_to_registry(state, deposit)
      else:
--        validator_index = ValidatorIndex(validator_pubkeys.index(deposit.pubkey))
--        increase_balance(state, validator_index, deposit.amount)
-+        execution_address = ExecutionAddress(deposit.withdrawal_credentials[12:])
-+
-+    index = get_index_for_new_validator(state)
-+    add_validator_to_registry(
-+        state,
-+        PendingValidatorDeposit(
-+            pubkey=pubkey,
-+            vrf_root=VRFRoot(),
-+            execution_address=execution_address,
-+            max_effective_balance=MAX_EFFECTIVE_BALANCE_IZAR,
-+            amount=deposit.amount,
-+            slot=deposit.slot,
-+        ),
-+    )
-+
-+    epoch = get_current_epoch(state)
-+    state.validators[index].exit_epoch = epoch
-+    state.validators[index].withdrawable_epoch = epoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+         validator_index = ValidatorIndex(validator_pubkeys.index(deposit.pubkey))
+         increase_balance(state, validator_index, deposit.amount)
 ```
 
 </details>
 
-#### New `apply_pending_validator_deposit`
-
-*[New in Izar:EIP8394]*
-
-```python
-def apply_pending_validator_deposit(state: BeaconState, deposit: PendingValidatorDeposit) -> None:
-    validator_pubkeys = [validator.pubkey for validator in state.validators]
-    if deposit.pubkey in validator_pubkeys:
-        index = ValidatorIndex(validator_pubkeys.index(deposit.pubkey))
-        increase_balance(state, index, deposit.amount)
-    else:
-        add_validator_to_registry(state, deposit)
-```
-
 #### Modified `process_pending_deposits`
 
-*[Modified in Izar:EIP8394:EIP8530]*
+*[Modified in Izar:EIP8394:EIP8558]*
 
 ```python
 def process_pending_deposits(state: BeaconState) -> None:
@@ -2667,25 +2516,23 @@ def process_pending_deposits(state: BeaconState) -> None:
     is_churn_limit_reached = False
     finalized_slot = compute_start_slot_at_epoch(state.finalized_checkpoint.epoch)
 
-    for deposit in state.pending_deposits:
+    # [Modified in Izar:EIP8394]
+    for deposit in state.pending_validator_deposits:
         # Check if deposit has been finalized, otherwise, stop processing.
         if deposit.slot > finalized_slot:
             break
 
         # Check if number of processed deposits has not reached the limit, otherwise, stop processing.
-        if next_deposit_index >= MAX_PENDING_DEPOSITS_PER_EPOCH:
+        # [Modified in Izar:EIP8558]
+        if next_deposit_index >= MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR:
             break
 
         # Read validator state
         is_validator_exited = False
         is_validator_withdrawn = False
-        # [New in Izar:EIP8530]
-        pubkey = compute_deposit_pubkey(deposit.pubkey, deposit.withdrawal_credentials)
         validator_pubkeys = [validator.pubkey for validator in state.validators]
-        # [Modified in Izar:EIP8530]
-        if pubkey in validator_pubkeys:
-            # [Modified in Izar:EIP8530]
-            validator = state.validators[ValidatorIndex(validator_pubkeys.index(pubkey))]
+        if deposit.pubkey in validator_pubkeys:
+            validator = state.validators[ValidatorIndex(validator_pubkeys.index(deposit.pubkey))]
             is_validator_exited = validator.exit_epoch < FAR_FUTURE_EPOCH
             is_validator_withdrawn = validator.withdrawable_epoch < next_epoch
 
@@ -2694,17 +2541,7 @@ def process_pending_deposits(state: BeaconState) -> None:
             apply_pending_deposit(state, deposit)
         elif is_validator_exited:
             # Validator is exiting, postpone the deposit until after withdrawable epoch
-            # [Modified in Izar:EIP8394]
-            deposits_to_postpone.append(
-                PendingValidatorDeposit(
-                    pubkey=pubkey,
-                    vrf_root=VRFRoot(),
-                    execution_address=ExecutionAddress(),
-                    max_effective_balance=Gwei(0),
-                    amount=deposit.amount,
-                    slot=deposit.slot,
-                )
-            )
+            deposits_to_postpone.append(deposit)
         else:
             # Check if deposit fits in the churn, otherwise, do no more deposit processing in this epoch.
             is_churn_limit_reached = processed_amount + deposit.amount > available_for_processing
@@ -2719,9 +2556,9 @@ def process_pending_deposits(state: BeaconState) -> None:
         next_deposit_index += 1
 
     # [Modified in Izar:EIP8394]
-    state.pending_deposits = state.pending_deposits[next_deposit_index:]
-    # [New in Izar:EIP8394]
-    state.pending_validator_deposits = state.pending_validator_deposits + deposits_to_postpone
+    state.pending_validator_deposits = (
+        state.pending_validator_deposits[next_deposit_index:] + deposits_to_postpone
+    )
 
     # Accumulate churn only if the churn limit has been hit.
     if is_churn_limit_reached:
@@ -2743,38 +2580,27 @@ def process_pending_deposits(state: BeaconState) -> None:
      is_churn_limit_reached = False
      finalized_slot = compute_start_slot_at_epoch(state.finalized_checkpoint.epoch)
 
-     for deposit in state.pending_deposits:
+-    for deposit in state.pending_deposits:
++    for deposit in state.pending_validator_deposits:
          if deposit.slot > finalized_slot:
              break
 
-         if next_deposit_index >= MAX_PENDING_DEPOSITS_PER_EPOCH:
+-        if next_deposit_index >= MAX_PENDING_DEPOSITS_PER_EPOCH:
++        if next_deposit_index >= MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR:
              break
 
          is_validator_exited = False
          is_validator_withdrawn = False
-+        pubkey = compute_deposit_pubkey(deposit.pubkey, deposit.withdrawal_credentials)
          validator_pubkeys = [validator.pubkey for validator in state.validators]
--        if deposit.pubkey in validator_pubkeys:
--            validator = state.validators[ValidatorIndex(validator_pubkeys.index(deposit.pubkey))]
-+        if pubkey in validator_pubkeys:
-+            validator = state.validators[ValidatorIndex(validator_pubkeys.index(pubkey))]
+         if deposit.pubkey in validator_pubkeys:
+             validator = state.validators[ValidatorIndex(validator_pubkeys.index(deposit.pubkey))]
              is_validator_exited = validator.exit_epoch < FAR_FUTURE_EPOCH
              is_validator_withdrawn = validator.withdrawable_epoch < next_epoch
 
          if is_validator_withdrawn:
              apply_pending_deposit(state, deposit)
          elif is_validator_exited:
--            deposits_to_postpone.append(deposit)
-+            deposits_to_postpone.append(
-+                PendingValidatorDeposit(
-+                    pubkey=pubkey,
-+                    vrf_root=VRFRoot(),
-+                    execution_address=ExecutionAddress(),
-+                    max_effective_balance=Gwei(0),
-+                    amount=deposit.amount,
-+                    slot=deposit.slot,
-+                )
-+            )
+             deposits_to_postpone.append(deposit)
          else:
              is_churn_limit_reached = processed_amount + deposit.amount > available_for_processing
              if is_churn_limit_reached:
@@ -2786,8 +2612,9 @@ def process_pending_deposits(state: BeaconState) -> None:
          next_deposit_index += 1
 
 -    state.pending_deposits = state.pending_deposits[next_deposit_index:] + deposits_to_postpone
-+    state.pending_deposits = state.pending_deposits[next_deposit_index:]
-+    state.pending_validator_deposits = state.pending_validator_deposits + deposits_to_postpone
++    state.pending_validator_deposits = (
++        state.pending_validator_deposits[next_deposit_index:] + deposits_to_postpone
++    )
 
      if is_churn_limit_reached:
          state.deposit_balance_to_consume = available_for_processing - processed_amount
@@ -2796,68 +2623,6 @@ def process_pending_deposits(state: BeaconState) -> None:
 ```
 
 </details>
-
-#### New `process_pending_validator_deposits`
-
-*[New in Izar:EIP8394]*
-
-```python
-def process_pending_validator_deposits(state: BeaconState) -> None:
-    next_epoch = get_current_epoch(state) + 1
-    available_for_processing = state.deposit_balance_to_consume + get_activation_churn_limit(state)
-    processed_amount = 0
-    next_deposit_index = 0
-    deposits_to_postpone = []
-    is_churn_limit_reached = False
-    finalized_slot = compute_start_slot_at_epoch(state.finalized_checkpoint.epoch)
-
-    for deposit in state.pending_validator_deposits:
-        # Check if deposit has been finalized, otherwise, stop processing.
-        if deposit.slot > finalized_slot:
-            break
-
-        # Check if number of processed deposits has not reached the limit, otherwise, stop processing.
-        if next_deposit_index >= MAX_PENDING_DEPOSITS_PER_EPOCH:
-            break
-
-        # Read validator state
-        is_validator_exited = False
-        is_validator_withdrawn = False
-        validator_pubkeys = [validator.pubkey for validator in state.validators]
-        if deposit.pubkey in validator_pubkeys:
-            validator = state.validators[ValidatorIndex(validator_pubkeys.index(deposit.pubkey))]
-            is_validator_exited = validator.exit_epoch < FAR_FUTURE_EPOCH
-            is_validator_withdrawn = validator.withdrawable_epoch < next_epoch
-
-        if is_validator_withdrawn:
-            # Deposited balance will never become active. Increase balance but do not consume churn
-            apply_pending_validator_deposit(state, deposit)
-        elif is_validator_exited:
-            # Validator is exiting, postpone the deposit until after withdrawable epoch
-            deposits_to_postpone.append(deposit)
-        else:
-            # Check if deposit fits in the churn, otherwise, do no more deposit processing in this epoch.
-            is_churn_limit_reached = processed_amount + deposit.amount > available_for_processing
-            if is_churn_limit_reached:
-                break
-
-            # Consume churn and apply deposit.
-            processed_amount += deposit.amount
-            apply_pending_validator_deposit(state, deposit)
-
-        # Regardless of how the deposit was handled, we move on in the queue.
-        next_deposit_index += 1
-
-    state.pending_validator_deposits = (
-        state.pending_validator_deposits[next_deposit_index:] + deposits_to_postpone
-    )
-
-    # Accumulate churn only if the churn limit has been hit.
-    if is_churn_limit_reached:
-        state.deposit_balance_to_consume = available_for_processing - processed_amount
-    else:
-        state.deposit_balance_to_consume = Gwei(0)
-```
 
 #### Modified `process_effective_balance_updates`
 
@@ -2998,6 +2763,119 @@ def process_randao(state: BeaconState, body: BeaconBlockBody) -> None:
 
 #### Withdrawals
 
+##### Modified `apply_withdrawals`
+
+```python
+def apply_withdrawals(state: BeaconState, withdrawals: Sequence[Withdrawal]) -> None:
+    for withdrawal in withdrawals:
+        if is_builder_index(withdrawal.validator_index):
+            builder_index = convert_validator_index_to_builder_index(withdrawal.validator_index)
+            if builder_index == BUILDER_INDEX_DEPOSIT_REFUND:
+                continue
+            state.builders[builder_index].balance = saturating_sub(
+                state.builders[builder_index].balance, withdrawal.amount
+            )
+        else:
+            decrease_balance(state, withdrawal.validator_index, withdrawal.amount)
+```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def apply_withdrawals(state: BeaconState, withdrawals: Sequence[Withdrawal]) -> None:
+     for withdrawal in withdrawals:
+         if is_builder_index(withdrawal.validator_index):
+             builder_index = convert_validator_index_to_builder_index(withdrawal.validator_index)
++            if builder_index == BUILDER_INDEX_DEPOSIT_REFUND:
++                continue
+             state.builders[builder_index].balance = saturating_sub(
+                 state.builders[builder_index].balance, withdrawal.amount
+             )
+         else:
+             decrease_balance(state, withdrawal.validator_index, withdrawal.amount)
+```
+
+</details>
+
+##### Modified `get_builder_withdrawals`
+
+*[Modified in Izar:EIP8394]*
+
+*Note*: The limit leaves room for other withdrawals. Otherwise, refunds of
+legacy deposits could take nearly all of a payload.
+
+```python
+def get_builder_withdrawals(
+    state: BeaconState,
+    withdrawal_index: WithdrawalIndex,
+    prior_withdrawals: Sequence[Withdrawal],
+) -> tuple[Sequence[Withdrawal], WithdrawalIndex, Uint64]:
+    # [Modified in Izar:EIP8394]
+    withdrawals_limit = MAX_WITHDRAWALS_PER_PAYLOAD // 2
+    assert len(prior_withdrawals) <= withdrawals_limit
+
+    processed_count = Uint64(0)
+    withdrawals: list[Withdrawal] = []
+    for withdrawal in state.builder_pending_withdrawals:
+        all_withdrawals = list(prior_withdrawals) + withdrawals
+        has_reached_limit = len(all_withdrawals) >= withdrawals_limit
+        if has_reached_limit:
+            break
+
+        builder_index = withdrawal.builder_index
+        withdrawals.append(
+            Withdrawal(
+                index=withdrawal_index,
+                validator_index=convert_builder_index_to_validator_index(builder_index),
+                address=withdrawal.fee_recipient,
+                amount=withdrawal.amount,
+            )
+        )
+        withdrawal_index += 1
+        processed_count += 1
+
+    return withdrawals, withdrawal_index, processed_count
+```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def get_builder_withdrawals(
+     state: BeaconState,
+     withdrawal_index: WithdrawalIndex,
+     prior_withdrawals: Sequence[Withdrawal],
+ ) -> tuple[Sequence[Withdrawal], WithdrawalIndex, Uint64]:
+-    withdrawals_limit = MAX_WITHDRAWALS_PER_PAYLOAD - 1
++    withdrawals_limit = MAX_WITHDRAWALS_PER_PAYLOAD // 2
+     assert len(prior_withdrawals) <= withdrawals_limit
+
+     processed_count = Uint64(0)
+     withdrawals: list[Withdrawal] = []
+     for withdrawal in state.builder_pending_withdrawals:
+         all_withdrawals = list(prior_withdrawals) + withdrawals
+         has_reached_limit = len(all_withdrawals) >= withdrawals_limit
+         if has_reached_limit:
+             break
+
+         builder_index = withdrawal.builder_index
+         withdrawals.append(
+             Withdrawal(
+                 index=withdrawal_index,
+                 validator_index=convert_builder_index_to_validator_index(builder_index),
+                 address=withdrawal.fee_recipient,
+                 amount=withdrawal.amount,
+             )
+         )
+         withdrawal_index += 1
+         processed_count += 1
+
+     return withdrawals, withdrawal_index, processed_count
+```
+
+</details>
+
 ##### Modified `get_pending_partial_withdrawals`
 
 *[Modified in Izar]*
@@ -3086,6 +2964,100 @@ def get_pending_partial_withdrawals(
              )
              withdrawal_index += 1
 
+         processed_count += 1
+
+     return withdrawals, withdrawal_index, processed_count
+```
+
+</details>
+
+##### Modified `get_builders_sweep_withdrawals`
+
+*[Modified in Izar:EIP8394]*
+
+*Note*: The upgrade can exit a builder that still has pending payments, and they
+do not always fit in one payload. The sweep leaves enough balance for them.
+
+```python
+def get_builders_sweep_withdrawals(
+    state: BeaconState,
+    withdrawal_index: WithdrawalIndex,
+    prior_withdrawals: Sequence[Withdrawal],
+) -> tuple[Sequence[Withdrawal], WithdrawalIndex, Uint64]:
+    epoch = get_current_epoch(state)
+    builders_limit = min(len(state.builders), MAX_BUILDERS_PER_WITHDRAWALS_SWEEP)
+    withdrawals_limit = MAX_WITHDRAWALS_PER_PAYLOAD - 1
+    assert len(prior_withdrawals) <= withdrawals_limit
+
+    processed_count = Uint64(0)
+    withdrawals: list[Withdrawal] = []
+    builder_index = state.next_withdrawal_builder_index
+    for _ in range(builders_limit):
+        all_withdrawals = list(prior_withdrawals) + withdrawals
+        has_reached_limit = len(all_withdrawals) >= withdrawals_limit
+        if has_reached_limit:
+            break
+
+        builder = state.builders[builder_index]
+        # [Modified in Izar:EIP8394]
+        pending_balance = get_pending_balance_to_withdraw_for_builder(state, builder_index)
+        balance = saturating_sub(builder.balance, pending_balance)
+        if builder.withdrawable_epoch <= epoch and balance > 0:
+            withdrawals.append(
+                Withdrawal(
+                    index=withdrawal_index,
+                    validator_index=convert_builder_index_to_validator_index(builder_index),
+                    address=builder.execution_address,
+                    amount=balance,
+                )
+            )
+            withdrawal_index += 1
+
+        builder_index = (builder_index + 1) % len(state.builders)
+        processed_count += 1
+
+    return withdrawals, withdrawal_index, processed_count
+```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def get_builders_sweep_withdrawals(
+     state: BeaconState,
+     withdrawal_index: WithdrawalIndex,
+     prior_withdrawals: Sequence[Withdrawal],
+ ) -> tuple[Sequence[Withdrawal], WithdrawalIndex, Uint64]:
+     epoch = get_current_epoch(state)
+     builders_limit = min(len(state.builders), MAX_BUILDERS_PER_WITHDRAWALS_SWEEP)
+     withdrawals_limit = MAX_WITHDRAWALS_PER_PAYLOAD - 1
+     assert len(prior_withdrawals) <= withdrawals_limit
+
+     processed_count = Uint64(0)
+     withdrawals: list[Withdrawal] = []
+     builder_index = state.next_withdrawal_builder_index
+     for _ in range(builders_limit):
+         all_withdrawals = list(prior_withdrawals) + withdrawals
+         has_reached_limit = len(all_withdrawals) >= withdrawals_limit
+         if has_reached_limit:
+             break
+
+         builder = state.builders[builder_index]
+-        balance = get_builder_balance_after_withdrawals(state, builder_index, all_withdrawals)
++        pending_balance = get_pending_balance_to_withdraw_for_builder(state, builder_index)
++        balance = saturating_sub(builder.balance, pending_balance)
+         if builder.withdrawable_epoch <= epoch and balance > 0:
+             withdrawals.append(
+                 Withdrawal(
+                     index=withdrawal_index,
+                     validator_index=convert_builder_index_to_validator_index(builder_index),
+                     address=builder.execution_address,
+                     amount=balance,
+                 )
+             )
+             withdrawal_index += 1
+
+         builder_index = (builder_index + 1) % len(state.builders)
          processed_count += 1
 
      return withdrawals, withdrawal_index, processed_count
@@ -3751,6 +3723,31 @@ def process_attestation(
 
 ##### Deposit requests
 
+###### New `queue_legacy_deposit_refund`
+
+Queue the full amount to the destination in the withdrawal credentials. Only
+`0x01`, `0x02` and `0xB0` credentials specify an execution address, in the last
+20 bytes. Deposits with other credentials receive no refund. Refunds use the
+ordinary builder withdrawal ordering and payload limit. They consume no
+validator deposit churn.
+
+```python
+def queue_legacy_deposit_refund(state: BeaconState, credentials: Bytes32, amount: Gwei) -> None:
+    if credentials[:1] not in (
+        ETH1_ADDRESS_WITHDRAWAL_PREFIX,
+        COMPOUNDING_WITHDRAWAL_PREFIX,
+        BUILDER_WITHDRAWAL_PREFIX,
+    ):
+        return
+    state.builder_pending_withdrawals.append(
+        BuilderPendingWithdrawal(
+            builder_index=BUILDER_INDEX_DEPOSIT_REFUND,
+            fee_recipient=ExecutionAddress(credentials[12:]),
+            amount=amount,
+        )
+    )
+```
+
 ###### New `process_validator_deposit_request`
 
 *[New in Izar:EIP8394]*
@@ -3787,7 +3784,7 @@ def get_validator_from_deposit(
 
     validator = Validator(
         # [New in Izar]
-        version=Uint8(0),
+        version=PQ_VALIDATOR_VERSION,
         pubkey=deposit.pubkey,
         # [New in Izar:EIP8530]
         vrf_root=deposit.vrf_root,
@@ -3829,7 +3826,7 @@ def get_validator_from_deposit(
      validator = Validator(
 -        pubkey=pubkey,
 -        withdrawal_credentials=withdrawal_credentials,
-+        version=Uint8(0),
++        version=PQ_VALIDATOR_VERSION,
 +        pubkey=deposit.pubkey,
 +        vrf_root=deposit.vrf_root,
 +        execution_address=deposit.execution_address,
@@ -4375,6 +4372,11 @@ longer processed. They let the first block after the upgrade carry the requests
 of a full parent from before it, and are empty for every later parent, since the
 execution layer no longer produces them.
 
+*Note*: A legacy top-up in the last payload before the upgrade, or in a later
+one, is refunded to the address in its own withdrawal credentials, since the
+state no longer has the BLS public keys of the validators. If its credentials do
+not specify an execution address, it is not refunded.
+
 ```python
 def apply_parent_execution_payload(
     state: BeaconState,
@@ -4410,11 +4412,13 @@ def apply_parent_execution_payload(
             fn(state, operation)
 
     # [Modified in Izar:EIP8394]
-    # Removed `process_deposit_request`
+    for deposit in requests.deposits:
+        queue_legacy_deposit_refund(state, deposit.withdrawal_credentials, deposit.amount)
     for_ops(requests.withdrawals, process_withdrawal_request)
     for_ops(requests.consolidations, process_consolidation_request)
     # [Modified in Izar:EIP8394]
-    # Removed processing of legacy builder deposits
+    for deposit in requests.legacy_builder_deposits:
+        queue_legacy_deposit_refund(state, deposit.withdrawal_credentials, deposit.amount)
     for_ops(requests.builder_exits, process_builder_exit_request)
     # [Modified in Izar:EIP8530]
     # Removed `process_validator_pq_registration_request`
@@ -4462,8 +4466,12 @@ def apply_parent_execution_payload(
              fn(state, operation)
 
 -    for_ops(requests.deposits, process_deposit_request)
++    for deposit in requests.deposits:
++        queue_legacy_deposit_refund(state, deposit.withdrawal_credentials, deposit.amount)
      for_ops(requests.withdrawals, process_withdrawal_request)
      for_ops(requests.consolidations, process_consolidation_request)
++    for deposit in requests.legacy_builder_deposits:
++        queue_legacy_deposit_refund(state, deposit.withdrawal_credentials, deposit.amount)
 +    for_ops(requests.builder_exits, process_builder_exit_request)
 +    for_ops(requests.validator_deposits, process_validator_deposit_request)
      for_ops(requests.builder_deposits, process_builder_deposit_request)

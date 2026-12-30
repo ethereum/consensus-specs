@@ -90,11 +90,22 @@ def prepare_validator_pq_registration_requests(spec, state, validator_index):
 
 @with_izar_and_later
 @spec_state_test
-def test_parent_payload_legacy_deposits_ignored(spec, state):
+def test_parent_payload_legacy_deposits_refunded(spec, state):
     """
-    Both legacy deposit types are ignored, including existing builder top-ups.
+    Refund both legacy deposit types, including existing builder top-ups, if
+    the prefix of the withdrawal credentials is for an execution address.
     """
     deposits = prepare_new_validator_deposit_requests(spec, state)
+    prefixes = (spec.COMPOUNDING_WITHDRAWAL_PREFIX, spec.BLS_WITHDRAWAL_PREFIX, b"\x03")
+    for i, prefix in enumerate(prefixes):
+        deposits.append(
+            prepare_deposit_request(
+                spec,
+                0,
+                spec.MIN_DEPOSIT_AMOUNT + i,
+                withdrawal_credentials=prefix + bytes(11) + ADDRESS,
+            )
+        )
     builder = state.builders[0].copy()
     legacy_builder = spec.LegacyBuilderDepositRequest(
         pubkey=spec.XMSS_DEPOSIT_PREFIX + builder.pubkey,
@@ -105,12 +116,19 @@ def test_parent_payload_legacy_deposits_ignored(spec, state):
         deposits=deposits,
         legacy_builder_deposits=spec.LegacyBuilderDepositRequests.of(legacy_builder),
     )
-    pre_pending_deposits = state.pending_deposits.copy()
+    previous = list(state.builder_pending_withdrawals)
     pre_pending_validator_deposits = state.pending_validator_deposits.copy()
 
     yield from run_parent_execution_payload_processing(spec, state, requests)
 
-    assert state.pending_deposits == pre_pending_deposits
+    assert list(state.builder_pending_withdrawals) == previous + [
+        spec.BuilderPendingWithdrawal(
+            builder_index=spec.BUILDER_INDEX_DEPOSIT_REFUND,
+            fee_recipient=d.withdrawal_credentials[12:],
+            amount=d.amount,
+        )
+        for d in [*requests.deposits[:2], legacy_builder]
+    ]
     assert state.pending_validator_deposits == pre_pending_validator_deposits
     assert state.builders[0] == builder
 
@@ -193,7 +211,7 @@ def test_parent_payload_builder_pq_registration_ignored(spec, state):
 @spec_configured_state_test({"IZAR_FORK_EPOCH": 1}, activate_at_genesis=True)
 def test_pre_fork_parent_requests(spec, state):
     """
-    Legacy deposit and registration requests of a full Heze parent are ignored.
+    Refund the deposits in a full Heze parent and ignore its late registration.
     """
     advance_to_last_pre_fork_slot(spec, state)
     validator_index = 0
@@ -212,7 +230,7 @@ def test_pre_fork_parent_requests(spec, state):
             spec, state, validator_index
         ),
     )
-    pre_pending_deposits = state.pending_deposits.copy()
+    previous = list(state.builder_pending_withdrawals)
     pre_pending_validator_deposits = state.pending_validator_deposits.copy()
 
     committed_requests = spec.heze.ExecutionRequests(
@@ -232,7 +250,15 @@ def test_pre_fork_parent_requests(spec, state):
     )
 
     assert state.builders == builders
-    assert state.pending_deposits == pre_pending_deposits
+    assert list(state.builder_pending_withdrawals) == previous + [
+        spec.BuilderPendingWithdrawal(
+            builder_index=spec.BUILDER_INDEX_DEPOSIT_REFUND,
+            fee_recipient=d.withdrawal_credentials[12:],
+            amount=d.amount,
+        )
+        for d in [*requests.deposits, *requests.legacy_builder_deposits]
+        if d.withdrawal_credentials[:1] != spec.BLS_WITHDRAWAL_PREFIX
+    ]
     assert state.pending_validator_deposits == pre_pending_validator_deposits
     assert state.validators[validator_index].pubkey != b"\x33" * 40
 
@@ -268,6 +294,7 @@ def test_parent_payload_xmss_deposits(spec, state):
         amount=spec.MIN_DEPOSIT_AMOUNT,
     )
     requests = spec.ExecutionRequests(
+        deposits=prepare_new_validator_deposit_requests(spec, state),
         validator_deposits=spec.ValidatorDepositRequests.of(validator),
         builder_deposits=spec.BuilderDepositRequests.of(builder),
     )
@@ -282,15 +309,20 @@ def test_parent_payload_xmss_deposits(spec, state):
     assert pending.execution_address == validator.execution_address
     assert pending.max_effective_balance == validator.max_effective_balance
     assert pending.amount == validator.amount
-    assert len(state.pending_deposits) == 0
+    assert len(state.builder_pending_withdrawals) == 1
     # Check the queue representation through the same path used at epoch processing.
     copy = state.copy()
-    spec.apply_pending_validator_deposit(copy, pending)
+    spec.apply_pending_deposit(copy, pending)
     created = next(v for v in copy.validators if v.pubkey == validator.pubkey)
     assert created.vrf_root == validator.vrf_root
     assert created.execution_address == validator.execution_address
     assert created.max_effective_balance == validator.max_effective_balance
     assert created.effective_balance == validator.amount
+
+    refund = state.builder_pending_withdrawals[-1]
+    assert refund.builder_index == spec.BUILDER_INDEX_DEPOSIT_REFUND
+    assert refund.amount == requests.deposits[0].amount
+    assert refund.fee_recipient == requests.deposits[0].withdrawal_credentials[12:]
 
     created_builder = next(b for b in state.builders if b.pubkey == builder.pubkey)
     assert created_builder.execution_address == builder.execution_address
@@ -318,6 +350,6 @@ def test_parent_payload_xmss_top_ups_preserve_registration(spec, state):
     assert state.builders[0].execution_address == builder.execution_address
     assert state.balances[0] == balance
     copy = state.copy()
-    spec.apply_pending_validator_deposit(copy, state.pending_validator_deposits[-1])
+    spec.apply_pending_deposit(copy, state.pending_validator_deposits[-1])
     assert copy.balances[0] == balance + amount
     assert copy.validators[0] == validator

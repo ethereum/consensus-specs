@@ -15,7 +15,6 @@
     - [New `apply_consolidation`](#new-apply_consolidation)
     - [New `process_consolidations`](#new-process_consolidations)
     - [New `initiate_legacy_validator_exits`](#new-initiate_legacy_validator_exits)
-    - [New `process_legacy_deposits`](#new-process_legacy_deposits)
     - [New `process_legacy_partial_withdrawals`](#new-process_legacy_partial_withdrawals)
     - [New `initialize_attesting_sets`](#new-initialize_attesting_sets)
   - [Builders](#builders)
@@ -24,6 +23,7 @@
     - [New `compute_builder_pending_withdrawals`](#new-compute_builder_pending_withdrawals)
     - [New `compute_builder_pending_payments`](#new-compute_builder_pending_payments)
     - [New `process_builder_payments`](#new-process_builder_payments)
+    - [New `process_legacy_deposits`](#new-process_legacy_deposits)
 - [Fork to Izar](#fork-to-izar)
   - [Fork trigger](#fork-trigger)
   - [Upgrading the state](#upgrading-the-state)
@@ -97,6 +97,13 @@ def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
     """
     validators = Validators()
     for validator in pre.validators:
+        if heze.has_compounding_withdrawal_credential(validator):
+            version = COMPOUNDING_VALIDATOR_VERSION
+        elif heze.has_eth1_withdrawal_credential(validator):
+            version = ETH1_VALIDATOR_VERSION
+        else:
+            version = BLS_VALIDATOR_VERSION
+
         if heze.has_execution_withdrawal_credential(validator):
             execution_address = ExecutionAddress(validator.withdrawal_credentials[12:])
         else:
@@ -104,7 +111,7 @@ def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
 
         validators.append(
             Validator(
-                version=Uint8(0),
+                version=version,
                 pubkey=compute_legacy_xmss_pubkey(validator.pubkey),
                 vrf_root=VRFRoot(),
                 execution_address=execution_address,
@@ -126,6 +133,7 @@ def upgrade_validators_to_izar(pre: heze.BeaconState) -> Validators:
             continue
 
         validator = validators[registration.validator_index]
+        validator.version = PQ_VALIDATOR_VERSION
         validator.pubkey = XMSSPubkey(registration.pq_data[:40])
         validator.vrf_root = VRFRoot(registration.pq_data[40:])
         validator.max_effective_balance = get_upgrade_sweep_threshold(pre, registration)
@@ -291,51 +299,6 @@ def initiate_legacy_validator_exits(pre: heze.BeaconState, post: BeaconState) ->
                 post_validator.exit_epoch = current_epoch
             if pre_validator.withdrawable_epoch < withdrawable_epoch:
                 post_validator.withdrawable_epoch = withdrawable_epoch
-```
-
-#### New `process_legacy_deposits`
-
-*Note*: A pending deposit for an existing validator is updated to its XMSS
-public key. A deposit for a consolidation source stays with the source, even if
-its entire balance was consolidated at the upgrade.
-
-*Note*: A pending deposit for a validator that does not exist yet keeps its BLS
-public key. If it has execution withdrawal credentials, it is refunded after the
-upgrade by creating a validator that is exited at once. If it has BLS withdrawal
-credentials, it is not refunded.
-
-*Note*: A pending deposit naming an XMSS public key is invalid before the
-upgrade and is removed, as it could otherwise create the validator through which
-a subsequent deposit is refunded.
-
-```python
-def process_legacy_deposits(pre: heze.BeaconState, post: BeaconState) -> None:
-    bls_pubkey_to_index: dict[BLSPubkey, ValidatorIndex] = {}
-    for index, validator in enumerate(pre.validators):
-        bls_pubkey_to_index[validator.pubkey] = ValidatorIndex(index)
-
-    pending_deposits = PendingDeposits()
-    for deposit in pre.pending_deposits:
-        if deposit.pubkey in bls_pubkey_to_index:
-            validator_index = bls_pubkey_to_index[deposit.pubkey]
-            xmss_pubkey = post.validators[validator_index].pubkey
-            deposit_pubkey = Bytes48(XMSS_DEPOSIT_PREFIX + xmss_pubkey)
-        elif is_legacy_pubkey(deposit.pubkey):
-            deposit_pubkey = deposit.pubkey
-        else:
-            continue
-
-        pending_deposits.append(
-            PendingDeposit(
-                pubkey=deposit_pubkey,
-                withdrawal_credentials=deposit.withdrawal_credentials,
-                amount=deposit.amount,
-                signature=deposit.signature,
-                slot=deposit.slot,
-            )
-        )
-
-    post.pending_deposits = pending_deposits
 ```
 
 #### New `process_legacy_partial_withdrawals`
@@ -526,6 +489,26 @@ def process_builder_payments(pre: heze.BeaconState, post: BeaconState) -> None:
     post.builder_pending_withdrawals = compute_builder_pending_withdrawals(pre)
 ```
 
+#### New `process_legacy_deposits`
+
+*Note*: Heze ignores the withdrawal credentials of a top-up, so its refund goes
+to the execution address of the validator, if it has one.
+
+```python
+def process_legacy_deposits(pre: heze.BeaconState, post: BeaconState) -> None:
+    bls_pubkey_to_validator: dict[BLSPubkey, heze.Validator] = {}
+    for validator in pre.validators:
+        bls_pubkey_to_validator[validator.pubkey] = validator
+
+    for deposit in pre.pending_deposits:
+        credentials = deposit.withdrawal_credentials
+        if deposit.pubkey in bls_pubkey_to_validator:
+            validator = bls_pubkey_to_validator[deposit.pubkey]
+            if heze.has_execution_withdrawal_credential(validator):
+                credentials = validator.withdrawal_credentials
+        queue_legacy_deposit_refund(post, credentials, deposit.amount)
+```
+
 ## Fork to Izar
 
 ### Fork trigger
@@ -537,6 +520,10 @@ The fork is triggered at epoch `IZAR_FORK_EPOCH`.
 If `state.slot % SLOTS_PER_EPOCH == 0` and
 `compute_epoch_at_slot(state.slot) == IZAR_FORK_EPOCH`, an irregular state
 change is made to upgrade to Izar.
+
+The upgrade appends refunds for Heze's pending deposits after existing builder
+payouts. It starts the Izar validator deposit queue empty, with zero accumulated
+deposit churn.
 
 *Note*: A validator PQ registration counts only once finalized. Two branches
 with the same finalized checkpoint cannot assign different registered public
@@ -596,13 +583,14 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
         next_withdrawal_index=pre.next_withdrawal_index,
         next_withdrawal_validator_index=pre.next_withdrawal_validator_index,
         historical_summaries=pre.historical_summaries,
-        deposit_balance_to_consume=pre.deposit_balance_to_consume,
+        # [Modified in Izar:EIP8394]
+        deposit_balance_to_consume=Gwei(0),
         exit_balance_to_consume=pre.exit_balance_to_consume,
         earliest_exit_epoch=pre.earliest_exit_epoch,
         consolidation_balance_to_consume=pre.consolidation_balance_to_consume,
         earliest_consolidation_epoch=pre.earliest_consolidation_epoch,
-        # [Modified in Izar:EIP8530]
-        pending_deposits=PendingDeposits(),
+        # [Modified in Izar:EIP8394]
+        # Removed `pending_deposits`
         pending_partial_withdrawals=PendingPartialWithdrawals(),
         pending_consolidations=PendingConsolidations(),
         # [Modified in Izar:EIP8530]
@@ -632,11 +620,11 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
     )
 
     process_consolidations(pre, post)
-    process_legacy_deposits(pre, post)
     process_legacy_partial_withdrawals(pre, post)
     initiate_legacy_validator_exits(pre, post)
-    process_effective_balance_updates(post)
     process_builder_payments(pre, post)
+    process_legacy_deposits(pre, post)
+    process_effective_balance_updates(post)
     initialize_attesting_sets(post)
 
     # Recompute the proposer lookahead

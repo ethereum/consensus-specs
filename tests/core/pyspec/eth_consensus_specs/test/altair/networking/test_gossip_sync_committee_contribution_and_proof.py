@@ -1329,3 +1329,63 @@ def test_gossip_sync_committee_contribution_and_proof__reject_invalid_aggregate_
             }
         ],
     )
+
+
+@with_all_phases_from_to(ALTAIR, IZAR)
+@spec_state_test
+@always_bls
+def test_gossip_sync_committee_contribution_and_proof__valid_pre_fork_head_state(spec, state):
+    """
+    Test that a contribution signed with the fork version of its slot is valid while the head
+    state still has the previous fork version, as after a missed first slot of a fork.
+    """
+    # The head state has not gone through the fork of the contribution's slot
+    head_state = state.copy()
+    head_state.fork.current_version = head_state.fork.previous_version
+
+    yield "topic", "meta", "sync_committee_contribution_and_proof"
+    yield "state", head_state
+    store, anchor_block = get_genesis_forkchoice_store_and_block(spec, head_state)
+    signed_anchor = wrap_genesis_block(spec, anchor_block)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    aggregator_index, subcommittee_index, subcommittee_pubkeys = get_sync_committee_aggregator(
+        spec, state
+    )
+    signed_cap = create_valid_signed_contribution_and_proof(
+        spec,
+        state,
+        aggregator_index,
+        subcommittee_index,
+        subcommittee_pubkeys,
+        block_root=anchor_block.hash_tree_root(),
+    )
+    # The selection proof is the same with the head state
+    assert signed_cap.message.selection_proof == spec.get_sync_committee_selection_proof(
+        head_state, state.slot, subcommittee_index, privkeys[aggregator_index]
+    )
+    yield get_filename(signed_cap), signed_cap
+
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot) + 500
+    result, reason = run_validate_gossip(
+        spec,
+        seen=get_seen(spec),
+        store=store,
+        signed_contribution_and_proof=signed_cap,
+        current_time_ms=current_time_ms,
+    )
+    assert result == "valid"
+    assert reason is None
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_cap),
+                "expected": "valid",
+            }
+        ],
+    )

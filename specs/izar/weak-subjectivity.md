@@ -72,3 +72,14 @@ def compute_weak_subjectivity_period(state: BeaconState) -> Epoch:
 ```
 
 </details>
+
+A brief reference for what these values look like in practice, with an orbit of
+`ORBIT_SIZE` validators of 32 ETH each:
+
+| Safety Decay | Total Core Balance (ETH) | Weak Sub. Period (Epochs) |
+| -----------: | -----------------------: | ------------------------: |
+|           10 |                1,048,576 |                       422 |
+|           10 |                2,097,152 |                       465 |
+|           10 |                4,194,304 |                       495 |
+|           10 |                8,388,608 |                       495 |
+|           10 |               16,777,216 |                       495 |

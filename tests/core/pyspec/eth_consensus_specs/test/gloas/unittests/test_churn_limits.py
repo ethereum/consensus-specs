@@ -5,12 +5,13 @@ from eth_consensus_specs.test.context import (
     spec_configured_state_test,
     spec_state_test,
     spec_test,
+    with_all_phases_from_to,
     with_custom_state,
     with_gloas_and_later,
     with_izar_and_later,
     with_presets,
 )
-from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.constants import GLOAS, IZAR, MINIMAL
 from eth_consensus_specs.test.helpers.forks import is_post_izar
 from eth_consensus_specs.test.helpers.izar.attesting_set import get_core, move_half_of_core_to_orbit
 from eth_consensus_specs.test.helpers.state import next_epoch
@@ -100,7 +101,7 @@ def test_compute_weak_subjectivity_period_weighted_delta(spec, state):
     assert actual_wsp == expected_wsp
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @with_presets(
     [MINIMAL],
     reason="mainnet config leads to larger validator set than limit of public/private keys pre-generated",
@@ -117,15 +118,9 @@ def test_compute_weak_subjectivity_period_scaled(spec, state):
     activation_churn = spec.get_activation_churn_limit(state)
     assert exit_churn > activation_churn
 
+    t = spec.get_total_active_balance(state)
     consolidation_churn = spec.get_consolidation_churn_limit(state)
     expected_delta = 2 * exit_churn // 3 + activation_churn // 3 + consolidation_churn
-    if is_post_izar(spec):
-        # From Izar the total is the core's stake, and core entry churn adds at
-        # weight 1/3
-        t = spec.get_total_core_balance(state)
-        expected_delta += spec.get_core_entry_churn_limit(state) // 3
-    else:
-        t = spec.get_total_active_balance(state)
     expected_epochs = spec.Epoch(spec.SAFETY_DECAY * t // (2 * expected_delta * 100))
     expected_wsp = spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY + expected_epochs
 
@@ -136,6 +131,7 @@ def test_compute_weak_subjectivity_period_scaled(spec, state):
 @with_izar_and_later
 @spec_configured_state_test(
     {
+        "ACTIVATION_CHURN_LIMIT_QUOTIENT_IZAR": 2**40,
         "CHURN_LIMIT_QUOTIENT_GLOAS": 2**40,
         "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 2**40,
         "MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA": 10**9,
