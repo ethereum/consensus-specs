@@ -1,7 +1,14 @@
-from eth_consensus_specs.test.context import spec_state_test, with_izar_and_later, with_presets
-from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.context import (
+    fork_epochs_at_genesis,
+    spec_configured_state_test,
+    spec_state_test,
+    with_izar_and_later,
+    with_presets,
+)
+from eth_consensus_specs.test.helpers.constants import IZAR, MINIMAL
 from eth_consensus_specs.test.helpers.izar.attesting_set import (
     advance_past_shard_committee_period,
+    move_half_of_core_to_orbit,
     move_outside_attesting_set,
 )
 from eth_consensus_specs.test.helpers.keys import pubkeys
@@ -189,5 +196,39 @@ def test_consolidation_xmss_pubkey_with_nonzero_prefix_ignored(spec, state):
     """
     request = prepare_consolidation(spec, state)
     request.source_pubkey = b"\x01" + bytes(request.source_pubkey)[1:]
+
+    yield from run_consolidation_request_processing(spec, state, request, valid=False)
+
+
+@with_izar_and_later
+@spec_configured_state_test(
+    {**fork_epochs_at_genesis(IZAR), "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 16}
+)
+def test_consolidation_churn_is_share_of_core_stake(spec, state):
+    """
+    A consolidation uses churn that is a share of the stake of the core alone.
+    """
+    request = prepare_consolidation(spec, state)
+    churn = move_half_of_core_to_orbit(spec, state) // 16
+    source_balance = state.validators[SOURCE_INDEX].effective_balance
+    assert churn > source_balance
+
+    yield from run_consolidation_request_processing(spec, state, request)
+
+    assert state.consolidation_balance_to_consume == churn - source_balance
+
+
+@with_izar_and_later
+@spec_configured_state_test(
+    {**fork_epochs_at_genesis(IZAR), "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 32}
+)
+@with_presets([MINIMAL], "a larger core has sufficient consolidation churn")
+def test_consolidation_ignored_with_small_core(spec, state):
+    """
+    A consolidation is ignored if the stake of the core gives too little churn,
+    though the stake of the attesting set would give enough.
+    """
+    request = prepare_consolidation(spec, state)
+    move_half_of_core_to_orbit(spec, state)
 
     yield from run_consolidation_request_processing(spec, state, request, valid=False)

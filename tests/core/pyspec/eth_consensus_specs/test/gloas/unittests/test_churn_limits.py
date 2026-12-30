@@ -2,15 +2,19 @@ from eth_consensus_specs.test.context import (
     default_activation_threshold,
     scaled_churn_balances_exceed_activation_exit_churn_limit,
     single_phase,
+    spec_configured_state_test,
     spec_state_test,
     spec_test,
     with_all_phases_from_to,
     with_custom_state,
     with_gloas_and_later,
+    with_izar_and_later,
     with_presets,
 )
 from eth_consensus_specs.test.helpers.constants import GLOAS, IZAR, MINIMAL
 from eth_consensus_specs.test.helpers.forks import is_post_izar
+from eth_consensus_specs.test.helpers.izar.attesting_set import get_core, move_half_of_core_to_orbit
+from eth_consensus_specs.test.helpers.state import next_epoch
 
 
 @with_gloas_and_later
@@ -18,7 +22,10 @@ from eth_consensus_specs.test.helpers.forks import is_post_izar
 def test_get_consolidation_churn_limit_independent(spec, state):
     """Consolidation churn uses its own quotient, independent of exit/activation."""
     churn = spec.get_consolidation_churn_limit(state)
-    total = spec.get_total_active_balance(state)
+    if is_post_izar(spec):
+        total = spec.get_total_core_balance(state)
+    else:
+        total = spec.get_total_active_balance(state)
     expected = total // spec.config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT
     expected = expected - expected % spec.EFFECTIVE_BALANCE_INCREMENT
     assert churn == expected
@@ -119,6 +126,50 @@ def test_compute_weak_subjectivity_period_scaled(spec, state):
 
     actual_wsp = spec.compute_weak_subjectivity_period(state)
     assert actual_wsp == expected_wsp
+
+
+@with_izar_and_later
+@spec_configured_state_test(
+    {
+        "ACTIVATION_CHURN_LIMIT_QUOTIENT_IZAR": 2**40,
+        "CHURN_LIMIT_QUOTIENT_GLOAS": 2**40,
+        "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 2**40,
+        "MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA": 10**9,
+    }
+)
+def test_compute_weak_subjectivity_period_ignores_orbit_stake(spec, state):
+    """
+    The weak subjectivity period depends on the core's stake alone: with half of
+    the core moved to the orbit, it is the one of the remaining core, and stake
+    added to the orbit leaves it unchanged. The quotients make the churns so small
+    that the epochs term is above 0 on the minimal preset.
+    """
+    next_epoch(spec, state)
+    core_stake = move_half_of_core_to_orbit(spec, state)
+    epoch = spec.get_current_epoch(state)
+    orbit = list(spec.get_attesting_set(state, epoch).orbit)
+    floor = int(spec.config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
+    entry = int(spec.get_core_entry_churn_limit(state))
+    # Exit and activation churn are at the floor, and consolidation churn is 0
+    delta = 2 * floor // 3 + floor // 3 + entry // 3
+    epochs = int(spec.SAFETY_DECAY) * core_stake // (2 * delta * 100)
+    assert epochs > 0
+    expected = int(spec.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY) + epochs
+    assert spec.compute_weak_subjectivity_period(state) == expected
+
+    # More stake in the orbit
+    for index in orbit:
+        state.validators[index].effective_balance += 32 * 10**9
+        state.balances[index] += 32 * 10**9
+    assert (
+        sum(
+            int(state.validators[index].effective_balance) for index in get_core(spec, state, epoch)
+        )
+        == core_stake
+    )
+    assert spec.get_total_active_balance(state) > 2 * core_stake
+
+    assert spec.compute_weak_subjectivity_period(state) == expected
 
 
 @with_gloas_and_later

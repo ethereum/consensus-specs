@@ -86,6 +86,8 @@
     - [Modified `get_base_reward_per_increment`](#modified-get_base_reward_per_increment)
     - [Modified `get_flag_index_deltas`](#modified-get_flag_index_deltas)
     - [Modified `get_activation_churn_limit`](#modified-get_activation_churn_limit)
+    - [Modified `get_exit_churn_limit`](#modified-get_exit_churn_limit)
+    - [Modified `get_consolidation_churn_limit`](#modified-get_consolidation_churn_limit)
     - [New `get_attesting_set`](#new-get_attesting_set)
     - [New `get_attesting_candidates`](#new-get_attesting_candidates)
     - [New `get_total_active_stake`](#new-get_total_active_stake)
@@ -1945,6 +1947,80 @@ def get_activation_churn_limit(state: BeaconState) -> Gwei:
 -    churn = churn - churn % EFFECTIVE_BALANCE_INCREMENT
 -    return min(MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS, churn)
 +    return churn - churn % EFFECTIVE_BALANCE_INCREMENT
+```
+
+</details>
+
+#### Modified `get_exit_churn_limit`
+
+*[Modified in Izar:EIP8558]*
+
+*Note*: The churn limits are shares of the stake of the core, on which the weak
+subjectivity period depends. Stake outside the core does not raise them.
+
+```python
+def get_exit_churn_limit(state: BeaconState) -> Gwei:
+    """
+    Per-epoch churn limit for exits, rounded to
+    ``EFFECTIVE_BALANCE_INCREMENT``.
+    """
+    churn = max(
+        MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA,
+        # [Modified in Izar:EIP8558]
+        get_total_core_balance(state) // CHURN_LIMIT_QUOTIENT_GLOAS,
+    )
+    return churn - churn % EFFECTIVE_BALANCE_INCREMENT
+```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def get_exit_churn_limit(state: BeaconState) -> Gwei:
+     """
+     Per-epoch churn limit for exits, rounded to
+     ``EFFECTIVE_BALANCE_INCREMENT``.
+     """
+     churn = max(
+         MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA,
+-        get_total_active_balance(state) // CHURN_LIMIT_QUOTIENT_GLOAS,
++        get_total_core_balance(state) // CHURN_LIMIT_QUOTIENT_GLOAS,
+     )
+     return churn - churn % EFFECTIVE_BALANCE_INCREMENT
+```
+
+</details>
+
+#### Modified `get_consolidation_churn_limit`
+
+*[Modified in Izar:EIP8558]*
+
+```python
+def get_consolidation_churn_limit(state: BeaconState) -> Gwei:
+    """
+    Per-epoch churn limit reserved for consolidations (EIP-7251).
+    Derived from the stake of the core and rounded to
+    ``EFFECTIVE_BALANCE_INCREMENT``.
+    """
+    # [Modified in Izar:EIP8558]
+    churn = get_total_core_balance(state) // CONSOLIDATION_CHURN_LIMIT_QUOTIENT
+    return churn - churn % EFFECTIVE_BALANCE_INCREMENT
+```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def get_consolidation_churn_limit(state: BeaconState) -> Gwei:
+     """
+     Per-epoch churn limit reserved for consolidations (EIP-7251).
+-    Derived from total active balance and rounded to
++    Derived from the stake of the core and rounded to
+     ``EFFECTIVE_BALANCE_INCREMENT``.
+     """
+-    churn = get_total_active_balance(state) // CONSOLIDATION_CHURN_LIMIT_QUOTIENT
++    churn = get_total_core_balance(state) // CONSOLIDATION_CHURN_LIMIT_QUOTIENT
+     return churn - churn % EFFECTIVE_BALANCE_INCREMENT
 ```
 
 </details>
