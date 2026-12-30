@@ -306,6 +306,28 @@ def test_pending_top_ups_per_epoch_limit(spec, state):
 
 @with_izar_and_later
 @spec_state_test
+def test_pending_top_ups_per_epoch_limit__after_new_validator(spec, state):
+    """
+    A deposit for a new validator does not count toward the limit of top-ups
+    behind it.
+    """
+    index = len(state.validators)
+    limit = spec.MAX_PENDING_TOP_UPS_PER_EPOCH
+    top_ups = [prepare_pending_deposit(spec, 0, i + 1) for i in range(limit + 1)]
+    state.pending_validator_deposits = spec.PendingValidatorDeposits.of(
+        prepare_xmss_deposit(spec, index, 32), *top_ups
+    )
+    pre_balance = state.balances[0]
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert len(state.validators) == index + 1
+    assert state.balances[0] == pre_balance + sum(deposit.amount for deposit in top_ups[:limit])
+    assert list(state.pending_validator_deposits) == top_ups[limit:]
+
+
+@with_izar_and_later
+@spec_state_test
 def test_pending_top_ups_per_epoch_limit__exiting(spec, state):
     state.validators[0].exit_epoch = spec.get_current_epoch(state)
     state.validators[0].withdrawable_epoch = spec.get_current_epoch(state) + 10
