@@ -337,11 +337,11 @@ def test_parent_payload_xmss_top_ups_preserve_registration(spec, state):
     balance = state.balances[0]
     amount = spec.MIN_DEPOSIT_AMOUNT
     requests = spec.ExecutionRequests(
-        validator_deposits=spec.ValidatorDepositRequests.of(
-            spec.ValidatorDepositRequest(pubkey=validator.pubkey, amount=amount)
+        validator_top_ups=spec.ValidatorTopUpRequests.of(
+            spec.ValidatorTopUpRequest(pubkey=validator.pubkey, amount=amount)
         ),
-        builder_deposits=spec.BuilderDepositRequests.of(
-            spec.BuilderDepositRequest(pubkey=builder.pubkey, amount=amount)
+        builder_top_ups=spec.BuilderTopUpRequests.of(
+            spec.BuilderTopUpRequest(pubkey=builder.pubkey, amount=amount)
         ),
     )
     yield from run_parent_execution_payload_processing(spec, state, requests)
@@ -349,7 +349,32 @@ def test_parent_payload_xmss_top_ups_preserve_registration(spec, state):
     assert state.builders[0].balance == builder.balance + amount
     assert state.builders[0].execution_address == builder.execution_address
     assert state.balances[0] == balance
+    pending = state.pending_validator_deposits[-1]
     copy = state.copy()
-    spec.apply_pending_deposit(copy, state.pending_validator_deposits[-1])
+    spec.apply_pending_deposit(copy, pending)
     assert copy.balances[0] == balance + amount
     assert copy.validators[0] == validator
+
+
+@with_izar_and_later
+@spec_state_test
+def test_parent_payload_validator_deposit_and_top_up_limit(spec, state):
+    requests = spec.ExecutionRequests(
+        validator_deposits=spec.ValidatorDepositRequests(
+            data=[spec.ValidatorDepositRequest()] * spec.MAX_VALIDATOR_DEPOSIT_REQUESTS_PER_PAYLOAD
+        ),
+        validator_top_ups=spec.ValidatorTopUpRequests.of(spec.ValidatorTopUpRequest()),
+    )
+    yield from run_parent_execution_payload_processing(spec, state, requests, valid=False)
+
+
+@with_izar_and_later
+@spec_state_test
+def test_parent_payload_builder_deposit_and_top_up_limit(spec, state):
+    requests = spec.ExecutionRequests(
+        builder_deposits=spec.BuilderDepositRequests(
+            data=[spec.BuilderDepositRequest()] * spec.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD
+        ),
+        builder_top_ups=spec.BuilderTopUpRequests.of(spec.BuilderTopUpRequest()),
+    )
+    yield from run_parent_execution_payload_processing(spec, state, requests, valid=False)

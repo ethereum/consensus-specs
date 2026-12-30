@@ -16,6 +16,8 @@
   - [New `AttestingSetIndices`](#new-attestingsetindices)
   - [New `AttestingSets`](#new-attestingsets)
   - [New `ValidatorDepositRequests`](#new-validatordepositrequests)
+  - [New `ValidatorTopUpRequests`](#new-validatortopuprequests)
+  - [New `BuilderTopUpRequests`](#new-buildertopuprequests)
   - [New `PendingValidatorDeposits`](#new-pendingvalidatordeposits)
   - [New `LegacyBuilderDepositRequests`](#new-legacybuilderdepositrequests)
 - [Constants](#constants)
@@ -59,6 +61,8 @@
     - [`LegacyBuilderDepositRequest`](#legacybuilderdepositrequest)
     - [`PendingValidatorDeposit`](#pendingvalidatordeposit)
     - [`ValidatorDepositRequest`](#validatordepositrequest)
+    - [`ValidatorTopUpRequest`](#validatortopuprequest)
+    - [`BuilderTopUpRequest`](#buildertopuprequest)
 - [Helpers](#helpers)
   - [Crypto](#crypto)
     - [New `shake256`](#new-shake256)
@@ -128,11 +132,14 @@
       - [Deposit requests](#deposit-requests)
         - [New `queue_legacy_deposit_refund`](#new-queue_legacy_deposit_refund)
         - [New `process_validator_deposit_request`](#new-process_validator_deposit_request)
+        - [New `process_validator_top_up_request`](#new-process_validator_top_up_request)
         - [Modified `get_validator_from_deposit`](#modified-get_validator_from_deposit)
         - [Modified `add_validator_to_registry`](#modified-add_validator_to_registry)
       - [Builder deposit requests](#builder-deposit-requests)
         - [Modified `add_builder_to_registry`](#modified-add_builder_to_registry)
         - [Modified `process_builder_deposit_request`](#modified-process_builder_deposit_request)
+        - [New `apply_builder_top_up`](#new-apply_builder_top_up)
+        - [New `process_builder_top_up_request`](#new-process_builder_top_up_request)
       - [Builder exit requests](#builder-exit-requests)
         - [Modified `process_builder_exit_request`](#modified-process_builder_exit_request)
       - [Execution-layer withdrawal requests](#execution-layer-withdrawal-requests)
@@ -153,7 +160,7 @@ Izar is a consensus-layer upgrade containing a number of features. Including:
   Custom sweep threshold for validators
 - [EIP-8390](https://github.com/ethereum/EIPs/blob/432053151fc6498519e0f118b38bac4f07b6b5ae/EIPS/eip-8390.md):
   Remove the Sync Committee
-- [EIP-8394](https://github.com/ethereum/EIPs/blob/98ec91fba9f2cd5226293c20b9a08dfb13d701b1/EIPS/eip-8394.md):
+- [EIP-8394](https://github.com/frisitano/EIPs/blob/67ac662511ae61ebe0c599ffe25c9397b8127e30/EIPS/eip-8394.md):
   Post-quantum-ready deposit contract
 - [EIP-8530](https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md):
   Post-Quantum Consensus Signatures
@@ -329,6 +336,24 @@ class ValidatorDepositRequests(ProgressiveList[ValidatorDepositRequest]):
     LIMIT = MAX_VALIDATOR_DEPOSIT_REQUESTS_PER_PAYLOAD
 ```
 
+### New `ValidatorTopUpRequests`
+
+*[New in Izar:EIP8394]*
+
+```python
+class ValidatorTopUpRequests(ProgressiveList[ValidatorTopUpRequest]):
+    LIMIT = MAX_VALIDATOR_DEPOSIT_REQUESTS_PER_PAYLOAD
+```
+
+### New `BuilderTopUpRequests`
+
+*[New in Izar:EIP8394]*
+
+```python
+class BuilderTopUpRequests(ProgressiveList[BuilderTopUpRequest]):
+    LIMIT = MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD
+```
+
 ### New `PendingValidatorDeposits`
 
 *[New in Izar:EIP8394]*
@@ -413,6 +438,8 @@ still sum to `WEIGHT_DENOMINATOR`.
 | `LEGACY_BUILDER_DEPOSIT_REQUEST_TYPE` | `Bytes1("0x03")` |
 | `VALIDATOR_DEPOSIT_REQUEST_TYPE`      | `Bytes1("0x07")` |
 | `BUILDER_DEPOSIT_REQUEST_TYPE`        | `Bytes1("0x08")` |
+| `VALIDATOR_TOP_UP_REQUEST_TYPE`       | `Bytes1("0x09")` |
+| `BUILDER_TOP_UP_REQUEST_TYPE`         | `Bytes1("0x0a")` |
 
 ### Protocol refund builder
 
@@ -839,7 +866,7 @@ class ConsolidationRequest(Container):
 
 ```python
 class ExecutionRequests(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=9)
+    ACTIVE_FIELDS = active_fields(width=11)
 
     deposits: DepositRequests
     withdrawals: WithdrawalRequests
@@ -853,6 +880,10 @@ class ExecutionRequests(ProgressiveContainer):
     validator_deposits: ValidatorDepositRequests
     # [New in Izar:EIP8394]
     builder_deposits: BuilderDepositRequests
+    # [New in Izar:EIP8394]
+    validator_top_ups: ValidatorTopUpRequests
+    # [New in Izar:EIP8394]
+    builder_top_ups: BuilderTopUpRequests
 ```
 
 <details>
@@ -861,7 +892,7 @@ class ExecutionRequests(ProgressiveContainer):
 ```diff
  class ExecutionRequests(ProgressiveContainer):
 -    ACTIVE_FIELDS = active_fields(width=7)
-+    ACTIVE_FIELDS = active_fields(width=9)
++    ACTIVE_FIELDS = active_fields(width=11)
 
      deposits: DepositRequests
      withdrawals: WithdrawalRequests
@@ -873,6 +904,8 @@ class ExecutionRequests(ProgressiveContainer):
      builder_pq_registrations: BuilderPQRegistrationRequests
 +    validator_deposits: ValidatorDepositRequests
 +    builder_deposits: BuilderDepositRequests
++    validator_top_ups: ValidatorTopUpRequests
++    builder_top_ups: BuilderTopUpRequests
 ```
 
 </details>
@@ -1185,6 +1218,26 @@ class ValidatorDepositRequest(Container):
     vrf_root: VRFRoot
     execution_address: ExecutionAddress
     max_effective_balance: Gwei
+    amount: Gwei
+```
+
+#### `ValidatorTopUpRequest`
+
+*[New in Izar:EIP8394]*
+
+```python
+class ValidatorTopUpRequest(Container):
+    pubkey: XMSSPubkey
+    amount: Gwei
+```
+
+#### `BuilderTopUpRequest`
+
+*[New in Izar:EIP8394]*
+
+```python
+class BuilderTopUpRequest(Container):
+    pubkey: XMSSPubkey
     amount: Gwei
 ```
 
@@ -3049,6 +3102,10 @@ def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequen
         (VALIDATOR_DEPOSIT_REQUEST_TYPE, execution_requests.validator_deposits),
         # [New in Izar:EIP8394]
         (BUILDER_DEPOSIT_REQUEST_TYPE, execution_requests.builder_deposits),
+        # [New in Izar:EIP8394]
+        (VALIDATOR_TOP_UP_REQUEST_TYPE, execution_requests.validator_top_ups),
+        # [New in Izar:EIP8394]
+        (BUILDER_TOP_UP_REQUEST_TYPE, execution_requests.builder_top_ups),
     ]
 
     return [
@@ -3074,6 +3131,8 @@ def get_execution_requests_list(execution_requests: ExecutionRequests) -> Sequen
          (BUILDER_PQ_REGISTRATION_REQUEST_TYPE, execution_requests.builder_pq_registrations),
 +        (VALIDATOR_DEPOSIT_REQUEST_TYPE, execution_requests.validator_deposits),
 +        (BUILDER_DEPOSIT_REQUEST_TYPE, execution_requests.builder_deposits),
++        (VALIDATOR_TOP_UP_REQUEST_TYPE, execution_requests.validator_top_ups),
++        (BUILDER_TOP_UP_REQUEST_TYPE, execution_requests.builder_top_ups),
      ]
 
      return [
@@ -3615,6 +3674,17 @@ def process_validator_deposit_request(state: BeaconState, request: ValidatorDepo
     )
 ```
 
+###### New `process_validator_top_up_request`
+
+*[New in Izar:EIP8394]*
+
+```python
+def process_validator_top_up_request(state: BeaconState, request: ValidatorTopUpRequest) -> None:
+    state.pending_validator_deposits.append(
+        PendingValidatorDeposit(pubkey=request.pubkey, amount=request.amount, slot=state.slot)
+    )
+```
+
 ###### Modified `get_validator_from_deposit`
 
 *[Modified in Izar:EIP8148:EIP8394:EIP8530:EIP8561]*
@@ -3813,11 +3883,9 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
             state.slot,
         )
     else:
-        builder = state.builders[builder_pubkeys.index(request.pubkey)]
-        if builder.withdrawable_epoch != FAR_FUTURE_EPOCH and builder.balance == 0:
-            epoch = get_current_epoch(state)
-            builder.withdrawable_epoch = epoch + MIN_BUILDER_WITHDRAWABILITY_DELAY
-        builder.balance += request.amount
+        apply_builder_top_up(
+            state, BuilderIndex(builder_pubkeys.index(request.pubkey)), request.amount
+        )
 ```
 
 <details>
@@ -3851,15 +3919,43 @@ def process_builder_deposit_request(state: BeaconState, request: BuilderDepositR
 -        builder_index = BuilderIndex(builder_pubkeys.index(request.pubkey))
 -        builder = state.builders[builder_index]
 -
-+        builder = state.builders[builder_pubkeys.index(request.pubkey)]
-         if builder.withdrawable_epoch != FAR_FUTURE_EPOCH and builder.balance == 0:
-             epoch = get_current_epoch(state)
-             builder.withdrawable_epoch = epoch + MIN_BUILDER_WITHDRAWABILITY_DELAY
+-        if builder.withdrawable_epoch != FAR_FUTURE_EPOCH and builder.balance == 0:
+-            epoch = get_current_epoch(state)
+-            builder.withdrawable_epoch = epoch + MIN_BUILDER_WITHDRAWABILITY_DELAY
 -
-         builder.balance += request.amount
+-        builder.balance += request.amount
++        apply_builder_top_up(
++            state, BuilderIndex(builder_pubkeys.index(request.pubkey)), request.amount
++        )
 ```
 
 </details>
+
+###### New `apply_builder_top_up`
+
+*[New in Izar:EIP8394]*
+
+```python
+def apply_builder_top_up(state: BeaconState, index: BuilderIndex, amount: Gwei) -> None:
+    builder = state.builders[index]
+    if builder.withdrawable_epoch != FAR_FUTURE_EPOCH and builder.balance == 0:
+        epoch = get_current_epoch(state)
+        builder.withdrawable_epoch = epoch + MIN_BUILDER_WITHDRAWABILITY_DELAY
+    builder.balance += amount
+```
+
+###### New `process_builder_top_up_request`
+
+*[New in Izar:EIP8394]*
+
+```python
+def process_builder_top_up_request(state: BeaconState, request: BuilderTopUpRequest) -> None:
+    builder_pubkeys = [builder.pubkey for builder in state.builders]
+    if request.pubkey in builder_pubkeys:
+        apply_builder_top_up(
+            state, BuilderIndex(builder_pubkeys.index(request.pubkey)), request.amount
+        )
+```
 
 ##### Builder exit requests
 
@@ -4277,6 +4373,10 @@ def apply_parent_execution_payload(
     for_ops(requests.validator_deposits, process_validator_deposit_request)
     # [New in Izar:EIP8394]
     for_ops(requests.builder_deposits, process_builder_deposit_request)
+    # [New in Izar:EIP8394]
+    for_ops(requests.validator_top_ups, process_validator_top_up_request)
+    # [New in Izar:EIP8394]
+    for_ops(requests.builder_top_ups, process_builder_top_up_request)
 
     # Update parent payload availability and latest block hash
     state.execution_payload_availability[parent_slot % SLOTS_PER_HISTORICAL_ROOT] = Boolean(True)
@@ -4327,6 +4427,8 @@ def apply_parent_execution_payload(
 -    for_ops(requests.builder_exits, process_builder_exit_request)
 -    for_ops(requests.validator_pq_registrations, process_validator_pq_registration_request)
 -    for_ops(requests.builder_pq_registrations, process_builder_pq_registration_request)
++    for_ops(requests.validator_top_ups, process_validator_top_up_request)
++    for_ops(requests.builder_top_ups, process_builder_top_up_request)
 
      state.execution_payload_availability[parent_slot % SLOTS_PER_HISTORICAL_ROOT] = Boolean(True)
      state.latest_block_hash = parent_bid.block_hash
@@ -4356,9 +4458,20 @@ def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> 
     if compute_epoch_at_slot(parent_bid.slot) < IZAR_FORK_EPOCH:
         assert len(requests.validator_deposits) == 0
         assert len(requests.builder_deposits) == 0
+        assert len(requests.validator_top_ups) == 0
+        assert len(requests.builder_top_ups) == 0
         pre_requests = heze.get_execution_requests(get_execution_requests_list(requests))
         requests_root = hash_tree_root(pre_requests)
     else:
+        # Deposits and top-ups share the per-payload limit for each role.
+        assert (
+            len(requests.validator_deposits) + len(requests.validator_top_ups)
+            <= MAX_VALIDATOR_DEPOSIT_REQUESTS_PER_PAYLOAD
+        )
+        assert (
+            len(requests.builder_deposits) + len(requests.builder_top_ups)
+            <= MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD
+        )
         requests_root = hash_tree_root(requests)
 
     # Parent was FULL -- verify the bid commitment and apply the payload
@@ -4390,13 +4503,23 @@ def process_parent_execution_payload(state: BeaconState, block: BeaconBlock) -> 
 -                builder_deposits=requests.builder_deposits,
 -                builder_exits=requests.builder_exits,
 -            )
--        )
 +    if compute_epoch_at_slot(parent_bid.slot) < IZAR_FORK_EPOCH:
 +        assert len(requests.validator_deposits) == 0
 +        assert len(requests.builder_deposits) == 0
++        assert len(requests.validator_top_ups) == 0
++        assert len(requests.builder_top_ups) == 0
 +        pre_requests = heze.get_execution_requests(get_execution_requests_list(requests))
 +        requests_root = hash_tree_root(pre_requests)
-     else:
++    else:
++        assert (
++            len(requests.validator_deposits) + len(requests.validator_top_ups)
++            <= MAX_VALIDATOR_DEPOSIT_REQUESTS_PER_PAYLOAD
+         )
+-    else:
++        assert (
++            len(requests.builder_deposits) + len(requests.builder_top_ups)
++            <= MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD
++        )
          requests_root = hash_tree_root(requests)
 
      assert requests_root == parent_bid.execution_requests_root

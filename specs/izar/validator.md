@@ -559,6 +559,10 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
     validator_deposits = ValidatorDepositRequests()
     # [New in Izar:EIP8394]
     builder_deposits = BuilderDepositRequests()
+    # [New in Izar:EIP8394]
+    validator_top_ups = ValidatorTopUpRequests()
+    # [New in Izar:EIP8394]
+    builder_top_ups = BuilderTopUpRequests()
 
     request_types = [
         DEPOSIT_REQUEST_TYPE,
@@ -573,6 +577,10 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         VALIDATOR_DEPOSIT_REQUEST_TYPE,
         # [New in Izar:EIP8394]
         BUILDER_DEPOSIT_REQUEST_TYPE,
+        # [New in Izar:EIP8394]
+        VALIDATOR_TOP_UP_REQUEST_TYPE,
+        # [New in Izar:EIP8394]
+        BUILDER_TOP_UP_REQUEST_TYPE,
     ]
 
     prev_request_type = None
@@ -611,6 +619,12 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         # [New in Izar:EIP8394]
         elif request_type == BUILDER_DEPOSIT_REQUEST_TYPE:
             builder_deposits = ssz_deserialize(BuilderDepositRequests, request_data)
+        # [New in Izar:EIP8394]
+        elif request_type == VALIDATOR_TOP_UP_REQUEST_TYPE:
+            validator_top_ups = ssz_deserialize(ValidatorTopUpRequests, request_data)
+        # [New in Izar:EIP8394]
+        elif request_type == BUILDER_TOP_UP_REQUEST_TYPE:
+            builder_top_ups = ssz_deserialize(BuilderTopUpRequests, request_data)
 
     return ExecutionRequests(
         deposits=deposits,
@@ -625,6 +639,10 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
         validator_deposits=validator_deposits,
         # [New in Izar:EIP8394]
         builder_deposits=builder_deposits,
+        # [New in Izar:EIP8394]
+        validator_top_ups=validator_top_ups,
+        # [New in Izar:EIP8394]
+        builder_top_ups=builder_top_ups,
     )
 ```
 
@@ -643,6 +661,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
      builder_pq_registrations = BuilderPQRegistrationRequests()
 +    validator_deposits = ValidatorDepositRequests()
 +    builder_deposits = BuilderDepositRequests()
++    validator_top_ups = ValidatorTopUpRequests()
++    builder_top_ups = BuilderTopUpRequests()
 
      request_types = [
          DEPOSIT_REQUEST_TYPE,
@@ -655,6 +675,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
          BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
 +        VALIDATOR_DEPOSIT_REQUEST_TYPE,
 +        BUILDER_DEPOSIT_REQUEST_TYPE,
++        VALIDATOR_TOP_UP_REQUEST_TYPE,
++        BUILDER_TOP_UP_REQUEST_TYPE,
      ]
 
      prev_request_type = None
@@ -688,6 +710,10 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
 +            validator_deposits = ssz_deserialize(ValidatorDepositRequests, request_data)
 +        elif request_type == BUILDER_DEPOSIT_REQUEST_TYPE:
 +            builder_deposits = ssz_deserialize(BuilderDepositRequests, request_data)
++        elif request_type == VALIDATOR_TOP_UP_REQUEST_TYPE:
++            validator_top_ups = ssz_deserialize(ValidatorTopUpRequests, request_data)
++        elif request_type == BUILDER_TOP_UP_REQUEST_TYPE:
++            builder_top_ups = ssz_deserialize(BuilderTopUpRequests, request_data)
 
      return ExecutionRequests(
          deposits=deposits,
@@ -700,6 +726,8 @@ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> Executio
          builder_pq_registrations=builder_pq_registrations,
 +        validator_deposits=validator_deposits,
 +        builder_deposits=builder_deposits,
++        validator_top_ups=validator_top_ups,
++        builder_top_ups=builder_top_ups,
      )
 ```
 
