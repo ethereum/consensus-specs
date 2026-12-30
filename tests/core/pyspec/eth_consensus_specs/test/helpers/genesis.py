@@ -73,6 +73,7 @@ def build_mock_validator(spec, i: int, balance: int):
         # The validator that the Izar upgrade makes of a registered one, with an
         # execution address even for BLS withdrawal credentials
         return spec.Validator(
+            version=spec.PQ_VALIDATOR_VERSION,
             pubkey=xmss_pubkeys[i],
             vrf_root=get_vrf_root(i),
             execution_address=spec.ExecutionAddress(spec.sha256(withdrawal_pubkey)[12:]),

@@ -24,6 +24,7 @@
   - [XMSS](#xmss)
   - [VRF](#vrf)
   - [Deposits](#deposits)
+  - [Validator versions](#validator-versions)
   - [Execution-layer triggered requests](#execution-layer-triggered-requests)
   - [Protocol refund builder](#protocol-refund-builder)
   - [Misc](#misc)
@@ -404,6 +405,17 @@ still sum to `WEIGHT_DENOMINATOR`.
 | --------------------- | ---------- |
 | `XMSS_DEPOSIT_PREFIX` | `Bytes8()` |
 
+### Validator versions
+
+*[New in Izar]*
+
+| Name                            | Value      |
+| ------------------------------- | ---------- |
+| `BLS_VALIDATOR_VERSION`         | `Uint8(0)` |
+| `ETH1_VALIDATOR_VERSION`        | `Uint8(1)` |
+| `COMPOUNDING_VALIDATOR_VERSION` | `Uint8(2)` |
+| `PQ_VALIDATOR_VERSION`          | `Uint8(3)` |
+
 ### Execution-layer triggered requests
 
 *[Modified in Izar:EIP8394]*
@@ -505,9 +517,9 @@ as `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` is of all signatures in a slot.
 
 *[New in Izar:EIP8530]*
 
-| Name                                           | Value                     |
-| ---------------------------------------------- | ------------------------- |
-| `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` | `Epoch(2**14)` (= 16,384) |
+| Name                                           | Value                    |
+| ---------------------------------------------- | ------------------------ |
+| `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` | `Epoch(2**11)` (= 2,048) |
 
 ### Validator cycle
 
@@ -3696,7 +3708,7 @@ def get_validator_from_deposit(
 
     validator = Validator(
         # [New in Izar]
-        version=Uint8(0),
+        version=PQ_VALIDATOR_VERSION,
         pubkey=deposit.pubkey,
         # [New in Izar:EIP8530]
         vrf_root=deposit.vrf_root,
@@ -3738,7 +3750,7 @@ def get_validator_from_deposit(
      validator = Validator(
 -        pubkey=pubkey,
 -        withdrawal_credentials=withdrawal_credentials,
-+        version=Uint8(0),
++        version=PQ_VALIDATOR_VERSION,
 +        pubkey=deposit.pubkey,
 +        vrf_root=deposit.vrf_root,
 +        execution_address=deposit.execution_address,
