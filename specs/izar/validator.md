@@ -33,6 +33,7 @@
       - [Payload attestations](#payload-attestations)
       - [Signed execution payload bid](#signed-execution-payload-bid)
       - [Parent execution requests](#parent-execution-requests)
+      - [Execution requests](#execution-requests)
     - [Packaging into a `SignedBeaconBlock`](#packaging-into-a-signedbeaconblock)
       - [State root](#state-root)
       - [Signature](#signature)
@@ -208,22 +209,10 @@ sign data throughout the lifetime of the validator.
 
 ### Submit deposit
 
-*[Modified in Izar:EIP8530]*
+*[Modified in Izar:EIP8394:EIP8530]*
 
-After the upgrade, a deposit carries no signature. Its `pubkey` is
-`XMSS_DEPOSIT_PREFIX`, 8 zero bytes, followed by the validator's XMSS public
-key, and its `signature` holds the validator's VRF root followed by 56 zero
-bytes. A deposit whose XMSS public key is already in `state.validators` tops up
-that validator.
-
-The last 20 bytes of the withdrawal credentials of a deposit that creates a
-validator become its execution address, and bytes 1 and 2 can set its sweep
-threshold in ETH, little-endian, which is otherwise
-`MAX_EFFECTIVE_BALANCE_IZAR`. A deposit with the `0x00` prefix creates no
-validator.
-
-*Note*: A deposit whose `pubkey` does not start with 8 zero bytes names a BLS
-public key. It is ignored, and its amount is not credited.
+Submit deposits through the new deposit contract once it is enabled. Deposits
+sent through the legacy contract receive no credit or refund in Izar.
 
 ## Validator assignments
 
@@ -574,8 +563,173 @@ zero bytes, and the `bid.value` MUST be zero. All other conditions on
 When building on a full parent from before the fork,
 `store.payloads[head.root].execution_requests` has the Heze `ExecutionRequests`
 type. The proposer converts it to the Izar type by copying its request lists,
-both for `parent_execution_requests` and for the call to
-`apply_parent_execution_payload` in `prepare_execution_payload`.
+with `builder_deposits` becoming `legacy_builder_deposits`, both for
+`parent_execution_requests` and for the call to `apply_parent_execution_payload`
+in `prepare_execution_payload`.
+
+##### Execution requests
+
+*[Modified in Izar:EIP8394]*
+
+```python
+def get_execution_requests(execution_requests_list: Sequence[bytes]) -> ExecutionRequests:
+    deposits = DepositRequests()
+    withdrawals = WithdrawalRequests()
+    consolidations = ConsolidationRequests()
+    # [Modified in Izar:EIP8394]
+    legacy_builder_deposits = LegacyBuilderDepositRequests()
+    builder_exits = BuilderExitRequests()
+    validator_pq_registrations = ValidatorPQRegistrationRequests()
+    builder_pq_registrations = BuilderPQRegistrationRequests()
+    # [New in Izar:EIP8394]
+    validator_deposits = ValidatorDepositRequests()
+    # [New in Izar:EIP8394]
+    builder_deposits = BuilderDepositRequests()
+
+    request_types = [
+        DEPOSIT_REQUEST_TYPE,
+        WITHDRAWAL_REQUEST_TYPE,
+        CONSOLIDATION_REQUEST_TYPE,
+        # [Modified in Izar:EIP8394]
+        LEGACY_BUILDER_DEPOSIT_REQUEST_TYPE,
+        BUILDER_EXIT_REQUEST_TYPE,
+        VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
+        BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
+        # [New in Izar:EIP8394]
+        VALIDATOR_DEPOSIT_REQUEST_TYPE,
+        # [New in Izar:EIP8394]
+        BUILDER_DEPOSIT_REQUEST_TYPE,
+    ]
+
+    prev_request_type = None
+    for request in execution_requests_list:
+        request_type, request_data = request[0:1], request[1:]
+
+        # Check that the request type is valid
+        assert request_type in request_types
+        # Check that the request data is not empty
+        assert len(request_data) != 0
+        # Check that requests are in strictly ascending order
+        # Each successive type must be greater than the last with no duplicates
+        assert prev_request_type is None or prev_request_type < request_type
+        prev_request_type = request_type
+
+        if request_type == DEPOSIT_REQUEST_TYPE:
+            deposits = ssz_deserialize(DepositRequests, request_data)
+        elif request_type == WITHDRAWAL_REQUEST_TYPE:
+            withdrawals = ssz_deserialize(WithdrawalRequests, request_data)
+        elif request_type == CONSOLIDATION_REQUEST_TYPE:
+            consolidations = ssz_deserialize(ConsolidationRequests, request_data)
+        # [Modified in Izar:EIP8394]
+        elif request_type == LEGACY_BUILDER_DEPOSIT_REQUEST_TYPE:
+            legacy_builder_deposits = ssz_deserialize(LegacyBuilderDepositRequests, request_data)
+        elif request_type == BUILDER_EXIT_REQUEST_TYPE:
+            builder_exits = ssz_deserialize(BuilderExitRequests, request_data)
+        elif request_type == VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE:
+            validator_pq_registrations = ssz_deserialize(
+                ValidatorPQRegistrationRequests, request_data
+            )
+        elif request_type == BUILDER_PQ_REGISTRATION_REQUEST_TYPE:
+            builder_pq_registrations = ssz_deserialize(BuilderPQRegistrationRequests, request_data)
+        # [New in Izar:EIP8394]
+        elif request_type == VALIDATOR_DEPOSIT_REQUEST_TYPE:
+            validator_deposits = ssz_deserialize(ValidatorDepositRequests, request_data)
+        # [New in Izar:EIP8394]
+        elif request_type == BUILDER_DEPOSIT_REQUEST_TYPE:
+            builder_deposits = ssz_deserialize(BuilderDepositRequests, request_data)
+
+    return ExecutionRequests(
+        deposits=deposits,
+        withdrawals=withdrawals,
+        consolidations=consolidations,
+        # [Modified in Izar:EIP8394]
+        legacy_builder_deposits=legacy_builder_deposits,
+        builder_exits=builder_exits,
+        validator_pq_registrations=validator_pq_registrations,
+        builder_pq_registrations=builder_pq_registrations,
+        # [New in Izar:EIP8394]
+        validator_deposits=validator_deposits,
+        # [New in Izar:EIP8394]
+        builder_deposits=builder_deposits,
+    )
+```
+
+<details>
+<summary>Diff from Heze</summary>
+
+```diff
+ def get_execution_requests(execution_requests_list: Sequence[bytes]) -> ExecutionRequests:
+     deposits = DepositRequests()
+     withdrawals = WithdrawalRequests()
+     consolidations = ConsolidationRequests()
+-    builder_deposits = BuilderDepositRequests()
++    legacy_builder_deposits = LegacyBuilderDepositRequests()
+     builder_exits = BuilderExitRequests()
+     validator_pq_registrations = ValidatorPQRegistrationRequests()
+     builder_pq_registrations = BuilderPQRegistrationRequests()
++    validator_deposits = ValidatorDepositRequests()
++    builder_deposits = BuilderDepositRequests()
+
+     request_types = [
+         DEPOSIT_REQUEST_TYPE,
+         WITHDRAWAL_REQUEST_TYPE,
+         CONSOLIDATION_REQUEST_TYPE,
+-        BUILDER_DEPOSIT_REQUEST_TYPE,
++        LEGACY_BUILDER_DEPOSIT_REQUEST_TYPE,
+         BUILDER_EXIT_REQUEST_TYPE,
+         VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE,
+         BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
++        VALIDATOR_DEPOSIT_REQUEST_TYPE,
++        BUILDER_DEPOSIT_REQUEST_TYPE,
+     ]
+
+     prev_request_type = None
+     for request in execution_requests_list:
+         request_type, request_data = request[0:1], request[1:]
+
+         assert request_type in request_types
+         assert len(request_data) != 0
+         assert prev_request_type is None or prev_request_type < request_type
+         prev_request_type = request_type
+
+         if request_type == DEPOSIT_REQUEST_TYPE:
+             deposits = ssz_deserialize(DepositRequests, request_data)
+         elif request_type == WITHDRAWAL_REQUEST_TYPE:
+             withdrawals = ssz_deserialize(WithdrawalRequests, request_data)
+         elif request_type == CONSOLIDATION_REQUEST_TYPE:
+             consolidations = ssz_deserialize(ConsolidationRequests, request_data)
+-        elif request_type == BUILDER_DEPOSIT_REQUEST_TYPE:
+-            builder_deposits = ssz_deserialize(BuilderDepositRequests, request_data)
++        elif request_type == LEGACY_BUILDER_DEPOSIT_REQUEST_TYPE:
++            legacy_builder_deposits = ssz_deserialize(LegacyBuilderDepositRequests, request_data)
+         elif request_type == BUILDER_EXIT_REQUEST_TYPE:
+             builder_exits = ssz_deserialize(BuilderExitRequests, request_data)
+         elif request_type == VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE:
+             validator_pq_registrations = ssz_deserialize(
+                 ValidatorPQRegistrationRequests, request_data
+             )
+         elif request_type == BUILDER_PQ_REGISTRATION_REQUEST_TYPE:
+             builder_pq_registrations = ssz_deserialize(BuilderPQRegistrationRequests, request_data)
++        elif request_type == VALIDATOR_DEPOSIT_REQUEST_TYPE:
++            validator_deposits = ssz_deserialize(ValidatorDepositRequests, request_data)
++        elif request_type == BUILDER_DEPOSIT_REQUEST_TYPE:
++            builder_deposits = ssz_deserialize(BuilderDepositRequests, request_data)
+
+     return ExecutionRequests(
+         deposits=deposits,
+         withdrawals=withdrawals,
+         consolidations=consolidations,
+-        builder_deposits=builder_deposits,
++        legacy_builder_deposits=legacy_builder_deposits,
+         builder_exits=builder_exits,
+         validator_pq_registrations=validator_pq_registrations,
+         builder_pq_registrations=builder_pq_registrations,
++        validator_deposits=validator_deposits,
++        builder_deposits=builder_deposits,
+     )
+```
+
+</details>
 
 #### Packaging into a `SignedBeaconBlock`
 

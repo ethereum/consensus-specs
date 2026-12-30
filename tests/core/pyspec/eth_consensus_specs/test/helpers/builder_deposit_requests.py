@@ -1,10 +1,6 @@
-from eth_consensus_specs.test.helpers.deposits import sign_builder_deposit_request
-from eth_consensus_specs.test.helpers.forks import is_post_izar
+from eth_consensus_specs.test.helpers.deposits import prepare_builder_deposit_request
 from eth_consensus_specs.test.helpers.keys import (
-    builder_pubkey_to_privkey,
     builder_pubkeys,
-    get_deposit_pubkey,
-    get_request_pubkey,
 )
 from eth_consensus_specs.test.helpers.state import next_epoch
 
@@ -79,12 +75,6 @@ def prepare_process_builder_deposit_request(
         effective_withdrawal_credentials = (
             spec.BUILDER_WITHDRAWAL_PREFIX + b"\x00" * 11 + spec.sha256(effective_pubkey)[12:]
         )
-    effective_privkey = builder_pubkey_to_privkey.get(effective_pubkey)
-    if effective_privkey is None:
-        effective_privkey = builder_pubkey_to_privkey[
-            get_deposit_pubkey(spec, effective_pubkey, effective_withdrawal_credentials)
-        ]
-
     # Phase 3: Apply state overrides (before creating request)
     if builders is not None:
         state.builders = spec.Builders(data=builders)
@@ -106,15 +96,14 @@ def prepare_process_builder_deposit_request(
                 state.builders[idx].balance = spec.Gwei(mods["balance"])
 
     # Phase 4: Build the request and optionally sign
-    request = spec.BuilderDepositRequest(
-        pubkey=get_request_pubkey(spec, effective_pubkey),
+    return prepare_builder_deposit_request(
+        spec,
+        state,
+        effective_amount,
+        pubkey=effective_pubkey,
         withdrawal_credentials=effective_withdrawal_credentials,
-        amount=effective_amount,
+        signed=signed,
     )
-    if signed:
-        request.signature = sign_builder_deposit_request(spec, request, effective_privkey)
-
-    return request
 
 
 def assert_process_builder_deposit_request(
@@ -160,9 +149,7 @@ def assert_process_builder_deposit_request(
     # Find the builder by pubkey
     builder_index = None
     for i, builder in enumerate(state.builders):
-        if builder.pubkey == get_deposit_pubkey(
-            spec, builder_deposit_request.pubkey, builder_deposit_request.withdrawal_credentials
-        ):
+        if builder.pubkey == builder_deposit_request.pubkey:
             builder_index = i
             break
 
@@ -173,9 +160,7 @@ def assert_process_builder_deposit_request(
     # Check if this was a new builder or top-up
     pre_builder_index = None
     for i, builder in enumerate(pre_state.builders):
-        if builder.pubkey == get_deposit_pubkey(
-            spec, builder_deposit_request.pubkey, builder_deposit_request.withdrawal_credentials
-        ):
+        if builder.pubkey == builder_deposit_request.pubkey:
             pre_builder_index = i
             break
 
@@ -232,18 +217,6 @@ def assert_process_builder_deposit_request(
         assert state.builders[builder_index].execution_address == expected_execution_address, (
             f"expected_execution_address: expected={expected_execution_address}, "
             f"got={state.builders[builder_index].execution_address}"
-        )
-
-    if (
-        is_post_izar(spec)
-        and spec.is_legacy_pubkey(builder_deposit_request.pubkey)
-        and pre_builder_index is None
-        and expected_builder_withdrawable_epoch is not None
-        and expected_builder_withdrawable_epoch == spec.FAR_FUTURE_EPOCH
-    ):
-        # From Izar onwards a new builder named by a BLS public key initiates its exit at once
-        expected_builder_withdrawable_epoch = (
-            spec.get_current_epoch(state) + spec.config.MIN_BUILDER_WITHDRAWABILITY_DELAY
         )
 
     if expected_builder_withdrawable_epoch is not None:
