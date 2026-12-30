@@ -412,6 +412,34 @@ def test_saved_churn_dropped_when_top_up_postponed(spec, state):
 
 @with_izar_and_later
 @spec_state_test
+def test_saved_churn_limit_after_processed_deposit(spec, state):
+    """
+    A deposit postponed after others were applied leaves the deposits behind it
+    one epoch of churn on top of what was applied, and never more than the
+    churn available.
+    """
+    churn = spec.get_activation_churn_limit(state)
+    state.deposit_balance_to_consume = churn // 4
+    applied = prepare_pending_deposit(spec, 1, churn // 2)
+    postponed = prepare_pending_deposit(spec, 0, spec.EFFECTIVE_BALANCE_INCREMENT)
+    behind = prepare_pending_deposit(spec, 2, 3 * churn // 4)
+    blocked = prepare_pending_deposit(spec, 3, spec.EFFECTIVE_BALANCE_INCREMENT)
+    for deposit in (applied, postponed, behind, blocked):
+        state.pending_validator_deposits.append(deposit)
+    state.validators[0].exit_epoch = spec.get_current_epoch(state) + 5
+    pre_balances = list(state.balances)[:4]
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert state.balances[1] == pre_balances[1] + churn // 2
+    assert state.balances[2] == pre_balances[2] + 3 * churn // 4
+    assert state.balances[3] == pre_balances[3]
+    assert list(state.pending_validator_deposits) == [blocked, postponed]
+    assert state.deposit_balance_to_consume == 0
+
+
+@with_izar_and_later
+@spec_state_test
 def test_saved_churn_kept_when_later_top_up_postponed(spec, state):
     """
     A waiting top-up keeps the churn saved up for it when a top-up behind it is
