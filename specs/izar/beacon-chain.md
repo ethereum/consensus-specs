@@ -461,11 +461,11 @@ still sum to `WEIGHT_DENOMINATOR`.
 
 *[New in Izar:EIP8558]*
 
-| Name                                         | Value                     |
-| -------------------------------------------- | ------------------------- |
-| `MAX_ATTESTATIONS_IZAR`                      | `Uint64(2**4)` (= 16)     |
-| `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`       | `Uint64(2**10)` (= 1,024) |
-| `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` | `Uint64(2**7)` (= 128)    |
+| Name                                         | Value                      |
+| -------------------------------------------- | -------------------------- |
+| `MAX_ATTESTATIONS_IZAR`                      | `Uint64(2**4)` (= 16)      |
+| `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`       | `Uint64(9 * 2**6)` (= 576) |
+| `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` | `Uint64(3 * 2**5)` (= 96)  |
 
 *Note*: `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` must be at least
 `2 * (CORE_SIZE + ORBIT_SIZE) // SLOTS_PER_EPOCH`, so that a block can include
@@ -502,7 +502,7 @@ as `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` is of all signatures in a slot.
 
 | Name         | Value                         |
 | ------------ | ----------------------------- |
-| `CORE_SIZE`  | `Uint64(7 * 2**10)` (= 7,168) |
+| `CORE_SIZE`  | `Uint64(5 * 2**10)` (= 5,120) |
 | `ORBIT_SIZE` | `Uint64(1 * 2**10)` (= 1,024) |
 
 ## Containers
