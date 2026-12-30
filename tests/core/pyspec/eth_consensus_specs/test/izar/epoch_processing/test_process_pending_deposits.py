@@ -47,6 +47,26 @@ def test_new_validator_deposit_consumes_churn(spec, state):
 
 @with_izar_and_later
 @spec_state_test
+def test_pending_deposits_per_epoch_limit(spec, state):
+    """
+    An epoch applies at most `MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR` deposits,
+    also when the deposit churn covers more.
+    """
+    amount = spec.EFFECTIVE_BALANCE_INCREMENT
+    count = spec.MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR + 1
+    pre_balance = state.balances[0]
+    for _ in range(count):
+        state.pending_validator_deposits.append(prepare_pending_deposit(spec, 0, amount))
+    state.deposit_balance_to_consume = count * amount
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert state.balances[0] == pre_balance + (count - 1) * amount
+    assert len(state.pending_validator_deposits) == 1
+
+
+@with_izar_and_later
+@spec_state_test
 def test_top_up_deposit_names_xmss_pubkey(spec, state):
     validator_index = 0
     pre_validator_count = len(state.validators)
@@ -214,3 +234,58 @@ def test_xmss_deposit_below_activation_balance(spec, state):
     assert len(state.validators) == index + 1
     assert state.validators[index].pubkey == xmss_pubkeys[index]
     assert not spec.is_eligible_for_activation_queue(state.validators[index])
+
+
+# Deposit churn limit
+
+
+@with_izar_and_later
+@spec_configured_state_test(
+    {
+        **fork_epochs_at_genesis(HEZE),
+        "CORE_SIZE": CAP,
+        "IZAR_FORK_EPOCH": 2,
+        "ACTIVATION_CHURN_LIMIT_QUOTIENT_IZAR": 4,
+    }
+)
+def test_deposit_churn_is_share_of_core_stake(spec, state):
+    """
+    The deposit churn is a share of the stake of the core alone, also above
+    the maximum of Gloas.
+    """
+    set_fork_in_past(spec, state)
+    core = get_core(spec, state, spec.get_current_epoch(state))
+    # The stake of the core is not a multiple of the quotient
+    state.validators[core[0]].effective_balance -= spec.EFFECTIVE_BALANCE_INCREMENT
+    core_stake = sum(state.validators[index].effective_balance for index in core)
+    increment = spec.EFFECTIVE_BALANCE_INCREMENT
+    churn = core_stake // 4 // increment * increment
+    assert churn > spec.config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS
+    # The orbit's stake would raise it
+    assert spec.get_total_active_balance(state) // 4 >= churn + increment
+    waiting = prepare_pending_deposit(spec, 0, increment)
+    state.pending_validator_deposits.append(prepare_pending_deposit(spec, 0, churn))
+    state.pending_validator_deposits.append(waiting)
+
+    yield from run_process_pending_deposits(spec, state)
+
+    # The first deposit used the whole churn
+    assert len(state.pending_validator_deposits) == 1
+    assert state.pending_validator_deposits[0] == waiting
+    assert state.deposit_balance_to_consume == 0
+
+
+@with_izar_and_later
+@spec_configured_state_test({"ACTIVATION_CHURN_LIMIT_QUOTIENT_IZAR": 2**40})
+def test_deposit_churn_minimum(spec, state):
+    churn = spec.config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
+    pre_balance = state.balances[0]
+    waiting = prepare_pending_deposit(spec, 0, spec.EFFECTIVE_BALANCE_INCREMENT)
+    state.pending_validator_deposits.append(prepare_pending_deposit(spec, 0, churn))
+    state.pending_validator_deposits.append(waiting)
+
+    yield from run_process_pending_deposits(spec, state)
+
+    assert state.balances[0] == pre_balance + churn
+    assert len(state.pending_validator_deposits) == 1
+    assert state.pending_validator_deposits[0] == waiting

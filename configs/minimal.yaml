@@ -152,6 +152,8 @@ CONSOLIDATION_CHURN_LIMIT_QUOTIENT: 32
 MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS: 128000000000
 
 # Izar
+# [customized] 2**3 (= 8)
+ACTIVATION_CHURN_LIMIT_QUOTIENT_IZAR: 8
 # [customized] 7 * 2**5 (= 224) validators
 CORE_SIZE: 224
 # [customized] 1 * 2**5 (= 32) validators

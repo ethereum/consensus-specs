@@ -5,11 +5,12 @@ from eth_consensus_specs.test.context import (
     single_phase,
     spec_state_test,
     spec_test,
+    with_all_phases_from_to,
     with_custom_state,
     with_gloas_and_later,
     with_presets,
 )
-from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.helpers.constants import GLOAS, IZAR, MINIMAL
 from eth_consensus_specs.test.helpers.deposits import (
     get_pending_deposit_queue,
     prepare_pending_deposit,
@@ -45,7 +46,7 @@ def run_test_pending_deposits_activation_churn(spec, state):
     assert len(get_pending_deposit_queue(spec, state)) == 0
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_state_test
 def test_activation_churn__less_than_cap(spec, state):
     """Default state: activation churn is below the cap (at the floor)."""
@@ -54,7 +55,7 @@ def test_activation_churn__less_than_cap(spec, state):
     yield from run_test_pending_deposits_activation_churn(spec, state)
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @with_presets(
     [MINIMAL],
     reason="mainnet config leads to larger validator set than limit of public/private keys pre-generated",
@@ -72,7 +73,7 @@ def test_activation_churn__equal_to_cap(spec, state):
     yield from run_test_pending_deposits_activation_churn(spec, state)
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @with_presets(
     [MINIMAL],
     reason="mainnet config leads to larger validator set than limit of public/private keys pre-generated",

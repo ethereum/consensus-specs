@@ -83,6 +83,7 @@ get_attesting_indices = cache_this(
             "MAX_ATTESTER_SLASHINGS_ELECTRA",
             "MAX_BLS_TO_EXECUTION_CHANGES",
             "MAX_PAYLOAD_ATTESTATIONS",
+            "MAX_PENDING_DEPOSITS_PER_EPOCH",
             "MAX_VOLUNTARY_EXITS",
             "MIN_SYNC_COMMITTEE_PARTICIPANTS",
             "PTC_SIZE",
