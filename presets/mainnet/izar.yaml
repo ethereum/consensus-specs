@@ -6,8 +6,8 @@
 PTC_SIZE_IZAR: 64
 # 3 epochs
 ATTESTING_SET_EPOCHS: 3
-# 2**14 (= 16,384) validators
-ATTESTING_SET_LIMIT: 16384
+# 2**15 (= 32,768) validators
+ATTESTING_SET_LIMIT: 32768
 
 # Gwei values
 # ---------------------------------------------------------------
@@ -18,8 +18,8 @@ MAX_EFFECTIVE_BALANCE_IZAR: 8192000000000
 # ---------------------------------------------------------------
 # 2**4 (= 16)
 MAX_ATTESTATIONS_IZAR: 16
-# 9 * 2**6 (= 576) signatures
-MAX_ATTESTATION_SIGNATURES_PER_BLOCK: 576
+# Allows catch-up blocks after missed slots at peak core size
+MAX_ATTESTATION_SIGNATURES_PER_BLOCK: 1600
 # 3 * 2**5 (= 96) signatures
 MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK: 96
 

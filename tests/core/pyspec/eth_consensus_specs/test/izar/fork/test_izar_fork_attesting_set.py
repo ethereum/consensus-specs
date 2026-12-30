@@ -253,11 +253,10 @@ def test_fork_pending_consolidation_not_registered(spec, phases, state):
 @spec_test
 @with_state
 @with_meta_tags(IZAR_FORK_TEST_META_TAGS)
-def test_fork_next_epoch_keeps_core_against_larger_activation(spec, phases, state):
+def test_fork_next_epoch_core_with_larger_activation(spec, phases, state):
     """
     A validator larger than every other, which activates only at the
-    next epoch, would top the next epoch's ranking. The next epoch keeps the
-    upgrade epoch's core, so it enters only through the entry budget later.
+    next epoch, tops the new ranking only when a new measurement level starts.
     """
     next_epoch(spec, state)
     next_epoch(spec, state)
@@ -274,7 +273,13 @@ def test_fork_next_epoch_keeps_core_against_larger_activation(spec, phases, stat
     post_spec = phases[IZAR]
     core = get_core(post_spec, post_state, epoch)
     assert late not in core
-    assert get_core(post_spec, post_state, epoch + 1) == core
+    if (
+        post_spec.config.CORE_SIZE_CYCLE_EPOCHS == 1
+        or (epoch + 1) % post_spec.config.CORE_SIZE_HOLD_EPOCHS != 0
+    ):
+        assert get_core(post_spec, post_state, epoch + 1) == core
+    else:
+        assert late in get_core(post_spec, post_state, epoch + 1)
     assert late in post_spec.get_attesting_candidates(post_state, epoch + 1)
 
 

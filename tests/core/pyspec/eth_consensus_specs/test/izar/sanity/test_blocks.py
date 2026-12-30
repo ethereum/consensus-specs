@@ -43,6 +43,7 @@ CAP = 60
         **fork_epochs_at_genesis(HEZE),
         "CORE_SIZE": 32,
         "ORBIT_SIZE": 0,
+        "CORE_SIZE_CYCLE_EPOCHS": 1,
         "IZAR_FORK_EPOCH": 2,
         **NO_CHURN,
     },

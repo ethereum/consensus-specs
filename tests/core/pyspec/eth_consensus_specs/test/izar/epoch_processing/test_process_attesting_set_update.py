@@ -244,7 +244,13 @@ def test_entry_budget_with_exit_churn_at_minimum(spec, state):
 
 @with_izar_and_later
 @spec_configured_state_test(
-    {**fork_epochs_at_genesis(IZAR), **CHURN, "CORE_SIZE": CAP, "ORBIT_SIZE": 4}
+    {
+        **fork_epochs_at_genesis(IZAR),
+        **CHURN,
+        "CORE_SIZE": CAP,
+        "ORBIT_SIZE": 4,
+        "CORE_SIZE_CYCLE_EPOCHS": 1,
+    }
 )
 def test_orbit_drawn_uniformly_from_candidates_outside_core(spec, state):
     """

@@ -161,7 +161,12 @@ def setup_replacement(spec, state, smallest=5, smallest_eth=31):
 
 @with_izar_and_later
 @spec_configured_state_test(
-    {**fork_epochs_at_genesis(HEZE), "CORE_SIZE": CAP, "IZAR_FORK_EPOCH": 2}
+    {
+        **fork_epochs_at_genesis(HEZE),
+        "CORE_SIZE": CAP,
+        "CORE_SIZE_CYCLE_EPOCHS": 1,
+        "IZAR_FORK_EPOCH": 2,
+    }
 )
 def test_xmss_deposit_creates_entrant(spec, state):
     """
@@ -198,7 +203,12 @@ def test_xmss_deposit_creates_entrant(spec, state):
 
 @with_izar_and_later
 @spec_configured_state_test(
-    {**fork_epochs_at_genesis(HEZE), "CORE_SIZE": CAP, "IZAR_FORK_EPOCH": 2}
+    {
+        **fork_epochs_at_genesis(HEZE),
+        "CORE_SIZE": CAP,
+        "CORE_SIZE_CYCLE_EPOCHS": 1,
+        "IZAR_FORK_EPOCH": 2,
+    }
 )
 def test_xmss_deposit_existing_key_tops_up(spec, state):
     """

@@ -323,10 +323,12 @@ def process_legacy_partial_withdrawals(pre: heze.BeaconState, post: BeaconState)
 *[New in Izar:EIP8558]*
 
 *Note*: The core of the current epoch is its largest non-exiting candidates,
-with no entry budget, and the next epoch keeps that core. Attesting sets have
-`MIN_SEED_LOOKAHEAD` epochs of lookahead, so both epochs are computed here. Each
-needs at least `SLOTS_PER_EPOCH` active, unslashed candidates, so that each
-slot's committees can draw a PTC.
+with no entry budget. A fixed-size core carries over to the next epoch. During
+the measurements cycle, the upgrade epoch selects an initial core even if the
+upgrade falls within a hold. The next epoch reuses it unless a new hold begins.
+Attesting sets have `MIN_SEED_LOOKAHEAD` epochs of lookahead, so both epochs are
+computed here. Each needs at least `SLOTS_PER_EPOCH` active, unslashed
+candidates, so that each slot's committees can draw a PTC.
 
 ```python
 def initialize_attesting_sets(state: BeaconState) -> None:
@@ -344,20 +346,18 @@ def initialize_attesting_sets(state: BeaconState) -> None:
             orbit_candidate_count=Uint64(0),
         )
 
-    core_candidates: list[ValidatorIndex] = []
-    for index in get_attesting_candidates(state, epoch):
-        if state.validators[index].exit_epoch == FAR_FUTURE_EPOCH:
-            core_candidates.append(index)
-
-    rank = lambda index: get_core_rank(state, epoch, index)
-    ranked_core_candidates = sorted(core_candidates, key=rank)
-    core = sorted(ranked_core_candidates[:CORE_SIZE])
-
-    core_indices = set(core)
+    core = compute_ranked_core(state, epoch)
     for next_epoch in (epoch, epoch + 1):
+        if (
+            next_epoch != epoch
+            and CORE_SIZE_CYCLE_EPOCHS > 1
+            and next_epoch % CORE_SIZE_HOLD_EPOCHS == 0
+        ):
+            core = compute_ranked_core(state, next_epoch)
+        core_members = set(core)
         orbit_candidates: list[ValidatorIndex] = []
         for index in get_attesting_candidates(state, next_epoch):
-            if index not in core_indices:
+            if index not in core_members:
                 orbit_candidates.append(index)
 
         orbit = compute_orbit_indices(state, next_epoch, orbit_candidates)

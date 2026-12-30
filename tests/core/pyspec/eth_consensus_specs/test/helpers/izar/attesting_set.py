@@ -5,7 +5,7 @@ ADDRESS = b"\x22" * 20
 
 
 # Tests of the core that assume no registered validator outside it attests
-NO_ORBIT = {"ORBIT_SIZE": 0}
+NO_ORBIT = {"ORBIT_SIZE": 0, "CORE_SIZE_CYCLE_EPOCHS": 1}
 
 
 def fixed_churn(eth):

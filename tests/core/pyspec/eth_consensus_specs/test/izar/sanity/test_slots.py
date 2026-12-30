@@ -2,8 +2,10 @@ from eth_consensus_specs.test.context import (
     fork_epochs_at_genesis,
     spec_configured_state_test,
     with_izar_and_later,
+    with_presets,
 )
-from eth_consensus_specs.test.helpers.constants import IZAR
+from eth_consensus_specs.test.helpers.constants import IZAR, MINIMAL
+from eth_consensus_specs.test.helpers.fork_choice import get_genesis_forkchoice_store_and_block
 from eth_consensus_specs.test.helpers.izar.attesting_set import (
     CHURN,
     fixed_churn,
@@ -149,3 +151,61 @@ def test_consolidation_into_core_validator_without_entry_budget(spec, state):
     assert get_core(spec, state, epoch + 1) == pre_core
     assert spec.get_total_core_balance(state) > pre_core_balance
     assert state.core_entry_balance == 0
+
+
+@with_izar_and_later
+@with_presets([MINIMAL])
+@spec_configured_state_test(
+    {
+        **fork_epochs_at_genesis(IZAR),
+        "CORE_SIZE": 8,
+        "CORE_SIZE_MAX": 40,
+        "CORE_SIZE_CYCLE_EPOCHS": 4,
+        "CORE_SIZE_HOLD_EPOCHS": 2,
+        "ORBIT_SIZE": 8,
+    }
+)
+def test_core_size_cycle(spec, state):
+    """
+    Grow and wrap the core with a fixed orbit. Only even-indexed validators
+    vote, and only those in the selected core contribute to the score.
+    """
+    targets = [8, 8, 16, 16, 24, 24, 40, 40, 8, 8]
+    store, block = get_genesis_forkchoice_store_and_block(spec, state)
+    root = block.hash_tree_root()
+    node = spec.ForkChoiceNode(root, spec.PAYLOAD_STATUS_PENDING)
+    for index in range(0, len(state.validators), 2):
+        store.latest_messages[index] = spec.LatestMessage(
+            slot=state.slot, root=root, payload_present=False
+        )
+
+    yield "pre", state
+    yield "slots", (len(targets) - 1) * int(spec.SLOTS_PER_EPOCH)
+    for epoch, target in enumerate(targets):
+        if epoch > 0:
+            next_epoch(spec, state)
+        attesting_set = spec.get_attesting_set(state, spec.Epoch(epoch))
+        assert len(attesting_set.core) == target
+        assert list(attesting_set.core) == sorted(set(attesting_set.core))
+        if epoch % 2 == 1:
+            previous = spec.get_attesting_set(state, spec.Epoch(epoch - 1))
+            assert list(attesting_set.core) == list(previous.core)
+        candidates = [
+            i
+            for i in spec.get_attesting_candidates(state, spec.Epoch(epoch))
+            if i not in attesting_set.core
+        ]
+        assert list(attesting_set.orbit) == spec.compute_orbit_indices(
+            state, spec.Epoch(epoch), candidates
+        )
+        assert len(attesting_set.orbit) == 8
+        assert set(attesting_set.core).isdisjoint(attesting_set.orbit)
+        balance = sum(state.validators[i].effective_balance for i in attesting_set.core)
+        voting_balance = sum(
+            state.validators[i].effective_balance for i in attesting_set.core if i % 2 == 0
+        )
+        assert spec.get_attestation_score(store, node, state) == voting_balance
+        assert spec.calculate_committee_fraction(state, 100) == int(balance) // int(
+            spec.SLOTS_PER_EPOCH
+        )
+    yield "post", state
