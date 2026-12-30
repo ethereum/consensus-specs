@@ -4119,10 +4119,6 @@ def process_withdrawal_request(state: BeaconState, withdrawal_request: Withdrawa
 *Note*: Validators have no withdrawal credentials, so a request whose source and
 target are equal no longer switches the validator to compounding credentials.
 
-*Note*: A consolidation request is ignored if it would leave its target more
-than `EFFECTIVE_BALANCE_INCREMENT` above its maximum effective balance, an
-excess that the sweep would withdraw at once.
-
 ```python
 def process_consolidation_request(
     state: BeaconState, consolidation_request: ConsolidationRequest
@@ -4161,11 +4157,6 @@ def process_consolidation_request(
     # Verify the source execution address
     # [Modified in Izar]
     if source_validator.execution_address != consolidation_request.source_address:
-        return
-
-    # [New in Izar]
-    consolidated_balance = state.balances[source_index] + state.balances[target_index]
-    if consolidated_balance > target_validator.max_effective_balance + EFFECTIVE_BALANCE_INCREMENT:
         return
 
     # Verify the source and the target are active
@@ -4232,12 +4223,10 @@ def process_consolidation_request(
 -        source_validator.withdrawal_credentials[12:] == consolidation_request.source_address
 -    )
 -    if not (has_correct_credential and is_correct_source_address):
-+    if source_validator.execution_address != consolidation_request.source_address:
-         return
-
+-        return
+-
 -    if not has_compounding_withdrawal_credential(target_validator):
-+    consolidated_balance = state.balances[source_index] + state.balances[target_index]
-+    if consolidated_balance > target_validator.max_effective_balance + EFFECTIVE_BALANCE_INCREMENT:
++    if source_validator.execution_address != consolidation_request.source_address:
          return
 
      current_epoch = get_current_epoch(state)
