@@ -1,7 +1,6 @@
 from eth_consensus_specs.test.context import (
     fork_epochs_at_genesis,
     spec_configured_state_test,
-    spec_state_test,
     with_izar_and_later,
 )
 from eth_consensus_specs.test.helpers.constants import IZAR
@@ -12,9 +11,7 @@ from eth_consensus_specs.test.helpers.izar.attesting_set import (
     NO_CHURN,
     NO_ORBIT,
     outside_core,
-    prepare_xmss_deposit,
 )
-from eth_consensus_specs.test.helpers.keys import pubkeys
 from eth_consensus_specs.test.helpers.state import next_epoch
 from eth_consensus_specs.test.helpers.withdrawals import set_compounding_withdrawal_credential
 
@@ -152,77 +149,3 @@ def test_consolidation_into_core_validator_without_entry_budget(spec, state):
     assert get_core(spec, state, epoch + 1) == pre_core
     assert spec.get_total_core_balance(state) > pre_core_balance
     assert state.core_entry_balance == 0
-
-
-@with_izar_and_later
-@spec_state_test
-def test_native_deposits_start_epoch_after_legacy_queue_drains(spec, state):
-    index = len(state.validators)
-    churn = spec.get_validator_deposit_churn_limit(state)
-    unit = spec.EFFECTIVE_BALANCE_INCREMENT
-    legacy = spec.PendingDeposit(
-        pubkey=pubkeys[index],
-        withdrawal_credentials=b"\x01" + bytes(11) + b"\x55" * 20,
-        amount=unit,
-    )
-    native = prepare_xmss_deposit(spec, index + 1, 1)
-    native.amount = churn + unit
-    state.pending_deposits.append(legacy)
-    state.pending_validator_deposits.append(native)
-    state.deposit_balance_to_consume = churn
-
-    yield "pre", state
-    yield "slots", 3 * int(spec.SLOTS_PER_EPOCH)
-    next_epoch(spec, state)
-    assert len(state.pending_deposits) == 0
-    assert list(state.pending_validator_deposits) == [native]
-    assert state.deposit_balance_to_consume == 0
-    assert state.balances[index] == legacy.amount
-
-    next_epoch(spec, state)
-    assert list(state.pending_validator_deposits) == [native]
-    assert state.deposit_balance_to_consume == churn
-
-    next_epoch(spec, state)
-    assert len(state.pending_validator_deposits) == 0
-    assert state.deposit_balance_to_consume == 0
-    assert state.balances[index + 1] == native.amount
-    yield "post", state
-
-
-@with_izar_and_later
-@spec_state_test
-def test_postponed_legacy_top_up_does_not_block_native_queue(spec, state):
-    """
-    A legacy top-up for an exited validator moves to the native queue. Native
-    deposits are processed while it waits, and it is applied once the validator
-    is withdrawable.
-    """
-    index = len(state.validators)
-    validator = state.validators[0]
-    validator.exit_epoch = spec.get_current_epoch(state)
-    validator.withdrawable_epoch = validator.exit_epoch + 2
-    legacy = spec.PendingDeposit(
-        pubkey=spec.XMSS_DEPOSIT_PREFIX + validator.pubkey,
-        amount=spec.EFFECTIVE_BALANCE_INCREMENT,
-    )
-    native = prepare_xmss_deposit(spec, index, 1)
-    state.pending_deposits.append(legacy)
-    state.pending_validator_deposits.append(native)
-    postponed = spec.PendingValidatorDeposit(pubkey=validator.pubkey, amount=legacy.amount)
-
-    yield "pre", state
-    yield "slots", 3 * int(spec.SLOTS_PER_EPOCH)
-    next_epoch(spec, state)
-    assert len(state.pending_deposits) == 0
-    assert list(state.pending_validator_deposits) == [native, postponed]
-
-    next_epoch(spec, state)
-    assert list(state.pending_validator_deposits) == [postponed]
-    assert state.balances[index] == native.amount
-    pre_balance = state.balances[0]
-
-    next_epoch(spec, state)
-    assert len(state.pending_validator_deposits) == 0
-    assert state.balances[0] > pre_balance
-    yield "post", state

@@ -10,20 +10,18 @@ from eth_consensus_specs.test.context import (
     with_gloas_and_later,
     with_presets,
 )
-from eth_consensus_specs.test.helpers.churn import get_activation_churn_limit
 from eth_consensus_specs.test.helpers.constants import GLOAS, IZAR, MINIMAL
 from eth_consensus_specs.test.helpers.deposits import (
     get_pending_deposit_queue,
     prepare_pending_deposit,
 )
 from eth_consensus_specs.test.helpers.epoch_processing import (
-    get_deposit_process_name,
     run_epoch_processing_with,
 )
 
 
 def run_process_pending_deposits(spec, state):
-    yield from run_epoch_processing_with(spec, state, get_deposit_process_name(spec, state))
+    yield from run_epoch_processing_with(spec, state, "process_pending_deposits")
 
 
 def run_test_pending_deposits_activation_churn(spec, state):
@@ -109,7 +107,7 @@ def test_activation_churn__greater_than_cap(spec, state):
 def test_deposit_above_activation_churn_not_processed(spec, state):
     """A deposit larger than the activation churn limit should NOT be processed."""
     index = 0
-    activation_churn = get_activation_churn_limit(spec, state)
+    activation_churn = spec.get_activation_churn_limit(state)
     amount = activation_churn + 1
     get_pending_deposit_queue(spec, state).append(prepare_pending_deposit(spec, index, amount))
     pre_balance = state.balances[index]

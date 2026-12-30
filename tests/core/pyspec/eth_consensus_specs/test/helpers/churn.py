@@ -8,16 +8,11 @@ per-epoch activation, exit, or validator-count churn should call these helpers
 so they pick the right spec function for the active fork.
 """
 
-from eth_consensus_specs.test.helpers.forks import is_post_gloas, is_post_izar
+from eth_consensus_specs.test.helpers.forks import is_post_gloas
 
 
 def get_activation_churn_limit(spec, state):
-    """
-    Per-epoch activation/deposit churn (gloas: ``get_activation_churn_limit``,
-    izar: ``get_validator_deposit_churn_limit``).
-    """
-    if is_post_izar(spec):
-        return spec.get_validator_deposit_churn_limit(state)
+    """Per-epoch activation/deposit churn (gloas: ``get_activation_churn_limit``)."""
     if is_post_gloas(spec):
         return spec.get_activation_churn_limit(state)
     return spec.get_activation_exit_churn_limit(state)
