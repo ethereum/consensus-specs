@@ -23,6 +23,7 @@
     - [New `compute_builder_pending_withdrawals`](#new-compute_builder_pending_withdrawals)
     - [New `compute_builder_pending_payments`](#new-compute_builder_pending_payments)
     - [New `process_builder_payments`](#new-process_builder_payments)
+    - [New `process_legacy_deposits`](#new-process_legacy_deposits)
 - [Fork to Izar](#fork-to-izar)
   - [Fork trigger](#fork-trigger)
   - [Upgrading the state](#upgrading-the-state)
@@ -480,6 +481,14 @@ def process_builder_payments(pre: heze.BeaconState, post: BeaconState) -> None:
     post.builder_pending_withdrawals = compute_builder_pending_withdrawals(pre)
 ```
 
+#### New `process_legacy_deposits`
+
+```python
+def process_legacy_deposits(pre: heze.BeaconState, post: BeaconState) -> None:
+    for deposit in pre.pending_deposits:
+        queue_legacy_deposit_refund(post, deposit.withdrawal_credentials, deposit.amount)
+```
+
 ## Fork to Izar
 
 ### Fork trigger
@@ -591,10 +600,9 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
     process_consolidations(pre, post)
     process_legacy_partial_withdrawals(pre, post)
     initiate_legacy_validator_exits(pre, post)
-    process_effective_balance_updates(post)
     process_builder_payments(pre, post)
-    for deposit in pre.pending_deposits:
-        queue_legacy_deposit_refund(post, deposit.withdrawal_credentials, deposit.amount)
+    process_legacy_deposits(pre, post)
+    process_effective_balance_updates(post)
     initialize_attesting_sets(post)
 
     # Recompute the proposer lookahead
