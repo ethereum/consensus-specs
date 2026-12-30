@@ -129,6 +129,7 @@ class Store:
     payloads: dict[Root, ExecutionPayloadEnvelope]
     payload_timeliness_vote: dict[Root, list[Boolean | None]]
     payload_data_availability_vote: dict[Root, list[Boolean | None]]
+    equivocating_proposals: dict[Root, EquivocatingProposal]
     # [New in EIP7805]
     payload_inclusion_list_satisfaction: dict[Root, bool]
 ```
@@ -161,6 +162,7 @@ def get_forkchoice_store(anchor_state: BeaconState, anchor_block: BeaconBlock) -
         payloads={},
         payload_timeliness_vote={anchor_root: [None] * PTC_SIZE},
         payload_data_availability_vote={anchor_root: [None] * PTC_SIZE},
+        equivocating_proposals={},
         # [New in EIP7805]
         payload_inclusion_list_satisfaction={anchor_root: True},
     )

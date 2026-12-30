@@ -9,6 +9,7 @@
   - [Modified `on_block`](#modified-on_block)
   - [Modified `on_payload_attestation_message`](#modified-on_payload_attestation_message)
   - [Modified `on_attester_slashing`](#modified-on_attester_slashing)
+  - [Modified `on_proposer_slashing`](#modified-on_proposer_slashing)
 - [Helpers](#helpers)
   - [Modified `get_forkchoice_store`](#modified-get_forkchoice_store)
   - [Modified `get_checkpoint_state`](#modified-get_checkpoint_state)
@@ -338,6 +339,94 @@ def on_attester_slashing(store: Store, attester_slashing: AttesterSlashing) -> N
 
 </details>
 
+### Modified `on_proposer_slashing`
+
+*[Modified in Izar:EIP8530:EIP8558]*
+
+*Note*: The signatures are verified against the justified checkpoint state,
+since the block state of a justified checkpoint from before the upgrade holds
+BLS public keys.
+
+```python
+def on_proposer_slashing(store: Store, proposer_slashing: ProposerSlashing) -> None:
+    """
+    Run ``on_proposer_slashing`` immediately upon receiving a new proposer slashing
+    from either within a block or directly on the wire.
+    """
+    header_1 = proposer_slashing.signed_header_1.message
+    header_2 = proposer_slashing.signed_header_2.message
+
+    assert header_1.slot == header_2.slot
+    assert header_1.proposer_index == header_2.proposer_index
+    assert header_1 != header_2
+
+    # [Modified in Izar:EIP8558]
+    state = get_checkpoint_state(store, store.justified_checkpoint)
+    assert header_1.proposer_index < len(state.validators)
+
+    proposer = state.validators[header_1.proposer_index]
+    for signed_header in (proposer_slashing.signed_header_1, proposer_slashing.signed_header_2):
+        domain = get_domain(
+            state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(signed_header.message.slot)
+        )
+        signing_root = compute_signing_root(signed_header.message, domain)
+        # [Modified in Izar:EIP8530]
+        assert xmss_verify(proposer.pubkey, signing_root, signed_header.signature)
+
+    is_timely = compute_timeliness(store, header_1.slot)[PTC_TIMELINESS_INDEX]
+    for header in (header_1, header_2):
+        # The root of a beacon block header is the beacon block root
+        root = hash_tree_root(header)
+        if root not in store.equivocating_proposals:
+            store.equivocating_proposals[root] = EquivocatingProposal(
+                slot=header.slot,
+                proposer_index=header.proposer_index,
+                is_timely=is_timely,
+            )
+```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def on_proposer_slashing(store: Store, proposer_slashing: ProposerSlashing) -> None:
+     """
+     Run ``on_proposer_slashing`` immediately upon receiving a new proposer slashing
+     from either within a block or directly on the wire.
+     """
+     header_1 = proposer_slashing.signed_header_1.message
+     header_2 = proposer_slashing.signed_header_2.message
+
+     assert header_1.slot == header_2.slot
+     assert header_1.proposer_index == header_2.proposer_index
+     assert header_1 != header_2
+
+-    state = store.block_states[store.justified_checkpoint.root]
++    state = get_checkpoint_state(store, store.justified_checkpoint)
+     assert header_1.proposer_index < len(state.validators)
+
+     proposer = state.validators[header_1.proposer_index]
+     for signed_header in (proposer_slashing.signed_header_1, proposer_slashing.signed_header_2):
+         domain = get_domain(
+             state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(signed_header.message.slot)
+         )
+         signing_root = compute_signing_root(signed_header.message, domain)
+-        assert bls.Verify(proposer.pubkey, signing_root, signed_header.signature)
++        assert xmss_verify(proposer.pubkey, signing_root, signed_header.signature)
+
+     is_timely = compute_timeliness(store, header_1.slot)[PTC_TIMELINESS_INDEX]
+     for header in (header_1, header_2):
+         root = hash_tree_root(header)
+         if root not in store.equivocating_proposals:
+             store.equivocating_proposals[root] = EquivocatingProposal(
+                 slot=header.slot,
+                 proposer_index=header.proposer_index,
+                 is_timely=is_timely,
+             )
+```
+
+</details>
+
 ## Helpers
 
 ### Modified `get_forkchoice_store`
@@ -372,6 +461,7 @@ def get_forkchoice_store(anchor_state: BeaconState, anchor_block: BeaconBlock) -
         payload_timeliness_vote={anchor_root: [None] * PTC_SIZE_IZAR},
         # [Modified in Izar]
         payload_data_availability_vote={anchor_root: [None] * PTC_SIZE_IZAR},
+        equivocating_proposals={},
     )
 ```
 
@@ -406,6 +496,7 @@ def get_forkchoice_store(anchor_state: BeaconState, anchor_block: BeaconBlock) -
 -        payload_data_availability_vote={anchor_root: [None] * PTC_SIZE},
 +        payload_timeliness_vote={anchor_root: [None] * PTC_SIZE_IZAR},
 +        payload_data_availability_vote={anchor_root: [None] * PTC_SIZE_IZAR},
+         equivocating_proposals={},
      )
 ```
 
