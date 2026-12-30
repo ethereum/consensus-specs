@@ -447,7 +447,7 @@ still sum to `WEIGHT_DENOMINATOR`.
 
 | Name                           | Value                          |
 | ------------------------------ | ------------------------------ |
-| `BUILDER_INDEX_DEPOSIT_REFUND` | `BuilderIndex(UINT64_MAX - 1)` |
+| `BUILDER_INDEX_DEPOSIT_REFUND` | `BuilderIndex(Uint64(2**40) - 1)` |
 
 This index is reserved for withdrawals funded by legacy deposits. The protocol
 builder has no registry entry or balance. Its encoded index is carried in
