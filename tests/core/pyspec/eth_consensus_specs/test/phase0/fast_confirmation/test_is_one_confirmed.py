@@ -15,7 +15,7 @@ from eth_consensus_specs.test.context import (
     with_presets,
 )
 from eth_consensus_specs.test.helpers.deposits import (
-    prepare_deposit_request,
+    prepare_validator_deposit_request,
 )
 from eth_consensus_specs.test.helpers.fast_confirmation import (
     FCRTest,
@@ -1166,12 +1166,8 @@ def test_is_one_confirmed_fails_recently_activated_validator_voting_in_empty_slo
     new_val_index = len(state.validators)
     new_val_balance = 8 * spec.MIN_ACTIVATION_BALANCE
     withdrawal_credentials = spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x11" * 20
-    deposit = prepare_deposit_request(
-        spec,
-        new_val_index,
-        new_val_balance,
-        withdrawal_credentials=withdrawal_credentials,
-        signed=True,
+    deposit = prepare_validator_deposit_request(
+        spec, new_val_index, new_val_balance, withdrawal_credentials
     )
     fcr.add_and_apply_block(deposit_requests=[deposit])
     fcr.attest()
@@ -1667,12 +1663,8 @@ def test_is_one_confirmed_fails_inactive_attester_not_in_balance_source(spec, st
     new_val_index = len(state.validators)
     new_val_balance = 4 * spec.MIN_ACTIVATION_BALANCE
     withdrawal_credentials = spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x11" * 20
-    deposit = prepare_deposit_request(
-        spec,
-        new_val_index,
-        new_val_balance,
-        withdrawal_credentials=withdrawal_credentials,
-        signed=True,
+    deposit = prepare_validator_deposit_request(
+        spec, new_val_index, new_val_balance, withdrawal_credentials
     )
     fcr.add_and_apply_block(deposit_requests=[deposit])
     fcr.attest()
@@ -1761,12 +1753,8 @@ def test_is_one_confirmed_passes_inactive_non_attester_not_in_balance_source(spe
     new_val_index = len(state.validators)
     new_val_balance = 4 * spec.MIN_ACTIVATION_BALANCE
     withdrawal_credentials = spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x11" * 20
-    deposit = prepare_deposit_request(
-        spec,
-        new_val_index,
-        new_val_balance,
-        withdrawal_credentials=withdrawal_credentials,
-        signed=True,
+    deposit = prepare_validator_deposit_request(
+        spec, new_val_index, new_val_balance, withdrawal_credentials
     )
     fcr.add_and_apply_block(deposit_requests=[deposit])
     fcr.attest()
@@ -2002,12 +1990,8 @@ def test_compute_committee_weight_between_slots_matches_fork_choice_weight_inact
     new_val_index = len(state.validators)
     new_val_balance = 8 * spec.MIN_ACTIVATION_BALANCE
     withdrawal_credentials = spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x11" * 20
-    deposit = prepare_deposit_request(
-        spec,
-        new_val_index,
-        new_val_balance,
-        withdrawal_credentials=withdrawal_credentials,
-        signed=True,
+    deposit = prepare_validator_deposit_request(
+        spec, new_val_index, new_val_balance, withdrawal_credentials
     )
     fcr.add_and_apply_block(deposit_requests=[deposit])
     fcr.attest()

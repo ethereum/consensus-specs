@@ -13,7 +13,7 @@ from eth_consensus_specs.test.context import (
     with_presets,
 )
 from eth_consensus_specs.test.helpers.deposits import (
-    prepare_deposit_request,
+    prepare_validator_deposit_request,
 )
 from eth_consensus_specs.test.helpers.fast_confirmation import (
     Attesting,
@@ -156,12 +156,8 @@ def test_will_no_conflicting_checkpoint_be_justified_fails_with_new_validator_ac
     new_val_index = len(state.validators)
     new_val_balance = 8 * spec.MIN_ACTIVATION_BALANCE
     withdrawal_credentials = spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x11" * 20
-    deposit = prepare_deposit_request(
-        spec,
-        new_val_index,
-        new_val_balance,
-        withdrawal_credentials=withdrawal_credentials,
-        signed=True,
+    deposit = prepare_validator_deposit_request(
+        spec, new_val_index, new_val_balance, withdrawal_credentials
     )
     fcr.add_and_apply_block(deposit_requests=[deposit])
     fcr.attest()
@@ -331,12 +327,8 @@ def test_will_current_target_be_justified_fails_with_new_validator_activated_in_
     new_val_index = len(state.validators)
     new_val_balance = 8 * spec.MIN_ACTIVATION_BALANCE
     withdrawal_credentials = spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + b"\x11" * 20
-    deposit = prepare_deposit_request(
-        spec,
-        new_val_index,
-        new_val_balance,
-        withdrawal_credentials=withdrawal_credentials,
-        signed=True,
+    deposit = prepare_validator_deposit_request(
+        spec, new_val_index, new_val_balance, withdrawal_credentials
     )
     fcr.add_and_apply_block(deposit_requests=[deposit])
     fcr.attest()

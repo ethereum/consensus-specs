@@ -20,6 +20,7 @@ from eth_consensus_specs.test.helpers.keys import (
     pubkey_to_privkey,
     pubkeys,
     xmss_builder_pubkeys,
+    xmss_pubkeys,
 )
 from eth_consensus_specs.test.helpers.state import get_balance
 from eth_consensus_specs.test.helpers.withdrawals import get_max_effective_balance
@@ -271,6 +272,32 @@ def prepare_deposit_request(
         amount=deposit_data.amount,
         signature=deposit_data.signature,
         index=index,
+    )
+
+
+def prepare_validator_deposit_request(spec, validator_index, amount, withdrawal_credentials):
+    """
+    Create a deposit request that adds a validator with compounding
+    ``withdrawal_credentials``. From Izar onwards this is a request of the new
+    deposit contract, since deposits to the legacy one are refunded.
+    """
+    assert withdrawal_credentials[:1] == spec.COMPOUNDING_WITHDRAWAL_PREFIX
+
+    if is_post_izar(spec):
+        return spec.ValidatorDepositRequest(
+            pubkey=xmss_pubkeys[validator_index],
+            vrf_root=get_vrf_root(validator_index),
+            execution_address=withdrawal_credentials[12:],
+            max_effective_balance=spec.MAX_EFFECTIVE_BALANCE_IZAR,
+            amount=amount,
+        )
+
+    return prepare_deposit_request(
+        spec,
+        validator_index,
+        amount,
+        withdrawal_credentials=withdrawal_credentials,
+        signed=True,
     )
 
 
