@@ -271,8 +271,8 @@ the upgrade epoch and becomes withdrawable
 *Note*: If a non-slashed legacy validator has already initiated an exit, the
 upgrade brings any later exit forward to the upgrade epoch without releasing
 exit churn already consumed. The same withdrawal delay applies unless the
-validator was already withdrawable before the upgrade. A later withdrawal date
-is preserved.
+validator was already withdrawable before the upgrade, so a validator in the
+exit queue is not withdrawable later than one that never initiated an exit.
 
 *Note*: A slashed legacy validator keeps its exit and withdrawable epochs so
 that `process_slashings` applies its penalty on schedule.
@@ -291,14 +291,9 @@ def initiate_legacy_validator_exits(pre: heze.BeaconState, post: BeaconState) ->
         if pre_validator.withdrawable_epoch < current_epoch:
             continue
 
-        if pre_validator.exit_epoch == FAR_FUTURE_EPOCH:
+        if pre_validator.exit_epoch > current_epoch:
             post_validator.exit_epoch = current_epoch
-            post_validator.withdrawable_epoch = withdrawable_epoch
-        else:
-            if pre_validator.exit_epoch > current_epoch:
-                post_validator.exit_epoch = current_epoch
-            if pre_validator.withdrawable_epoch < withdrawable_epoch:
-                post_validator.withdrawable_epoch = withdrawable_epoch
+        post_validator.withdrawable_epoch = withdrawable_epoch
 ```
 
 #### New `process_legacy_partial_withdrawals`

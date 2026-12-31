@@ -289,18 +289,12 @@ def run_fork_test(post_spec, pre_state):
             assert post_validator.exit_epoch == pre_validator.exit_epoch
             assert post_validator.withdrawable_epoch == pre_validator.withdrawable_epoch
         else:
-            # Exited at the fork, and withdrawable after the delay unless due
-            # later
+            # Exited at the fork, and withdrawable after the delay
             delayed_epoch = (
                 fork_epoch + post_spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
             )
             assert post_validator.exit_epoch == min(pre_validator.exit_epoch, fork_epoch)
-            if pre_validator.exit_epoch == post_spec.FAR_FUTURE_EPOCH:
-                assert post_validator.withdrawable_epoch == delayed_epoch
-            else:
-                assert post_validator.withdrawable_epoch == max(
-                    pre_validator.withdrawable_epoch, delayed_epoch
-                )
+            assert post_validator.withdrawable_epoch == delayed_epoch
 
     # Every proposer of the upgrade epoch and the next is registered and active
     # then
