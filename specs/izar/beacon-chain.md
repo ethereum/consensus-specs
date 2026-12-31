@@ -286,13 +286,17 @@ class XMSSSignature(ByteVector):
 
 *[New in Izar:EIP8558]*
 
+*Note*: The attesting set of an epoch holds at most `ATTESTING_SET_LIMIT`
+validators, spread evenly over its slots, so an attestation carries at most
+`ATTESTING_SET_LIMIT // SLOTS_PER_EPOCH` signatures.
+
 ```python
 class XMSSSignatures(ProgressiveList[XMSSSignature]):
     """
     The XMSS signatures of the participants of an attestation.
     """
 
-    LIMIT = MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT
+    LIMIT = ATTESTING_SET_LIMIT // SLOTS_PER_EPOCH
 ```
 
 ### New `AttestingSetIndices`
