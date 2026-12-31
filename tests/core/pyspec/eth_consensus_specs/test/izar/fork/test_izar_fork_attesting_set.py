@@ -1,4 +1,6 @@
 from eth_consensus_specs.test.context import (
+    _with_config_overrides_emit,
+    fork_epochs_at_genesis,
     spec_test,
     with_phases,
     with_presets,
@@ -86,6 +88,98 @@ def test_fork_core_sorted_by_validator_index(spec, phases, state):
     assert core[-1] == largest
     assert core == sorted(set(core))
     assert get_core(post_spec, post_state, epoch + 1) == core
+
+
+FIRST_CORE_CONFIG = {
+    **fork_epochs_at_genesis(HEZE),
+    "CORE_SIZE": 32,
+    "ORBIT_SIZE": 8,
+    "IZAR_FORK_EPOCH": 4,
+}
+
+
+def run_first_core_test(spec, phases, state, mix_epoch):
+    """
+    Upgrade with two seats of the first core drawn from ten validators with the
+    same balance, and check that the RANDAO mix of ``mix_epoch`` alone decides
+    the draw.
+    """
+    count = len(state.validators)
+    set_credentials(spec, state, range(count), spec.COMPOUNDING_WITHDRAWAL_PREFIX)
+    for _ in range(4):
+        next_epoch(spec, state)
+    post_spec = phases[IZAR]
+    epoch = spec.get_current_epoch(state)
+    assert epoch == post_spec.config.IZAR_FORK_EPOCH
+    larger = range(30)
+    tied = range(30, 40)
+    for index in range(count):
+        if index in larger:
+            eth = 2048
+        elif index in tied:
+            eth = 1968
+        else:
+            eth = 1967
+        set_balance(spec, state, index, eth)
+    register_xmss_pubkeys(spec, state)
+    # Give each epoch its own mix
+    for mix_index in range(epoch + 1):
+        state.randao_mixes[mix_index] = bytes([mix_index + 1]) * 32
+    pre_state = state.copy()
+
+    post_state = yield from run_fork_test(post_spec, state)
+
+    core = get_core(post_spec, post_state, epoch)
+    assert len(core) == 32
+    assert set(larger) < set(core) < set(larger) | set(tied)
+    for other_epoch in range(epoch + 1):
+        other = pre_state.copy()
+        other.randao_mixes[other_epoch] = b"\x99" * 32
+        other_core = get_core(post_spec, post_spec.upgrade_to_izar(other), epoch)
+        assert (other_core != core) == (other_epoch == mix_epoch)
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@_with_config_overrides_emit(
+    {**FIRST_CORE_CONFIG, "PQ_REGISTRATION_CUTOFF_EPOCH": 2}, emitted_fork=IZAR
+)
+@with_state
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_first_core_seed_of_cutoff(spec, phases, state):
+    """
+    Ties are broken with the seed of the cutoff, from the mix two epochs before.
+    """
+    yield from run_first_core_test(spec, phases, state, mix_epoch=0)
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@_with_config_overrides_emit(
+    {**FIRST_CORE_CONFIG, "PQ_REGISTRATION_CUTOFF_EPOCH": 5}, emitted_fork=IZAR
+)
+@with_state
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_first_core_seed_with_late_cutoff(spec, phases, state):
+    """
+    The cutoff is after the upgrade, so ties are broken with the seed of the
+    upgrade epoch.
+    """
+    yield from run_first_core_test(spec, phases, state, mix_epoch=2)
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@_with_config_overrides_emit(FIRST_CORE_CONFIG, emitted_fork=IZAR)
+@with_state
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_first_core_seed_with_unset_cutoff(spec, phases, state):
+    """
+    Without a cutoff, ties are broken with the seed of the upgrade epoch.
+    """
+    post_spec = phases[IZAR]
+    assert post_spec.config.PQ_REGISTRATION_CUTOFF_EPOCH == post_spec.FAR_FUTURE_EPOCH
+    yield from run_first_core_test(spec, phases, state, mix_epoch=2)
 
 
 @with_phases(phases=[HEZE], other_phases=[IZAR])
