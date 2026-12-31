@@ -416,7 +416,10 @@ class FCRTest:
                 if not is_post_gloas(self.spec):
                     assert len(deposit_requests) <= self.spec.MAX_DEPOSIT_REQUESTS_PER_PAYLOAD
                 for d in deposit_requests:
-                    execution_requests.deposits.append(d)
+                    if is_post_izar(self.spec):
+                        execution_requests.validator_deposits.append(d)
+                    else:
+                        execution_requests.deposits.append(d)
 
         # Build a block for current_slot with attestations from pool
         # build_block_and_payload will advance the state to current_slot if necessary
