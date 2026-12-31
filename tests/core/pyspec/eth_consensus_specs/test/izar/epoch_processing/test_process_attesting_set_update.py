@@ -139,7 +139,14 @@ def test_tie_without_budget_keeps_core(spec, state):
 
 @with_izar_and_later
 @spec_configured_state_test(
-    {**fork_epochs_at_genesis(IZAR), **NO_ORBIT, **fixed_churn(200), "CORE_SIZE": CAP}
+    {
+        **fork_epochs_at_genesis(IZAR),
+        **NO_ORBIT,
+        **fixed_churn(200),
+        "CORE_SIZE": CAP,
+        # Only the first core of the upgrade uses the seed of this epoch
+        "INITIAL_CORE_SEED_EPOCH": 1,
+    }
 )
 def test_tie_rotates_by_seed_within_budget(spec, state):
     """

@@ -38,10 +38,14 @@ This document describes the process of the Izar upgrade.
 
 Warning: this configuration is not definitive.
 
-| Name                | Value                                 |
-| ------------------- | ------------------------------------- |
-| `IZAR_FORK_VERSION` | `Version("0x09000000")`               |
-| `IZAR_FORK_EPOCH`   | `Epoch(18446744073709551615)` **TBD** |
+| Name                      | Value                                 |
+| ------------------------- | ------------------------------------- |
+| `IZAR_FORK_VERSION`       | `Version("0x09000000")`               |
+| `IZAR_FORK_EPOCH`         | `Epoch(18446744073709551615)` **TBD** |
+| `INITIAL_CORE_SEED_EPOCH` | `Epoch(18446744073709551615)` **TBD** |
+
+*Note*: `INITIAL_CORE_SEED_EPOCH` is the epoch whose seed breaks ties in the
+first core, see `initialize_attesting_sets`.
 
 ## Helpers
 
@@ -323,6 +327,13 @@ with no entry budget, and the next epoch keeps that core. Attesting sets have
 needs at least `SLOTS_PER_EPOCH` active, unslashed candidates, so that each
 slot's committees can draw a PTC.
 
+*Note*: The first core breaks ties in effective balance with the seed of
+`INITIAL_CORE_SEED_EPOCH`, which is the same on all branches that finalized that
+epoch. If that epoch is more than `EPOCHS_PER_HISTORICAL_VECTOR - 3` epochs
+before the upgrade, the RANDAO mix of that seed has been overwritten, and
+branches can break ties differently. If it is not before the upgrade, the seed
+is that of the upgrade epoch.
+
 ```python
 def initialize_attesting_sets(state: BeaconState) -> None:
     """
@@ -344,7 +355,7 @@ def initialize_attesting_sets(state: BeaconState) -> None:
         if state.validators[index].exit_epoch == FAR_FUTURE_EPOCH:
             core_candidates.append(index)
 
-    rank = lambda index: get_core_rank(state, epoch, index)
+    rank = lambda index: get_core_rank(state, min(epoch, INITIAL_CORE_SEED_EPOCH), index)
     ranked_core_candidates = sorted(core_candidates, key=rank)
     core = sorted(ranked_core_candidates[:CORE_SIZE])
 
