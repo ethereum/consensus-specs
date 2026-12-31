@@ -92,6 +92,8 @@ def get_attestation_2_data(spec, att_slashing):
 
 
 def get_max_attester_slashings(spec):
+    if is_post_izar(spec):
+        return spec.MAX_ATTESTER_SLASHINGS_IZAR
     if is_post_electra(spec):
         return spec.MAX_ATTESTER_SLASHINGS_ELECTRA
     else:

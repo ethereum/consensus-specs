@@ -20,7 +20,7 @@ from eth_consensus_specs.test.helpers.block import (
     build_empty_block_for_next_slot,
     sign_block,
 )
-from eth_consensus_specs.test.helpers.constants import FULU, GLOAS
+from eth_consensus_specs.test.helpers.constants import FULU, GLOAS, IZAR
 from eth_consensus_specs.test.helpers.execution_payload import (
     build_state_with_complete_transition,
 )
@@ -345,7 +345,7 @@ def run_attester_slashing_block_gossip(spec, state, slot, time_offset_ms):
     return result, reason
 
 
-@with_fulu_and_later
+@with_all_phases_from_to(FULU, IZAR)
 @spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 1}, activate_at_genesis=True)
 def test_gossip_beacon_block__valid_attester_slashing_before_activation_epoch(spec, state):
     """
@@ -364,7 +364,7 @@ def test_gossip_beacon_block__valid_attester_slashing_before_activation_epoch(sp
     assert reason is None
 
 
-@with_fulu_and_later
+@with_all_phases_from_to(FULU, IZAR)
 @spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 1}, activate_at_genesis=True)
 def test_gossip_beacon_block__reject_attester_slashing_at_activation_epoch(spec, state):
     """
