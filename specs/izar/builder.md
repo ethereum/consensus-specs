@@ -37,7 +37,10 @@ joins with a deposit instead, see [Becoming a builder](#becoming-a-builder).
 *[Modified in Izar:EIP8394:EIP8530]*
 
 Submit builder deposits through the new deposit contract once it is enabled.
-Legacy builder deposits, including top-ups, receive no credit or refund in Izar.
+Deposits sent through the legacy contract, including top-ups, are refunded to
+the execution address in the last 20 bytes of their withdrawal credentials. Only
+credentials with a `0x01`, `0x02` or `0xB0` prefix have an execution address.
+Deposits with any other prefix are not refunded.
 
 ### Exiting
 

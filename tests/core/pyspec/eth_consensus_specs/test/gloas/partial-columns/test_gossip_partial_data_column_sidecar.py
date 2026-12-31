@@ -4,6 +4,7 @@ from eth_consensus_specs.test.context import (
     with_gloas_and_later,
 )
 from eth_consensus_specs.test.helpers.blob import (
+    build_block_with_blobs,
     build_block_with_blobs_for_next_slot,
     get_data_column_sidecars,
     make_partial_data_column_group_id,
@@ -16,6 +17,7 @@ from eth_consensus_specs.test.helpers.fork_choice import (
 from eth_consensus_specs.test.helpers.gossip import (
     get_filename,
     run_validate_gossip,
+    setup_store_with_finalized_fork,
     wrap_genesis_block,
 )
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
@@ -172,6 +174,53 @@ def test_gossip_partial_data_column_sidecar__reject_slot_mismatch(spec, state):
             {
                 "group_id": get_filename(group_id),
                 "column_index": int(column_index),
+                "message": get_filename(partial),
+                "expected": result,
+                "reason": reason,
+            }
+        ],
+    )
+
+
+@with_gloas_and_later
+@spec_state_test
+def test_gossip_partial_data_column_sidecar__ignore_not_later_than_finalized_slot(spec, state):
+    """A partial sidecar at the latest finalized slot is ignored."""
+    yield "topic", "meta", "partial_data_column_sidecar"
+
+    # The partial sidecar is for the finalized block, which is at the finalized slot
+    anchor_state = state.copy()
+    finalized_slot = spec.compute_start_slot_at_epoch(spec.Epoch(2))
+    block, blobs, _, _ = build_block_with_blobs(spec, state, slot=finalized_slot)
+    store, blocks, _ = setup_store_with_finalized_fork(spec, state, finalized_block=block)
+    sidecar = get_data_column_sidecars(spec, blocks[1], blobs)[0]
+    partial = make_partial_sidecar(spec, sidecar)
+    group_id = make_partial_data_column_group_id(spec, sidecar)
+
+    yield "state", anchor_state
+    for signed_block in blocks:
+        yield get_filename(signed_block), signed_block
+    yield "blocks", "meta", [{"block": get_filename(b)} for b in blocks]
+    yield get_filename(group_id), group_id
+    yield get_filename(partial), partial
+
+    result, reason = run_validate_gossip(
+        spec,
+        store=store,
+        sidecar=partial,
+        group_id=group_id,
+        column_index=sidecar.index,
+    )
+    assert result == "ignore"
+    assert reason == "group id is not from a slot greater than the latest finalized slot"
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "group_id": get_filename(group_id),
+                "column_index": int(sidecar.index),
                 "message": get_filename(partial),
                 "expected": result,
                 "reason": reason,

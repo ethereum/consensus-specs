@@ -238,7 +238,7 @@ def test_pending_consolidation_compounding_creds(spec, state):
 
     # Pending balance deposit to the target is not created,
     # because the target already has compounding credentials
-    assert len(state.pending_deposits) == 0
+    assert len(get_pending_deposit_queue(spec, state)) == 0
 
 
 @with_electra_and_later

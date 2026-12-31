@@ -4,6 +4,7 @@ from eth_consensus_specs.test.context import (
     spec_configured_state_test,
     spec_state_test,
     with_all_phases_from_to,
+    with_fulu_and_later,
 )
 from eth_consensus_specs.test.helpers.attester_slashings import (
     get_valid_attester_slashing,
@@ -20,7 +21,6 @@ from eth_consensus_specs.test.helpers.block import (
 from eth_consensus_specs.test.helpers.constants import (
     FULU,
     GLOAS,
-    IZAR,
 )
 from eth_consensus_specs.test.helpers.fork_choice import (
     BlobData,
@@ -399,7 +399,7 @@ def test_on_block_peerdas__invalid_wrong_commitments_with_proofs(spec, state):
     yield from run_on_block_peerdas_invalid_test(spec, state, invalid_wrong_commitments_with_proofs)
 
 
-@with_all_phases_from_to(FULU, IZAR)
+@with_fulu_and_later
 @spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 1}, activate_at_genesis=True)
 def test_on_block_attester_slashing_activation_epoch(spec, state):
     """
@@ -434,7 +434,7 @@ def test_on_block_attester_slashing_activation_epoch(spec, state):
     yield "steps", test_steps
 
 
-@with_all_phases_from_to(FULU, IZAR)
+@with_fulu_and_later
 @spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 1}, activate_at_genesis=True)
 def test_on_block_attester_slashing_before_activation_slot_received_late(spec, state):
     """

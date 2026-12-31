@@ -10,6 +10,7 @@ from eth_consensus_specs.test.helpers.builder_deposit_requests import (
 )
 from eth_consensus_specs.test.helpers.constants import GLOAS, IZAR
 from eth_consensus_specs.test.helpers.deposits import (
+    get_pending_deposit_queue,
     make_withdrawal_credentials,
     prepare_deposit_request,
 )
@@ -559,7 +560,7 @@ def test_process_parent_execution_payload__new_builder_does_not_reuse_topped_up_
     """
     existing_builder_pubkey = state.builders[0].pubkey
     pre_builder_count = len(state.builders)
-    pre_pending_deposits_len = len(state.pending_deposits)
+    pre_pending_deposits_len = len(get_pending_deposit_queue(spec, state))
 
     state.builders[0].withdrawable_epoch = spec.get_current_epoch(state)
     state.builders[0].balance = spec.Gwei(0)
@@ -597,7 +598,7 @@ def test_process_parent_execution_payload__new_builder_does_not_reuse_topped_up_
     spec.process_slots(state, block.slot)
     yield from run_parent_execution_payload_processing(spec, state, block)
 
-    assert len(state.pending_deposits) == pre_pending_deposits_len
+    assert len(get_pending_deposit_queue(spec, state)) == pre_pending_deposits_len
     assert len(state.builders) == pre_builder_count + 1
 
     topped_up_builder = state.builders[0]
@@ -628,7 +629,7 @@ def test_process_parent_execution_payload__duplicate_new_builder_after_slot_reus
     reused_index = 0
     amount = spec.MIN_DEPOSIT_AMOUNT
     pre_builder_count = len(state.builders)
-    pre_pending_deposits_len = len(state.pending_deposits)
+    pre_pending_deposits_len = len(get_pending_deposit_queue(spec, state))
 
     state.builders[reused_index].withdrawable_epoch = spec.get_current_epoch(state)
     state.builders[reused_index].balance = spec.Gwei(0)
@@ -667,7 +668,7 @@ def test_process_parent_execution_payload__duplicate_new_builder_after_slot_reus
     spec.process_slots(state, block.slot)
     yield from run_parent_execution_payload_processing(spec, state, block)
 
-    assert len(state.pending_deposits) == pre_pending_deposits_len
+    assert len(get_pending_deposit_queue(spec, state)) == pre_pending_deposits_len
     assert len(state.builders) == pre_builder_count
 
     matching_indices = [

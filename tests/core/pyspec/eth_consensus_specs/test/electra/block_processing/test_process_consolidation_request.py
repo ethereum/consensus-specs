@@ -13,7 +13,6 @@ from eth_consensus_specs.test.helpers.constants import ELECTRA, IZAR, MINIMAL
 from eth_consensus_specs.test.helpers.deposits import get_placeholder_deposit_signature
 from eth_consensus_specs.test.helpers.forks import is_post_gloas, is_post_izar
 from eth_consensus_specs.test.helpers.keys import (
-    get_deposit_pubkey,
     get_pubkey_from_request,
     get_request_pubkey,
 )
@@ -954,7 +953,7 @@ def test_incorrect_source_with_bls_credential(spec, state):
     yield from run_consolidation_processing(spec, state, consolidation, success=False)
 
 
-@with_electra_and_later
+@with_all_phases_from_to(ELECTRA, IZAR)
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @with_custom_state(
     balances_fn=scaled_churn_balances_exceed_activation_exit_churn_limit,
@@ -1446,12 +1445,7 @@ def run_switch_to_compounding_processing(spec, state, consolidation, success=Tru
         if pre_balance > spec.MIN_ACTIVATION_BALANCE:
             assert len(state.pending_deposits) == 1
             pending_deposit = state.pending_deposits[0]
-            assert (
-                get_deposit_pubkey(
-                    spec, pending_deposit.pubkey, pending_deposit.withdrawal_credentials
-                )
-                == source_validator.pubkey
-            )
+            assert pending_deposit.pubkey == source_validator.pubkey
             assert pending_deposit.withdrawal_credentials == post_withdrawal_credentials
             assert pending_deposit.amount == (pre_balance - spec.MIN_ACTIVATION_BALANCE)
             assert pending_deposit.signature == get_placeholder_deposit_signature(spec)

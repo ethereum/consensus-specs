@@ -1,7 +1,14 @@
-from eth_consensus_specs.test.context import spec_state_test, with_izar_and_later, with_presets
-from eth_consensus_specs.test.helpers.constants import MINIMAL
+from eth_consensus_specs.test.context import (
+    fork_epochs_at_genesis,
+    spec_configured_state_test,
+    spec_state_test,
+    with_izar_and_later,
+    with_presets,
+)
+from eth_consensus_specs.test.helpers.constants import IZAR, MINIMAL
 from eth_consensus_specs.test.helpers.izar.attesting_set import (
     advance_past_shard_committee_period,
+    move_half_of_core_to_orbit,
     move_outside_attesting_set,
 )
 from eth_consensus_specs.test.helpers.keys import pubkeys
@@ -16,7 +23,7 @@ def get_request_pubkey(spec, state, index):
     return spec.XMSS_DEPOSIT_PREFIX + state.validators[index].pubkey
 
 
-def prepare_consolidation(spec, state, target_max_effective_balance_eth=2048):
+def prepare_consolidation(spec, state):
     """
     Make the source old enough to consolidate, with ``ADDRESS`` as its
     execution address, and raise the target's sweep threshold so that it can
@@ -26,7 +33,7 @@ def prepare_consolidation(spec, state, target_max_effective_balance_eth=2048):
     advance_past_shard_committee_period(spec, state)
     state.validators[SOURCE_INDEX].execution_address = ADDRESS
     state.validators[TARGET_INDEX].max_effective_balance = spec.Gwei(
-        target_max_effective_balance_eth * spec.EFFECTIVE_BALANCE_INCREMENT
+        2048 * spec.EFFECTIVE_BALANCE_INCREMENT
     )
     assert spec.get_consolidation_churn_limit(state) > spec.MIN_ACTIVATION_BALANCE
     return spec.ConsolidationRequest(
@@ -125,56 +132,17 @@ def test_consolidation_outside_attesting_set(spec, state):
 @with_izar_and_later
 @with_presets([MINIMAL], "need sufficient consolidation churn limit")
 @spec_state_test
-def test_consolidation_to_target_sweep_threshold_plus_increment(spec, state):
+def test_consolidation_over_target_sweep_threshold(spec, state):
     """
     A consolidation is accepted when the source and target balances add up to
-    exactly one increment above the target's sweep threshold.
-    """
-    request = prepare_consolidation(spec, state, target_max_effective_balance_eth=48)
-    target = state.validators[TARGET_INDEX]
-    state.balances[TARGET_INDEX] = (
-        target.max_effective_balance
-        + spec.EFFECTIVE_BALANCE_INCREMENT
-        - state.balances[SOURCE_INDEX]
-    )
-
-    yield from run_consolidation_request_processing(spec, state, request)
-
-
-@with_izar_and_later
-@with_presets([MINIMAL], "need sufficient consolidation churn limit")
-@spec_state_test
-def test_consolidation_over_target_sweep_threshold_ignored(spec, state):
-    """
-    A consolidation is ignored when the source and target balances add up to
-    more than one increment above the target's sweep threshold.
-    """
-    request = prepare_consolidation(spec, state, target_max_effective_balance_eth=48)
-    target = state.validators[TARGET_INDEX]
-    state.balances[TARGET_INDEX] = (
-        target.max_effective_balance
-        + spec.EFFECTIVE_BALANCE_INCREMENT
-        - state.balances[SOURCE_INDEX]
-        + 1
-    )
-
-    yield from run_consolidation_request_processing(spec, state, request, valid=False)
-
-
-@with_izar_and_later
-@with_presets([MINIMAL], "need sufficient consolidation churn limit")
-@spec_state_test
-def test_consolidation_to_target_at_min_activation_balance_ignored(spec, state):
-    """
-    A consolidation into a target whose sweep threshold is
-    ``MIN_ACTIVATION_BALANCE`` is ignored when both hold that balance.
+    more than the target's sweep threshold.
     """
     request = prepare_consolidation(spec, state)
     state.validators[TARGET_INDEX].max_effective_balance = spec.MIN_ACTIVATION_BALANCE
     assert state.balances[SOURCE_INDEX] == spec.MIN_ACTIVATION_BALANCE
     assert state.balances[TARGET_INDEX] == spec.MIN_ACTIVATION_BALANCE
 
-    yield from run_consolidation_request_processing(spec, state, request, valid=False)
+    yield from run_consolidation_request_processing(spec, state, request)
 
 
 @with_izar_and_later
@@ -228,5 +196,39 @@ def test_consolidation_xmss_pubkey_with_nonzero_prefix_ignored(spec, state):
     """
     request = prepare_consolidation(spec, state)
     request.source_pubkey = b"\x01" + bytes(request.source_pubkey)[1:]
+
+    yield from run_consolidation_request_processing(spec, state, request, valid=False)
+
+
+@with_izar_and_later
+@spec_configured_state_test(
+    {**fork_epochs_at_genesis(IZAR), "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 16}
+)
+def test_consolidation_churn_is_share_of_core_stake(spec, state):
+    """
+    A consolidation uses churn that is a share of the stake of the core alone.
+    """
+    request = prepare_consolidation(spec, state)
+    churn = move_half_of_core_to_orbit(spec, state) // 16
+    source_balance = state.validators[SOURCE_INDEX].effective_balance
+    assert churn > source_balance
+
+    yield from run_consolidation_request_processing(spec, state, request)
+
+    assert state.consolidation_balance_to_consume == churn - source_balance
+
+
+@with_izar_and_later
+@spec_configured_state_test(
+    {**fork_epochs_at_genesis(IZAR), "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": 32}
+)
+@with_presets([MINIMAL], "a larger core has sufficient consolidation churn")
+def test_consolidation_ignored_with_small_core(spec, state):
+    """
+    A consolidation is ignored if the stake of the core gives too little churn,
+    though the stake of the attesting set would give enough.
+    """
+    request = prepare_consolidation(spec, state)
+    move_half_of_core_to_orbit(spec, state)
 
     yield from run_consolidation_request_processing(spec, state, request, valid=False)

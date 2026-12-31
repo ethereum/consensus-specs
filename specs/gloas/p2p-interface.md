@@ -1433,6 +1433,11 @@ def validate_data_column_sidecar_gossip(
     if is_future_slot(store, sidecar.slot, current_time_ms):
         raise GossipIgnore("sidecar is from a future slot")
 
+    # [IGNORE] The sidecar is from a slot greater than the latest finalized slot
+    finalized_slot = compute_start_slot_at_epoch(store.finalized_checkpoint.epoch)
+    if sidecar.slot <= finalized_slot:
+        raise GossipIgnore("sidecar is not from a slot greater than the latest finalized slot")
+
     # [IGNORE] A block for the sidecar has been seen (via gossip or non-gossip sources)
     # (MAY be queued until block is retrieved)
     # (SHOULD queue at least one sidecar per peer per subnet)
