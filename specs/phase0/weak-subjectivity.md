@@ -100,9 +100,9 @@ scope for overflows in `Uint64`.
 def compute_weak_subjectivity_period(state: BeaconState) -> Epoch:
     """
     Returns the weak subjectivity period for the current ``state``.
-    This computation takes into account the effect of:
-        - validator set churn (bounded by ``get_validator_churn_limit()`` per epoch), and
-        - validator balance top-ups (bounded by ``MAX_DEPOSITS * SLOTS_PER_EPOCH`` per epoch).
+    This computation takes into account validator set churn, bounded by
+    ``get_validator_churn_limit()`` per epoch. Balance top-ups are also included
+    in the low-average-balance case, where they determine the bound.
     A detailed calculation can be found at:
     https://github.com/runtimeverification/beacon-chain-verification/blob/master/weak-subjectivity/weak-subjectivity-analysis.pdf
     """
@@ -118,8 +118,10 @@ def compute_weak_subjectivity_period(state: BeaconState) -> Epoch:
         epochs_for_validator_set_churn = (
             N * (t * (200 + 12 * D) - T * (200 + 3 * D)) // (600 * delta * (2 * t + T))
         )
-        epochs_for_balance_top_ups = N * (200 + 3 * D) // (600 * Delta)
-        ws_period += max(epochs_for_validator_set_churn, epochs_for_balance_top_ups)
+        # The attack that requires no balance top-ups is bounded by churn alone.
+        # Including the top-up term would wait for work the attacker does not need
+        # and can make the weak subjectivity period exceed the attack time.
+        ws_period += epochs_for_validator_set_churn
     else:
         ws_period += 3 * N * D * t // (200 * Delta * (T - t))
 
