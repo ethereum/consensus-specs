@@ -63,7 +63,12 @@ messages: [{                 -- List of messages to validate in sequence.
     expected: string,        -- Expected result: "valid", "ignore", or "reject".
     reason: string,          -- Optional. The expected reason for ignore/reject.
 }]
+post_fork: string            -- Optional. The fork that the test crosses into.
 ```
+
+If `post_fork` is present, the test starts in the fork before it and crosses the
+upgrade, at the epoch that `config.yaml` gives. Each object is of the type of
+the fork at its slot.
 
 ### `state.ssz_snappy`
 

@@ -34,7 +34,12 @@ components of the fork choice.
 ```yaml
 description: string    -- Optional. Description of test case, purely for debugging purposes.
 bls_setting: int       -- see general test-format spec.
+post_fork: string      -- Optional. The fork that the test crosses into.
 ```
+
+If `post_fork` is present, the test starts in the fork before it and crosses the
+upgrade, at the epoch that `config.yaml` gives. Each object is of the type of
+the fork at its slot.
 
 ### `anchor_state.ssz_snappy`
 

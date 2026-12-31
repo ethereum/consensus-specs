@@ -235,6 +235,13 @@ state before the upgrade, including caches keyed only by the seed and caches
 carried through the upgrade. After the upgrade, no attestation whose target is
 before the upgrade epoch is included in a block.
 
+The attesting set, committees, proposers and payload timeliness committees of
+the upgrade epoch therefore depend on the last block before that epoch. Their
+dependent slot is `compute_start_slot_at_epoch(IZAR_FORK_EPOCH) - 1`, not the
+one that `compute_shuffling_dependent_slot` returns, which is an epoch earlier.
+The rule for every other epoch is unchanged, and so is the proposer boost, which
+uses `compute_shuffling_dependent_slot` in the upgrade epoch too.
+
 The upgrade draws the proposers of the upgrade epoch again, so a validator
 learns whether it proposes in that epoch only near the end of the epoch before,
 by processing its head state through `upgrade_to_izar`, and checks again if that
