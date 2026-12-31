@@ -287,9 +287,9 @@ def test_fork_unregistered_exited_validator_keeps_exit(spec, phases, state):
     An unregistered validator that was withdrawable before the upgrade keeps
     its exit and withdrawable epochs. One that exited before the upgrade but is
     not yet withdrawable keeps its exit epoch, and becomes withdrawable after
-    UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY at the earliest. One that exits
-    after the upgrade is exited at the upgrade epoch, and keeps a withdrawable
-    epoch later than the delay.
+    UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY. One that exits after the
+    upgrade is exited at the upgrade epoch, and becomes withdrawable after the
+    same delay, even if its withdrawable epoch was later.
     """
     next_epoch(spec, state)
     next_epoch(spec, state)
@@ -313,4 +313,4 @@ def test_fork_unregistered_exited_validator_keeps_exit(spec, phases, state):
     assert post_state.validators[exited].exit_epoch == epoch - 1
     assert post_state.validators[exited].withdrawable_epoch == epoch + delay
     assert post_state.validators[exiting].exit_epoch == epoch
-    assert post_state.validators[exiting].withdrawable_epoch == epoch + 4 + 2**15
+    assert post_state.validators[exiting].withdrawable_epoch == epoch + delay
