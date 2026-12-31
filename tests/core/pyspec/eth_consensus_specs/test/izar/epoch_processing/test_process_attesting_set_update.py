@@ -144,8 +144,8 @@ def test_tie_without_budget_keeps_core(spec, state):
         **NO_ORBIT,
         **fixed_churn(200),
         "CORE_SIZE": CAP,
-        # Only the first core of the upgrade uses the seed of the cutoff
-        "PQ_REGISTRATION_CUTOFF_EPOCH": 1,
+        # Only the first core of the upgrade uses the seed of this epoch
+        "INITIAL_CORE_SEED_EPOCH": 1,
     }
 )
 def test_tie_rotates_by_seed_within_budget(spec, state):

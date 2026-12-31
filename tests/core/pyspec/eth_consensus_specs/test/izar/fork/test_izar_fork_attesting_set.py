@@ -141,29 +141,26 @@ def run_first_core_test(spec, phases, state, mix_epoch):
 
 @with_phases(phases=[HEZE], other_phases=[IZAR])
 @spec_test
-@_with_config_overrides_emit(
-    {**FIRST_CORE_CONFIG, "PQ_REGISTRATION_CUTOFF_EPOCH": 2}, emitted_fork=IZAR
-)
+@_with_config_overrides_emit({**FIRST_CORE_CONFIG, "INITIAL_CORE_SEED_EPOCH": 2}, emitted_fork=IZAR)
 @with_state
 @with_meta_tags(IZAR_FORK_TEST_META_TAGS)
-def test_fork_first_core_seed_of_cutoff(spec, phases, state):
+def test_fork_first_core_seed_of_earlier_epoch(spec, phases, state):
     """
-    Ties are broken with the seed of the cutoff, from the mix two epochs before.
+    Ties are broken with the seed of ``INITIAL_CORE_SEED_EPOCH``, from the mix
+    two epochs before.
     """
     yield from run_first_core_test(spec, phases, state, mix_epoch=0)
 
 
 @with_phases(phases=[HEZE], other_phases=[IZAR])
 @spec_test
-@_with_config_overrides_emit(
-    {**FIRST_CORE_CONFIG, "PQ_REGISTRATION_CUTOFF_EPOCH": 5}, emitted_fork=IZAR
-)
+@_with_config_overrides_emit({**FIRST_CORE_CONFIG, "INITIAL_CORE_SEED_EPOCH": 5}, emitted_fork=IZAR)
 @with_state
 @with_meta_tags(IZAR_FORK_TEST_META_TAGS)
-def test_fork_first_core_seed_with_late_cutoff(spec, phases, state):
+def test_fork_first_core_seed_with_later_epoch(spec, phases, state):
     """
-    The cutoff is after the upgrade, so ties are broken with the seed of the
-    upgrade epoch.
+    ``INITIAL_CORE_SEED_EPOCH`` is after the upgrade, so ties are broken with
+    the seed of the upgrade epoch.
     """
     yield from run_first_core_test(spec, phases, state, mix_epoch=2)
 
@@ -173,12 +170,12 @@ def test_fork_first_core_seed_with_late_cutoff(spec, phases, state):
 @_with_config_overrides_emit(FIRST_CORE_CONFIG, emitted_fork=IZAR)
 @with_state
 @with_meta_tags(IZAR_FORK_TEST_META_TAGS)
-def test_fork_first_core_seed_with_unset_cutoff(spec, phases, state):
+def test_fork_first_core_seed_with_unset_epoch(spec, phases, state):
     """
-    Without a cutoff, ties are broken with the seed of the upgrade epoch.
+    Without ``INITIAL_CORE_SEED_EPOCH``, ties are broken with the seed of the upgrade epoch.
     """
     post_spec = phases[IZAR]
-    assert post_spec.config.PQ_REGISTRATION_CUTOFF_EPOCH == post_spec.FAR_FUTURE_EPOCH
+    assert post_spec.config.INITIAL_CORE_SEED_EPOCH == post_spec.FAR_FUTURE_EPOCH
     yield from run_first_core_test(spec, phases, state, mix_epoch=2)
 
 

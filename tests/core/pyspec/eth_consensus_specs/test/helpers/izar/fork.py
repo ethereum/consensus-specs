@@ -315,11 +315,11 @@ def run_fork_test(post_spec, pre_state):
 
     # The core of the fork epoch is its largest candidates that are not
     # exiting, up to the cap, by effective balance, largest first, ties by the
-    # tie-break of the registration cutoff, or of the fork epoch if that is
+    # tie-break of ``INITIAL_CORE_SEED_EPOCH``, or of the fork epoch if that is
     # earlier (see ``core_tie_rank``), sorted by validator index, and the next
     # epoch keeps it. The orbit of each epoch is drawn from the other
     # candidates.
-    seed_epoch = min(fork_epoch, post_spec.config.PQ_REGISTRATION_CUTOFF_EPOCH)
+    seed_epoch = min(fork_epoch, post_spec.config.INITIAL_CORE_SEED_EPOCH)
 
     def get_candidates(epoch):
         return [
