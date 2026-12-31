@@ -539,7 +539,7 @@ as `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` is of all signatures in a slot.
 | --------------------------------- | ----------------------------- |
 | `CORE_SIZE`                       | `Uint64(5 * 2**10)` (= 5,120) |
 | `ORBIT_SIZE`                      | `Uint64(1 * 2**10)` (= 1,024) |
-| `CORE_ENTRY_CHURN_LIMIT_QUOTIENT` | `Uint64(2**14)` (= 16,384)    |
+| `CORE_ENTRY_CHURN_LIMIT_QUOTIENT` | `Uint64(2**15)` (= 32,768)    |
 
 ## Containers
 
@@ -2111,9 +2111,6 @@ def get_core_target_balance(state: BeaconState, epoch: Epoch) -> Gwei:
 *Note*: The limit is in units of quorum drift: an entrant's effective balance
 counts once and a displaced core validator's twice. See
 `compute_core_indices_and_update_churn` for the full entry budget.
-
-*Note*: The quotient is half of `CHURN_LIMIT_QUOTIENT_GLOAS`, so that a small
-core refills faster.
 
 ```python
 def get_core_entry_churn_limit(state: BeaconState) -> Gwei:

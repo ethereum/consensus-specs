@@ -223,7 +223,14 @@ def test_entry_budget_accumulates_while_entrant_waits(spec, state):
 
 @with_izar_and_later
 @with_presets([MINIMAL], reason="sized to the minimal preset's validator count and churn")
-@spec_configured_state_test({**fork_epochs_at_genesis(IZAR), **NO_ORBIT, "CORE_SIZE": CAP // 2})
+@spec_configured_state_test(
+    {
+        **fork_epochs_at_genesis(IZAR),
+        **NO_ORBIT,
+        "CORE_SIZE": CAP // 2,
+        "CORE_ENTRY_CHURN_LIMIT_QUOTIENT": 8,
+    }
+)
 def test_entry_budget_with_exit_churn_at_minimum(spec, state):
     """
     As above, with a core so small that the exit churn is at its minimum, while
