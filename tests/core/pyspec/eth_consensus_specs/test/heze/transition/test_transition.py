@@ -24,6 +24,9 @@ from eth_consensus_specs.test.helpers.fork_transition import (
 )
 from eth_consensus_specs.test.helpers.keys import pubkeys
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
+from eth_consensus_specs.test.heze.block_processing.test_process_builder_pq_registration_request import (
+    prepare_builder_pq_registration_request,
+)
 from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_registration_request import (
     prepare_validator_pq_registration_request,
 )
@@ -126,6 +129,38 @@ def test_transition_full_last_pre_fork_payload_with_pq_registration(
         deposits=pre_fork_requests.deposits,
         validator_pq_registrations=post_spec.ValidatorPQRegistrationRequests.of(
             prepare_validator_pq_registration_request(post_spec, state, 0, b"\x33" * 80)
+        ),
+    )
+
+    block = _build_block_on_full_parent(post_spec, state, requests)
+    expect_assertion_error(lambda: post_spec.process_block(state, block))
+    blocks.append(post_tag(sign_block(post_spec, state, block)))
+
+    yield "blocks", blocks
+    yield "post", None
+
+
+@with_fork_metas([ForkMeta(pre_fork_name=GLOAS, post_fork_name=HEZE, fork_epoch=2)])
+def test_transition_full_last_pre_fork_payload_with_builder_pq_registration(
+    state, fork_epoch, spec, post_spec, pre_tag, post_tag
+):
+    """
+    Test that the first Heze block cannot add builder PQ registration requests
+    to the requests of a full pre-fork parent, since its bid does not commit to
+    them.
+    """
+    post_spec, _ = spec_with_config_overrides(
+        get_copy_of_spec(post_spec), {"HEZE_FORK_EPOCH": fork_epoch}
+    )
+    yield "pre", state
+
+    blocks, state, pre_fork_requests = _transition_to_heze_after_full_payload(
+        spec, post_spec, state, fork_epoch, pre_tag
+    )
+    requests = post_spec.ExecutionRequests(
+        deposits=pre_fork_requests.deposits,
+        builder_pq_registrations=post_spec.BuilderPQRegistrationRequests.of(
+            prepare_builder_pq_registration_request(post_spec, state, 0, b"\x33" * 40)
         ),
     )
 
