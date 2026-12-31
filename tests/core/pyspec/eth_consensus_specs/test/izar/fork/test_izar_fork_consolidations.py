@@ -14,6 +14,7 @@ from eth_consensus_specs.test.helpers.izar.registrations import (
 from eth_consensus_specs.test.helpers.keys import get_vrf_root, xmss_pubkeys
 from eth_consensus_specs.test.helpers.state import next_epoch
 from eth_consensus_specs.test.helpers.withdrawals import (
+    prepare_pending_withdrawal,
     set_compounding_withdrawal_credential_with_balance,
 )
 from eth_consensus_specs.test.heze.block_processing.test_process_validator_pq_registration_request import (
@@ -272,3 +273,65 @@ def test_fork_consolidations_fill_target_to_max_effective_balance(spec, phases, 
     assert post.balances[target] == post.validators[target].effective_balance
     assert post.balances[target] == max_effective_balance
     assert sum(post.balances) == sum(state.balances)
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_custom_state(default_balances_electra, default_activation_threshold)
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_pq_consolidation_target_above_max_effective_balance(spec, phases, state):
+    source, target = 0, 1
+    max_effective_balance = spec.MAX_EFFECTIVE_BALANCE_ELECTRA
+    register_xmss_pubkeys(spec, state)
+    # The rewards of the target are not swept yet.
+    state.balances[target] = max_effective_balance + 1
+    request = prepare_validator_pq_consolidation_request(spec, state, source, target)
+    spec.process_validator_pq_registration_request(state, request)
+
+    post = yield from run_fork_test(phases[IZAR], state)
+
+    assert post.validators[target].max_effective_balance == max_effective_balance
+    assert post.balances[source] == state.balances[source]
+    assert post.balances[target] == state.balances[target]
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_custom_state(default_balances_electra, default_activation_threshold)
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_pq_consolidation_leaves_pending_partial_withdrawal(spec, phases, state):
+    source, target = 0, 1
+    unit = spec.EFFECTIVE_BALANCE_INCREMENT
+    register_xmss_pubkeys(spec, state)
+    state.validator_pq_registrations[target].sweep_threshold = 8192
+    prepare_pending_withdrawal(spec, state, source, effective_balance=70 * unit, amount=30 * unit)
+    request = prepare_validator_pq_consolidation_request(spec, state, source, target)
+    spec.process_validator_pq_registration_request(state, request)
+
+    post = yield from run_fork_test(phases[IZAR], state)
+
+    # The withdrawal is discarded, but its amount stays on the source.
+    assert len(post.pending_partial_withdrawals) == 0
+    assert post.balances[source] == 30 * unit
+    assert post.balances[target] == state.balances[target] + 70 * unit
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_custom_state(default_balances_electra, default_activation_threshold)
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_pq_consolidation_pending_partial_withdrawal_above_balance(spec, phases, state):
+    source, target = 0, 1
+    amount = spec.MAX_EFFECTIVE_BALANCE_ELECTRA - spec.MIN_ACTIVATION_BALANCE
+    register_xmss_pubkeys(spec, state)
+    state.validator_pq_registrations[target].sweep_threshold = 8192
+    prepare_pending_withdrawal(spec, state, source, amount=amount)
+    # The source has lost more than 32 ETH since it requested the withdrawal.
+    state.balances[source] = amount - 1
+    request = prepare_validator_pq_consolidation_request(spec, state, source, target)
+    spec.process_validator_pq_registration_request(state, request)
+
+    post = yield from run_fork_test(phases[IZAR], state)
+
+    assert post.balances[source] == state.balances[source]
+    assert post.balances[target] == state.balances[target]
