@@ -169,27 +169,22 @@ def test_tie_rotates_by_seed_within_budget(spec, state):
     assert core != set(range(CAP))
 
 
-@with_izar_and_later
-@with_presets([MINIMAL], reason="sized to the minimal preset's validator count and churn")
-@spec_configured_state_test({**fork_epochs_at_genesis(IZAR), **NO_ORBIT, "CORE_SIZE": CAP})
-def test_entry_budget_accumulates_while_entrant_waits(spec, state):
+def run_entry_budget_accumulates(spec, state, core_size):
     """
-    An entrant whose displacement costs more than one epoch's entry churn waits
-    while the budget grows by the churn at each update, enters once it is
-    covered, and the budget then resets.
+    Let an entrant wait until the entry budget of three epochs covers it.
     """
     next_epoch(spec, state)
-    outside = list(range(CAP, len(state.validators)))
+    outside = list(range(core_size, len(state.validators)))
     outside_core(spec, state, outside)
-    # The exit churn of the attesting set's stake, computed here rather than
-    # read from the function under test
+    # The core entry churn, computed here rather than read from the function under
+    # test
     total = sum(
         int(state.validators[index].effective_balance)
-        for index in spec.get_active_validator_indices(state, spec.get_current_epoch(state))
+        for index in get_core(spec, state, spec.get_current_epoch(state))
     )
     churn = max(
         int(spec.config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA),
-        total // int(spec.config.CHURN_LIMIT_QUOTIENT_GLOAS),
+        total // int(spec.config.CORE_ENTRY_CHURN_LIMIT_QUOTIENT),
     )
     churn -= churn % int(spec.EFFECTIVE_BALANCE_INCREMENT)
     assert spec.get_core_entry_churn_limit(state) == churn
@@ -212,6 +207,39 @@ def test_entry_budget_accumulates_while_entrant_waits(spec, state):
 
     assert outside[0] in get_core(spec, state, epoch)
     assert state.core_entry_balance == 0
+
+
+@with_izar_and_later
+@with_presets([MINIMAL], reason="sized to the minimal preset's validator count and churn")
+@spec_configured_state_test({**fork_epochs_at_genesis(IZAR), **NO_ORBIT, "CORE_SIZE": CAP})
+def test_entry_budget_accumulates_while_entrant_waits(spec, state):
+    """
+    An entrant whose displacement costs more than one epoch's entry churn waits
+    while the budget grows by the churn at each update, enters once it is
+    covered, and the budget then resets.
+    """
+    yield from run_entry_budget_accumulates(spec, state, core_size=CAP)
+
+
+@with_izar_and_later
+@with_presets([MINIMAL], reason="sized to the minimal preset's validator count and churn")
+@spec_configured_state_test(
+    {
+        **fork_epochs_at_genesis(IZAR),
+        **NO_ORBIT,
+        "CORE_SIZE": CAP // 2,
+        "CORE_ENTRY_CHURN_LIMIT_QUOTIENT": 8,
+    }
+)
+def test_entry_budget_with_exit_churn_at_minimum(spec, state):
+    """
+    As above, with a core so small that the exit churn is at its minimum, while
+    the core entry churn is above it and less than twice the exit churn.
+    """
+    yield from run_entry_budget_accumulates(spec, state, core_size=CAP // 2)
+    exit_churn = spec.config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
+    assert spec.get_exit_churn_limit(state) == exit_churn
+    assert exit_churn < spec.get_core_entry_churn_limit(state) < 2 * exit_churn
 
 
 @with_izar_and_later

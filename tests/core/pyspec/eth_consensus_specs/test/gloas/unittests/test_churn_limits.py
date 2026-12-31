@@ -200,3 +200,53 @@ def test_compute_consolidation_epoch_uses_new_quotient(spec, state):
     epoch = spec.compute_consolidation_epoch_and_update_churn(state, consolidation_churn + 1)
     assert epoch == earliest_consolidation_epoch + 1
     assert state.consolidation_balance_to_consume == consolidation_churn - 1
+
+
+@with_izar_and_later
+@spec_configured_state_test(
+    {"CORE_ENTRY_CHURN_LIMIT_QUOTIENT": 8, "MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA": 10**9}
+)
+def test_get_core_entry_churn_limit_is_share_of_core_stake(spec, state):
+    """
+    Core entry churn is a share of the core's stake alone, also when the orbit
+    holds stake: with half of the core moved to the orbit, it is half of the
+    attesting set's share.
+    """
+    next_epoch(spec, state)
+    core_stake = move_half_of_core_to_orbit(spec, state)
+    assert len(spec.get_attesting_set(state, spec.get_current_epoch(state)).orbit) > 0
+    churn = core_stake // 8
+    churn -= churn % int(spec.EFFECTIVE_BALANCE_INCREMENT)
+    attesting_set_churn = 2 * core_stake // 8
+    attesting_set_churn -= attesting_set_churn % int(spec.EFFECTIVE_BALANCE_INCREMENT)
+    assert churn > int(spec.config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
+    assert churn != attesting_set_churn
+
+    assert spec.get_core_entry_churn_limit(state) == churn
+
+
+@with_izar_and_later
+@spec_configured_state_test(
+    {
+        "CORE_ENTRY_CHURN_LIMIT_QUOTIENT": 2**15,
+        "CHURN_LIMIT_QUOTIENT_GLOAS": 2**15,
+        "MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA": 128 * 10**9,
+    }
+)
+def test_get_core_entry_churn_limit_with_mainnet_values(spec, state):
+    """
+    The limit is at least the minimum, grows with the core's stake, and is the
+    same as the exit churn limit.
+    """
+    core = get_core(spec, state, spec.get_current_epoch(state))
+    others = sum(int(state.validators[index].effective_balance) for index in core[1:])
+    for core_eth, churn_eth in (
+        (2_000_000, 128),
+        (4_194_304, 128),
+        (5_000_000, 152),
+        (14_240_000, 434),
+    ):
+        # One validator holds the rest, so that few of them make a large core
+        state.validators[core[0]].effective_balance = core_eth * 10**9 - others
+        assert spec.get_core_entry_churn_limit(state) == churn_eth * 10**9
+        assert spec.get_exit_churn_limit(state) == churn_eth * 10**9

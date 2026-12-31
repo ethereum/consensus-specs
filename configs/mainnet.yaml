@@ -162,6 +162,8 @@ ACTIVATION_CHURN_LIMIT_QUOTIENT_IZAR: 2048
 CORE_SIZE: 5120
 # 1 * 2**10 (= 1,024) validators
 ORBIT_SIZE: 1024
+# 2**15 (= 32,768)
+CORE_ENTRY_CHURN_LIMIT_QUOTIENT: 32768
 
 # Fork choice
 # ---------------------------------------------------------------

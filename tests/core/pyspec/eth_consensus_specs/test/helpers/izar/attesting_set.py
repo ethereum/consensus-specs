@@ -11,9 +11,12 @@ NO_ORBIT = {"ORBIT_SIZE": 0}
 def fixed_churn(eth):
     """
     Config for a core entry churn of ``eth`` ETH per epoch, whatever the stake:
-    the exit churn's floor, with a quotient that makes the stake's share zero.
+    the churn floor, with a quotient that makes the stake's share zero.
     """
-    return {"CHURN_LIMIT_QUOTIENT_GLOAS": 2**40, "MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA": eth * 10**9}
+    return {
+        "CORE_ENTRY_CHURN_LIMIT_QUOTIENT": 2**40,
+        "MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA": eth * 10**9,
+    }
 
 
 # A 40 ETH entrant displacing a 32 ETH validator: 40 + 2 * 32

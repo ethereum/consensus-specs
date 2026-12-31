@@ -535,10 +535,11 @@ as `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` is of all signatures in a slot.
 
 *[New in Izar:EIP8558]*
 
-| Name         | Value                         |
-| ------------ | ----------------------------- |
-| `CORE_SIZE`  | `Uint64(5 * 2**10)` (= 5,120) |
-| `ORBIT_SIZE` | `Uint64(1 * 2**10)` (= 1,024) |
+| Name                              | Value                         |
+| --------------------------------- | ----------------------------- |
+| `CORE_SIZE`                       | `Uint64(5 * 2**10)` (= 5,120) |
+| `ORBIT_SIZE`                      | `Uint64(1 * 2**10)` (= 1,024) |
+| `CORE_ENTRY_CHURN_LIMIT_QUOTIENT` | `Uint64(2**15)` (= 32,768)    |
 
 ## Containers
 
@@ -2114,9 +2115,14 @@ counts once and a displaced core validator's twice. See
 ```python
 def get_core_entry_churn_limit(state: BeaconState) -> Gwei:
     """
-    Return the per-epoch churn limit for core entry.
+    Return the per-epoch churn limit for core entry, rounded to
+    ``EFFECTIVE_BALANCE_INCREMENT``.
     """
-    return get_exit_churn_limit(state)
+    churn = max(
+        MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA,
+        get_total_core_balance(state) // CORE_ENTRY_CHURN_LIMIT_QUOTIENT,
+    )
+    return churn - churn % EFFECTIVE_BALANCE_INCREMENT
 ```
 
 #### New `get_core_rank`
