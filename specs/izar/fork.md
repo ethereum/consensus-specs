@@ -360,7 +360,6 @@ def initialize_attesting_sets(state: BeaconState) -> None:
         if state.validators[index].exit_epoch == FAR_FUTURE_EPOCH:
             core_candidates.append(index)
 
-    # Break ties with an earlier seed, which branches share
     rank = lambda index: get_core_rank(state, min(epoch, INITIAL_CORE_SEED_EPOCH), index)
     ranked_core_candidates = sorted(core_candidates, key=rank)
     core = sorted(ranked_core_candidates[:CORE_SIZE])
