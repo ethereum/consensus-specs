@@ -78,7 +78,8 @@ def run_fork_test(post_spec, pre_state):
     # A builder that has not initiated an exit takes the key of its latest
     # registration, finalized or not. Any other builder takes a key derived
     # from its BLS public key and is exited, its payments that reached the
-    # quorum are paid and its other pending payments cleared.
+    # quorum are paid and its pending payments cleared, except that for the
+    # latest block if it has not reached the quorum.
     builder_keys = {
         registration.builder_pubkey: registration.pq_data
         for registration in pre_state.builder_pq_registrations
@@ -100,18 +101,21 @@ def run_fork_test(post_spec, pre_state):
                 pre_builder.withdrawable_epoch, fork_epoch
             )
     paid = []
-    for pre_payment, post_payment in zip(
-        pre_state.builder_pending_payments, post_state.builder_pending_payments, strict=True
+    quorum = quorum_of(post_spec, pre_state)
+    latest_payment_index = pre_state.latest_block_header.slot % post_spec.SLOTS_PER_EPOCH
+    for index, (pre_payment, post_payment) in enumerate(
+        zip(pre_state.builder_pending_payments, post_state.builder_pending_payments, strict=True)
     ):
         if pre_payment.withdrawal.amount == 0:
             assert post_payment == pre_payment
             continue
         builder = pre_state.builders[pre_payment.withdrawal.builder_index]
-        if builder.pubkey in builder_keys:
+        is_unsettled = index == latest_payment_index and pre_payment.weight < quorum
+        if builder.pubkey in builder_keys or is_unsettled:
             assert post_payment == pre_payment
         else:
             assert post_payment == post_spec.BuilderPendingPayment()
-            if pre_payment.weight >= quorum_of(post_spec, pre_state):
+            if pre_payment.weight >= quorum:
                 paid.append(pre_payment.withdrawal)
     # A top-up is refunded to the validator, if that has an execution address
     validator_prefixes = (
