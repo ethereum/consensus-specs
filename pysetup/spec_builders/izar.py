@@ -9,6 +9,7 @@ class IzarSpecBuilder(BaseSpecBuilder):
     @classmethod
     def imports(cls, preset_name: str):
         return f"""
+from bisect import bisect_left
 from hashlib import shake_256 as shake256_hash
 
 from eth_consensus_specs.heze import {preset_name} as heze
@@ -60,7 +61,6 @@ get_attesting_indices = cache_this(
         return {
             "CURRENT_SYNC_COMMITTEE_GINDEX_GLOAS",
             "DOMAIN_AGGREGATE_AND_PROOF",
-            "DOMAIN_BLS_TO_EXECUTION_CHANGE",
             "DOMAIN_CONTRIBUTION_AND_PROOF",
             "DOMAIN_SELECTION_PROOF",
             "DOMAIN_SYNC_COMMITTEE",
@@ -81,7 +81,6 @@ get_attesting_indices = cache_this(
             "EPOCHS_PER_SYNC_COMMITTEE_PERIOD",
             "MAX_ATTESTATIONS_ELECTRA",
             "MAX_ATTESTER_SLASHINGS_ELECTRA",
-            "MAX_BLS_TO_EXECUTION_CHANGES",
             "MAX_PAYLOAD_ATTESTATIONS",
             "MAX_PENDING_DEPOSITS_PER_EPOCH",
             "MAX_VOLUNTARY_EXITS",
@@ -104,8 +103,6 @@ get_attesting_indices = cache_this(
     def deprecate_containers(cls) -> set[str]:
         return {
             "AggregateAndProof",
-            "BLSToExecutionChange",
-            "BLSToExecutionChanges",
             "BuilderPQRegistration",
             "BuilderPQRegistrations",
             "ContributionAndProof",
@@ -128,7 +125,6 @@ get_attesting_indices = cache_this(
             "PendingDeposits",
             "PayloadTimelinessCommitteeIndices",
             "SignedAggregateAndProof",
-            "SignedBLSToExecutionChange",
             "SignedContributionAndProof",
             "SignedVoluntaryExit",
             "SyncAggregate",
@@ -208,7 +204,6 @@ get_attesting_indices = cache_this(
             "next_sync_committee_gindex_at_slot",
             "normalize_merkle_branch",
             "notify_ptc_messages",
-            "process_bls_to_execution_change",
             "process_builder_pq_registration_request",
             "process_deposit_request",
             "process_light_client_finality_update",
@@ -234,7 +229,6 @@ get_attesting_indices = cache_this(
             "upgrade_lc_update_to_gloas",
             "upgrade_to_heze",
             "validate_beacon_aggregate_and_proof_gossip",
-            "validate_bls_to_execution_change_gossip",
             "validate_light_client_update",
             "validate_sync_committee_contribution_and_proof_gossip",
             "validate_sync_committee_message_gossip",

@@ -17,6 +17,7 @@
   - [New `AttestingSets`](#new-attestingsets)
   - [New `ValidatorDepositRequests`](#new-validatordepositrequests)
   - [New `PendingValidatorDeposits`](#new-pendingvalidatordeposits)
+  - [New `LegacyWithdrawalCredentials`](#new-legacywithdrawalcredentials)
   - [New `LegacyBuilderDepositRequests`](#new-legacybuilderdepositrequests)
 - [Constants](#constants)
   - [Incentivization weights](#incentivization-weights)
@@ -58,6 +59,7 @@
     - [`Validator`](#validator)
     - [`WithdrawalRequest`](#withdrawalrequest)
   - [New containers](#new-containers)
+    - [`LegacyWithdrawalCredential`](#legacywithdrawalcredential)
     - [`AttestingSet`](#attestingset)
     - [`LegacyBuilderDepositRequest`](#legacybuilderdepositrequest)
     - [`PendingValidatorDeposit`](#pendingvalidatordeposit)
@@ -128,6 +130,8 @@
       - [Modified `process_execution_payload_bid`](#modified-process_execution_payload_bid)
     - [Operations](#operations)
       - [Modified `process_operations`](#modified-process_operations)
+      - [New `is_valid_bls_to_execution_change`](#new-is_valid_bls_to_execution_change)
+      - [Modified `process_bls_to_execution_change`](#modified-process_bls_to_execution_change)
       - [Modified `process_proposer_slashing`](#modified-process_proposer_slashing)
       - [Attestations](#attestations)
         - [Modified `process_attestation`](#modified-process_attestation)
@@ -346,6 +350,17 @@ class ValidatorDepositRequests(ProgressiveList[ValidatorDepositRequest]):
 ```python
 class PendingValidatorDeposits(ProgressiveList[PendingValidatorDeposit]):
     """Validator deposit requests awaiting epoch processing."""
+
+    LIMIT = None
+```
+
+### New `LegacyWithdrawalCredentials`
+
+*[New in Izar]*
+
+```python
+class LegacyWithdrawalCredentials(ProgressiveList[LegacyWithdrawalCredential]):
+    """BLS withdrawal credentials at the fork, sorted by validator index."""
 
     LIMIT = None
 ```
@@ -590,7 +605,7 @@ class Attestation(ProgressiveContainer):
 
 ```python
 class BeaconBlockBody(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=13, gaps=(1, 6, 7, 8, 9, 11))
+    ACTIVE_FIELDS = active_fields(width=13, gaps=(1, 6, 7, 8, 11))
 
     # [Modified in Izar:EIP8530]
     randao_reveal: VRFProof
@@ -602,8 +617,7 @@ class BeaconBlockBody(ProgressiveContainer):
     # Removed `voluntary_exits`
     # [Modified in Izar:EIP8390]
     # Removed `sync_aggregate`
-    # [Modified in Izar:EIP8530]
-    # Removed `bls_to_execution_changes`
+    bls_to_execution_changes: BLSToExecutionChanges
     signed_execution_payload_bid: SignedExecutionPayloadBid
     # [Modified in Izar:EIP8530]
     # Removed `payload_attestations`
@@ -616,7 +630,7 @@ class BeaconBlockBody(ProgressiveContainer):
 ```diff
  class BeaconBlockBody(ProgressiveContainer):
 -    ACTIVE_FIELDS = active_fields(width=13, gaps=(1, 6))
-+    ACTIVE_FIELDS = active_fields(width=13, gaps=(1, 6, 7, 8, 9, 11))
++    ACTIVE_FIELDS = active_fields(width=13, gaps=(1, 6, 7, 8, 11))
 
 -    randao_reveal: BLSSignature
 +    randao_reveal: VRFProof
@@ -626,7 +640,7 @@ class BeaconBlockBody(ProgressiveContainer):
      attestations: Attestations
 -    voluntary_exits: VoluntaryExits
 -    sync_aggregate: SyncAggregate
--    bls_to_execution_changes: BLSToExecutionChanges
+     bls_to_execution_changes: BLSToExecutionChanges
      signed_execution_payload_bid: SignedExecutionPayloadBid
 -    payload_attestations: PayloadAttestations
      parent_execution_requests: ExecutionRequests
@@ -640,7 +654,7 @@ class BeaconBlockBody(ProgressiveContainer):
 
 ```python
 class BeaconState(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=51, gaps=(8, 9, 10, 22, 23, 28, 34, 46, 47))
+    ACTIVE_FIELDS = active_fields(width=52, gaps=(8, 9, 10, 22, 23, 28, 34, 46, 47))
 
     genesis_time: Uint64
     genesis_validators_root: Root
@@ -697,6 +711,8 @@ class BeaconState(ProgressiveContainer):
     core_entry_balance: Gwei
     # [New in Izar:EIP8394]
     pending_validator_deposits: PendingValidatorDeposits
+    # [New in Izar]
+    legacy_withdrawal_credentials: LegacyWithdrawalCredentials
 ```
 
 <details>
@@ -705,7 +721,7 @@ class BeaconState(ProgressiveContainer):
 ```diff
  class BeaconState(ProgressiveContainer):
 -    ACTIVE_FIELDS = active_fields(width=48, gaps=(8, 9, 10, 28))
-+    ACTIVE_FIELDS = active_fields(width=51, gaps=(8, 9, 10, 22, 23, 28, 34, 46, 47))
++    ACTIVE_FIELDS = active_fields(width=52, gaps=(8, 9, 10, 22, 23, 28, 34, 46, 47))
 
      genesis_time: Uint64
      genesis_validators_root: Root
@@ -754,6 +770,7 @@ class BeaconState(ProgressiveContainer):
 +    attesting_sets: AttestingSets
 +    core_entry_balance: Gwei
 +    pending_validator_deposits: PendingValidatorDeposits
++    legacy_withdrawal_credentials: LegacyWithdrawalCredentials
 ```
 
 </details>
@@ -1171,6 +1188,16 @@ class WithdrawalRequest(Container):
 </details>
 
 ### New containers
+
+#### `LegacyWithdrawalCredential`
+
+*[New in Izar]*
+
+```python
+class LegacyWithdrawalCredential(Container):
+    validator_index: ValidatorIndex
+    withdrawal_credentials: Bytes32
+```
 
 #### `AttestingSet`
 
@@ -3463,8 +3490,7 @@ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: S
     assert orbit_signature_count <= MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK
     # [Modified in Izar]
     # Removed `process_voluntary_exit`
-    # [Modified in Izar:EIP8530]
-    # Removed `process_bls_to_execution_change`
+    for_ops(body.bls_to_execution_changes, process_bls_to_execution_change)
     # [Modified in Izar:EIP8530]
     # Removed `process_payload_attestation`
 ```
@@ -3489,10 +3515,97 @@ def process_operations(state: BeaconState, body: BeaconBlockBody, parent_slot: S
      for_ops(body.attester_slashings, process_attester_slashing)
      for_ops(body.attestations, process_attestation, parent_slot)
 -    for_ops(body.voluntary_exits, process_voluntary_exit)
--    for_ops(body.bls_to_execution_changes, process_bls_to_execution_change)
--    for_ops(body.payload_attestations, process_payload_attestation)
 +    orbit_signature_count = get_orbit_attestation_signature_count(state, body)
 +    assert orbit_signature_count <= MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK
+     for_ops(body.bls_to_execution_changes, process_bls_to_execution_change)
+-    for_ops(body.payload_attestations, process_payload_attestation)
+```
+
+</details>
+
+##### New `is_valid_bls_to_execution_change`
+
+*[New in Izar]*
+
+The upgrade records only validators with a BLS withdrawal credential. The list
+is immutable and sorted, so a client can also index it by validator index.
+
+```python
+def is_valid_bls_to_execution_change(
+    state: BeaconState, signed_address_change: SignedBLSToExecutionChange
+) -> bool:
+    change = signed_address_change.message
+    index = change.validator_index
+    if index >= len(state.validators) or change.to_execution_address == ExecutionAddress():
+        return False
+    validator = state.validators[index]
+    if (
+        validator.version != BLS_VALIDATOR_VERSION
+        or validator.execution_address != ExecutionAddress()
+    ):
+        return False
+    credentials = state.legacy_withdrawal_credentials
+    pos = bisect_left(credentials, index, key=lambda entry: entry.validator_index)
+    if pos == len(credentials) or credentials[pos].validator_index != index:
+        return False
+    expected = BLS_WITHDRAWAL_PREFIX + sha256(change.from_bls_pubkey)[1:]
+    if credentials[pos].withdrawal_credentials != expected:
+        return False
+
+    # Use the original BLS domain and unpadded signing root, including for pre-fork signatures.
+    domain = compute_domain(
+        DOMAIN_BLS_TO_EXECUTION_CHANGE, genesis_validators_root=state.genesis_validators_root
+    )
+    signing_root = heze.compute_signing_root(change, domain)
+    return bls.Verify(change.from_bls_pubkey, signing_root, signed_address_change.signature)
+```
+
+##### Modified `process_bls_to_execution_change`
+
+*[Modified in Izar]*
+
+```python
+def process_bls_to_execution_change(
+    state: BeaconState, signed_address_change: SignedBLSToExecutionChange
+) -> None:
+    # [Modified in Izar]
+    assert is_valid_bls_to_execution_change(state, signed_address_change)
+    change = signed_address_change.message
+    validator = state.validators[change.validator_index]
+    validator.execution_address = change.to_execution_address
+    validator.version = ETH1_VALIDATOR_VERSION
+```
+
+<details>
+<summary>Diff from Capella</summary>
+
+```diff
+ def process_bls_to_execution_change(
+     state: BeaconState, signed_address_change: SignedBLSToExecutionChange
+ ) -> None:
+-    address_change = signed_address_change.message
+-
+-    assert address_change.validator_index < len(state.validators)
+-
+-    validator = state.validators[address_change.validator_index]
+-
+-    assert validator.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX
+-    assert validator.withdrawal_credentials[1:] == sha256(address_change.from_bls_pubkey)[1:]
+-
+-    domain = compute_domain(
+-        DOMAIN_BLS_TO_EXECUTION_CHANGE, genesis_validators_root=state.genesis_validators_root
+-    )
+-    signing_root = compute_signing_root(address_change, domain)
+-    assert bls.Verify(address_change.from_bls_pubkey, signing_root, signed_address_change.signature)
+-
+-    validator.withdrawal_credentials = Bytes32(
+-        ETH1_ADDRESS_WITHDRAWAL_PREFIX + b"\x00" * 11 + address_change.to_execution_address
+-    )
++    assert is_valid_bls_to_execution_change(state, signed_address_change)
++    change = signed_address_change.message
++    validator = state.validators[change.validator_index]
++    validator.execution_address = change.to_execution_address
++    validator.version = ETH1_VALIDATOR_VERSION
 ```
 
 </details>

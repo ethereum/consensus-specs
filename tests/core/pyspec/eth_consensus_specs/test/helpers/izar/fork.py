@@ -72,6 +72,15 @@ def run_fork_test(post_spec, pre_state):
     assert not hasattr(post_state, "validator_pq_registrations")
     assert not hasattr(post_state, "builder_pq_registrations")
 
+    assert [
+        (entry.validator_index, entry.withdrawal_credentials)
+        for entry in post_state.legacy_withdrawal_credentials
+    ] == [
+        (index, validator.withdrawal_credentials)
+        for index, validator in enumerate(pre_state.validators)
+        if validator.withdrawal_credentials[:1] == post_spec.BLS_WITHDRAWAL_PREFIX
+    ]
+
     fork_epoch = post_spec.get_current_epoch(post_state)
     finalized_slot = post_spec.compute_start_slot_at_epoch(pre_state.finalized_checkpoint.epoch)
 

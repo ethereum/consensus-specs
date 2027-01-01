@@ -512,8 +512,12 @@ Sync committees are removed in Izar, so the block body no longer has a
 
 *[Modified in Izar:EIP8530]*
 
-`BLSToExecutionChange` is disabled in Izar, so the block body no longer has
-`bls_to_execution_changes`.
+A validator that had BLS withdrawal credentials at the Izar fork can set its
+execution address once. The withdrawal key holder signs the Capella
+`BLSToExecutionChange` using the original BLS signing root and domain, with a
+nonzero destination. A proposer may include up to `MAX_BLS_TO_EXECUTION_CHANGES`
+in a block. The withdrawal sweep uses the new address under the usual
+eligibility rules. This operation does not register a PQ key or reverse an exit.
 
 ##### Payload attestations
 

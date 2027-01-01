@@ -23,7 +23,7 @@
       - [Removed `voluntary_exit`](#removed-voluntary_exit)
       - [Modified `proposer_slashing`](#modified-proposer_slashing)
       - [Removed `sync_committee_contribution_and_proof`](#removed-sync_committee_contribution_and_proof)
-      - [Removed `bls_to_execution_change`](#removed-bls_to_execution_change)
+      - [Modified `bls_to_execution_change`](#modified-bls_to_execution_change)
       - [Modified `payload_attestation_message`](#modified-payload_attestation_message)
       - [Modified `execution_payload_bid`](#modified-execution_payload_bid)
       - [Modified `proposer_preferences`](#modified-proposer_preferences)
@@ -655,11 +655,81 @@ def validate_proposer_slashing_gossip(
 
 Sync committees are removed in Izar, so this topic is no longer used.
 
-##### Removed `bls_to_execution_change`
+##### Modified `bls_to_execution_change`
 
 *[Modified in Izar:EIP8530]*
 
-`BLSToExecutionChange` is disabled in Izar, so this topic is no longer used.
+```python
+def validate_bls_to_execution_change_gossip(
+    seen: Seen,
+    store: Store,
+    signed_bls_to_execution_change: SignedBLSToExecutionChange,
+    current_time_ms: Uint64,
+) -> None:
+    validator_index = signed_bls_to_execution_change.message.validator_index
+    if validator_index in seen.bls_to_execution_change_indices:
+        raise GossipIgnore("already seen BLS to execution change for this validator")
+    # [Modified in Izar]
+    if is_future_epoch(store, IZAR_FORK_EPOCH, current_time_ms):
+        raise GossipIgnore("current epoch is pre-Izar")
+    if not is_valid_bls_to_execution_change(get_head_state(store), signed_bls_to_execution_change):
+        raise GossipReject("invalid BLS to execution change")
+    seen.bls_to_execution_change_indices.add(validator_index)
+```
+
+<details>
+<summary>Diff from Capella</summary>
+
+```diff
+ def validate_bls_to_execution_change_gossip(
+     seen: Seen,
+     store: Store,
+     signed_bls_to_execution_change: SignedBLSToExecutionChange,
+     current_time_ms: Uint64,
+ ) -> None:
+-    """
+-    Validate a SignedBLSToExecutionChange for gossip propagation.
+-    Raises GossipIgnore or GossipReject on validation failure.
+-    """
+-    bls_to_execution_change = signed_bls_to_execution_change.message
+-    validator_index = bls_to_execution_change.validator_index
+-
++    validator_index = signed_bls_to_execution_change.message.validator_index
+     if validator_index in seen.bls_to_execution_change_indices:
+         raise GossipIgnore("already seen BLS to execution change for this validator")
+-
+-    if is_future_epoch(store, CAPELLA_FORK_EPOCH, current_time_ms):
+-        raise GossipIgnore("current epoch is pre-capella")
+-
+-    state = store.block_states[get_head(store).root]
+-
+-    if validator_index >= len(state.validators):
+-        raise GossipReject("validator index out of range")
+-
+-    validator = state.validators[validator_index]
+-
+-    if validator.withdrawal_credentials[:1] != BLS_WITHDRAWAL_PREFIX:
+-        raise GossipReject("validator does not have BLS withdrawal credentials")
+-
+-    pubkey = bls_to_execution_change.from_bls_pubkey
+-    if validator.withdrawal_credentials[1:] != sha256(pubkey)[1:]:
+-        raise GossipReject("pubkey does not match validator withdrawal credentials")
+-
+-    domain = compute_domain(
+-        DOMAIN_BLS_TO_EXECUTION_CHANGE, genesis_validators_root=state.genesis_validators_root
+-    )
+-    signing_root = compute_signing_root(bls_to_execution_change, domain)
+-    if not bls.Verify(pubkey, signing_root, signed_bls_to_execution_change.signature):
+-        raise GossipReject("invalid BLS to execution change signature")
+-
++    if is_future_epoch(store, IZAR_FORK_EPOCH, current_time_ms):
++        raise GossipIgnore("current epoch is pre-Izar")
++    if not is_valid_bls_to_execution_change(get_head_state(store), signed_bls_to_execution_change):
++        raise GossipReject("invalid BLS to execution change")
+     seen.bls_to_execution_change_indices.add(validator_index)
+```
+
+</details>
 
 ##### Modified `payload_attestation_message`
 

@@ -84,10 +84,10 @@ exit. This ensures that an exit alone cannot change the public key assigned to
 the validator at the upgrade.
 
 *Note*: A validator with BLS withdrawal credentials cannot hold a PQ
-registration and receives no execution address at the upgrade. Since withdrawal
-credentials can no longer be changed after the upgrade, its balance remains
-locked. To avoid this, the validator must switch to execution withdrawal
-credentials with a nonzero execution address before the upgrade.
+registration and receives no execution address at the upgrade. The upgrade
+retains its withdrawal credential so the withdrawal key holder can later assign
+a nonzero execution address with a signed `BLSToExecutionChange`. This preserves
+the exit and withdrawable epochs assigned at the upgrade.
 
 *Note*: An unregistered validator never proposes after the upgrade, as it is
 exited or slashed, so its VRF root is never checked and is left zero.
@@ -623,6 +623,17 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
         core_entry_balance=Gwei(0),
         # [New in Izar:EIP8394]
         pending_validator_deposits=PendingValidatorDeposits(),
+        # [New in Izar]
+        legacy_withdrawal_credentials=LegacyWithdrawalCredentials(
+            data=[
+                LegacyWithdrawalCredential(
+                    validator_index=ValidatorIndex(index),
+                    withdrawal_credentials=validator.withdrawal_credentials,
+                )
+                for index, validator in enumerate(pre.validators)
+                if validator.withdrawal_credentials[:1] == BLS_WITHDRAWAL_PREFIX
+            ]
+        ),
     )
 
     process_consolidations(pre, post)
