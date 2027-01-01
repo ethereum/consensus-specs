@@ -2469,7 +2469,9 @@ def process_attesting_set_update(state: BeaconState) -> None:
 
 *Note*: The correlation penalty is computed from all active stake, not only the
 attesting set, since `state.slashings` holds the stake of every slashed
-validator.
+validator. A slashed share of the core is therefore penalized less than the same
+share of all active stake, by the ratio of all active stake to the stake of the
+attesting set.
 
 ```python
 def process_slashings(state: BeaconState) -> None:
