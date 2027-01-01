@@ -18,6 +18,7 @@
   - [New `ValidatorDepositRequests`](#new-validatordepositrequests)
   - [New `PendingValidatorDeposits`](#new-pendingvalidatordeposits)
   - [New `LegacyBuilderDepositRequests`](#new-legacybuilderdepositrequests)
+  - [New `LegacyDepositRefunds`](#new-legacydepositrefunds)
 - [Constants](#constants)
   - [Incentivization weights](#incentivization-weights)
   - [Domains](#domains)
@@ -33,6 +34,7 @@
   - [Gwei values](#gwei-values)
   - [Max operations per block](#max-operations-per-block)
   - [Execution requests](#execution-requests)
+  - [Withdrawals processing](#withdrawals-processing)
   - [Pending deposits processing](#pending-deposits-processing)
 - [Configs](#configs)
   - [Time parameters](#time-parameters)
@@ -60,8 +62,12 @@
   - [New containers](#new-containers)
     - [`AttestingSet`](#attestingset)
     - [`LegacyBuilderDepositRequest`](#legacybuilderdepositrequest)
+    - [`LegacyDepositRefund`](#legacydepositrefund)
     - [`PendingValidatorDeposit`](#pendingvalidatordeposit)
     - [`ValidatorDepositRequest`](#validatordepositrequest)
+- [Dataclasses](#dataclasses)
+  - [Modified dataclasses](#modified-dataclasses)
+    - [`ExpectedWithdrawals`](#expectedwithdrawals)
 - [Helpers](#helpers)
   - [Crypto](#crypto)
     - [New `shake256`](#new-shake256)
@@ -116,10 +122,13 @@
     - [Modified `process_randao`](#modified-process_randao)
     - [Withdrawals](#withdrawals)
       - [Modified `apply_withdrawals`](#modified-apply_withdrawals)
-      - [Modified `get_builder_withdrawals`](#modified-get_builder_withdrawals)
       - [Modified `get_pending_partial_withdrawals`](#modified-get_pending_partial_withdrawals)
       - [Modified `get_builders_sweep_withdrawals`](#modified-get_builders_sweep_withdrawals)
+      - [New `get_legacy_deposit_refunds`](#new-get_legacy_deposit_refunds)
       - [Modified `get_validators_sweep_withdrawals`](#modified-get_validators_sweep_withdrawals)
+      - [Modified `get_expected_withdrawals`](#modified-get_expected_withdrawals)
+      - [New `update_legacy_deposit_refunds`](#new-update_legacy_deposit_refunds)
+      - [Modified `process_withdrawals`](#modified-process_withdrawals)
     - [Execution payload](#execution-payload)
       - [Modified `get_execution_requests_list`](#modified-get_execution_requests_list)
       - [Modified `verify_execution_payload_envelope_signature`](#modified-verify_execution_payload_envelope_signature)
@@ -363,6 +372,19 @@ class LegacyBuilderDepositRequests(ProgressiveList[LegacyBuilderDepositRequest])
     LIMIT = MAX_LEGACY_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD
 ```
 
+### New `LegacyDepositRefunds`
+
+*[New in Izar:EIP8394]*
+
+```python
+class LegacyDepositRefunds(ProgressiveList[LegacyDepositRefund]):
+    """
+    The queue of legacy deposit refunds awaiting processing.
+    """
+
+    LIMIT = None
+```
+
 ## Constants
 
 ### Incentivization weights
@@ -509,6 +531,14 @@ as `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` is of all signatures in a slot.
 | `MAX_LEGACY_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD` | `Uint64(2**6)` (= 64) |
 | `MAX_VALIDATOR_DEPOSIT_REQUESTS_PER_PAYLOAD`      | `Uint64(2**6)` (= 64) |
 
+### Withdrawals processing
+
+*[New in Izar:EIP8394]*
+
+| Name                                               | Value                |
+| -------------------------------------------------- | -------------------- |
+| `MAX_LEGACY_DEPOSIT_REFUNDS_PER_WITHDRAWALS_SWEEP` | `Uint64(2**1)` (= 2) |
+
 ### Pending deposits processing
 
 *[New in Izar:EIP8558]*
@@ -640,7 +670,7 @@ class BeaconBlockBody(ProgressiveContainer):
 
 ```python
 class BeaconState(ProgressiveContainer):
-    ACTIVE_FIELDS = active_fields(width=51, gaps=(8, 9, 10, 22, 23, 28, 34, 46, 47))
+    ACTIVE_FIELDS = active_fields(width=52, gaps=(8, 9, 10, 22, 23, 28, 34, 46, 47))
 
     genesis_time: Uint64
     genesis_validators_root: Root
@@ -697,6 +727,8 @@ class BeaconState(ProgressiveContainer):
     core_entry_balance: Gwei
     # [New in Izar:EIP8394]
     pending_validator_deposits: PendingValidatorDeposits
+    # [New in Izar:EIP8394]
+    legacy_deposit_refunds: LegacyDepositRefunds
 ```
 
 <details>
@@ -705,7 +737,7 @@ class BeaconState(ProgressiveContainer):
 ```diff
  class BeaconState(ProgressiveContainer):
 -    ACTIVE_FIELDS = active_fields(width=48, gaps=(8, 9, 10, 28))
-+    ACTIVE_FIELDS = active_fields(width=51, gaps=(8, 9, 10, 22, 23, 28, 34, 46, 47))
++    ACTIVE_FIELDS = active_fields(width=52, gaps=(8, 9, 10, 22, 23, 28, 34, 46, 47))
 
      genesis_time: Uint64
      genesis_validators_root: Root
@@ -754,6 +786,7 @@ class BeaconState(ProgressiveContainer):
 +    attesting_sets: AttestingSets
 +    core_entry_balance: Gwei
 +    pending_validator_deposits: PendingValidatorDeposits
++    legacy_deposit_refunds: LegacyDepositRefunds
 ```
 
 </details>
@@ -1199,6 +1232,16 @@ class LegacyBuilderDepositRequest(Container):
     signature: Bytes96
 ```
 
+#### `LegacyDepositRefund`
+
+*[New in Izar:EIP8394]*
+
+```python
+class LegacyDepositRefund(Container):
+    execution_address: ExecutionAddress
+    amount: Gwei
+```
+
 #### `PendingValidatorDeposit`
 
 *[New in Izar:EIP8394]*
@@ -1225,6 +1268,42 @@ class ValidatorDepositRequest(Container):
     max_effective_balance: Gwei
     amount: Gwei
 ```
+
+## Dataclasses
+
+### Modified dataclasses
+
+#### `ExpectedWithdrawals`
+
+*[Modified in Izar:EIP8394]*
+
+```python
+@dataclass
+class ExpectedWithdrawals:
+    withdrawals: Sequence[Withdrawal]
+    processed_builder_withdrawals_count: Uint64
+    processed_partial_withdrawals_count: Uint64
+    processed_builders_sweep_count: Uint64
+    # [New in Izar:EIP8394]
+    processed_legacy_deposit_refunds_count: Uint64
+    processed_sweep_withdrawals_count: Uint64
+```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ @dataclass
+ class ExpectedWithdrawals:
+     withdrawals: Sequence[Withdrawal]
+     processed_builder_withdrawals_count: Uint64
+     processed_partial_withdrawals_count: Uint64
+     processed_builders_sweep_count: Uint64
++    processed_legacy_deposit_refunds_count: Uint64
+     processed_sweep_withdrawals_count: Uint64
+```
+
+</details>
 
 ## Helpers
 
@@ -2808,84 +2887,6 @@ def apply_withdrawals(state: BeaconState, withdrawals: Sequence[Withdrawal]) -> 
 
 </details>
 
-##### Modified `get_builder_withdrawals`
-
-*[Modified in Izar:EIP8394]*
-
-*Note*: The limit leaves room for other withdrawals. Otherwise, refunds of
-legacy deposits could take nearly all of a payload.
-
-```python
-def get_builder_withdrawals(
-    state: BeaconState,
-    withdrawal_index: WithdrawalIndex,
-    prior_withdrawals: Sequence[Withdrawal],
-) -> tuple[Sequence[Withdrawal], WithdrawalIndex, Uint64]:
-    # [Modified in Izar:EIP8394]
-    withdrawals_limit = MAX_WITHDRAWALS_PER_PAYLOAD // 2
-    assert len(prior_withdrawals) <= withdrawals_limit
-
-    processed_count = Uint64(0)
-    withdrawals: list[Withdrawal] = []
-    for withdrawal in state.builder_pending_withdrawals:
-        all_withdrawals = list(prior_withdrawals) + withdrawals
-        has_reached_limit = len(all_withdrawals) >= withdrawals_limit
-        if has_reached_limit:
-            break
-
-        builder_index = withdrawal.builder_index
-        withdrawals.append(
-            Withdrawal(
-                index=withdrawal_index,
-                validator_index=convert_builder_index_to_validator_index(builder_index),
-                address=withdrawal.fee_recipient,
-                amount=withdrawal.amount,
-            )
-        )
-        withdrawal_index += 1
-        processed_count += 1
-
-    return withdrawals, withdrawal_index, processed_count
-```
-
-<details>
-<summary>Diff from Gloas</summary>
-
-```diff
- def get_builder_withdrawals(
-     state: BeaconState,
-     withdrawal_index: WithdrawalIndex,
-     prior_withdrawals: Sequence[Withdrawal],
- ) -> tuple[Sequence[Withdrawal], WithdrawalIndex, Uint64]:
--    withdrawals_limit = MAX_WITHDRAWALS_PER_PAYLOAD - 1
-+    withdrawals_limit = MAX_WITHDRAWALS_PER_PAYLOAD // 2
-     assert len(prior_withdrawals) <= withdrawals_limit
-
-     processed_count = Uint64(0)
-     withdrawals: list[Withdrawal] = []
-     for withdrawal in state.builder_pending_withdrawals:
-         all_withdrawals = list(prior_withdrawals) + withdrawals
-         has_reached_limit = len(all_withdrawals) >= withdrawals_limit
-         if has_reached_limit:
-             break
-
-         builder_index = withdrawal.builder_index
-         withdrawals.append(
-             Withdrawal(
-                 index=withdrawal_index,
-                 validator_index=convert_builder_index_to_validator_index(builder_index),
-                 address=withdrawal.fee_recipient,
-                 amount=withdrawal.amount,
-             )
-         )
-         withdrawal_index += 1
-         processed_count += 1
-
-     return withdrawals, withdrawal_index, processed_count
-```
-
-</details>
-
 ##### Modified `get_pending_partial_withdrawals`
 
 *[Modified in Izar]*
@@ -3010,18 +3011,19 @@ def get_builders_sweep_withdrawals(
 
         builder = state.builders[builder_index]
         # [Modified in Izar:EIP8394]
-        pending_balance = get_pending_balance_to_withdraw_for_builder(state, builder_index)
-        balance = saturating_sub(builder.balance, pending_balance)
-        if builder.withdrawable_epoch <= epoch and balance > 0:
-            withdrawals.append(
-                Withdrawal(
-                    index=withdrawal_index,
-                    validator_index=convert_builder_index_to_validator_index(builder_index),
-                    address=builder.execution_address,
-                    amount=balance,
+        if builder.withdrawable_epoch <= epoch and builder.balance > 0:
+            pending_balance = get_pending_balance_to_withdraw_for_builder(state, builder_index)
+            balance = saturating_sub(builder.balance, pending_balance)
+            if balance > 0:
+                withdrawals.append(
+                    Withdrawal(
+                        index=withdrawal_index,
+                        validator_index=convert_builder_index_to_validator_index(builder_index),
+                        address=builder.execution_address,
+                        amount=balance,
+                    )
                 )
-            )
-            withdrawal_index += 1
+                withdrawal_index += 1
 
         builder_index = (builder_index + 1) % len(state.builders)
         processed_count += 1
@@ -3054,18 +3056,28 @@ def get_builders_sweep_withdrawals(
 
          builder = state.builders[builder_index]
 -        balance = get_builder_balance_after_withdrawals(state, builder_index, all_withdrawals)
-+        pending_balance = get_pending_balance_to_withdraw_for_builder(state, builder_index)
-+        balance = saturating_sub(builder.balance, pending_balance)
-         if builder.withdrawable_epoch <= epoch and balance > 0:
-             withdrawals.append(
-                 Withdrawal(
-                     index=withdrawal_index,
-                     validator_index=convert_builder_index_to_validator_index(builder_index),
-                     address=builder.execution_address,
-                     amount=balance,
+-        if builder.withdrawable_epoch <= epoch and balance > 0:
+-            withdrawals.append(
+-                Withdrawal(
+-                    index=withdrawal_index,
+-                    validator_index=convert_builder_index_to_validator_index(builder_index),
+-                    address=builder.execution_address,
+-                    amount=balance,
++        if builder.withdrawable_epoch <= epoch and builder.balance > 0:
++            pending_balance = get_pending_balance_to_withdraw_for_builder(state, builder_index)
++            balance = saturating_sub(builder.balance, pending_balance)
++            if balance > 0:
++                withdrawals.append(
++                    Withdrawal(
++                        index=withdrawal_index,
++                        validator_index=convert_builder_index_to_validator_index(builder_index),
++                        address=builder.execution_address,
++                        amount=balance,
++                    )
                  )
-             )
-             withdrawal_index += 1
+-            )
+-            withdrawal_index += 1
++                withdrawal_index += 1
 
          builder_index = (builder_index + 1) % len(state.builders)
          processed_count += 1
@@ -3074,6 +3086,46 @@ def get_builders_sweep_withdrawals(
 ```
 
 </details>
+
+##### New `get_legacy_deposit_refunds`
+
+*[New in Izar:EIP8394]*
+
+```python
+def get_legacy_deposit_refunds(
+    state: BeaconState,
+    withdrawal_index: WithdrawalIndex,
+    prior_withdrawals: Sequence[Withdrawal],
+) -> tuple[Sequence[Withdrawal], WithdrawalIndex, Uint64]:
+    withdrawals_limit = min(
+        len(prior_withdrawals) + MAX_LEGACY_DEPOSIT_REFUNDS_PER_WITHDRAWALS_SWEEP,
+        MAX_WITHDRAWALS_PER_PAYLOAD - 1,
+    )
+    assert len(prior_withdrawals) <= withdrawals_limit
+
+    processed_count = Uint64(0)
+    withdrawals: list[Withdrawal] = []
+    for refund in state.legacy_deposit_refunds:
+        all_withdrawals = list(prior_withdrawals) + withdrawals
+        has_reached_limit = len(all_withdrawals) >= withdrawals_limit
+        if has_reached_limit:
+            break
+
+        withdrawals.append(
+            Withdrawal(
+                index=withdrawal_index,
+                validator_index=convert_builder_index_to_validator_index(
+                    BUILDER_INDEX_DEPOSIT_REFUND
+                ),
+                address=refund.execution_address,
+                amount=refund.amount,
+            )
+        )
+        withdrawal_index += 1
+        processed_count += 1
+
+    return withdrawals, withdrawal_index, processed_count
+```
 
 ##### Modified `get_validators_sweep_withdrawals`
 
@@ -3185,6 +3237,169 @@ def get_validators_sweep_withdrawals(
          processed_count += 1
 
      return withdrawals, withdrawal_index, processed_count
+```
+
+</details>
+
+##### Modified `get_expected_withdrawals`
+
+*[Modified in Izar:EIP8394]*
+
+```python
+def get_expected_withdrawals(state: BeaconState) -> ExpectedWithdrawals:
+    withdrawal_index = state.next_withdrawal_index
+    withdrawals: list[Withdrawal] = []
+
+    # Get builder withdrawals
+    builder_withdrawals, withdrawal_index, processed_builder_withdrawals_count = (
+        get_builder_withdrawals(state, withdrawal_index, withdrawals)
+    )
+    withdrawals.extend(builder_withdrawals)
+
+    # Get partial withdrawals
+    partial_withdrawals, withdrawal_index, processed_partial_withdrawals_count = (
+        get_pending_partial_withdrawals(state, withdrawal_index, withdrawals)
+    )
+    withdrawals.extend(partial_withdrawals)
+
+    # Get builders sweep withdrawals
+    builders_sweep_withdrawals, withdrawal_index, processed_builders_sweep_count = (
+        get_builders_sweep_withdrawals(state, withdrawal_index, withdrawals)
+    )
+    withdrawals.extend(builders_sweep_withdrawals)
+
+    # [New in Izar:EIP8394]
+    # Get legacy deposit refunds
+    legacy_deposit_refunds, withdrawal_index, processed_legacy_deposit_refunds_count = (
+        get_legacy_deposit_refunds(state, withdrawal_index, withdrawals)
+    )
+    withdrawals.extend(legacy_deposit_refunds)
+
+    # Get validators sweep withdrawals
+    validators_sweep_withdrawals, withdrawal_index, processed_validators_sweep_count = (
+        get_validators_sweep_withdrawals(state, withdrawal_index, withdrawals)
+    )
+    withdrawals.extend(validators_sweep_withdrawals)
+
+    return ExpectedWithdrawals(
+        withdrawals,
+        processed_builder_withdrawals_count,
+        processed_partial_withdrawals_count,
+        processed_builders_sweep_count,
+        # [New in Izar:EIP8394]
+        processed_legacy_deposit_refunds_count,
+        processed_validators_sweep_count,
+    )
+```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def get_expected_withdrawals(state: BeaconState) -> ExpectedWithdrawals:
+     withdrawal_index = state.next_withdrawal_index
+     withdrawals: list[Withdrawal] = []
+
+     builder_withdrawals, withdrawal_index, processed_builder_withdrawals_count = (
+         get_builder_withdrawals(state, withdrawal_index, withdrawals)
+     )
+     withdrawals.extend(builder_withdrawals)
+
+     partial_withdrawals, withdrawal_index, processed_partial_withdrawals_count = (
+         get_pending_partial_withdrawals(state, withdrawal_index, withdrawals)
+     )
+     withdrawals.extend(partial_withdrawals)
+
+     builders_sweep_withdrawals, withdrawal_index, processed_builders_sweep_count = (
+         get_builders_sweep_withdrawals(state, withdrawal_index, withdrawals)
+     )
+     withdrawals.extend(builders_sweep_withdrawals)
+
++    legacy_deposit_refunds, withdrawal_index, processed_legacy_deposit_refunds_count = (
++        get_legacy_deposit_refunds(state, withdrawal_index, withdrawals)
++    )
++    withdrawals.extend(legacy_deposit_refunds)
++
+     validators_sweep_withdrawals, withdrawal_index, processed_validators_sweep_count = (
+         get_validators_sweep_withdrawals(state, withdrawal_index, withdrawals)
+     )
+     withdrawals.extend(validators_sweep_withdrawals)
+
+     return ExpectedWithdrawals(
+         withdrawals,
+         processed_builder_withdrawals_count,
+         processed_partial_withdrawals_count,
+         processed_builders_sweep_count,
++        processed_legacy_deposit_refunds_count,
+         processed_validators_sweep_count,
+     )
+```
+
+</details>
+
+##### New `update_legacy_deposit_refunds`
+
+*[New in Izar:EIP8394]*
+
+```python
+def update_legacy_deposit_refunds(
+    state: BeaconState, processed_legacy_deposit_refunds_count: Uint64
+) -> None:
+    state.legacy_deposit_refunds = state.legacy_deposit_refunds[
+        processed_legacy_deposit_refunds_count:
+    ]
+```
+
+##### Modified `process_withdrawals`
+
+*[Modified in Izar:EIP8394]*
+
+```python
+def process_withdrawals(
+    state: BeaconState,
+) -> None:
+    # Return early if the parent block is empty
+    if state.latest_block_hash != state.latest_execution_payload_bid.block_hash:
+        return
+
+    # Get expected withdrawals
+    expected = get_expected_withdrawals(state)
+
+    # Apply expected withdrawals
+    apply_withdrawals(state, expected.withdrawals)
+
+    # Update withdrawals fields in the state
+    update_next_withdrawal_index(state, expected.withdrawals)
+    update_payload_expected_withdrawals(state, expected.withdrawals)
+    update_builder_pending_withdrawals(state, expected.processed_builder_withdrawals_count)
+    update_pending_partial_withdrawals(state, expected.processed_partial_withdrawals_count)
+    update_next_withdrawal_builder_index(state, expected.processed_builders_sweep_count)
+    # [New in Izar:EIP8394]
+    update_legacy_deposit_refunds(state, expected.processed_legacy_deposit_refunds_count)
+    update_next_withdrawal_validator_index(state, expected.withdrawals)
+```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ def process_withdrawals(
+     state: BeaconState,
+ ) -> None:
+     if state.latest_block_hash != state.latest_execution_payload_bid.block_hash:
+         return
+
+     expected = get_expected_withdrawals(state)
+
+     apply_withdrawals(state, expected.withdrawals)
+
+     update_next_withdrawal_index(state, expected.withdrawals)
+     update_payload_expected_withdrawals(state, expected.withdrawals)
+     update_builder_pending_withdrawals(state, expected.processed_builder_withdrawals_count)
+     update_pending_partial_withdrawals(state, expected.processed_partial_withdrawals_count)
+     update_next_withdrawal_builder_index(state, expected.processed_builders_sweep_count)
++    update_legacy_deposit_refunds(state, expected.processed_legacy_deposit_refunds_count)
+     update_next_withdrawal_validator_index(state, expected.withdrawals)
 ```
 
 </details>
@@ -3737,8 +3952,10 @@ def process_attestation(
 
 Queue the full amount to the destination in the withdrawal credentials. Only
 `0x01`, `0x02` and `0xB0` credentials specify an execution address, in the last
-20 bytes. Deposits with other credentials receive no refund. Refunds use the
-ordinary builder withdrawal ordering and payload limit. They consume no
+20 bytes. Deposits with other credentials receive no refund. Refunds are queued
+separately from builder payouts and drained after builder withdrawals, partial
+withdrawals and builder sweeps, up to
+`MAX_LEGACY_DEPOSIT_REFUNDS_PER_WITHDRAWALS_SWEEP` per payload. They consume no
 validator deposit churn.
 
 ```python
@@ -3749,10 +3966,9 @@ def queue_legacy_deposit_refund(state: BeaconState, credentials: Bytes32, amount
         BUILDER_WITHDRAWAL_PREFIX,
     ):
         return
-    state.builder_pending_withdrawals.append(
-        BuilderPendingWithdrawal(
-            builder_index=BUILDER_INDEX_DEPOSIT_REFUND,
-            fee_recipient=ExecutionAddress(credentials[12:]),
+    state.legacy_deposit_refunds.append(
+        LegacyDepositRefund(
+            execution_address=ExecutionAddress(credentials[12:]),
             amount=amount,
         )
     )

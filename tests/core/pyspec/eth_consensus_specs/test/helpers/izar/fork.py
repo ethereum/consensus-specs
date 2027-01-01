@@ -128,15 +128,15 @@ def run_fork_test(post_spec, pre_state):
         credentials = validator_credentials.get(deposit.pubkey, deposit.withdrawal_credentials)
         if credentials[:1] in (*validator_prefixes, post_spec.BUILDER_WITHDRAWAL_PREFIX):
             refunds.append(
-                post_spec.BuilderPendingWithdrawal(
-                    fee_recipient=credentials[12:],
+                post_spec.LegacyDepositRefund(
+                    execution_address=credentials[12:],
                     amount=deposit.amount,
-                    builder_index=post_spec.BUILDER_INDEX_DEPOSIT_REFUND,
                 )
             )
     assert list(post_state.builder_pending_withdrawals) == (
-        list(pre_state.builder_pending_withdrawals) + paid + refunds
+        list(pre_state.builder_pending_withdrawals) + paid
     )
+    assert list(post_state.legacy_deposit_refunds) == refunds
 
     # The exit and consolidation queues are carried
     assert post_state.earliest_exit_epoch == pre_state.earliest_exit_epoch

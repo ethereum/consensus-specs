@@ -30,6 +30,11 @@ MAX_LEGACY_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD: 64
 # 2**6 (= 64)
 MAX_VALIDATOR_DEPOSIT_REQUESTS_PER_PAYLOAD: 64
 
+# Withdrawals processing
+# ---------------------------------------------------------------
+# 2**1 (= 2) legacy deposit refunds
+MAX_LEGACY_DEPOSIT_REFUNDS_PER_WITHDRAWALS_SWEEP: 2
+
 # Pending deposits processing
 # ---------------------------------------------------------------
 # 2**7 (= 128) pending deposits
