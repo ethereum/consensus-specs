@@ -255,6 +255,7 @@ def test_invalid_bad_merkle_proof(spec, state):
 
 @with_all_phases_from_to(PHASE0, FULU)
 @spec_state_test
+@always_bls
 def test_key_validate_invalid_subgroup(spec, state):
     validator_index = len(state.validators)
     amount = spec.MAX_EFFECTIVE_BALANCE
@@ -273,6 +274,7 @@ def test_key_validate_invalid_subgroup(spec, state):
 
 @with_all_phases_from_to(PHASE0, FULU)
 @spec_state_test
+@always_bls
 def test_key_validate_invalid_decompression(spec, state):
     validator_index = len(state.validators)
     amount = spec.MAX_EFFECTIVE_BALANCE
@@ -291,6 +293,7 @@ def test_key_validate_invalid_decompression(spec, state):
 
 @with_all_phases_from_to(PHASE0, FULU)
 @spec_state_test
+@always_bls
 def test_key_validate_invalid_not_on_curve(spec, state):
     validator_index = len(state.validators)
     amount = spec.MAX_EFFECTIVE_BALANCE
@@ -309,6 +312,7 @@ def test_key_validate_invalid_not_on_curve(spec, state):
 
 @with_all_phases_from_to(PHASE0, FULU)
 @spec_state_test
+@always_bls
 def test_key_validate_invalid_identity(spec, state):
     validator_index = len(state.validators)
     amount = spec.MAX_EFFECTIVE_BALANCE
