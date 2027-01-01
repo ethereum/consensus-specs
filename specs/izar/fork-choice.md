@@ -48,7 +48,8 @@ upgrade epoch and caches it there.
 
 *[Modified in Izar:EIP8530:EIP8560]*
 
-*Note*: Attester slashings are enabled again.
+*Note*: Attester slashings are enabled again for blocks from `IZAR_FORK_EPOCH`
+on. An earlier block with attester slashings stays invalid.
 
 ```python
 def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
@@ -84,6 +85,11 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
         store.finalized_checkpoint.epoch,
     )
     assert store.finalized_checkpoint.root == finalized_checkpoint_block
+
+    # [Modified in Izar:EIP8560]
+    epoch = compute_epoch_at_slot(block.slot)
+    if ATTESTER_SLASHINGS_DISABLED_EPOCH <= epoch < IZAR_FORK_EPOCH:
+        assert len(block.body.attester_slashings) == 0
 
     # Make a copy of the state to avoid mutability issues
     state = store.block_states[block.parent_root].copy()
@@ -148,8 +154,10 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
      assert store.finalized_checkpoint.root == finalized_checkpoint_block
 
 -    if compute_epoch_at_slot(block.slot) >= ATTESTER_SLASHINGS_DISABLED_EPOCH:
--        assert len(block.body.attester_slashings) == 0
--
++    epoch = compute_epoch_at_slot(block.slot)
++    if ATTESTER_SLASHINGS_DISABLED_EPOCH <= epoch < IZAR_FORK_EPOCH:
+         assert len(block.body.attester_slashings) == 0
+
      state = store.block_states[block.parent_root].copy()
 
      state_transition(state, signed_block, validate_result=True)
