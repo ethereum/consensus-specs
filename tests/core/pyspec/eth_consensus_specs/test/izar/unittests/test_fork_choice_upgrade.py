@@ -1,4 +1,5 @@
 from eth_consensus_specs.test.context import (
+    always_bls,
     expect_assertion_error,
     get_copy_of_spec,
     never_bls,
@@ -10,6 +11,7 @@ from eth_consensus_specs.test.context import (
 )
 from eth_consensus_specs.test.helpers.attestations import (
     get_valid_attestation,
+    get_valid_attestations_at_slot,
     state_transition_with_full_block,
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block
@@ -45,12 +47,13 @@ CAP = 32
 FORK_EPOCH = 2
 
 
-def add_late_heze_block(spec, post_spec, store, state, slot):
+def add_late_heze_block(spec, post_spec, store, state, slot, attestations=()):
     """
     Build a Heze block at ``slot`` on ``state``, and import it with the Izar
     spec into a store that has already reached the upgrade.
     """
     block = build_empty_block(spec, state, slot=slot)
+    block.body.attestations = spec.Attestations(data=list(attestations))
     signed = state_transition_and_sign_block(spec, state, block)
     post_spec.on_block(store, signed)
     return signed.message.hash_tree_root()
@@ -440,32 +443,147 @@ def test_fast_confirmation_end_to_end_across_upgrade(spec, phases, state):
 @spec_test
 @with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "IZAR_FORK_EPOCH": FORK_EPOCH})
 @with_state
-@never_bls
-def test_on_attestation_ignores_votes_from_before_the_upgrade(spec, phases, state):
+@always_bls
+def test_on_attestation_applies_votes_from_before_the_upgrade(spec, phases, state):
     """
     A vote of the last Heze slot can only be applied from the first Izar slot
-    on. Heze still accepts it then, and Izar does not.
+    on. It is checked against the Heze state of its target, even if fork choice
+    has already advanced that block to the upgrade. It is applied until the end
+    of the upgrade epoch.
     """
     post_spec, store, _ = setup_heze_store(spec, phases, state)
     fork_slot = post_spec.compute_start_slot_at_epoch(FORK_EPOCH)
-    add_late_heze_block(spec, post_spec, store, state, fork_slot - 1)
+    head_root = add_late_heze_block(spec, post_spec, store, state, fork_slot - 1)
+    vote = get_valid_attestation(spec, state, slot=state.slot, signed=True)
+    assert vote.data.beacon_block_root == head_root
+    target = vote.data.target
+    assert target.epoch == FORK_EPOCH - 1
+    post_spec.get_checkpoint_state(store, target)
 
-    vote = get_valid_attestation(spec, state, slot=state.slot, signed=False)
-    spec.validate_on_attestation(store, vote, is_from_block=False)
-
-    attestation = post_spec.Attestation(
-        aggregation_bits=list(vote.aggregation_bits),
-        data=vote.data,
-        committee_bits=vote.committee_bits,
-        signature=post_spec.XMSSSignatures(
-            data=[post_spec.XMSSSignature() for _ in vote.aggregation_bits]
-        ),
-    )
-    expect_assertion_error(
-        lambda: post_spec.validate_on_attestation(store, attestation, is_from_block=False)
-    )
-    expect_assertion_error(lambda: post_spec.on_attestation(store, attestation))
+    invalid_vote = vote.copy()
+    invalid_vote.signature = get_valid_attestation(
+        spec, state, slot=state.slot - 1, signed=True
+    ).signature
+    expect_assertion_error(lambda: post_spec.on_attestation(store, invalid_vote))
     assert len(store.latest_messages) == 0
+
+    message = post_spec.LatestMessage(slot=state.slot, root=head_root, payload_present=False)
+    expected_messages = dict.fromkeys(spec.get_attesting_indices(state, vote), message)
+    last_slot = fork_slot + post_spec.SLOTS_PER_EPOCH - 1
+    for slot in (fork_slot, last_slot):
+        store.latest_messages = {}
+        store.time_ms = post_spec.compute_time_at_slot_ms(store.genesis_time_ms, slot)
+        post_spec.on_attestation(store, vote)
+        assert store.latest_messages == expected_messages
+    assert isinstance(store.checkpoint_states[target], spec.BeaconState)
+
+    store.latest_messages = {}
+    store.time_ms = post_spec.compute_time_at_slot_ms(store.genesis_time_ms, last_slot + 1)
+    expect_assertion_error(lambda: post_spec.on_attestation(store, vote))
+    assert len(store.latest_messages) == 0
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@with_presets([MINIMAL], reason="too slow")
+@spec_test
+@with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "IZAR_FORK_EPOCH": FORK_EPOCH})
+@with_state
+@always_bls
+def test_on_attestation_applies_votes_from_late_heze_block(spec, phases, state):
+    """
+    The votes in a Heze block are applied when the block is imported, also after
+    the upgrade epoch.
+    """
+    post_spec, store, _ = setup_heze_store(spec, phases, state)
+    fork_slot = post_spec.compute_start_slot_at_epoch(FORK_EPOCH)
+    next_epoch_slot = fork_slot + post_spec.SLOTS_PER_EPOCH
+    store.time_ms = post_spec.compute_time_at_slot_ms(store.genesis_time_ms, next_epoch_slot)
+    voted_root = add_late_heze_block(spec, post_spec, store, state, fork_slot - 2)
+    vote = get_valid_attestation(spec, state, slot=state.slot, signed=True)
+    voters = spec.get_attesting_indices(state, vote)
+    root = add_late_heze_block(spec, post_spec, store, state, fork_slot - 1, [vote])
+
+    for block_vote in store.blocks[root].body.attestations:
+        expect_assertion_error(lambda vote=block_vote: post_spec.on_attestation(store, vote))
+        post_spec.on_attestation(store, block_vote, is_from_block=True)
+    message = post_spec.LatestMessage(slot=fork_slot - 2, root=voted_root, payload_present=False)
+    assert store.latest_messages == dict.fromkeys(voters, message)
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@with_presets([MINIMAL], reason="too slow")
+@spec_test
+@with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "IZAR_FORK_EPOCH": FORK_EPOCH})
+@with_state
+@never_bls
+def test_get_head_counts_votes_for_the_last_heze_block(spec, phases, state):
+    """
+    The votes of the last Heze slot keep its block the head when the first Izar
+    block does not build on it, and still count after the upgrade epoch.
+    """
+    post_spec, store, _ = setup_heze_store(spec, phases, state)
+    fork_slot = post_spec.compute_start_slot_at_epoch(FORK_EPOCH)
+    izar_state = state.copy()
+    spec.process_slots(izar_state, fork_slot)
+    izar_state = post_spec.upgrade_to_izar(izar_state)
+    heze_root = add_late_heze_block(spec, post_spec, store, state, fork_slot - 1)
+
+    signed_block = _state_transition_and_sign_block_at_slot(post_spec, izar_state)
+    post_spec.on_block(store, signed_block)
+    izar_root = signed_block.message.hash_tree_root()
+    assert store.proposer_boost_root == izar_root
+    assert post_spec.get_head(store).root == izar_root
+
+    for vote in get_valid_attestations_at_slot(state, spec, state.slot):
+        post_spec.on_attestation(store, vote)
+    assert post_spec.get_head(store).root == heze_root
+
+    node = post_spec.ForkChoiceNode(root=heze_root, payload_status=post_spec.PAYLOAD_STATUS_PENDING)
+    weight = post_spec.get_weight(store, node)
+    assert weight > 0
+    next_epoch_slot = fork_slot + post_spec.SLOTS_PER_EPOCH
+    time_ms = post_spec.compute_time_at_slot_ms(store.genesis_time_ms, next_epoch_slot)
+    post_spec.on_tick(store, time_ms)
+    assert post_spec.get_weight(store, node) == weight
+    assert post_spec.get_head(store).root == heze_root
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@with_presets([MINIMAL], reason="too slow")
+@spec_test
+@with_config_overrides({**NO_ORBIT, "CORE_SIZE": CAP, "IZAR_FORK_EPOCH": FORK_EPOCH})
+@with_state
+@never_bls
+def test_on_attestation_keeps_newer_votes_across_the_upgrade(spec, phases, state):
+    """
+    A vote of the upgrade epoch replaces the same validator's vote from before
+    the upgrade, and a vote from a late Heze block does not replace it.
+    """
+    post_spec, store, root = setup_heze_store(spec, phases, state)
+    fork_slot = post_spec.compute_start_slot_at_epoch(FORK_EPOCH)
+    heze_root = add_late_heze_block(spec, post_spec, store, state, fork_slot - 2)
+    heze_vote = get_valid_attestation(spec, state, slot=state.slot)
+    post_spec.on_attestation(store, heze_vote)
+    heze_voters = set(store.latest_messages)
+
+    # Every member of the core votes for the root in the upgrade epoch
+    last_slot = fork_slot + post_spec.SLOTS_PER_EPOCH - 1
+    izar_state = post_spec.get_checkpoint_state(store, store.justified_checkpoint).copy()
+    post_spec.process_slots(izar_state, last_slot)
+    time_ms = post_spec.compute_time_at_slot_ms(store.genesis_time_ms, last_slot + 1)
+    post_spec.on_tick(store, time_ms)
+    for slot in range(fork_slot, last_slot + 1):
+        for vote in get_valid_attestations_at_slot(izar_state, post_spec, slot):
+            post_spec.on_attestation(store, vote)
+    core = post_spec.get_fork_choice_indices(izar_state)
+    assert 0 < len(heze_voters & core) < len(heze_voters)
+
+    late_root = add_late_heze_block(spec, post_spec, store, state, fork_slot - 1, [heze_vote])
+    for vote in store.blocks[late_root].body.attestations:
+        post_spec.on_attestation(store, vote, is_from_block=True)
+    for index in heze_voters:
+        expected_root = root if index in core else heze_root
+        assert store.latest_messages[index].root == expected_root
 
 
 @with_phases(phases=[HEZE], other_phases=[IZAR])

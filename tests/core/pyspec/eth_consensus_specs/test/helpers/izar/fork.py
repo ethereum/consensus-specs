@@ -400,8 +400,8 @@ def core_tie_rank(spec, state, epoch, index):
 def enable_cross_fork_dispatch(pre_spec, post_spec):
     """
     Give a copy of ``post_spec`` polymorphic dispatch across the Heze -> Izar
-    boundary for state-transition and committee helpers, matching how clients
-    dispatch by fork.
+    boundary for state-transition, committee and attestation helpers, matching
+    how clients dispatch by fork.
     """
     fork_slot = post_spec.compute_start_slot_at_epoch(post_spec.config.IZAR_FORK_EPOCH)
     post_process_slots = post_spec.process_slots
@@ -409,6 +409,8 @@ def enable_cross_fork_dispatch(pre_spec, post_spec):
     post_process_justification = post_spec.process_justification_and_finalization
     post_committee_count = post_spec.get_committee_count_per_slot
     post_beacon_committee = post_spec.get_beacon_committee
+    post_indexed_attestation = post_spec.get_indexed_attestation
+    post_is_valid_indexed_attestation = post_spec.is_valid_indexed_attestation
 
     def process_slots(state, slot):
         if isinstance(state, pre_spec.BeaconState):
@@ -453,11 +455,23 @@ def enable_cross_fork_dispatch(pre_spec, post_spec):
             return pre_spec.get_beacon_committee(state, slot, index)
         return post_beacon_committee(state, slot, index)
 
+    def get_indexed_attestation(state, attestation):
+        if isinstance(state, pre_spec.BeaconState):
+            return pre_spec.get_indexed_attestation(state, attestation)
+        return post_indexed_attestation(state, attestation)
+
+    def is_valid_indexed_attestation(state, indexed_attestation):
+        if isinstance(state, pre_spec.BeaconState):
+            return pre_spec.is_valid_indexed_attestation(state, indexed_attestation)
+        return post_is_valid_indexed_attestation(state, indexed_attestation)
+
     post_spec.process_slots = process_slots
     post_spec.state_transition = state_transition
     post_spec.process_justification_and_finalization = process_justification_and_finalization
     post_spec.get_committee_count_per_slot = get_committee_count_per_slot
     post_spec.get_beacon_committee = get_beacon_committee
+    post_spec.get_indexed_attestation = get_indexed_attestation
+    post_spec.is_valid_indexed_attestation = is_valid_indexed_attestation
 
 
 def setup_heze_store(spec, phases, state):
