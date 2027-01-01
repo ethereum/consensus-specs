@@ -303,6 +303,8 @@ def test_invalid_all_zeroed_sig(spec, state):
     yield "pre", state
 
     block = build_empty_block_for_next_slot(spec, state)
+    # Set the correct state root, so that only the signature is invalid
+    state_transition_and_sign_block(spec, state.copy(), block)
     invalid_signed_block = spec.SignedBeaconBlock(message=block)
     expect_assertion_error(lambda: spec.state_transition(state, invalid_signed_block))
 
@@ -317,6 +319,8 @@ def test_invalid_incorrect_block_sig(spec, state):
     yield "pre", state
 
     block = build_empty_block_for_next_slot(spec, state)
+    # Set the correct state root, so that only the signature is invalid
+    state_transition_and_sign_block(spec, state.copy(), block)
     domain = spec.get_domain(
         state, spec.DOMAIN_BEACON_PROPOSER, spec.compute_epoch_at_slot(block.slot)
     )
