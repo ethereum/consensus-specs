@@ -2,6 +2,7 @@ from random import Random
 
 from eth_consensus_specs.test.context import (
     always_bls,
+    expect_assertion_error,
     GLOAS,
     HEZE,
     spec_state_test,
@@ -25,6 +26,7 @@ from eth_consensus_specs.test.helpers.attester_slashings import (
 from eth_consensus_specs.test.helpers.block import (
     build_empty_block,
     build_empty_block_for_next_slot,
+    sign_block,
 )
 from eth_consensus_specs.test.helpers.bls_to_execution_changes import get_signed_address_change
 from eth_consensus_specs.test.helpers.constants import IZAR
@@ -436,8 +438,18 @@ def test_process_parent_execution_payload__wrong_execution_requests_root(spec, s
     # Inject a non-empty deposit so the hash diverges from the committed root
     block.body.parent_execution_requests = get_non_empty_execution_requests(spec)
 
+    # Use the state root of a client that does not check the requests root
+    lenient_state = state.copy()
+    spec.process_slots(lenient_state, block.slot)
+    lenient_state.latest_execution_payload_bid.execution_requests_root = spec.hash_tree_root(
+        block.body.parent_execution_requests
+    )
+    spec.process_block(lenient_state, block)
+    block.state_root = lenient_state.hash_tree_root()
+    signed_block = sign_block(spec, lenient_state, block)
+
     yield "pre", state
-    signed_block = state_transition_and_sign_block(spec, state, block, expect_fail=True)
+    expect_assertion_error(lambda: spec.state_transition(state, signed_block))
 
     yield "blocks", [signed_block]
     yield "post", None
