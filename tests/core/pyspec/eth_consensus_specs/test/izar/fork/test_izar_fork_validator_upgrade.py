@@ -1,8 +1,10 @@
 from eth_consensus_specs.test.context import (
+    always_bls,
     spec_test,
     with_phases,
     with_state,
 )
+from eth_consensus_specs.test.helpers.bls_to_execution_changes import get_signed_address_change
 from eth_consensus_specs.test.helpers.constants import (
     HEZE,
     IZAR,
@@ -41,3 +43,38 @@ def test_fork_unregistered_validator_withdrawable_at_fork_epoch(spec, phases, st
     )
     assert validator.exit_epoch == current_epoch - 1
     assert validator.withdrawable_epoch == delayed_epoch
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@spec_test
+@with_state
+@always_bls
+@with_meta_tags(IZAR_FORK_TEST_META_TAGS)
+def test_fork_preserves_presigned_withdrawal_change(spec, phases, state):
+    index = 1
+    register_xmss_pubkeys(spec, state, [i for i in range(len(state.validators)) if i != index])
+    signed = get_signed_address_change(spec, state, validator_index=index)
+    key = signed.message.from_bls_pubkey
+    state.validators[index].withdrawal_credentials = (
+        spec.BLS_WITHDRAWAL_PREFIX + spec.sha256(key)[1:]
+    )
+    # A different prefix with the same suffix cannot become a recovery credential.
+    state.validators[2].withdrawal_credentials = b"\xff" + spec.sha256(key)[1:]
+    post_spec = phases[IZAR]
+    post = yield from run_fork_test(post_spec, state)
+
+    # Exercise the first Izar block's operation path on a copy of the fork vector.
+    recovered = post.copy()
+    body = post_spec.BeaconBlockBody()
+    body.bls_to_execution_changes.append(signed)
+    post_spec.process_operations(recovered, body, state.slot)
+    validator = recovered.validators[index]
+    assert validator.execution_address == signed.message.to_execution_address
+    assert validator.exit_epoch == post.validators[index].exit_epoch == post.fork.epoch
+    assert validator.withdrawable_epoch == post.validators[index].withdrawable_epoch
+    assert not post_spec.is_fully_withdrawable_validator(
+        validator, recovered.balances[index], validator.withdrawable_epoch - 1
+    )
+    assert post_spec.is_fully_withdrawable_validator(
+        validator, recovered.balances[index], validator.withdrawable_epoch
+    )

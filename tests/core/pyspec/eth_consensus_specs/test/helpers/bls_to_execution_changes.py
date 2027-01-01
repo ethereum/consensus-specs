@@ -1,3 +1,4 @@
+from eth_consensus_specs.test.helpers.forks import is_post_izar
 from eth_consensus_specs.test.helpers.keys import privkeys, pubkey_to_privkey, pubkeys
 from eth_consensus_specs.utils import bls
 
@@ -39,8 +40,25 @@ def get_signed_address_change(
         to_execution_address=to_execution_address,
     )
 
-    signing_root = spec.compute_signing_root(address_change, domain)
+    signing_spec = spec.heze if is_post_izar(spec) else spec
+    signing_root = signing_spec.compute_signing_root(address_change, domain)
     return spec.SignedBLSToExecutionChange(
         message=address_change,
         signature=bls.Sign(withdrawal_privkey, signing_root),
     )
+
+
+def prepare_legacy_withdrawal_change(spec, state):
+    validator = state.validators[0]
+    validator.version = spec.BLS_VALIDATOR_VERSION
+    validator.execution_address = spec.ExecutionAddress()
+    validator.exit_epoch = validator.withdrawable_epoch = spec.get_current_epoch(state)
+    signed = get_signed_address_change(spec, state)
+    state.legacy_withdrawal_credentials.append(
+        spec.LegacyWithdrawalCredential(
+            validator_index=0,
+            withdrawal_credentials=spec.BLS_WITHDRAWAL_PREFIX
+            + spec.sha256(signed.message.from_bls_pubkey)[1:],
+        )
+    )
+    return signed
