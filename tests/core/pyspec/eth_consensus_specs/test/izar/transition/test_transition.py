@@ -420,7 +420,6 @@ def test_transition_exited_builder_pays_last_pre_fork_payload(
     balance, payment = 1000 * unit, 900 * unit
     state.builders[builder_index].balance = balance
     builder_address = state.builders[builder_index].execution_address
-    register_xmss_pubkeys(spec, state)
     register_builder_xmss_pubkeys(spec, state, range(1, len(state.builders)))
     # Its placement in the builder list is finalized, so it is active
     state.finalized_checkpoint.epoch = state.builders[builder_index].deposit_epoch + 1

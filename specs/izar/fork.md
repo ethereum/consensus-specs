@@ -465,23 +465,30 @@ def compute_builder_pending_withdrawals(
 
 #### New `compute_builder_pending_payments`
 
+*Note*: The payment for the latest block is kept, so that the next block can
+settle it when it builds on that block's payload. No block can settle an older
+payment, so that of an unregistered builder is cleared, after being paid if it
+reached the quorum, see `compute_builder_pending_withdrawals`.
+
 ```python
 def compute_builder_pending_payments(pre: heze.BeaconState) -> BuilderPendingPayments:
     """
     Return the builder pending payments, with those of unregistered builders
-    that reached the quorum cleared.
+    cleared, except that for the latest block if it has not reached the quorum.
     """
     builder_pubkeys = [
         registration.builder_pubkey for registration in get_eligible_builder_pq_registrations(pre)
     ]
     quorum = heze.get_builder_payment_quorum_threshold(pre)
+    latest_payment_index = pre.latest_block_header.slot % SLOTS_PER_EPOCH
     payments = []
-    for payment in pre.builder_pending_payments:
+    for index, payment in enumerate(pre.builder_pending_payments):
         if payment.withdrawal.amount == 0:
             payments.append(payment)
             continue
         builder = pre.builders[payment.withdrawal.builder_index]
-        if builder.pubkey not in builder_pubkeys and payment.weight >= quorum:
+        is_unsettled = index == latest_payment_index and payment.weight < quorum
+        if builder.pubkey not in builder_pubkeys and not is_unsettled:
             payments.append(BuilderPendingPayment.empty())
         else:
             payments.append(payment)
