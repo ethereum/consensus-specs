@@ -3010,18 +3010,19 @@ def get_builders_sweep_withdrawals(
 
         builder = state.builders[builder_index]
         # [Modified in Izar:EIP8394]
-        pending_balance = get_pending_balance_to_withdraw_for_builder(state, builder_index)
-        balance = saturating_sub(builder.balance, pending_balance)
-        if builder.withdrawable_epoch <= epoch and balance > 0:
-            withdrawals.append(
-                Withdrawal(
-                    index=withdrawal_index,
-                    validator_index=convert_builder_index_to_validator_index(builder_index),
-                    address=builder.execution_address,
-                    amount=balance,
+        if builder.withdrawable_epoch <= epoch and builder.balance > 0:
+            pending_balance = get_pending_balance_to_withdraw_for_builder(state, builder_index)
+            balance = saturating_sub(builder.balance, pending_balance)
+            if balance > 0:
+                withdrawals.append(
+                    Withdrawal(
+                        index=withdrawal_index,
+                        validator_index=convert_builder_index_to_validator_index(builder_index),
+                        address=builder.execution_address,
+                        amount=balance,
+                    )
                 )
-            )
-            withdrawal_index += 1
+                withdrawal_index += 1
 
         builder_index = (builder_index + 1) % len(state.builders)
         processed_count += 1
@@ -3054,18 +3055,28 @@ def get_builders_sweep_withdrawals(
 
          builder = state.builders[builder_index]
 -        balance = get_builder_balance_after_withdrawals(state, builder_index, all_withdrawals)
-+        pending_balance = get_pending_balance_to_withdraw_for_builder(state, builder_index)
-+        balance = saturating_sub(builder.balance, pending_balance)
-         if builder.withdrawable_epoch <= epoch and balance > 0:
-             withdrawals.append(
-                 Withdrawal(
-                     index=withdrawal_index,
-                     validator_index=convert_builder_index_to_validator_index(builder_index),
-                     address=builder.execution_address,
-                     amount=balance,
+-        if builder.withdrawable_epoch <= epoch and balance > 0:
+-            withdrawals.append(
+-                Withdrawal(
+-                    index=withdrawal_index,
+-                    validator_index=convert_builder_index_to_validator_index(builder_index),
+-                    address=builder.execution_address,
+-                    amount=balance,
++        if builder.withdrawable_epoch <= epoch and builder.balance > 0:
++            pending_balance = get_pending_balance_to_withdraw_for_builder(state, builder_index)
++            balance = saturating_sub(builder.balance, pending_balance)
++            if balance > 0:
++                withdrawals.append(
++                    Withdrawal(
++                        index=withdrawal_index,
++                        validator_index=convert_builder_index_to_validator_index(builder_index),
++                        address=builder.execution_address,
++                        amount=balance,
++                    )
                  )
-             )
-             withdrawal_index += 1
+-            )
+-            withdrawal_index += 1
++                withdrawal_index += 1
 
          builder_index = (builder_index + 1) % len(state.builders)
          processed_count += 1
