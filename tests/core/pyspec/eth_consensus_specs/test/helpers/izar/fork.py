@@ -78,7 +78,7 @@ def run_fork_test(post_spec, pre_state):
     # A builder that has not initiated an exit takes the key of its latest
     # registration, finalized or not. Any other builder takes a key derived
     # from its BLS public key and is exited, its payments that reached the
-    # quorum are paid and its other pending payments cleared.
+    # quorum are paid and cleared and its other pending payments kept.
     builder_keys = {
         registration.builder_pubkey: registration.pq_data
         for registration in pre_state.builder_pq_registrations
@@ -107,12 +107,12 @@ def run_fork_test(post_spec, pre_state):
             assert post_payment == pre_payment
             continue
         builder = pre_state.builders[pre_payment.withdrawal.builder_index]
-        if builder.pubkey in builder_keys:
+        is_registered = builder.pubkey in builder_keys
+        if is_registered or pre_payment.weight < quorum_of(post_spec, pre_state):
             assert post_payment == pre_payment
         else:
             assert post_payment == post_spec.BuilderPendingPayment()
-            if pre_payment.weight >= quorum_of(post_spec, pre_state):
-                paid.append(pre_payment.withdrawal)
+            paid.append(pre_payment.withdrawal)
     # A top-up is refunded to the validator, if that has an execution address
     validator_prefixes = (
         post_spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX,

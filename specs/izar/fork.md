@@ -469,18 +469,19 @@ def compute_builder_pending_withdrawals(
 def compute_builder_pending_payments(pre: heze.BeaconState) -> BuilderPendingPayments:
     """
     Return the builder pending payments, with those of unregistered builders
-    cleared.
+    that reached the quorum cleared.
     """
     builder_pubkeys = [
         registration.builder_pubkey for registration in get_eligible_builder_pq_registrations(pre)
     ]
+    quorum = heze.get_builder_payment_quorum_threshold(pre)
     payments = []
     for payment in pre.builder_pending_payments:
         if payment.withdrawal.amount == 0:
             payments.append(payment)
             continue
         builder = pre.builders[payment.withdrawal.builder_index]
-        if builder.pubkey not in builder_pubkeys:
+        if builder.pubkey not in builder_pubkeys and payment.weight >= quorum:
             payments.append(BuilderPendingPayment.empty())
         else:
             payments.append(payment)

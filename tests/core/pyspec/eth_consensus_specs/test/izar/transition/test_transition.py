@@ -399,6 +399,79 @@ def test_transition_exited_builder_with_payment_behind_refunds(
     yield "post", state
 
 
+@with_fork_metas(
+    [ForkMeta(pre_fork_name=HEZE, post_fork_name=IZAR, fork_epoch=4)],
+    earlier_forks_at_genesis=True,
+)
+def test_transition_exited_builder_pays_last_pre_fork_payload(
+    state, fork_epoch, spec, post_spec, pre_tag, post_tag
+):
+    """
+    The last Heze block has a full payload of a builder without a PQ
+    registration, and the first Izar block builds on it. The payment has no
+    votes at the upgrade, so the upgrade keeps it and that block settles it.
+    The exited builder pays it from its own balance and gets only the rest.
+    """
+    post_spec, _ = spec_with_config_overrides(
+        get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch}
+    )
+    builder_index = 0
+    unit = spec.MIN_DEPOSIT_AMOUNT
+    balance, payment = 1000 * unit, 900 * unit
+    state.builders[builder_index].balance = balance
+    builder_address = state.builders[builder_index].execution_address
+    register_xmss_pubkeys(spec, state)
+    register_builder_xmss_pubkeys(spec, state, range(1, len(state.builders)))
+    # Its placement in the builder list is finalized, so it is active
+    state.finalized_checkpoint.epoch = state.builders[builder_index].deposit_epoch + 1
+    state.slot = spec.compute_start_slot_at_epoch(state.finalized_checkpoint.epoch + 1)
+    yield "pre", state
+
+    fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
+    blocks = [pre_tag(block) for block in state_transition_across_slots(spec, state, fork_slot - 2)]
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.signed_execution_payload_bid = build_signed_bid(
+        spec,
+        state,
+        builder_index,
+        block.slot,
+        state.latest_block_hash,
+        block.parent_root,
+        fee_recipient=b"\x50" * 20,
+        value=payment,
+        block_hash=b"\x42" * 32,
+    )
+    blocks.append(pre_tag(state_transition_and_sign_block(spec, state, block)))
+
+    spec.process_slots(state, fork_slot)
+    state = post_spec.upgrade_to_izar(state)
+    assert state.builders[builder_index].withdrawable_epoch == fork_epoch
+    assert len(state.builder_pending_withdrawals) == 0
+
+    paid = []
+    for i in range(2):
+        if i > 0:
+            post_spec.process_slots(state, state.slot + 1)
+        block = _build_block_on_full_parent(post_spec, state, post_spec.ExecutionRequests())
+        block.body.signed_execution_payload_bid.message.block_hash = bytes([0x43 + i]) * 32
+        post_spec.process_block(state, block)
+        block.state_root = state.hash_tree_root()
+        blocks.append(post_tag(sign_block(post_spec, state, block)))
+        paid += [
+            (withdrawal.address, withdrawal.amount)
+            for withdrawal in state.payload_expected_withdrawals
+            if withdrawal.validator_index
+            == post_spec.convert_builder_index_to_validator_index(builder_index)
+        ]
+
+    assert sorted(paid) == sorted([(b"\x50" * 20, payment), (builder_address, balance - payment)])
+    assert len(state.builder_pending_withdrawals) == 0
+    assert state.builders[builder_index].balance == 0
+
+    yield "blocks", blocks
+    yield "post", state
+
+
 @with_fork_metas([ForkMeta(pre_fork_name=HEZE, post_fork_name=IZAR, fork_epoch=2)])
 @never_bls
 def test_transition_with_unregistered(state, fork_epoch, spec, post_spec, pre_tag, post_tag):

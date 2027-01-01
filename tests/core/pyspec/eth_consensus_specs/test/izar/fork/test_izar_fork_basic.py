@@ -127,7 +127,8 @@ def test_fork_unregistered_builder_payment_paid(spec, phases, state):
     """
     A settled payment of a builder that did not register is kept, and its
     pending payment that reached the quorum is paid as a withdrawal and
-    cleared, as in EIP-8530; one below the quorum is only cleared.
+    cleared, as in EIP-8530. One below the quorum is kept, so that the next
+    block can still settle it.
     """
     register_xmss_pubkeys(spec, state)
     register_builder_xmss_pubkeys(spec, state, range(1, len(state.builders)))
@@ -141,13 +142,14 @@ def test_fork_unregistered_builder_payment_paid(spec, phases, state):
         withdrawal=withdrawal,
     )
     state.builder_pending_withdrawals.append(withdrawal)
-    # Below the quorum: cleared, not paid
-    state.builder_pending_payments[1] = spec.BuilderPendingPayment(weight=0, withdrawal=withdrawal)
+    # Below the quorum: kept, not paid
+    unpaid = spec.BuilderPendingPayment(weight=0, withdrawal=withdrawal)
+    state.builder_pending_payments[1] = unpaid
     post_state = yield from run_fork_test(phases[IZAR], state)
 
     post_spec = phases[IZAR]
     assert post_state.builder_pending_payments[0] == post_spec.BuilderPendingPayment()
-    assert post_state.builder_pending_payments[1] == post_spec.BuilderPendingPayment()
+    assert post_state.builder_pending_payments[1] == unpaid
     assert list(post_state.builder_pending_withdrawals[-2:]) == [withdrawal, withdrawal]
     assert post_state.builders[0].withdrawable_epoch == post_state.fork.epoch
 
@@ -161,7 +163,7 @@ def test_fork_registered_builder_payments_kept(spec, phases, state):
     The pending payments of a builder that registered stay in their slots with
     their weight, and none is paid at the upgrade, whether it reached the
     quorum or not. That of a builder that did not register, between them, is
-    cleared.
+    below the quorum and is kept too.
     """
     register_xmss_pubkeys(spec, state)
     registered, unregistered = 0, 1
@@ -184,7 +186,6 @@ def test_fork_registered_builder_payments_kept(spec, phases, state):
     pre_withdrawals = list(state.builder_pending_withdrawals)
     post_state = yield from run_fork_test(phases[IZAR], state)
 
-    pre_payments[first + 1] = phases[IZAR].BuilderPendingPayment()
     assert list(post_state.builder_pending_payments) == pre_payments
     assert list(post_state.builder_pending_withdrawals) == pre_withdrawals
 
