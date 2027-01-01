@@ -3476,3 +3476,84 @@ def test_gossip_execution_payload_bid__valid_requires_state_advanced_across_epoc
     )
 
     yield "messages", "meta", messages
+
+
+@with_gloas_and_later
+@spec_state_test_with_matching_config
+def test_gossip_execution_payload_bid__valid_builder_activated_across_epoch(spec, state):
+    """
+    A bid from a builder that only becomes active because validation advances
+    the state across the epoch boundary.
+
+    The chain finalizes nothing before the transition into epoch 4, so at the
+    bid's parent (the last slot of epoch 3) builder 0 is not active, as its
+    deposit_epoch (0) is not less than the finalized epoch (0). Validation
+    advances the state to the bid's slot (the first slot of epoch 4), where
+    process_justification_and_finalization has finalized epoch 2 and the
+    builder is active -- so the bid is valid. If the advance were removed,
+    validation would yield a "reject" instead.
+    """
+    anchor_state = state.copy()
+    yield "topic", "meta", "execution_payload_bid"
+
+    store, blocks, parent_root = setup_store_advanced_for_bid(
+        spec, state, head_slot=spec.compute_start_slot_at_epoch(spec.Epoch(4)) - 1
+    )
+    head_payload = record_head_payload(spec, state, store, blocks)
+    yield "state", anchor_state
+    for signed in blocks:
+        yield get_filename(signed), signed
+    yield "blocks", "meta", get_blocks_meta(blocks, head_payload)
+
+    builder_index = spec.BuilderIndex(0)
+    assert not spec.is_active_builder(state, builder_index)
+    advanced_state = state.copy()
+    spec.process_slots(advanced_state, spec.Slot(state.slot + 1))
+    assert spec.is_active_builder(advanced_state, builder_index)
+
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, state.slot)
+    messages = []
+    (
+        seen,
+        common_fee,
+        parent_gas_limit,
+        proposal_slot,
+        parent_block_hash,
+        current_time_ms,
+    ) = yield from _seed_bid_context(spec, state, store, head_payload, messages, current_time_ms)
+
+    # The first proposal slot after the parent is the first slot of the next
+    # epoch, so validating the bid must advance the state across the boundary.
+    assert spec.compute_epoch_at_slot(proposal_slot) == spec.compute_epoch_at_slot(state.slot) + 1
+    signed_bid = build_signed_bid(
+        spec,
+        state,
+        builder_index=builder_index,
+        slot=proposal_slot,
+        parent_block_hash=parent_block_hash,
+        parent_block_root=parent_root,
+        fee_recipient=common_fee,
+        gas_limit=parent_gas_limit,
+        value=spec.Gwei(1),
+    )
+    yield get_filename(signed_bid), signed_bid
+
+    current_time_ms += 40
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_execution_payload_bid=signed_bid,
+        current_time_ms=current_time_ms,
+    )
+    assert result == "valid"
+    assert reason is None
+    messages.append(
+        {
+            "current_time_ms": int(current_time_ms),
+            "message": get_filename(signed_bid),
+            "expected": result,
+        }
+    )
+
+    yield "messages", "meta", messages
