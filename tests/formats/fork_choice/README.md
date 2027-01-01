@@ -328,10 +328,12 @@ Each file is an SSZ-snappy encoded `PayloadAttestationMessage`.
      - For the `on_block` execution step: if
        `len(block.message.body.attestations) > 0`, execute each attestation with
        `on_attestation(store, attestation)` after executing
-       `on_block(store, block)`. For Gloas and later forks, if
-       `len(block.message.body.payload_attestations) > 0`, expand each
-       `PayloadAttestation` into its constituent `PayloadAttestationMessage`
-       values and execute each one with
+       `on_block(store, block)`. Then, if
+       `len(block.message.body.attester_slashings) > 0`, execute each attester
+       slashing with `on_attester_slashing(store, attester_slashing)`. For Gloas
+       and later forks, if `len(block.message.body.payload_attestations) > 0`,
+       expand each `PayloadAttestation` into its constituent
+       `PayloadAttestationMessage` values and execute each one with
        `on_payload_attestation_message(store, ptc_message, is_from_block=True)`
        after executing `on_block(store, block)`.
      - For the `on_execution_payload_envelope` execution step: look up the
