@@ -75,7 +75,7 @@ def get_blocks_meta(blocks, head_payload=None):
     return entries
 
 
-def setup_store_advanced_for_bid(spec, state, head_gas_limit=None, finalize=True):
+def setup_store_advanced_for_bid(spec, state, head_gas_limit=None, finalize=True, head_slot=None):
     """
     Build a genesis store and advance ``state`` to the first slot of epoch 4,
     recording every produced block and its post-state in the store. The first
@@ -83,14 +83,17 @@ def setup_store_advanced_for_bid(spec, state, head_gas_limit=None, finalize=True
     carry all attestations, so that epoch 2 is finalized and the builders are
     active, as their ``deposit_epoch`` (0 at genesis) is less than the finalized
     epoch. All blocks are empty if ``finalize`` is False. If ``head_gas_limit``
-    is given, the head block's bid commits to it.
+    is given, the head block's bid commits to it. A ``head_slot`` before the
+    first slot of epoch 4 ends the chain there, before epoch 2 is finalized.
     Returns (store, blocks, parent_block_root).
     """
     store, anchor_block = get_genesis_forkchoice_store_and_block(spec, state)
     blocks = [wrap_genesis_block(spec, anchor_block)]
     first_slot = spec.compute_start_slot_at_epoch(spec.Epoch(2))
-    head_slot = spec.compute_start_slot_at_epoch(spec.Epoch(4))
-    for slot in range(first_slot, head_slot + 1, spec.SLOTS_PER_EPOCH // 4):
+    if head_slot is None:
+        head_slot = spec.compute_start_slot_at_epoch(spec.Epoch(4))
+    slot_step = spec.SLOTS_PER_EPOCH // 4
+    for slot in [*range(first_slot, head_slot, slot_step), head_slot]:
         if finalize and slot > first_slot:
             block = build_block_with_all_attestations(spec, state, slot)
         else:
@@ -105,7 +108,8 @@ def setup_store_advanced_for_bid(spec, state, head_gas_limit=None, finalize=True
         record_block_in_store(spec, store, signed_block, state.copy())
         blocks.append(signed_block)
     # Mirror what importing the blocks does to the store's finalized checkpoint.
-    store.finalized_checkpoint = state.finalized_checkpoint
+    if state.finalized_checkpoint.epoch > store.finalized_checkpoint.epoch:
+        store.finalized_checkpoint = state.finalized_checkpoint
     return store, blocks, blocks[-1].message.hash_tree_root()
 
 
