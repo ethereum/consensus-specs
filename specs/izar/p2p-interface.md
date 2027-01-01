@@ -800,13 +800,13 @@ def validate_attester_slashing_gossip(
      attesting_indices_1 = set(attestation_1.attesting_indices)
      attesting_indices_2 = set(attestation_2.attesting_indices)
      slashable_indices = attesting_indices_1.intersection(attesting_indices_2)
-
++
 +    if (
 +        len(attestation_1.attesting_indices) + len(attestation_2.attesting_indices)
 +        > MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK
 +    ):
 +        raise GossipReject("too many attester slashing signatures")
-+
+
      new_indices = slashable_indices.difference(seen.attester_slashing_indices)
      if len(new_indices) == 0:
          raise GossipIgnore("all attester slashing indices already seen")
