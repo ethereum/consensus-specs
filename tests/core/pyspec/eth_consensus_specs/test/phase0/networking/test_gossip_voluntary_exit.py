@@ -513,6 +513,112 @@ def test_gossip_voluntary_exit__valid_at_clock_disparity(spec, state):
 
 @with_all_phases_from_to(PHASE0, IZAR)
 @spec_state_test
+def test_gossip_voluntary_exit__valid_active_long_enough_at_clock_disparity(spec, state):
+    """
+    Test that a voluntary exit is valid when the clock-disparity window of the
+    epoch in which its validator has been active long enough opens, while the
+    head state is still in the previous epoch.
+    """
+    yield "topic", "meta", "voluntary_exit"
+
+    seen = get_seen(spec)
+
+    # Keep the head state in the epoch before the validator has been active long enough.
+    eligible_epoch = spec.Epoch(spec.config.SHARD_COMMITTEE_PERIOD)
+    state.slot = spec.compute_start_slot_at_epoch(eligible_epoch - 1)
+    yield "state", state
+
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    signed_exit = create_signed_voluntary_exit(
+        spec, state, validator_index=0, epoch=eligible_epoch - 1
+    )
+    yield get_filename(signed_exit), signed_exit
+
+    epoch_start_slot = spec.compute_start_slot_at_epoch(eligible_epoch)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, epoch_start_slot)
+    current_time_ms -= spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY
+
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_voluntary_exit=signed_exit,
+        current_time_ms=current_time_ms,
+    )
+    assert result == "valid"
+    assert reason is None
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_exit),
+                "expected": "valid",
+            }
+        ],
+    )
+
+
+@with_all_phases_from_to(PHASE0, IZAR)
+@spec_state_test
+def test_gossip_voluntary_exit__ignore_not_active_long_enough_before_clock_disparity(spec, state):
+    """
+    Test that a voluntary exit is ignored immediately before the clock-disparity
+    window of the epoch in which its validator has been active long enough.
+    """
+    yield "topic", "meta", "voluntary_exit"
+
+    seen = get_seen(spec)
+
+    # Keep the head state in the epoch before the validator has been active long enough.
+    eligible_epoch = spec.Epoch(spec.config.SHARD_COMMITTEE_PERIOD)
+    state.slot = spec.compute_start_slot_at_epoch(eligible_epoch - 1)
+    yield "state", state
+
+    store, signed_anchor = get_store_from_state(spec, state)
+    yield get_filename(signed_anchor), signed_anchor
+    yield "blocks", "meta", [{"block": get_filename(signed_anchor)}]
+
+    signed_exit = create_signed_voluntary_exit(
+        spec, state, validator_index=0, epoch=eligible_epoch - 1
+    )
+    yield get_filename(signed_exit), signed_exit
+
+    epoch_start_slot = spec.compute_start_slot_at_epoch(eligible_epoch)
+    current_time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, epoch_start_slot)
+    current_time_ms -= spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY + 1
+
+    result, reason = run_validate_gossip(
+        spec,
+        seen=seen,
+        store=store,
+        signed_voluntary_exit=signed_exit,
+        current_time_ms=current_time_ms,
+    )
+    assert result == "ignore"
+    assert reason == "validator has not been active long enough"
+
+    yield (
+        "messages",
+        "meta",
+        [
+            {
+                "current_time_ms": int(current_time_ms),
+                "message": get_filename(signed_exit),
+                "expected": "ignore",
+                "reason": reason,
+            }
+        ],
+    )
+
+
+@with_all_phases_from_to(PHASE0, IZAR)
+@spec_state_test
 def test_gossip_voluntary_exit__valid_previous_epoch(spec, state):
     """
     Test that a voluntary exit with an epoch in the past is valid.
@@ -559,16 +665,15 @@ def test_gossip_voluntary_exit__valid_previous_epoch(spec, state):
 
 @with_all_phases_from_to(PHASE0, IZAR)
 @spec_state_test
-def test_gossip_voluntary_exit__reject_not_active_long_enough(spec, state):
+def test_gossip_voluntary_exit__ignore_not_active_long_enough(spec, state):
     """
-    Test that a voluntary exit for a validator not active long enough is rejected.
+    Test that a voluntary exit for a validator not active long enough is ignored.
     """
     yield "topic", "meta", "voluntary_exit"
 
     seen = get_seen(spec)
 
-    # Don't advance past SHARD_COMMITTEE_PERIOD - validator hasn't been active long enough
-    # Just advance a few epochs
+    # Advance a few epochs, well short of SHARD_COMMITTEE_PERIOD
     next_epoch_via_block(spec, state)
     next_epoch_via_block(spec, state)
     yield "state", state
@@ -593,7 +698,7 @@ def test_gossip_voluntary_exit__reject_not_active_long_enough(spec, state):
         signed_voluntary_exit=signed_exit,
         current_time_ms=current_time_ms,
     )
-    assert result == "reject"
+    assert result == "ignore"
     assert reason == "validator has not been active long enough"
 
     yield (
@@ -603,7 +708,7 @@ def test_gossip_voluntary_exit__reject_not_active_long_enough(spec, state):
             {
                 "current_time_ms": int(current_time_ms),
                 "message": get_filename(signed_exit),
-                "expected": "reject",
+                "expected": "ignore",
                 "reason": reason,
             }
         ],

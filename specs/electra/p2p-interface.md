@@ -404,9 +404,9 @@ def validate_voluntary_exit_gossip(
     if not is_active_validator(validator, current_epoch):
         raise GossipReject("validator is not active")
 
-    # [REJECT] The validator has been active long enough
-    if current_epoch < validator.activation_epoch + SHARD_COMMITTEE_PERIOD:
-        raise GossipReject("validator has not been active long enough")
+    # [IGNORE] The validator has been active long enough
+    if is_future_epoch(store, validator.activation_epoch + SHARD_COMMITTEE_PERIOD, current_time_ms):
+        raise GossipIgnore("validator has not been active long enough")
 
     # [New in Electra:EIP7251]
     # [IGNORE] The validator has no pending partial withdrawals
