@@ -10,6 +10,9 @@ from eth_consensus_specs.test.gloas.networking.test_gossip_beacon_block import (
     _assert_beacon_block_gossip,
 )
 from eth_consensus_specs.test.helpers.attestations import get_valid_attestation
+from eth_consensus_specs.test.helpers.attester_slashings import (
+    get_valid_attester_slashing_by_indices,
+)
 from eth_consensus_specs.test.izar.networking.test_gossip_attester_slashing import (
     append_signature,
     drop_last_signature,
@@ -197,3 +200,21 @@ def test_gossip_beacon_block__valid_attester_slashing_at_enabled_epoch(spec, sta
     )
     assert result == "valid"
     assert reason is None
+
+
+@with_izar_and_later
+@spec_state_test
+def test_gossip_beacon_block__reject_too_many_attester_slashing_signatures(spec, state):
+    """
+    Test that a block whose attester slashings carry more signatures than a
+    block can is rejected.
+    """
+    count = int(spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK) // 2 + 1
+
+    def mutate(spec, block):
+        attester_slashing = get_valid_attester_slashing_by_indices(
+            spec, state, list(range(count)), signed_1=True, signed_2=True
+        )
+        block.body.attester_slashings = spec.AttesterSlashings(data=[attester_slashing])
+
+    yield from _assert_beacon_block_gossip(spec, state, mutate, "reject", "too many signatures")

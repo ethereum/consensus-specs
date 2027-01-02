@@ -518,3 +518,42 @@ def test_gossip_attester_slashing__reject_invalid_signature_1_before_2(spec, sta
     swap_signatures(attester_slashing)
 
     yield from run_reject(spec, state, attester_slashing, "invalid indexed attestation 1")
+
+
+@with_izar_and_later
+@spec_state_test
+def test_gossip_attester_slashing__valid_at_signature_limit(spec, state):
+    """
+    Test that an attester slashing with as many signatures as a block can carry
+    is valid.
+    """
+    count = int(spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK) // 2
+    attester_slashing = get_valid_attester_slashing_by_indices(
+        spec, state, list(range(count)), signed_1=True, signed_2=True
+    )
+
+    result, reason, _ = yield from run_single_attester_slashing_gossip(
+        spec, state, attester_slashing
+    )
+    assert result == "valid"
+    assert reason is None
+
+
+@with_izar_and_later
+@spec_state_test
+def test_gossip_attester_slashing__valid_with_one_new_index(spec, state):
+    """
+    Test that an attester slashing with one slashable index already seen and
+    one new one is valid. The new one was in only one of the attestations of the
+    first attester slashing, so it was not marked as seen.
+    """
+    attester_slashings = [
+        get_valid_attester_slashing_by_indices(
+            spec, state, indices_1, indices_2, signed_1=True, signed_2=True
+        )
+        for indices_1, indices_2 in (([1, 2], [1, 3]), ([1, 2], [1, 2]))
+    ]
+
+    results, seen = yield from run_attester_slashing_gossip(spec, state, attester_slashings)
+    assert results == [("valid", None), ("valid", None)]
+    assert seen.attester_slashing_indices == {1, 2}
