@@ -519,9 +519,9 @@ builder has no registry entry or balance. Its encoded index is carried in
 | -------------------------------------------- | -------------------------- |
 | `MAX_ATTESTATIONS_IZAR`                      | `Uint64(2**4)` (= 16)      |
 | `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`       | `Uint64(9 * 2**6)` (= 576) |
-| `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` | `Uint64(2**7)` (= 128)     |
+| `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` | `Uint64(2**6)` (= 64)      |
 | `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` | `Uint64(3 * 2**5)` (= 96)  |
-| `MAX_ATTESTER_SLASHINGS_IZAR`                | `Uint64(2**6)` (= 64)      |
+| `MAX_ATTESTER_SLASHINGS_IZAR`                | `Uint64(2**5)` (= 32)      |
 
 *Note*: `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` counts the signatures of
 attestations and attester slashings, and attester slashings take at most
