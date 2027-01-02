@@ -6,12 +6,12 @@ from eth_consensus_specs.test.helpers.state import next_epoch
 
 @with_izar_and_later
 @spec_state_test
-def test_penalty_weighs_all_active_stake(spec, state):
+def test_penalty_weighs_attesting_set_stake(spec, state):
     """
     Half of the validators are outside the attesting set, and one of them is
-    slashed. Its correlation penalty is the slashed share of all active stake.
-    Weighed against the attesting set, which holds half of that stake, the
-    penalty would be twice as much.
+    slashed. Its correlation penalty is the slashed share of the stake of the
+    attesting set. Weighed against all active stake, which is twice as much, the
+    penalty would be half.
     """
     next_epoch(spec, state)
     next_epoch(spec, state)
@@ -35,8 +35,8 @@ def test_penalty_weighs_all_active_stake(spec, state):
     active_stake = int(spec.get_total_active_stake(state))
     attesting_stake = int(spec.get_total_active_balance(state))
     assert 2 * attesting_stake == active_stake
-    expected = slashing_balance // (active_stake // increment) * increments
-    assert slashing_balance // (attesting_stake // increment) * increments == 2 * expected
+    expected = slashing_balance // (attesting_stake // increment) * increments
+    assert 2 * (slashing_balance // (active_stake // increment) * increments) == expected
 
     pre_balance = None
     for name, value in run_epoch_processing_with(spec, state, "process_slashings"):
