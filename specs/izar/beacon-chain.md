@@ -107,6 +107,7 @@
   - [Epoch processing](#epoch-processing)
     - [Modified `process_epoch`](#modified-process_epoch)
     - [Modified `process_justification_and_finalization`](#modified-process_justification_and_finalization)
+    - [Modified `process_slashings`](#modified-process_slashings)
     - [New `process_attesting_set_update`](#new-process_attesting_set_update)
     - [Modified `apply_pending_deposit`](#modified-apply_pending_deposit)
     - [Modified `process_pending_deposits`](#modified-process_pending_deposits)
@@ -2435,6 +2436,68 @@ def process_justification_and_finalization(state: BeaconState) -> None:
 -    weigh_justification_and_finalization(
 -        state, total_active_balance, previous_target_balance, current_target_balance
 -    )
+```
+
+</details>
+
+#### Modified `process_slashings`
+
+*[Modified in Izar:EIP8558]*
+
+*Note*: The correlation penalty is weighed against the stake of the core, on
+which finality depends, while `state.slashings` holds the stake of every slashed
+validator. A slashed validator's correlation penalty therefore reaches its whole
+effective balance once the slashed stake is a third of the stake of the core.
+
+```python
+def process_slashings(state: BeaconState) -> None:
+    epoch = get_current_epoch(state)
+    # [Modified in Izar:EIP8558]
+    total_balance = get_total_core_balance(state)
+    adjusted_total_slashing_balance = min(
+        Gwei(sum(state.slashings)) * PROPORTIONAL_SLASHING_MULTIPLIER_BELLATRIX, total_balance
+    )
+    increment = (
+        EFFECTIVE_BALANCE_INCREMENT  # Factored out from total balance to avoid Uint64 overflow
+    )
+    penalty_per_effective_balance_increment = adjusted_total_slashing_balance // (
+        total_balance // increment
+    )
+    for index, validator in enumerate(state.validators):
+        if (
+            validator.slashed
+            and epoch + EPOCHS_PER_SLASHINGS_VECTOR // 2 == validator.withdrawable_epoch
+        ):
+            effective_balance_increments = validator.effective_balance // increment
+            penalty = penalty_per_effective_balance_increment * effective_balance_increments
+            decrease_balance(state, ValidatorIndex(index), penalty)
+```
+
+<details>
+<summary>Diff from Electra</summary>
+
+```diff
+ def process_slashings(state: BeaconState) -> None:
+     epoch = get_current_epoch(state)
+-    total_balance = get_total_active_balance(state)
++    total_balance = get_total_core_balance(state)
+     adjusted_total_slashing_balance = min(
+         Gwei(sum(state.slashings)) * PROPORTIONAL_SLASHING_MULTIPLIER_BELLATRIX, total_balance
+     )
+     increment = (
+         EFFECTIVE_BALANCE_INCREMENT
+     )
+     penalty_per_effective_balance_increment = adjusted_total_slashing_balance // (
+         total_balance // increment
+     )
+     for index, validator in enumerate(state.validators):
+         if (
+             validator.slashed
+             and epoch + EPOCHS_PER_SLASHINGS_VECTOR // 2 == validator.withdrawable_epoch
+         ):
+             effective_balance_increments = validator.effective_balance // increment
+             penalty = penalty_per_effective_balance_increment * effective_balance_increments
+             decrease_balance(state, ValidatorIndex(index), penalty)
 ```
 
 </details>
