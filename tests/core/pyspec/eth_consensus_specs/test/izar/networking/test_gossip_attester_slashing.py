@@ -14,7 +14,7 @@ from eth_consensus_specs.test.helpers.gossip import (
     get_store_from_state,
     run_validate_gossip,
 )
-from eth_consensus_specs.test.helpers.izar.fork import advance_to_fork
+from eth_consensus_specs.test.helpers.state import transition_to
 
 
 def run_attester_slashing_gossip(spec, state, attester_slashings, time_offsets_ms=None):
@@ -170,16 +170,21 @@ def test_gossip_attester_slashing__ignore_already_seen(spec, state):
 
 @with_izar_and_later
 @spec_configured_state_test(
-    {"ATTESTER_SLASHINGS_DISABLED_EPOCH": 0, "IZAR_FORK_EPOCH": 1}, activate_at_genesis=True
+    {
+        "ATTESTER_SLASHINGS_DISABLED_EPOCH": 0,
+        "IZAR_FORK_EPOCH": 0,
+        "ATTESTER_SLASHINGS_ENABLED_EPOCH": 2,
+    },
+    activate_at_genesis=True,
 )
-def test_gossip_attester_slashing__ignore_before_upgrade(spec, state):
+def test_gossip_attester_slashing__ignore_while_disabled(spec, state):
     """
     Test that a valid attester slashing is ignored from
     ``ATTESTER_SLASHINGS_DISABLED_EPOCH`` until the clock is within
-    ``MAXIMUM_GOSSIP_CLOCK_DISPARITY`` of the upgrade, whatever the epoch of the
-    head state, and valid at the upgrade.
+    ``MAXIMUM_GOSSIP_CLOCK_DISPARITY`` of ``ATTESTER_SLASHINGS_ENABLED_EPOCH``,
+    whatever the epoch of the head state, and valid from then on.
     """
-    advance_to_fork(spec, state)
+    transition_to(spec, state, spec.compute_start_slot_at_epoch(spec.Epoch(2)))
     attester_slashing = get_signed_attester_slashing(spec, state)
 
     disparity_ms = int(spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY)
@@ -187,7 +192,7 @@ def test_gossip_attester_slashing__ignore_before_upgrade(spec, state):
         spec,
         state,
         [attester_slashing, attester_slashing],
-        time_offsets_ms=[-disparity_ms - 1, 0],
+        time_offsets_ms=[-disparity_ms - 1, -disparity_ms],
     )
     assert results == [("ignore", "attester slashings are disabled"), ("valid", None)]
 

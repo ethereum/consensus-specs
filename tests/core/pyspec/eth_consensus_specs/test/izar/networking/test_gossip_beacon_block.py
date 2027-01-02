@@ -3,6 +3,9 @@ from eth_consensus_specs.test.context import (
     spec_state_test,
     with_izar_and_later,
 )
+from eth_consensus_specs.test.fulu.networking.test_gossip_beacon_block import (
+    run_attester_slashing_block_gossip,
+)
 from eth_consensus_specs.test.gloas.networking.test_gossip_beacon_block import (
     _assert_beacon_block_gossip,
 )
@@ -151,10 +154,46 @@ def test_gossip_beacon_block__reject_attester_slashing_one_signature_extra_2(spe
 
 
 @with_izar_and_later
-@spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 0}, activate_at_genesis=True)
-def test_gossip_beacon_block__valid_attester_slashing(spec, state):
+@spec_configured_state_test(
+    {
+        "ATTESTER_SLASHINGS_DISABLED_EPOCH": 0,
+        "ATTESTER_SLASHINGS_ENABLED_EPOCH": 1,
+    },
+    activate_at_genesis=True,
+)
+def test_gossip_beacon_block__reject_attester_slashing_before_enabled_epoch(spec, state):
     """
-    Test that a block with an attester slashing is valid from Izar, though
-    ``ATTESTER_SLASHINGS_DISABLED_EPOCH`` has passed.
+    Test that a block with an attester slashing in the last slot before
+    ``ATTESTER_SLASHINGS_ENABLED_EPOCH`` is rejected, though it is received in
+    that epoch.
     """
-    yield from run_attester_slashing_signatures(spec, state, 1, keep_signatures, "valid")
+    enabled_slot = spec.compute_start_slot_at_epoch(spec.config.ATTESTER_SLASHINGS_ENABLED_EPOCH)
+
+    result, reason = yield from run_attester_slashing_block_gossip(
+        spec, state, enabled_slot - 1, int(spec.config.SLOT_DURATION_MS)
+    )
+    assert result == "reject"
+    assert reason == "block contains attester slashings"
+
+
+@with_izar_and_later
+@spec_configured_state_test(
+    {
+        "ATTESTER_SLASHINGS_DISABLED_EPOCH": 0,
+        "ATTESTER_SLASHINGS_ENABLED_EPOCH": 1,
+    },
+    activate_at_genesis=True,
+)
+def test_gossip_beacon_block__valid_attester_slashing_at_enabled_epoch(spec, state):
+    """
+    Test that a block with an attester slashing in the first slot of
+    ``ATTESTER_SLASHINGS_ENABLED_EPOCH`` is valid, though it is received before
+    that epoch, within the clock disparity.
+    """
+    enabled_slot = spec.compute_start_slot_at_epoch(spec.config.ATTESTER_SLASHINGS_ENABLED_EPOCH)
+
+    result, reason = yield from run_attester_slashing_block_gossip(
+        spec, state, enabled_slot, -int(spec.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY)
+    )
+    assert result == "valid"
+    assert reason is None

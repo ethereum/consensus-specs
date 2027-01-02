@@ -341,7 +341,10 @@ proposer's VRF proof for `block.slot`.
 
 *[Modified in Izar:EIP8558:EIP8560]*
 
-Attester slashings are enabled again, so proposers MAY include them in blocks.
+From `ATTESTER_SLASHINGS_DISABLED_EPOCH` until
+`ATTESTER_SLASHINGS_ENABLED_EPOCH`, attester slashings are disabled, so
+proposers MUST NOT include them in blocks. Otherwise, proposers MAY include
+them.
 
 Each attesting index of an attester slashing carries its own signature, so any
 subset of the indices that both attestations share is itself a valid attester

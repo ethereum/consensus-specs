@@ -5,6 +5,7 @@
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
 
 - [Introduction](#introduction)
+- [Configs](#configs)
 - [Handlers](#handlers)
   - [Modified `on_block`](#modified-on_block)
   - [Modified `on_payload_attestation_message`](#modified-on_payload_attestation_message)
@@ -42,13 +43,26 @@ blocks and checkpoints keep their pre-upgrade states; for a checkpoint from
 before the upgrade, `get_checkpoint_state` advances its block state to the
 upgrade epoch and caches it there.
 
+## Configs
+
+*[New in Izar:EIP8560]*
+
+| Name                               | Value                                 |
+| ---------------------------------- | ------------------------------------- |
+| `ATTESTER_SLASHINGS_ENABLED_EPOCH` | `Epoch(18446744073709551615)` **TBD** |
+
+*Note*: On mainnet, `ATTESTER_SLASHINGS_ENABLED_EPOCH` is
+`IZAR_FORK_EPOCH + 8192`, about 36 days after the upgrade. On every network, it
+is at least `IZAR_FORK_EPOCH`.
+
 ## Handlers
 
 ### Modified `on_block`
 
 *[Modified in Izar:EIP8530:EIP8560]*
 
-*Note*: Attester slashings are enabled again.
+*Note*: A block with attester slashings is invalid from
+`ATTESTER_SLASHINGS_DISABLED_EPOCH` until `ATTESTER_SLASHINGS_ENABLED_EPOCH`.
 
 ```python
 def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
@@ -84,6 +98,11 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
         store.finalized_checkpoint.epoch,
     )
     assert store.finalized_checkpoint.root == finalized_checkpoint_block
+
+    # [Modified in Izar:EIP8560]
+    epoch = compute_epoch_at_slot(block.slot)
+    if ATTESTER_SLASHINGS_DISABLED_EPOCH <= epoch < ATTESTER_SLASHINGS_ENABLED_EPOCH:
+        assert len(block.body.attester_slashings) == 0
 
     # Make a copy of the state to avoid mutability issues
     state = store.block_states[block.parent_root].copy()
@@ -148,8 +167,10 @@ def on_block(store: Store, signed_block: SignedBeaconBlock) -> None:
      assert store.finalized_checkpoint.root == finalized_checkpoint_block
 
 -    if compute_epoch_at_slot(block.slot) >= ATTESTER_SLASHINGS_DISABLED_EPOCH:
--        assert len(block.body.attester_slashings) == 0
--
++    epoch = compute_epoch_at_slot(block.slot)
++    if ATTESTER_SLASHINGS_DISABLED_EPOCH <= epoch < ATTESTER_SLASHINGS_ENABLED_EPOCH:
+         assert len(block.body.attester_slashings) == 0
+
      state = store.block_states[block.parent_root].copy()
 
      state_transition(state, signed_block, validate_result=True)
@@ -289,7 +310,7 @@ def on_payload_attestation_message(
 
 ### Modified `on_attester_slashing`
 
-*[Modified in Izar:EIP8558]*
+*[Modified in Izar:EIP8558:EIP8560]*
 
 *Note*: The signatures are verified against the justified checkpoint state,
 since the block state of a justified checkpoint from before the upgrade holds
@@ -301,6 +322,11 @@ def on_attester_slashing(store: Store, attester_slashing: AttesterSlashing) -> N
     Run ``on_attester_slashing`` immediately upon receiving a new attester slashing
     from either within a block or directly on the wire.
     """
+    # [New in Izar:EIP8560]
+    # If attester slashings are disabled, their consideration must be delayed until they are enabled.
+    epoch = get_current_store_epoch(store)
+    assert not ATTESTER_SLASHINGS_DISABLED_EPOCH <= epoch < ATTESTER_SLASHINGS_ENABLED_EPOCH
+
     attestation_1 = attester_slashing.attestation_1
     attestation_2 = attester_slashing.attestation_2
     assert is_slashable_attestation_data(attestation_1.data, attestation_2.data)
@@ -323,6 +349,9 @@ def on_attester_slashing(store: Store, attester_slashing: AttesterSlashing) -> N
      Run ``on_attester_slashing`` immediately upon receiving a new attester slashing
      from either within a block or directly on the wire.
      """
++    epoch = get_current_store_epoch(store)
++    assert not ATTESTER_SLASHINGS_DISABLED_EPOCH <= epoch < ATTESTER_SLASHINGS_ENABLED_EPOCH
++
      attestation_1 = attester_slashing.attestation_1
      attestation_2 = attester_slashing.attestation_2
      assert is_slashable_attestation_data(attestation_1.data, attestation_2.data)

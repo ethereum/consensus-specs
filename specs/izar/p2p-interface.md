@@ -314,8 +314,9 @@ which carries an XMSS signature instead.
 
 *[Modified in Izar:EIP8530:EIP8558:EIP8560]*
 
-*Note*: Attester slashings are enabled again. No SSZ type bounds the signatures
-of a block, so the topic checks them after decoding with
+*Note*: Attester slashings are enabled again from
+`ATTESTER_SLASHINGS_ENABLED_EPOCH`. No SSZ type bounds the signatures of a
+block, so the topic checks them after decoding with
 `has_valid_signature_counts`, as block processing does. That function counts
 attesters, not signatures, so the topic also requires one signature for each
 attester.
@@ -338,6 +339,13 @@ def validate_beacon_block_gossip(
     proposer_slot_key = (block.slot, block.proposer_index)
     if proposer_slot_key in seen.proposer_slots:
         raise GossipIgnore("block is not the first valid block for this slot and proposer")
+
+    # [Modified in Izar:EIP8560]
+    # [REJECT] The block contains no attester slashings while they are disabled
+    epoch = compute_epoch_at_slot(block.slot)
+    if ATTESTER_SLASHINGS_DISABLED_EPOCH <= epoch < ATTESTER_SLASHINGS_ENABLED_EPOCH:
+        if len(block.body.attester_slashings) > 0:
+            raise GossipReject("block contains attester slashings")
 
     # [IGNORE] The block is not from a future slot
     # (MAY be queued for processing at the appropriate slot)
@@ -460,9 +468,11 @@ def validate_beacon_block_gossip(
          raise GossipIgnore("block is not the first valid block for this slot and proposer")
 
 -    if compute_epoch_at_slot(block.slot) >= ATTESTER_SLASHINGS_DISABLED_EPOCH:
--        if len(block.body.attester_slashings) > 0:
--            raise GossipReject("block contains attester slashings")
--
++    epoch = compute_epoch_at_slot(block.slot)
++    if ATTESTER_SLASHINGS_DISABLED_EPOCH <= epoch < ATTESTER_SLASHINGS_ENABLED_EPOCH:
+         if len(block.body.attester_slashings) > 0:
+             raise GossipReject("block contains attester slashings")
+
      if is_future_slot(store, block.slot, current_time_ms):
          raise GossipIgnore("block is from a future slot")
 
@@ -670,9 +680,10 @@ def validate_proposer_slashing_gossip(
 
 *[Modified in Izar:EIP8530:EIP8558:EIP8560]*
 
-*Note*: Attester slashings are enabled again. The topic rejects an attester
-slashing with more than `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures,
-which no block could include, see
+*Note*: Attester slashings are enabled again from
+`ATTESTER_SLASHINGS_ENABLED_EPOCH`. The topic rejects an attester slashing with
+more than `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures, which no
+block could include, see
 [Attester slashings](./validator.md#attester-slashings).
 
 ```python
@@ -690,7 +701,7 @@ def validate_attester_slashing_gossip(
     # [Modified in Izar:EIP8560]
     # [IGNORE] Attester slashings are not disabled in the current epoch
     if not is_future_epoch(store, ATTESTER_SLASHINGS_DISABLED_EPOCH, current_time_ms):
-        if is_future_epoch(store, IZAR_FORK_EPOCH, current_time_ms):
+        if is_future_epoch(store, ATTESTER_SLASHINGS_ENABLED_EPOCH, current_time_ms):
             raise GossipIgnore("attester slashings are disabled")
 
     attestation_1 = attester_slashing.attestation_1
@@ -791,7 +802,7 @@ def validate_attester_slashing_gossip(
      """
      if not is_future_epoch(store, ATTESTER_SLASHINGS_DISABLED_EPOCH, current_time_ms):
 -        raise GossipIgnore("attester slashings are disabled")
-+        if is_future_epoch(store, IZAR_FORK_EPOCH, current_time_ms):
++        if is_future_epoch(store, ATTESTER_SLASHINGS_ENABLED_EPOCH, current_time_ms):
 +            raise GossipIgnore("attester slashings are disabled")
 
      attestation_1 = attester_slashing.attestation_1
