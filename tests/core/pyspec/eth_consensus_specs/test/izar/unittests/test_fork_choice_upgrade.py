@@ -12,8 +12,16 @@ from eth_consensus_specs.test.helpers.attestations import (
     get_valid_attestation,
     state_transition_with_full_block,
 )
-from eth_consensus_specs.test.helpers.block import build_empty_block
+from eth_consensus_specs.test.helpers.block import (
+    build_empty_block,
+    build_empty_block_for_next_slot,
+)
 from eth_consensus_specs.test.helpers.constants import HEZE, IZAR, MINIMAL
+from eth_consensus_specs.test.helpers.deposits import prepare_deposit_request
+from eth_consensus_specs.test.helpers.execution_payload import (
+    commit_bid_to_execution_payload,
+    sign_execution_payload_envelope,
+)
 from eth_consensus_specs.test.helpers.fork_choice import (
     get_genesis_forkchoice_store_and_block,
     on_tick_and_append_step,
@@ -54,6 +62,19 @@ def add_late_heze_block(spec, post_spec, store, state, slot):
     signed = state_transition_and_sign_block(spec, state, block)
     post_spec.on_block(store, signed)
     return signed.message.hash_tree_root()
+
+
+def import_block(spec, store, signed):
+    """
+    Tick ``store`` to the slot of ``signed``, if it is not there yet, and import
+    the block and its attestations.
+    """
+    time_ms = spec.compute_time_at_slot_ms(store.genesis_time_ms, signed.message.slot)
+    if time_ms > store.time_ms:
+        on_tick_and_append_step(spec, store, time_ms, [])
+    spec.on_block(store, signed)
+    for attestation in signed.message.body.attestations:
+        spec.on_attestation(store, attestation, is_from_block=True)
 
 
 def get_slot_members(spec, state, slot):
@@ -527,3 +548,137 @@ def test_is_one_confirmed_weighs_heze_committees(spec, phases, state):
     assert not post_spec.is_one_confirmed(store, balance_source, root)
     store.latest_messages = dict.fromkeys(voters, message)
     assert post_spec.is_one_confirmed(store, balance_source, root)
+
+
+@with_phases(phases=[HEZE], other_phases=[IZAR])
+@with_presets([MINIMAL], reason="too slow")
+@spec_test
+@with_config_overrides(
+    {
+        **NO_ORBIT,
+        "CORE_SIZE": CAP,
+        "GLOAS_FORK_EPOCH": 0,
+        "HEZE_FORK_EPOCH": 0,
+        "IZAR_FORK_EPOCH": 4,
+    }
+)
+@with_state
+@never_bls
+def test_pending_deposit_applied_on_one_branch_is_refunded_on_the_other(spec, phases, state):
+    """
+    Heze applies a pending deposit once its slot is finalized, and the upgrade
+    refunds the deposits still pending. A deposit included before two branches
+    split is applied before the upgrade on a branch that finalizes its slot,
+    and refunded on one that does not, so the branches have different
+    validators at the next index. Fork choice follows the refunding branch once
+    it justifies an Izar checkpoint.
+    """
+    post_spec = get_copy_of_spec(phases[IZAR])
+    enable_cross_fork_dispatch(spec, post_spec)
+    register_xmss_pubkeys(spec, state)
+    heze_store, _ = get_genesis_forkchoice_store_and_block(spec, state)
+    fields = {name: getattr(heze_store, name) for name in heze_store.__dataclass_fields__}
+    store = post_spec.Store(**fields)
+    fork_epoch = post_spec.config.IZAR_FORK_EPOCH
+    fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
+
+    # A deposit for a new validator, included in epoch 1. Its bid commits to
+    # the request, which the next block delivers.
+    index = len(state.validators)
+    deposit = prepare_deposit_request(spec, index, spec.MIN_ACTIVATION_BALANCE, signed=True)
+    requests = spec.ExecutionRequests(deposits=spec.DepositRequests(data=[deposit]))
+    while state.slot < spec.SLOTS_PER_EPOCH:
+        import_block(
+            spec,
+            store,
+            state_transition_with_full_block(
+                spec, state, fill_cur_epoch=True, fill_prev_epoch=True
+            ),
+        )
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.signed_execution_payload_bid.message.execution_requests_root = spec.hash_tree_root(
+        requests
+    )
+    envelope = commit_bid_to_execution_payload(spec, state, block, execution_requests=requests)
+    signed = state_transition_with_full_block(
+        spec, state, fill_cur_epoch=True, fill_prev_epoch=True, block=block
+    )
+    import_block(spec, store, signed)
+    envelope.beacon_block_root = signed.message.hash_tree_root()
+    spec.on_execution_payload_envelope(
+        store, sign_execution_payload_envelope(spec, state, signed, envelope)
+    )
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.signed_execution_payload_bid.message.parent_block_hash = (
+        state.latest_execution_payload_bid.block_hash
+    )
+    block.body.parent_execution_requests = requests
+    import_block(
+        spec,
+        store,
+        state_transition_with_full_block(
+            spec, state, fill_cur_epoch=True, fill_prev_epoch=True, block=block
+        ),
+    )
+    assert [pending.pubkey for pending in state.pending_deposits] == [deposit.pubkey]
+
+    # The branches share the chain up to the first block of epoch 3, where
+    # epoch 2 is justified and no epoch is finalized yet
+    split_slot = spec.compute_start_slot_at_epoch(3)
+    while state.slot < split_slot:
+        import_block(
+            spec,
+            store,
+            state_transition_with_full_block(
+                spec, state, fill_cur_epoch=True, fill_prev_epoch=True
+            ),
+        )
+    assert state.current_justified_checkpoint.epoch == 2
+    assert state.finalized_checkpoint.epoch == 0
+    assert len(state.pending_deposits) == 1
+
+    # Branch A has no votes in epoch 3, branch B has all of them
+    state_a, state_b = state.copy(), state.copy()
+    while state_a.slot < fork_slot - 1:
+        block = build_empty_block_for_next_slot(spec, state_a)
+        import_block(spec, store, state_transition_and_sign_block(spec, state_a, block))
+    while state_b.slot < fork_slot - 1:
+        signed = state_transition_with_full_block(
+            spec, state_b, fill_cur_epoch=True, fill_prev_epoch=True
+        )
+        import_block(spec, store, signed)
+    assert spec.get_head(store).root == signed.message.hash_tree_root()
+
+    # At the end of epoch 3, B finalizes epoch 2, after the deposit's slot, so
+    # Heze applies the deposit and adds its validator. A finalizes no epoch, so
+    # the deposit is pending at the upgrade, which refunds it.
+    spec.process_slots(state_b, fork_slot)
+    assert state_b.current_justified_checkpoint.epoch == 3
+    assert state_b.finalized_checkpoint.epoch == 2
+    assert len(state_b.validators) == index + 1
+    assert state_b.validators[index].pubkey == deposit.pubkey
+    state_b = post_spec.upgrade_to_izar(state_b)
+    assert len(state_b.validators) == index + 1
+
+    spec.process_slots(state_a, fork_slot)
+    assert state_a.finalized_checkpoint.epoch == 0
+    assert len(state_a.validators) == index
+    state_a = post_spec.upgrade_to_izar(state_a)
+    assert len(state_a.validators) == index
+    assert state_a.builder_pending_withdrawals[-1] == post_spec.BuilderPendingWithdrawal(
+        fee_recipient=deposit.withdrawal_credentials[12:],
+        amount=deposit.amount,
+        builder_index=post_spec.BUILDER_INDEX_DEPOSIT_REFUND,
+    )
+
+    # A justifies the upgrade epoch, later than epoch 3 that B justified, so
+    # fork choice switches to A
+    import_block(post_spec, store, _state_transition_and_sign_block_at_slot(post_spec, state_a))
+    while state_a.slot < fork_slot + spec.SLOTS_PER_EPOCH:
+        signed = state_transition_with_attestations(
+            post_spec, state_a, fill_cur_epoch=True, fill_prev_epoch=False
+        )
+        import_block(post_spec, store, signed)
+    assert state_a.current_justified_checkpoint.epoch == fork_epoch
+    assert store.justified_checkpoint == state_a.current_justified_checkpoint
+    assert post_spec.get_head(store).root == signed.message.hash_tree_root()
