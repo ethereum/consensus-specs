@@ -20,8 +20,12 @@ MAX_EFFECTIVE_BALANCE_IZAR: 8192000000000
 MAX_ATTESTATIONS_IZAR: 16
 # 9 * 2**6 (= 576) signatures
 MAX_ATTESTATION_SIGNATURES_PER_BLOCK: 576
+# 2**6 (= 64) signatures
+MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK: 64
 # 3 * 2**5 (= 96) signatures
 MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK: 96
+# 2**5 (= 32) attester slashings
+MAX_ATTESTER_SLASHINGS_IZAR: 32
 
 # Execution requests
 # ---------------------------------------------------------------

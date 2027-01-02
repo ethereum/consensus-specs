@@ -435,7 +435,8 @@ def random_block_izar(spec, state, signed_blocks, scenario_state, rng=None):
             block.body.attestations = spec.Attestations(
                 data=get_random_attestations(spec, state, rng)
             )
-            # Drop attestations until the block fits its signature budget
+            # Attestations and attester slashings share the block's signature
+            # budget, so drop attestations until the block fits it
             while (
                 spec.get_attestation_signature_count(block.body)
                 > spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK

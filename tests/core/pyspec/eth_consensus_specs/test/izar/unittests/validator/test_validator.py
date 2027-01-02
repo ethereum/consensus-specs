@@ -14,6 +14,9 @@ from eth_consensus_specs.test.helpers.attestations import (
     build_attestation_data,
     get_attestation_signature,
 )
+from eth_consensus_specs.test.helpers.attester_slashings import (
+    get_valid_attester_slashing_by_indices,
+)
 from eth_consensus_specs.test.helpers.block import (
     build_empty_block,
     build_empty_block_for_next_slot,
@@ -58,13 +61,20 @@ def get_single_attestation(spec, state, change_data=None, member=0):
     return single_attestations[0]
 
 
-def apply_block_with_single_attestations(spec, state, proposal_state, single_attestations):
+def apply_block_with_single_attestations(
+    spec, state, proposal_state, single_attestations, attester_slashings=()
+):
     """
-    Apply the block of the slot of ``proposal_state`` with the attestations that
+    Apply the block of the slot of ``proposal_state`` with
+    ``attester_slashings`` and the attestations that
     ``compute_block_attestations`` builds, and return the attestations.
     """
     block = build_empty_block(spec, state, slot=proposal_state.slot)
-    attestations = spec.compute_block_attestations(proposal_state, single_attestations)
+    for attester_slashing in attester_slashings:
+        block.body.attester_slashings.append(attester_slashing)
+    attestations = spec.compute_block_attestations(
+        proposal_state, single_attestations, attester_slashings
+    )
     for attestation in attestations:
         block.body.attestations.append(attestation)
     state_transition_and_sign_block(spec, state, block)
@@ -81,7 +91,7 @@ def run_invalid_single_attestation_for_block(spec, state, change_data=None, slot
     proposal_state = get_proposal_state(spec, state, state.slot + slots)
 
     assert not spec.is_valid_single_attestation_for_block(proposal_state, single_attestation)
-    assert len(spec.compute_block_attestations(proposal_state, [single_attestation])) == 0
+    assert len(spec.compute_block_attestations(proposal_state, [single_attestation], [])) == 0
 
 
 @with_izar_and_later
@@ -171,7 +181,7 @@ def test_is_valid_single_attestation_for_block__slot_of_block(spec, state):
     single_attestation = get_single_attestation(spec, proposal_state)
 
     assert not spec.is_valid_single_attestation_for_block(proposal_state, single_attestation)
-    assert len(spec.compute_block_attestations(proposal_state, [single_attestation])) == 0
+    assert len(spec.compute_block_attestations(proposal_state, [single_attestation], [])) == 0
 
 
 @with_izar_and_later
@@ -234,7 +244,7 @@ def test_is_valid_single_attestation_for_block__genesis_slot_payload_present(spe
     proposal_state = get_proposal_state(spec, state, state.slot + 1)
 
     assert not spec.is_valid_single_attestation_for_block(proposal_state, single_attestation)
-    assert len(spec.compute_block_attestations(proposal_state, [single_attestation])) == 0
+    assert len(spec.compute_block_attestations(proposal_state, [single_attestation], [])) == 0
 
 
 @with_izar_and_later
@@ -339,7 +349,7 @@ def test_is_valid_single_attestation_for_block__committee_index_out_of_range(spe
     proposal_state = get_proposal_state(spec, state, state.slot + 1)
 
     assert not spec.is_valid_single_attestation_for_block(proposal_state, single_attestation)
-    assert len(spec.compute_block_attestations(proposal_state, [single_attestation])) == 0
+    assert len(spec.compute_block_attestations(proposal_state, [single_attestation], [])) == 0
 
 
 @with_izar_and_later
@@ -360,7 +370,7 @@ def test_is_valid_single_attestation_for_block__attester_not_in_committee(spec, 
     proposal_state = get_proposal_state(spec, state, state.slot + 1)
 
     assert not spec.is_valid_single_attestation_for_block(proposal_state, single_attestation)
-    assert len(spec.compute_block_attestations(proposal_state, [single_attestation])) == 0
+    assert len(spec.compute_block_attestations(proposal_state, [single_attestation], [])) == 0
 
 
 def get_attesters(spec, state, attestations):
@@ -402,6 +412,41 @@ def test_compute_block_attestations__signature_limit(spec, state):
     ]
     assert included == sorted(
         (single.data.slot, single.attester_index) for single in singles[:limit]
+    )
+
+
+@with_izar_and_later
+@with_presets([MINIMAL], reason="sized to the minimal preset's signature limits")
+@spec_state_test
+def test_compute_block_attestations__signatures_left_by_attester_slashings(spec, state):
+    """
+    The attestations take the signatures that the attester slashing of the
+    block leaves, in the order of the single attestations. A repeated single
+    attestation takes none of them.
+    """
+    slashing_signatures = int(spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK)
+    attester_slashing = get_valid_attester_slashing_by_indices(
+        spec, state, list(range(slashing_signatures // 2)), signed_1=True, signed_2=True
+    )
+    signatures_left = int(spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK) - slashing_signatures
+    next_slots(spec, state, 9)
+    singles = []
+    for slot in range(1, state.slot + 1):
+        singles += get_single_attestations_at_slot(spec, state, spec.Slot(slot))
+    assert len(singles) > signatures_left
+
+    proposal_state = get_proposal_state(spec, state, state.slot + 1)
+    attestations = apply_block_with_single_attestations(
+        spec, state, proposal_state, [singles[0], *singles], [attester_slashing]
+    )
+
+    included = [
+        (attestation.data.slot, attester)
+        for attestation in attestations
+        for attester in sorted(spec.get_attesting_indices(state, attestation))
+    ]
+    assert included == sorted(
+        (single.data.slot, single.attester_index) for single in singles[:signatures_left]
     )
 
 

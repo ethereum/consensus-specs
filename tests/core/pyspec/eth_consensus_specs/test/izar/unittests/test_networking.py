@@ -1,13 +1,21 @@
 from eth_consensus_specs.test.context import (
     spec_configured_state_test,
+    spec_state_test,
     with_izar_and_later,
+)
+from eth_consensus_specs.test.helpers.attester_slashings import (
+    get_attester_slashing_with_targets,
 )
 from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_slot
 from eth_consensus_specs.test.helpers.fork_choice import get_genesis_forkchoice_store_and_block
 from eth_consensus_specs.test.helpers.gloas.proposer_preferences import (
     build_signed_proposer_preferences,
 )
-from eth_consensus_specs.test.helpers.gossip import get_seen, run_validate_gossip
+from eth_consensus_specs.test.helpers.gossip import (
+    get_fork_schedule,
+    get_seen,
+    run_validate_gossip,
+)
 from eth_consensus_specs.test.helpers.keys import privkeys
 from eth_consensus_specs.test.helpers.signatures import get_payload_attestation_message_signature
 from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
@@ -98,4 +106,33 @@ def test_proposer_preferences_gossip__ignore_upgrade_epoch(spec, state):
             current_time_ms=store.time_ms,
         )
 
+        assert result == expected
+
+
+@with_izar_and_later
+@spec_state_test
+def test_attester_slashing_gossip__ignore_future_fork_target(spec, state):
+    """
+    An attester slashing is ignored when either of its attestations targets a
+    fork of the schedule that has not yet activated, and valid when both target
+    the epoch before it. No vector can test this until a fork follows Izar.
+    """
+    store, _ = get_genesis_forkchoice_store_and_block(spec, state)
+    seen = get_seen(spec)
+    schedule = {**get_fork_schedule(spec), spec.Version("0xffffffff"): spec.Epoch(2)}
+    ignored = ("ignore", "attester slashing targets a future fork")
+    for targets, expected in (
+        ((2, 1), ignored),
+        ((1, 2), ignored),
+        ((1, 1), ("valid", None)),
+    ):
+        attester_slashing = get_attester_slashing_with_targets(spec, state, targets)
+        result = run_validate_gossip(
+            spec,
+            seen=seen,
+            store=store,
+            attester_slashing=attester_slashing,
+            fork_schedule=schedule,
+            current_time_ms=store.time_ms,
+        )
         assert result == expected

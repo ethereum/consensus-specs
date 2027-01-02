@@ -7,6 +7,7 @@
 - [Introduction](#introduction)
 - [Types](#types)
   - [Modified `Attestations`](#modified-attestations)
+  - [Modified `AttesterSlashings`](#modified-attesterslashings)
   - [Modified `PayloadTimelinessCommittee`](#modified-payloadtimelinesscommittee)
   - [New `VRFRoot`](#new-vrfroot)
   - [New `VRFProof`](#new-vrfproof)
@@ -96,6 +97,7 @@
     - [New `get_core_entry_churn_limit`](#new-get_core_entry_churn_limit)
     - [New `get_core_rank`](#new-get_core_rank)
     - [New `get_attestation_signature_count`](#new-get_attestation_signature_count)
+    - [New `get_attester_slashing_signature_count`](#new-get_attester_slashing_signature_count)
     - [New `get_orbit_attestation_signature_count`](#new-get_orbit_attestation_signature_count)
     - [New `has_valid_signature_counts`](#new-has_valid_signature_counts)
     - [New `get_attester_base_reward`](#new-get_attester_base_reward)
@@ -199,6 +201,35 @@ class Attestations(ProgressiveList[Attestation]):
 
 -    LIMIT = MAX_ATTESTATIONS_ELECTRA
 +    LIMIT = MAX_ATTESTATIONS_IZAR
+```
+
+</details>
+
+### Modified `AttesterSlashings`
+
+*[Modified in Izar:EIP8558]*
+
+```python
+class AttesterSlashings(ProgressiveList[AttesterSlashing]):
+    """
+    The attester slashings included in a beacon block.
+    """
+
+    # [Modified in Izar:EIP8558]
+    LIMIT = MAX_ATTESTER_SLASHINGS_IZAR
+```
+
+<details>
+<summary>Diff from Gloas</summary>
+
+```diff
+ class AttesterSlashings(ProgressiveList[AttesterSlashing]):
+     """
+     The attester slashings included in a beacon block.
+     """
+
+-    LIMIT = MAX_ATTESTER_SLASHINGS_ELECTRA
++    LIMIT = MAX_ATTESTER_SLASHINGS_IZAR
 ```
 
 </details>
@@ -488,17 +519,25 @@ builder has no registry entry or balance. Its encoded index is carried in
 | -------------------------------------------- | -------------------------- |
 | `MAX_ATTESTATIONS_IZAR`                      | `Uint64(2**4)` (= 16)      |
 | `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`       | `Uint64(9 * 2**6)` (= 576) |
+| `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` | `Uint64(2**6)` (= 64)      |
 | `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` | `Uint64(3 * 2**5)` (= 96)  |
+| `MAX_ATTESTER_SLASHINGS_IZAR`                | `Uint64(2**5)` (= 32)      |
 
-*Note*: `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` must be at least
-`2 * (CORE_SIZE + ORBIT_SIZE) // SLOTS_PER_EPOCH`, so that a block can include
-two slots of attestations.
+*Note*: `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` counts the signatures of
+attestations and attester slashings, and attester slashings take at most
+`MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` of them. It must be at least
+`2 * (CORE_SIZE + ORBIT_SIZE) // SLOTS_PER_EPOCH` more than that, so that a
+block can include two slots of attestations beside its attester slashings.
 
 *Note*: `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` bounds the signatures of
 orbit validators in the attestations of a block, so that after missed slots the
 rest is left to the core, whose votes count toward justification. It is the same
 multiple of the orbit's signatures in a slot, `ORBIT_SIZE // SLOTS_PER_EPOCH`,
 as `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` is of all signatures in a slot.
+
+*Note*: `MAX_ATTESTER_SLASHINGS_IZAR` was raised to allow a block to fill
+`MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` with attester slashings of one
+validator each, which carry two signatures.
 
 ### Execution requests
 
@@ -2161,10 +2200,31 @@ def get_core_rank(
 ```python
 def get_attestation_signature_count(body: BeaconBlockBody) -> Uint64:
     """
-    Return the number of signatures that the attestations of ``body`` carry.
+    Return the number of attestation signatures that ``body`` carries, in its
+    attestations and its attester slashings.
     """
     return Uint64(
         sum(get_set_bit_count(attestation.aggregation_bits) for attestation in body.attestations)
+        + get_attester_slashing_signature_count(body)
+    )
+```
+
+#### New `get_attester_slashing_signature_count`
+
+*[New in Izar:EIP8558]*
+
+```python
+def get_attester_slashing_signature_count(body: BeaconBlockBody) -> Uint64:
+    """
+    Return the number of signatures that the attester slashings of ``body``
+    carry, in both indexed attestations of each.
+    """
+    return Uint64(
+        sum(
+            len(attester_slashing.attestation_1.attesting_indices)
+            + len(attester_slashing.attestation_2.attesting_indices)
+            for attester_slashing in body.attester_slashings
+        )
     )
 ```
 
@@ -2195,9 +2255,14 @@ with this function.
 ```python
 def has_valid_signature_counts(body: BeaconBlockBody) -> bool:
     """
-    Check that ``body`` carries no more attestation signatures than a block can.
+    Check that ``body`` carries no more attestation signatures, and no more
+    attester slashing signatures, than a block can.
     """
-    return get_attestation_signature_count(body) <= MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+    return (
+        get_attestation_signature_count(body) <= MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+        and get_attester_slashing_signature_count(body)
+        <= MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK
+    )
 ```
 
 #### New `get_attester_base_reward`
