@@ -348,8 +348,9 @@ them.
 
 Each attesting index of an attester slashing carries its own signature, so any
 subset of the indices that both attestations share is itself a valid attester
-slashing. A validator that builds or includes an attester slashing keeps only
-the shared indices, and splits them into attester slashings of at most
+slashing if it includes a slashable validator. A validator that builds or
+includes an attester slashing keeps only the shared indices of validators that
+are still slashable, and splits them into attester slashings of at most
 `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK // 2` indices each.
 
 The proposer includes attester slashings first, up to
