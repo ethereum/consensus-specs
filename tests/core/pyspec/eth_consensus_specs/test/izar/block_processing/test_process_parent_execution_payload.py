@@ -116,15 +116,16 @@ def test_parent_payload_legacy_deposits_refunded(spec, state):
         deposits=deposits,
         legacy_builder_deposits=spec.LegacyBuilderDepositRequests.of(legacy_builder),
     )
-    previous = list(state.builder_pending_withdrawals)
+    previous_builder_withdrawals = list(state.builder_pending_withdrawals)
+    previous_refunds = list(state.legacy_deposit_refunds)
     pre_pending_validator_deposits = state.pending_validator_deposits.copy()
 
     yield from run_parent_execution_payload_processing(spec, state, requests)
 
-    assert list(state.builder_pending_withdrawals) == previous + [
-        spec.BuilderPendingWithdrawal(
-            builder_index=spec.BUILDER_INDEX_DEPOSIT_REFUND,
-            fee_recipient=d.withdrawal_credentials[12:],
+    assert list(state.builder_pending_withdrawals) == previous_builder_withdrawals
+    assert list(state.legacy_deposit_refunds) == previous_refunds + [
+        spec.LegacyDepositRefund(
+            execution_address=d.withdrawal_credentials[12:],
             amount=d.amount,
         )
         for d in [*requests.deposits[:2], legacy_builder]
@@ -230,7 +231,8 @@ def test_pre_fork_parent_requests(spec, state):
             spec, state, validator_index
         ),
     )
-    previous = list(state.builder_pending_withdrawals)
+    previous_builder_withdrawals = list(state.builder_pending_withdrawals)
+    previous_refunds = list(state.legacy_deposit_refunds)
     pre_pending_validator_deposits = state.pending_validator_deposits.copy()
 
     committed_requests = spec.heze.ExecutionRequests(
@@ -250,10 +252,10 @@ def test_pre_fork_parent_requests(spec, state):
     )
 
     assert state.builders == builders
-    assert list(state.builder_pending_withdrawals) == previous + [
-        spec.BuilderPendingWithdrawal(
-            builder_index=spec.BUILDER_INDEX_DEPOSIT_REFUND,
-            fee_recipient=d.withdrawal_credentials[12:],
+    assert list(state.builder_pending_withdrawals) == previous_builder_withdrawals
+    assert list(state.legacy_deposit_refunds) == previous_refunds + [
+        spec.LegacyDepositRefund(
+            execution_address=d.withdrawal_credentials[12:],
             amount=d.amount,
         )
         for d in [*requests.deposits, *requests.legacy_builder_deposits]
@@ -309,7 +311,8 @@ def test_parent_payload_xmss_deposits(spec, state):
     assert pending.execution_address == validator.execution_address
     assert pending.max_effective_balance == validator.max_effective_balance
     assert pending.amount == validator.amount
-    assert len(state.builder_pending_withdrawals) == 1
+    assert len(state.builder_pending_withdrawals) == 0
+    assert len(state.legacy_deposit_refunds) == 1
     # Check the queue representation through the same path used at epoch processing.
     copy = state.copy()
     spec.apply_pending_deposit(copy, pending)
@@ -319,10 +322,9 @@ def test_parent_payload_xmss_deposits(spec, state):
     assert created.max_effective_balance == validator.max_effective_balance
     assert created.effective_balance == validator.amount
 
-    refund = state.builder_pending_withdrawals[-1]
-    assert refund.builder_index == spec.BUILDER_INDEX_DEPOSIT_REFUND
+    refund = state.legacy_deposit_refunds[-1]
     assert refund.amount == requests.deposits[0].amount
-    assert refund.fee_recipient == requests.deposits[0].withdrawal_credentials[12:]
+    assert refund.execution_address == requests.deposits[0].withdrawal_credentials[12:]
 
     created_builder = next(b for b in state.builders if b.pubkey == builder.pubkey)
     assert created_builder.execution_address == builder.execution_address

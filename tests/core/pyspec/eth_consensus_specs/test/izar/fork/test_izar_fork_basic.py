@@ -371,8 +371,9 @@ def test_fork_pending_top_up_deposit(spec, phases, state):
     post_state = yield from run_fork_test(post_spec, state)
     assert len(post_state.validators) == len(state.validators)
     assert post_state.balances[0] == state.balances[0]
-    refund = post_state.builder_pending_withdrawals[-1]
-    assert refund.fee_recipient == state.pending_deposits[0].withdrawal_credentials[12:]
+    assert len(post_state.builder_pending_withdrawals) == 1
+    refund = post_state.legacy_deposit_refunds[-1]
+    assert refund.execution_address == state.pending_deposits[0].withdrawal_credentials[12:]
     assert refund.amount == spec.EFFECTIVE_BALANCE_INCREMENT
 
 
@@ -401,7 +402,7 @@ def test_fork_pending_top_up_refunded_to_validator(spec, phases, state):
 
     post_state = yield from run_fork_test(phases[IZAR], state)
 
-    assert [(w.fee_recipient, w.amount) for w in post_state.builder_pending_withdrawals] == [
+    assert [(r.execution_address, r.amount) for r in post_state.legacy_deposit_refunds] == [
         (own, amounts[0]),
         (own, amounts[1]),
         (other, amounts[3]),
@@ -429,10 +430,7 @@ def test_fork_pending_bls_withdrawal_credentials(spec, phases, state):
             )
         )
     post_state = yield from run_fork_test(phases[IZAR], state)
-    assert all(
-        w.builder_index != phases[IZAR].BUILDER_INDEX_DEPOSIT_REFUND
-        for w in post_state.builder_pending_withdrawals
-    )
+    assert len(post_state.legacy_deposit_refunds) == 0
 
 
 @with_phases(phases=[HEZE], other_phases=[IZAR])
@@ -485,7 +483,7 @@ def test_fork_pending_new_validator_deposit_xmss_pubkey(spec, phases, state):
     state.pending_deposits.append(legacy_deposit)
     post_state = yield from run_fork_test(post_spec, state)
     assert len(post_state.validators) == new_index
-    assert [w.fee_recipient for w in post_state.builder_pending_withdrawals[-2:]] == [
+    assert [r.execution_address for r in post_state.legacy_deposit_refunds[-2:]] == [
         deposit.withdrawal_credentials[12:],
         legacy_deposit.withdrawal_credentials[12:],
     ]

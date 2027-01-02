@@ -44,7 +44,12 @@ def test_builder_sweep_leaves_pending_payments(spec, state):
 
 @with_izar_and_later
 @spec_state_test
-def test_legacy_refunds_share_builder_withdrawal_limit(spec, state):
+def test_legacy_refunds_separate_from_builder_withdrawals(spec, state):
+    """
+    Legacy deposit refunds are queued separately from builder withdrawals, paid
+    after builder withdrawals, and capped at
+    ``MAX_LEGACY_DEPOSIT_REFUNDS_PER_WITHDRAWALS_SWEEP`` per payload.
+    """
     amount = spec.MIN_DEPOSIT_AMOUNT
     prepare_process_withdrawals(
         spec,
@@ -58,17 +63,27 @@ def test_legacy_refunds_share_builder_withdrawal_limit(spec, state):
         credentials = spec.Bytes32(spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + bytes(11) + address)
         spec.queue_legacy_deposit_refund(state, credentials, amount + i)
 
-    pending = list(state.builder_pending_withdrawals)
-    first_batch = spec.MAX_WITHDRAWALS_PER_PAYLOAD // 2
+    builder_entry = state.builder_pending_withdrawals[0]
+    pending_refunds = list(state.legacy_deposit_refunds)
+    refund_limit = int(spec.MAX_LEGACY_DEPOSIT_REFUNDS_PER_WITHDRAWALS_SWEEP)
+    refund_validator_index = spec.convert_builder_index_to_validator_index(
+        spec.BUILDER_INDEX_DEPOSIT_REFUND
+    )
     start_index = state.next_withdrawal_index
-    expected = [
+    expected_builder = spec.Withdrawal(
+        index=start_index,
+        validator_index=spec.convert_builder_index_to_validator_index(builder_entry.builder_index),
+        address=builder_entry.fee_recipient,
+        amount=builder_entry.amount,
+    )
+    expected_refunds = [
         spec.Withdrawal(
-            index=start_index + i,
-            validator_index=spec.convert_builder_index_to_validator_index(entry.builder_index),
-            address=entry.fee_recipient,
+            index=start_index + 1 + i,
+            validator_index=refund_validator_index,
+            address=entry.execution_address,
             amount=entry.amount,
         )
-        for i, entry in enumerate(pending)
+        for i, entry in enumerate(pending_refunds)
     ]
     expected_builders = state.builders.copy()
     expected_builders[0].balance -= amount
@@ -78,19 +93,24 @@ def test_legacy_refunds_share_builder_withdrawal_limit(spec, state):
     spec.process_withdrawals(state)
     yield "post", state
 
-    assert list(state.payload_expected_withdrawals) == expected[:first_batch]
-    assert list(state.builder_pending_withdrawals) == pending[first_batch:]
+    assert list(state.payload_expected_withdrawals) == [
+        expected_builder,
+        *expected_refunds[:refund_limit],
+    ]
+    assert len(state.builder_pending_withdrawals) == 0
+    assert list(state.legacy_deposit_refunds) == pending_refunds[refund_limit:]
     assert state.builders == expected_builders
     assert state.balances == balances
 
     # The next full payloads drain the remaining refunds without a second debit.
     remaining = state.copy()
-    for start in range(first_batch, len(expected), first_batch):
+    for start in range(refund_limit, len(expected_refunds), refund_limit):
         spec.process_withdrawals(remaining)
         assert (
-            list(remaining.payload_expected_withdrawals) == (expected[start : start + first_batch])
+            list(remaining.payload_expected_withdrawals)
+            == (expected_refunds[start : start + refund_limit])
         )
-    assert len(remaining.builder_pending_withdrawals) == 0
+    assert len(remaining.legacy_deposit_refunds) == 0
     assert remaining.builders == expected_builders
     assert remaining.balances == balances
 
@@ -100,7 +120,7 @@ def test_legacy_refunds_share_builder_withdrawal_limit(spec, state):
 def test_legacy_refunds_leave_room_for_partial_withdrawals(spec, state):
     """
     With more refunds waiting than a payload has withdrawals, a pending partial
-    withdrawal is still paid out.
+    withdrawal is still paid out ahead of the refunds.
     """
     prepare_process_withdrawals(spec, state, pending_partial_indices=[0])
     credentials = spec.Bytes32(spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + bytes(11) + b"\x42" * 20)
@@ -113,7 +133,90 @@ def test_legacy_refunds_leave_room_for_partial_withdrawals(spec, state):
     spec.process_withdrawals(state)
     yield "post", state
 
-    limit = spec.MAX_WITHDRAWALS_PER_PAYLOAD // 2
-    assert len(state.builder_pending_withdrawals) == 2 * spec.MAX_WITHDRAWALS_PER_PAYLOAD - limit
+    limit = int(spec.MAX_LEGACY_DEPOSIT_REFUNDS_PER_WITHDRAWALS_SWEEP)
+    assert len(state.legacy_deposit_refunds) == 2 * spec.MAX_WITHDRAWALS_PER_PAYLOAD - limit
     assert len(state.pending_partial_withdrawals) == 0
     assert state.balances[0] == pre_balance - amount
+    assert state.payload_expected_withdrawals[0].validator_index == 0
+
+
+@with_izar_and_later
+@spec_state_test
+def test_legacy_refunds_do_not_block_builder_exit(spec, state):
+    """
+    A backlog of legacy deposit refunds does not delay a builder's pending
+    payment or prevent the builder from initiating an exit.
+    """
+    amount = spec.MIN_DEPOSIT_AMOUNT
+    builder_index = 0
+    prepare_process_withdrawals(
+        spec,
+        state,
+        builder_indices=[builder_index],
+        builder_withdrawal_amounts={builder_index: amount},
+        builder_balances={builder_index: 2 * amount},
+    )
+    state.finalized_checkpoint.epoch = state.builders[builder_index].deposit_epoch + 1
+    credentials = spec.Bytes32(spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + bytes(11) + b"\x42" * 20)
+    for _ in range(2 * spec.MAX_WITHDRAWALS_PER_PAYLOAD):
+        spec.queue_legacy_deposit_refund(state, credentials, amount)
+
+    yield "pre", state
+    spec.process_withdrawals(state)
+    yield "post", state
+
+    assert len(state.builder_pending_withdrawals) == 0
+    assert spec.get_pending_balance_to_withdraw_for_builder(state, builder_index) == 0
+    assert len(state.legacy_deposit_refunds) == (
+        2 * spec.MAX_WITHDRAWALS_PER_PAYLOAD
+        - int(spec.MAX_LEGACY_DEPOSIT_REFUNDS_PER_WITHDRAWALS_SWEEP)
+    )
+
+    builder = state.builders[builder_index]
+    spec.process_builder_exit_request(
+        state,
+        spec.BuilderExitRequest(
+            source_address=builder.execution_address,
+            pubkey=spec.XMSS_DEPOSIT_PREFIX + builder.pubkey,
+        ),
+    )
+    assert state.builders[builder_index].withdrawable_epoch != spec.FAR_FUTURE_EPOCH
+
+
+@with_izar_and_later
+@spec_state_test
+def test_legacy_refunds_yield_when_prior_withdrawals_reach_limit(spec, state):
+    """
+    When builder withdrawals already fill ``MAX_WITHDRAWALS_PER_PAYLOAD - 1``
+    slots, legacy deposit refunds wait for a later payload so a slot remains
+    reserved for validator sweep withdrawals.
+    """
+    amount = spec.MIN_DEPOSIT_AMOUNT
+    builder_index = 0
+    builder_count = int(spec.MAX_WITHDRAWALS_PER_PAYLOAD) - 1
+    prepare_process_withdrawals(
+        spec,
+        state,
+        builder_indices=[builder_index],
+        builder_withdrawal_amounts={builder_index: amount},
+        builder_balances={builder_index: (builder_count + 1) * amount},
+    )
+    for i in range(1, builder_count):
+        state.builder_pending_withdrawals.append(
+            spec.BuilderPendingWithdrawal(
+                fee_recipient=spec.ExecutionAddress(bytes([0x10 + i]) * 20),
+                amount=amount,
+                builder_index=spec.BuilderIndex(builder_index),
+            )
+        )
+    credentials = spec.Bytes32(spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + bytes(11) + b"\x42" * 20)
+    for _ in range(spec.MAX_WITHDRAWALS_PER_PAYLOAD):
+        spec.queue_legacy_deposit_refund(state, credentials, amount)
+
+    yield "pre", state
+    spec.process_withdrawals(state)
+    yield "post", state
+
+    assert len(state.builder_pending_withdrawals) == 0
+    assert len(state.legacy_deposit_refunds) == spec.MAX_WITHDRAWALS_PER_PAYLOAD
+    assert len(state.payload_expected_withdrawals) == builder_count

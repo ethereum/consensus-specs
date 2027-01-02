@@ -99,6 +99,7 @@ def test_transition_full_last_pre_fork_payload(
         get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch}
     )
     register_xmss_pubkeys(spec, state)
+    register_builder_xmss_pubkeys(spec, state)
     yield "pre", state
 
     deposits = _prepare_pre_fork_deposit_requests(spec, state)
@@ -154,6 +155,7 @@ def test_transition_full_last_pre_fork_payload_with_pq_key_change(
         spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + ADDRESS
     )
     register_xmss_pubkeys(spec, state)
+    register_builder_xmss_pubkeys(spec, state)
     yield "pre", state
 
     deposits = _prepare_pre_fork_deposit_requests(spec, state)
@@ -234,7 +236,7 @@ def test_transition_exited_builder_with_more_payments_than_a_payload_pays(
     state.slot = spec.compute_start_slot_at_epoch(state.finalized_checkpoint.epoch + 1)
     yield "pre", state
 
-    limit = int(post_spec.MAX_WITHDRAWALS_PER_PAYLOAD) // 2
+    limit = int(post_spec.MAX_WITHDRAWALS_PER_PAYLOAD) - 1
     amounts = [unit] * limit + [900 * unit]
     fee_recipients = [bytes([0x50 + i]) * 20 for i in range(len(amounts))]
     fork_slot = spec.compute_start_slot_at_epoch(fork_epoch)
@@ -318,14 +320,15 @@ def test_transition_exited_builder_with_more_payments_than_a_payload_pays(
     [ForkMeta(pre_fork_name=HEZE, post_fork_name=IZAR, fork_epoch=4)],
     earlier_forks_at_genesis=True,
 )
-def test_transition_exited_builder_with_payment_behind_refunds(
+def test_transition_exited_builder_with_payment_and_refunds(
     state, fork_epoch, spec, post_spec, pre_tag, post_tag
 ):
     """
     The last Heze block has a full payload of a builder without a PQ
-    registration, and the first Izar epoch has no blocks. The payment is then
-    queued by the next block, behind more refunds than a payload can pay. The
-    exited builder still pays it from its own balance and gets only the rest.
+    registration, and the first Izar epoch has no blocks. Pending legacy
+    deposits are queued in ``legacy_deposit_refunds``, so the exited builder's
+    payment and remainder sweep are paid on the first block while the refunds
+    drain separately.
     """
     post_spec, _ = spec_with_config_overrides(
         get_copy_of_spec(post_spec), {"IZAR_FORK_EPOCH": fork_epoch}
@@ -340,9 +343,9 @@ def test_transition_exited_builder_with_payment_behind_refunds(
     # Its placement in the builder list is finalized, so it is active
     state.finalized_checkpoint.epoch = state.builders[builder_index].deposit_epoch + 1
     state.slot = spec.compute_start_slot_at_epoch(state.finalized_checkpoint.epoch + 1)
-    limit = int(post_spec.MAX_WITHDRAWALS_PER_PAYLOAD) // 2
+    refund_count = int(post_spec.MAX_WITHDRAWALS_PER_PAYLOAD)
     # They are not finalized before the upgrade, so Heze does not process them
-    for i in range(limit):
+    for i in range(refund_count):
         state.pending_deposits.append(
             spec.PendingDeposit(
                 pubkey=pubkeys[len(state.validators) + i],
@@ -372,27 +375,35 @@ def test_transition_exited_builder_with_payment_behind_refunds(
     spec.process_slots(state, fork_slot)
     state = post_spec.upgrade_to_izar(state)
     assert state.builders[builder_index].withdrawable_epoch == fork_epoch
-    assert len(state.builder_pending_withdrawals) == limit
+    assert len(state.builder_pending_withdrawals) == 0
+    assert len(state.legacy_deposit_refunds) == refund_count
 
     post_spec.process_slots(state, fork_slot + post_spec.SLOTS_PER_EPOCH)
-    paid = []
-    for i in range(2):
-        if i > 0:
-            post_spec.process_slots(state, state.slot + 1)
-        block = _build_block_on_full_parent(post_spec, state, post_spec.ExecutionRequests())
-        block.body.signed_execution_payload_bid.message.block_hash = bytes([0x43 + i]) * 32
-        post_spec.process_block(state, block)
-        block.state_root = state.hash_tree_root()
-        blocks.append(post_tag(sign_block(post_spec, state, block)))
-        paid += [
-            (withdrawal.address, withdrawal.amount)
-            for withdrawal in state.payload_expected_withdrawals
-            if withdrawal.validator_index
-            == post_spec.convert_builder_index_to_validator_index(builder_index)
-        ]
+    block = _build_block_on_full_parent(post_spec, state, post_spec.ExecutionRequests())
+    block.body.signed_execution_payload_bid.message.block_hash = bytes([0x43]) * 32
+    post_spec.process_block(state, block)
+    block.state_root = state.hash_tree_root()
+    blocks.append(post_tag(sign_block(post_spec, state, block)))
 
-    assert paid == [(builder_address, balance - payment), (b"\x50" * 20, payment)]
+    paid = [
+        (withdrawal.address, withdrawal.amount)
+        for withdrawal in state.payload_expected_withdrawals
+        if withdrawal.validator_index
+        == post_spec.convert_builder_index_to_validator_index(builder_index)
+    ]
+    refunded = [
+        (withdrawal.address, withdrawal.amount)
+        for withdrawal in state.payload_expected_withdrawals
+        if withdrawal.validator_index
+        == post_spec.convert_builder_index_to_validator_index(
+            post_spec.BUILDER_INDEX_DEPOSIT_REFUND
+        )
+    ]
+    expected_refunds = int(post_spec.MAX_LEGACY_DEPOSIT_REFUNDS_PER_WITHDRAWALS_SWEEP)
+    assert paid == [(b"\x50" * 20, payment), (builder_address, balance - payment)]
+    assert refunded == [(ADDRESS, unit)] * expected_refunds
     assert len(state.builder_pending_withdrawals) == 0
+    assert len(state.legacy_deposit_refunds) == refund_count - expected_refunds
     assert state.builders[builder_index].balance == 0
 
     yield "blocks", blocks

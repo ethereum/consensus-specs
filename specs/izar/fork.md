@@ -527,9 +527,9 @@ If `state.slot % SLOTS_PER_EPOCH == 0` and
 `compute_epoch_at_slot(state.slot) == IZAR_FORK_EPOCH`, an irregular state
 change is made to upgrade to Izar.
 
-The upgrade appends refunds for Heze's pending deposits after existing builder
-payouts. It starts the Izar validator deposit queue empty, with zero accumulated
-deposit churn.
+The upgrade queues refunds for Heze's pending deposits in
+`legacy_deposit_refunds`, separate from builder payouts. It starts the Izar
+validator deposit queue empty, with zero accumulated deposit churn.
 
 *Note*: A validator PQ registration counts only once finalized. Two branches
 with the same finalized checkpoint cannot assign different registered public
@@ -623,6 +623,8 @@ def upgrade_to_izar(pre: heze.BeaconState) -> BeaconState:
         core_entry_balance=Gwei(0),
         # [New in Izar:EIP8394]
         pending_validator_deposits=PendingValidatorDeposits(),
+        # [New in Izar:EIP8394]
+        legacy_deposit_refunds=LegacyDepositRefunds(),
     )
 
     process_consolidations(pre, post)
