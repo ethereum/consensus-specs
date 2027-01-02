@@ -54,7 +54,7 @@ def get_block_attestations_at_slot(spec, state, proposal_state, slot):
     committee of ``slot`` made on ``state``.
     """
     singles = get_single_attestations_at_slot(spec, state, slot)
-    return spec.compute_block_attestations(proposal_state, singles)
+    return spec.compute_block_attestations(proposal_state, singles, [])
 
 
 def state_transition_with_attestations(spec, state, fill_cur_epoch, fill_prev_epoch, block=None):

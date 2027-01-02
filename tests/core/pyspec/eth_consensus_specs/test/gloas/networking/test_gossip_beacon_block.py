@@ -506,7 +506,7 @@ def test_gossip_beacon_block__valid_max_proposer_slashings(spec, state):
     yield from _assert_beacon_block_gossip(spec, state, mutate, "valid")
 
 
-@with_gloas_and_later
+@with_all_phases_from_to(GLOAS, IZAR)
 @spec_configured_state_test({"ATTESTER_SLASHINGS_DISABLED_EPOCH": 0}, activate_at_genesis=True)
 def test_gossip_beacon_block__reject_attester_slashing(spec, state):
     """A block with an attester slashing is rejected."""
