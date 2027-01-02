@@ -1669,6 +1669,11 @@ def is_valid_vrf_proof(
 *[Modified in Izar:EIP8558]*
 
 *Note*: `get_total_active_stake` gives the stake of all active validators.
+`process_slashings` is unchanged and computes the correlation penalty from
+`get_total_active_balance`, the stake of the attesting set, while
+`state.slashings` holds the stake of every slashed validator. The penalty of a
+slashed validator therefore reaches its whole effective balance once the slashed
+stake is a third of the stake of the attesting set.
 
 ```python
 def get_active_validator_indices(state: BeaconState, epoch: Epoch) -> Sequence[ValidatorIndex]:
