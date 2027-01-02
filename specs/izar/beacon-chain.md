@@ -1548,9 +1548,9 @@ def is_valid_indexed_attestation(
 
 *[Modified in Izar]*
 
-*Note*: A validator without an execution address is never withdrawable, as a
-validator with BLS withdrawal credentials was not before the upgrade. Its
-balance stays in the state instead of being withdrawn to the zero address.
+*Note*: A BLS validator is never withdrawable, as a validator with BLS
+withdrawal credentials was not before the upgrade. Its balance stays in the
+state instead of being withdrawn to the zero address.
 
 ```python
 def is_fully_withdrawable_validator(validator: Validator, balance: Gwei, epoch: Epoch) -> bool:
@@ -1558,9 +1558,13 @@ def is_fully_withdrawable_validator(validator: Validator, balance: Gwei, epoch: 
     Check if ``validator`` is fully withdrawable.
     """
     # [Modified in Izar]
-    has_execution_address = validator.execution_address != ExecutionAddress()
-    # [Modified in Izar]
-    return has_execution_address and validator.withdrawable_epoch <= epoch and balance > 0
+    if validator.version == BLS_VALIDATOR_VERSION:
+        return False
+    if validator.withdrawable_epoch > epoch:
+        return False
+    if balance == 0:
+        return False
+    return True
 ```
 
 <details>
@@ -1576,8 +1580,13 @@ def is_fully_withdrawable_validator(validator: Validator, balance: Gwei, epoch: 
 -        and validator.withdrawable_epoch <= epoch
 -        and balance > 0
 -    )
-+    has_execution_address = validator.execution_address != ExecutionAddress()
-+    return has_execution_address and validator.withdrawable_epoch <= epoch and balance > 0
++    if validator.version == BLS_VALIDATOR_VERSION:
++        return False
++    if validator.withdrawable_epoch > epoch:
++        return False
++    if balance == 0:
++        return False
++    return True
 ```
 
 </details>
@@ -1592,13 +1601,15 @@ def is_partially_withdrawable_validator(validator: Validator, balance: Gwei) -> 
     Check if ``validator`` is partially withdrawable.
     """
     # [Modified in Izar]
-    has_execution_address = validator.execution_address != ExecutionAddress()
+    if validator.version == BLS_VALIDATOR_VERSION:
+        return False
     # [Modified in Izar]
-    has_max_effective_balance = validator.effective_balance == validator.max_effective_balance
+    if validator.effective_balance != validator.max_effective_balance:
+        return False
     # [Modified in Izar]
-    has_excess_balance = balance > validator.max_effective_balance
-    # [Modified in Izar]
-    return has_execution_address and has_max_effective_balance and has_excess_balance
+    if balance <= validator.max_effective_balance:
+        return False
+    return True
 ```
 
 <details>
@@ -1617,10 +1628,13 @@ def is_partially_withdrawable_validator(validator: Validator, balance: Gwei) -> 
 -        and has_max_effective_balance
 -        and has_excess_balance
 -    )
-+    has_execution_address = validator.execution_address != ExecutionAddress()
-+    has_max_effective_balance = validator.effective_balance == validator.max_effective_balance
-+    has_excess_balance = balance > validator.max_effective_balance
-+    return has_execution_address and has_max_effective_balance and has_excess_balance
++    if validator.version == BLS_VALIDATOR_VERSION:
++        return False
++    if validator.effective_balance != validator.max_effective_balance:
++        return False
++    if balance <= validator.max_effective_balance:
++        return False
++    return True
 ```
 
 </details>
